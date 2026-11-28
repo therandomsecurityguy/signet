@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.107](https://github.com/therandomsecurityguy/signet/compare/v0.1.106...v0.1.107) (2026-11-28)
+
+
+### Features
+
+* **mcp:** real-mode catalog parity for Snowflake and Athena ([40ce447](https://github.com/therandomsecurityguy/signet/commit/40ce447ac86db54e3354231af91dfe2622376f2d))
+
 ## [0.1.106](https://github.com/therandomsecurityguy/signet/compare/v0.1.105...v0.1.106) (2026-11-28)
 
 
