@@ -119,7 +119,7 @@ jobs:
             sleep 1
             if curl -sf -o /dev/null http://127.0.0.1:3099/healthz; then rc=0; break; fi
           done
-          kill $pid 2>/dev/null || true
+          kill -9 $pid 2>/dev/null || true
           if [ "$rc" -ne 0 ]; then cat /tmp/mcp-boot.log; exit 1; fi
         working-directory: service/mcp
 
@@ -127,18 +127,24 @@ jobs:
         run: |
           npm run build
           ln -sfn "$PWD/../registry/node_modules" ../node_modules
-          NODE_ENV=test LOG_LEVEL=silent DATABASE_URL=:memory: REGISTRY_GRAPH_BACKEND=memory REGISTRY_OBJECTS_DIR=/tmp/objects PORT=3099 \
+          NODE_ENV=test LOG_LEVEL=silent DATABASE_URL=:memory: REGISTRY_GRAPH_BACKEND=memory REGISTRY_OBJECTS_DIR=/tmp/objects PORT=3098 \
             AUTH_MODE=okta OKTA_MODE=mock \
             node dist/service/mcp/src/app/main.js > /tmp/mcp-inspector.log 2>&1 &
           pid=$!
-          trap 'kill $pid 2>/dev/null || true' EXIT
+          trap 'kill -9 $pid 2>/dev/null || true' EXIT
           rc=1
           for i in $(seq 1 20); do
             sleep 1
-            if curl -sf -o /dev/null http://127.0.0.1:3099/healthz; then rc=0; break; fi
+            if curl -sf -o /dev/null http://127.0.0.1:3098/healthz; then rc=0; break; fi
           done
           if [ "$rc" -ne 0 ]; then cat /tmp/mcp-inspector.log; exit 1; fi
-          MCP_URL=http://127.0.0.1:3099/mcp MCP_TOKEN=inspector-smoke bash scripts/inspector-smoke.sh
+          # The reply on this port must come from OUR boot: mock Okta accepts a
+          # plain bearer token, while an api_key-mode server would 401 — a port
+          # collision with a lingering process must fail here, not as auth_required.
+          MCP_TOKEN=inspector-smoke
+          curl -sf -o /dev/null -H "Authorization: Bearer $MCP_TOKEN" http://127.0.0.1:3098/v1/tools \
+            || { echo 'port 3098 is not serving the mock-auth boot'; cat /tmp/mcp-inspector.log; exit 1; }
+          MCP_URL=http://127.0.0.1:3098/mcp MCP_TOKEN=inspector-smoke bash scripts/inspector-smoke.sh
         working-directory: service/mcp
 
   service-mcp-cognitive:
