@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.106](https://github.com/therandomsecurityguy/signet/compare/v0.1.105...v0.1.106) (2026-11-28)
+
+
+### Features
+
+* **mcp:** MotherDuck real driver — queries, catalog, timeouts ([5f3b8ba](https://github.com/therandomsecurityguy/signet/commit/5f3b8babdbb5042709b1d49955d2d5f100b582e7))
+
 ## [0.1.105](https://github.com/therandomsecurityguy/signet/compare/v0.1.104...v0.1.105) (2026-11-28)
 
 
