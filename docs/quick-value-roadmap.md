@@ -226,10 +226,14 @@ credential-free); a read-only `GET /v1/data-sources` readiness surface
 `docs/mcp-data-access.md` with demo prompts and troubleshooting; the
 **MotherDuck real driver** (`@duckdb/node-api`): queries, catalog listing,
 and describe run against MotherDuck with a bounded connect sequence and
-statement timeouts; and **real-mode catalog parity for Snowflake and
+statement timeouts; **real-mode catalog parity for Snowflake and
 Athena** (`information_schema` with bound/escaped filters, per-database
-scoping, real query path unchanged), covered by driver-seam suites.
-**Remaining:** MCP-inspector smoke.
+scoping, real query path unchanged), covered by driver-seam suites; and
+the **official MCP Inspector smoke** (`npm run smoke:inspector` +
+CI step): handshake, strict `tools/list` (required tools + zero
+error-severity schema-portability findings), a read-only query, and a
+write-SQL refusal asserted by the Inspector's exit-code class.
+**Worksession complete.**
 
 Goal:
 - create one great happy path for data access through MCP
