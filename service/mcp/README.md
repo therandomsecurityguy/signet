@@ -250,6 +250,29 @@ curl -s -X POST localhost:3000/v1/tools/data.query:execute \
   -d '{"data_source":"snowflake","sql":"select 1"}'
 ```
 
+### Inspector smoke test
+
+`npm run smoke:inspector` drives the **official MCP Inspector CLI** (pinned
+release, one-shot JSON mode) against a running server and fails fast with the
+Inspector's stable exit-code classes: handshake (`initialize`), strict
+`tools/list` (required tools present and no error-severity schema-portability
+findings), one representative read-only `data.query` call with a payload
+assertion, and one refusal (`drop table users` must fail with the tool-error
+class, never a crash). Requires `jq` and network access for the pinned
+Inspector release.
+
+```bash
+# against a local server (mock Okta deployments accept any bearer token)
+MCP_URL=http://127.0.0.1:3000/mcp MCP_TOKEN=local bash scripts/inspector-smoke.sh
+
+# against the k8s demo (see docs/local-demo.md)
+kubectl -n signet port-forward svc/signet-mcp 3000:3000 &
+MCP_URL=http://127.0.0.1:3000/mcp MCP_TOKEN=demo bash scripts/inspector-smoke.sh
+```
+
+`MCP_URL` defaults to `http://127.0.0.1:3000/mcp`; `INSPECTOR_VERSION`
+overrides the pinned Inspector release.
+
 ### MCP endpoint (local)
 
 This server exposes a Streamable HTTP MCP endpoint at:

@@ -172,4 +172,7 @@ An agent prompt that exercises governance rather than data:
 
 - `docs/mcp-onboarding.md` — connecting a harness (auth, configs, resources)
 - `service/mcp/README.md` — operator guide and local setup
+- `service/mcp/scripts/inspector-smoke.sh` — official-inspector smoke
+  (`npm run smoke:inspector`): handshake, strict `tools/list` (required tools
+  + schema-portability findings), a read-only query, and a write-SQL refusal
 - `service/mcp/AGENTS/` — the data-access gateway product/architecture specs

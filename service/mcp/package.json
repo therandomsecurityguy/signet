@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:postgres": "ENABLE_POSTGRES_E2E=1 vitest run tests/e2e/postgres-persistence.test.ts",
+    "smoke:inspector": "bash scripts/inspector-smoke.sh",
     "create-api-key": "node --import tsx scripts/create-api-key.ts",
     "registry-ingest": "node --import tsx scripts/registry-ingest.ts"
   },
