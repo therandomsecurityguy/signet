@@ -13,8 +13,8 @@ warehouse access is wired.
 
 | Source | Tools | Local/demo default | Real mode status |
 |---|---|---|---|
-| `snowflake` | `data.query`, `data.list_tables`, `data.describe_table` | mock | query path live; catalog metadata (list/describe) returns empty until metadata parity lands |
-| `athena` | same | mock | query path live; catalog metadata returns empty until metadata parity lands; AWS credentials/region from the standard AWS chain |
+| `snowflake` | `data.query`, `data.list_tables`, `data.describe_table` | mock | query and catalog paths live (`information_schema`; catalog needs a database) |
+| `athena` | same | mock | query and catalog paths live (`information_schema`, scoped per database); AWS credentials/region from the standard AWS chain |
 | `motherduck` | same | mock | query and catalog paths live (DuckDB driver); requires `MOTHERDUCK_TOKEN` |
 
 ## 1. Check readiness
@@ -89,11 +89,19 @@ mock.
 `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`, `SNOWFLAKE_ROLE`. Queries set a
 server-side `STATEMENT_TIMEOUT_IN_SECONDS` from the caller's timeout and
 destroy the session on timeout, so abandoned queries stop burning credits.
+Catalog metadata comes from the target database's `information_schema`
+(`list_tables` binds schema/`LIKE` filters and excludes
+`INFORMATION_SCHEMA`; `describe_table` maps column types and nullability) —
+catalog calls need a database: the `?database` parameter, or
+`SNOWFLAKE_DATABASE` as the default.
 
 **Athena** (`ATHENA_MODE=real`): required `ATHENA_WORKGROUP`,
 `ATHENA_OUTPUT_S3`; credentials and region come from the standard AWS
 environment chain (`AWS_REGION`, `AWS_ACCESS_KEY_ID`/`AWS_PROFILE`, instance
 role, …). Timed-out queries are actively stopped (`StopQueryExecution`).
+Catalog metadata queries run scoped to the given database
+(`QueryExecutionContext`; the information schema resolves per database) —
+catalog calls need `?database`.
 
 **MotherDuck** (`MOTHERDUCK_MODE=real`): required `MOTHERDUCK_TOKEN`
 (the token is passed to the DuckDB driver config explicitly; never logged);
@@ -156,7 +164,7 @@ An agent prompt that exercises governance rather than data:
 | `ready: false` with `missing_config` | Real mode selected but env vars absent — set them or switch back to `mock`. |
 | `not_read_only` / `forbidden_keyword` / `multiple_statements` | The SQL is not a single read-only statement; rewrite it. |
 | `source_not_allowed` / `table_not_allowed` | `AUTHZ_RULES_JSON` is configured and the principal's group lacks this source/object; extend the rule. |
-| Real Snowflake/Athena `list_tables`/`describe_table` return empty | Expected today: catalog metadata parity is not yet implemented for real mode; queries still work. |
+| Catalog query needs a database (Snowflake/Athena) | Pass `?database` (Snowflake falls back to `SNOWFLAKE_DATABASE`); the information schema resolves per database. |
 | `MotherDuck is not configured` | Real mode without `MOTHERDUCK_TOKEN` — set it or switch back to `mock`. |
 | MotherDuck `request failed` | Token rejected or the `md:` database is unreachable; check `MOTHERDUCK_TOKEN`/`MOTHERDUCK_DATABASE` and connectivity. |
 

@@ -68,7 +68,7 @@ describe('data source readiness', () => {
 
     expect(bySource['snowflake']).toMatchObject({ mode: 'real', ready: true });
     expect(bySource['snowflake']?.missing_config).toBeUndefined();
-    expect(bySource['snowflake']?.notes).toContain('catalog metadata');
+    expect(bySource['snowflake']?.notes).toContain('SNOWFLAKE_DATABASE');
     expect(bySource['athena']).toMatchObject({ mode: 'real', ready: true });
     expect(bySource['athena']?.missing_config).toBeUndefined();
   });

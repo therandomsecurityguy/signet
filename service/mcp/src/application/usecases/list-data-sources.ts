@@ -39,8 +39,7 @@ export class ListDataSourcesUseCase {
       mode: 'real',
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
-      notes:
-        'query path is live; catalog metadata (data.list_tables / data.describe_table) returns empty in real mode until metadata parity lands',
+      notes: 'catalog queries default to SNOWFLAKE_DATABASE when no database is passed',
     };
   }
 
@@ -58,7 +57,7 @@ export class ListDataSourcesUseCase {
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
       notes:
-        'AWS credentials and region come from the standard AWS environment chain (AWS_REGION, AWS_ACCESS_KEY_ID / AWS_PROFILE, …); catalog metadata returns empty in real mode until metadata parity lands',
+        'AWS credentials and region come from the standard AWS environment chain; catalog queries run scoped to the given database',
     };
   }
 
