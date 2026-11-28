@@ -257,6 +257,16 @@ Suggested slice:
 
 ### Worksession 41. Process and content-pipeline skills
 
+**Delivered so far:** the content-pipeline skill pack — four stage skills
+(`skill:content-brief`, `skill:content-draft`, `skill:editorial-review`,
+`skill:content-publish`) plus the `opencode:content-pipeline-agent` driver,
+seeded through the demo pack (`content` profile, included in `default`) and
+run through the full lifecycle like every other skill — and the operational
+happy-path walkthrough (`docs/process-skills.md`), verified live (draft →
+validate → editorial approval → publish → certify → verify → pull).
+**Remaining:** process/task lineage view (a cross-cutting activity surface
+over lifecycle tasks, beyond the per-version provenance timeline).
+
 Goal:
 - make process skills first-class and demonstrably useful
 
