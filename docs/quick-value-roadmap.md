@@ -223,12 +223,13 @@ MotherDuck) proven end to end through the real execution path (auth +
 policy + audit, deterministic mock answers so the whole flow runs
 credential-free); a read-only `GET /v1/data-sources` readiness surface
 (mode + missing-config presence, never values); the operator guide
-`docs/mcp-data-access.md` with demo prompts and troubleshooting; and the
+`docs/mcp-data-access.md` with demo prompts and troubleshooting; the
 **MotherDuck real driver** (`@duckdb/node-api`): queries, catalog listing,
 and describe run against MotherDuck with a bounded connect sequence and
-statement timeouts (real-path tests execute on a local DuckDB engine).
-**Remaining:** real-mode catalog metadata parity (`data.list_tables` /
-`data.describe_table` for Snowflake/Athena), MCP-inspector smoke.
+statement timeouts; and **real-mode catalog parity for Snowflake and
+Athena** (`information_schema` with bound/escaped filters, per-database
+scoping, real query path unchanged), covered by driver-seam suites.
+**Remaining:** MCP-inspector smoke.
 
 Goal:
 - create one great happy path for data access through MCP
