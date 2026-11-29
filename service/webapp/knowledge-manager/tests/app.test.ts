@@ -1481,7 +1481,10 @@ describe('knowledge-manager app', () => {
               urn: 'urn:sg:agent:cursor:registry-agent',
               entity_type: 'AGENT',
               label: 'Registry Demo Agent',
-              properties: {},
+              properties: {
+                agent_key: 'cursor:registry-agent',
+                source_path: 'client/registry-cli/examples/signet-demo/agents/signet-demo-agent.md',
+              },
             },
             {
               id: 'urn:sg:skill:skill:tame-llama',
@@ -1522,6 +1525,57 @@ describe('knowledge-manager app', () => {
     expect(text).toContain('Open canonical detail page');
     expect(text).toContain('"root_urn":"urn:sg:agent:cursor:registry-agent"');
     expect(text).not.toContain('&quot;root_urn&quot;');
+
+    // Graph UX deepening (WS44): node/edge/demo filters, expand, navigation.
+    expect(text).toContain('Demo pack only');
+    expect(text).toContain('id="graph-edge-legend"');
+    expect(text).toContain('data-edge-predicate="sg:usesSkill"');
+    expect(text).toContain('Expand neighbors');
+    expect(text).toContain('data-expand-neighbors="urn:sg:agent:cursor:registry-agent"');
+    expect(text).toContain('Re-root here');
+    expect(text).toContain('/graph?root_urn=urn%3Asg%3Aagent%3Acursor%3Aregistry-agent&amp;depth=3');
+    // The blob carries the server-computed demo marker for the filter.
+    expect(text).toContain('"demo":true');
+    expect(text).toContain('"demo":false');
+  });
+
+  it('serves the graph proxy used by expand-neighbors', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getGraphSubgraph: async (rootUrn, depth) => ({ root_urn: rootUrn, depth, nodes: [], edges: [] }),
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const missingRoot = await app.request('/api/registry/graph');
+    expect(missingRoot.status).toBe(400);
+
+    const res = await app.request('/api/registry/graph?root_urn=urn%3Asg%3Aagent%3Acursor%3Atest&depth=1');
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      root_urn: 'urn:sg:agent:cursor:test',
+      depth: 1,
+    });
+
+    const failing = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getGraphSubgraph: async () => {
+          throw new RegistryApiError('Graph root not found.', 404, 'GRAPH_ROOT_NOT_FOUND');
+        },
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+    const notFound = await failing.request('/api/registry/graph?root_urn=urn%3Amissing');
+    expect(notFound.status).toBe(404);
+    await expect(notFound.json()).resolves.toMatchObject({ error: { code: 'GRAPH_ROOT_NOT_FOUND' } });
   });
 
   it('resolves the default graph root dynamically and suggests roots when one is missing', async () => {

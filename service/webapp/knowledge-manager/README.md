@@ -104,6 +104,10 @@ Current lightweight graph UI:
 - `GET /graph`
 - `GET /fuseki-queries`
 - the graph page is a thin rooted visual explorer driven by `service/api`
+  with node-type, edge-type, and demo-only filters; **expand neighbors**
+  fetches one extra hop through `GET /api/registry/graph` and merges it into
+  the live canvas; the detail panel offers copy-URN, re-root, and canonical
+  detail links
 - the Fuseki queries page is a copy-paste operator shortcut surface
 - agent and skill detail pages now include contextual `View graph` links
 
@@ -137,6 +141,7 @@ Current lightweight graph UI:
 - `GET /fuseki-queries`
 - `GET /api/registry/agents`
 - `GET /api/registry/skills`
+- `GET /api/registry/graph`
 - `GET /api/knowledge/ontology-projects`
 
 ### Important boundary

@@ -159,7 +159,10 @@ function makeRegistryApiClient(): RegistryApiClient {
           urn: REGISTRY_AGENT_URN,
           entity_type: 'AGENT',
           label: 'Registry Demo Agent',
-          properties: { agent_key: 'cursor:registry-agent' },
+          properties: {
+            agent_key: 'cursor:registry-agent',
+            source_path: 'client/registry-cli/examples/signet-demo/agents/signet-demo-agent.md',
+          },
         },
         {
           id: TAME_LLAMA_URN,
@@ -532,6 +535,31 @@ maybeDescribe('knowledge-manager interaction smoke (headless chromium)', { timeo
     await expect
       .poll(async () => (await page.locator('#graph-detail-panel').textContent()) ?? '')
       .toContain('Registry Demo Agent');
+
+    // Graph UX deepening (WS44): edge filters, demo-only toggle, expand.
+    expect(await page.locator('#graph-edge-legend input[data-edge-predicate]').count()).toBe(1);
+    await expect
+      .poll(async () => (await page.locator('#graph-node-count').textContent()) ?? '')
+      .toContain('visible 2');
+
+    // Demo pack only: the marked agent stays, the unmarked skill hides.
+    await page.check('#graph-demo-filter');
+    await expect
+      .poll(async () => (await page.locator('#graph-node-count').textContent()) ?? '')
+      .toContain('visible 1');
+
+    // Edge predicate filter hides the edge, then restores it.
+    await page.uncheck('#graph-edge-legend input[data-edge-predicate="sg:usesSkill"]');
+    await expect
+      .poll(async () => (await page.locator('#graph-edge-count').textContent()) ?? '')
+      .toContain('visible 0');
+    await page.check('#graph-edge-legend input[data-edge-predicate="sg:usesSkill"]');
+
+    // Expand neighbors goes through the webapp's graph proxy and merges.
+    await page.click('[data-expand-neighbors]');
+    await expect
+      .poll(async () => (await page.locator('[data-expand-status]').textContent()) ?? '')
+      .toContain('Added');
   });
 
   it('renders semantic search results with match components', async () => {
