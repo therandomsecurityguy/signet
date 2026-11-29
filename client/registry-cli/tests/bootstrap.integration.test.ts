@@ -112,6 +112,7 @@ describe('registry-operator bootstrap test command', () => {
                 artifact_path: 'skills/bootstrap-example.md',
                 tags: ['integration', 'bootstrap'],
                 capability_claims: ['bootstrap-verification'],
+                connectors: ['kafka:orders-*', 'Snowflake'],
                 certify: true,
               },
               {
@@ -193,9 +194,13 @@ describe('registry-operator bootstrap test command', () => {
       expect(skillTwoActiveRes.status).toBe(200);
 
       // Discovery metadata from the manifest lands through the seed:
-      // capability claims on the frozen version, curated tags on the logical
-      // entities (filters + list summaries).
+      // capability claims and connector requirements on the frozen version,
+      // curated tags on the logical entities (filters + list summaries).
       expect(skillVersionBody.skill_version.properties['capability_claims']).toEqual(['bootstrap-verification']);
+      expect(skillVersionBody.skill_version.properties['connector_requirements']).toEqual([
+        'kafka:orders-*',
+        'snowflake',
+      ]);
 
       const skillDetailRes = await api.request('/v1/skills/skill%3Abootstrap-integration');
       const skillDetail = (await skillDetailRes.json()) as { skill: { properties: Record<string, unknown> } };

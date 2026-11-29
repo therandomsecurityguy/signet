@@ -1,6 +1,6 @@
 # Signet — Demo data reseed
 
-Reset the demo registry and reseed the demo pack (3 agents / 14 skills). This
+Reset the demo registry and reseed the demo pack (3 agents / 15 skills). This
 clears the registry graph and re-seeds from
 `client/registry-cli/examples/signet-demo/signet-demo.manifest.json`.
 
@@ -72,8 +72,10 @@ twice.
 
 ```bash
 kubectl -n signet port-forward svc/signet-api 3100:3100 & sleep 5
-curl -s http://127.0.0.1:3100/v1/skills | jq '.skills | length'   # -> 14
+curl -s http://127.0.0.1:3100/v1/skills | jq '.skills | length'   # -> 15
 curl -s http://127.0.0.1:3100/v1/agents | jq '.agents | length'   # -> 3
+curl -s "http://127.0.0.1:3100/v1/search?query=stream&connector=kafka" \
+  | jq '[.skills[].skill_key]'                                     # -> ["skill:stream-processor-authoring"]
 API_ORIGIN=http://127.0.0.1:3100 \
   node client/registry-cli/dist/main.js verify publication \
     --skill skill:registry-search --version 1 --strict             # -> verdict: verified

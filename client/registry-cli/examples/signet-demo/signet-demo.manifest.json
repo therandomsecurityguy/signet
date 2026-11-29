@@ -1,7 +1,7 @@
 {
   "pack": {
     "pack_id": "signet-demo-pack",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "Demo pack for Signet: three agents plus skills across registry operations, security & compliance, platform, and the content pipeline.",
     "owner": "registry-operator",
     "tags": ["demo", "signet", "registry", "security", "platform", "content"]
@@ -37,6 +37,7 @@
         "skill_governance_audit",
         "skill_graph_explorer",
         "skill_policy_authoring",
+        "skill_stream_processor_authoring",
         "skill_content_brief",
         "skill_content_draft",
         "skill_editorial_review",
@@ -61,8 +62,8 @@
       "agent_item_ids": ["agent_signet_security"]
     },
     "platform": {
-      "description": "Platform topic: graph exploration and policy authoring skills.",
-      "skill_item_ids": ["skill_graph_explorer", "skill_policy_authoring"],
+      "description": "Platform topic: graph exploration, policy authoring, and stream-processor authoring skills.",
+      "skill_item_ids": ["skill_graph_explorer", "skill_policy_authoring", "skill_stream_processor_authoring"],
       "agent_item_ids": []
     },
     "content": {
@@ -191,6 +192,19 @@
       "source_path": "client/registry-cli/examples/signet-demo/skills/policy-authoring.md",
       "commit_sha": "signet-demo-policy-authoring-001",
       "git_tag": "signet-demo-v0-policy-authoring"
+    },
+    {
+      "item_id": "skill_stream_processor_authoring",
+      "skill_key": "skill:stream-processor-authoring",
+      "capability_claims": ["stream-processing","pipeline-authoring"],
+      "connectors": ["kafka:orders-*", "snowflake:REVENUE"],
+      "artifact_path": "skills/stream-processor-authoring.md",
+      "tags": ["platform", "streaming", "topic:platform"],
+      "display_name": "Stream Processor Authoring",
+      "description": "Author a stream processor (consume → enrich → emit) as a governed skill version using the SDK v3 runtime conventions.",
+      "source_path": "client/registry-cli/examples/signet-demo/skills/stream-processor-authoring.md",
+      "commit_sha": "signet-demo-stream-processor-authoring-001",
+      "git_tag": "signet-demo-v0-stream-processor-authoring"
     },
     {
       "item_id": "skill_content_brief",

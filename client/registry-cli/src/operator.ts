@@ -184,6 +184,7 @@ export function buildSkillSeedPlan(spec: SkillSeedSpec, specDir: string): SkillS
       ...(spec.git_tag ? { git_tag: spec.git_tag } : {}),
       ...(spec.artifact_signature ? { artifact_signature: spec.artifact_signature } : {}),
       ...(spec.capability_claims?.length ? { capability_claims: spec.capability_claims } : {}),
+      ...(spec.connectors?.length ? { connector_requirements: spec.connectors } : {}),
       ...(spec.lineage ? { lineage: spec.lineage } : {}),
     },
     ...(spec.validate_note ? { validateNote: spec.validate_note } : {}),

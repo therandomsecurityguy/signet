@@ -2,9 +2,11 @@
 
 > **Status:** specification (roadmap worksession 42). Every mechanism this
 > document names exists today unless it is explicitly marked **proposed
-> next**. "SDK v3" is the killer app's working name for the *consumer-side*
-> runtime that executes the orchestrated steps — the registry's job is
-> discovery, trust, authoring, and traceability, never execution.
+> next**. The `skill:stream-processor-authoring` recipe (with seed-manifest
+> `connectors` support) shipped as a follow-up slice. "SDK v3" is the killer
+> app's working name for the *consumer-side* runtime that executes the
+> orchestrated steps — the registry's job is discovery, trust, authoring,
+> and traceability, never execution.
 
 Goal: take a human intent like **"create a new stream processor with SDK
 v3"**, turn it into a concrete plan assembled from **certified skills**, and
@@ -109,8 +111,8 @@ MCP stays read-only by design: every step above that writes goes through
 | Gate the release | `skill:certification-workflow` | demo pack |
 | Audit trust before execution | `skill:provenance-audit` | demo pack |
 | A worked process-pipeline example | `skill:content-brief` → `skill:content-draft` → `skill:editorial-review` → `skill:content-publish` | demo pack (`docs/process-skills.md`) |
-| **The SDK v3 stream-processor recipe itself** | — | **proposed next:** a `skill:stream-processor-authoring` that encodes the SDK's project layout, connector wiring, and test story |
-| **Connector onboarding for streaming sources** | — | **proposed next** (roadmap worksession 43: Kafka/Kinesis/Pinot contract direction — see `docs/connector-expansion.md`) |
+| **The SDK v3 stream-processor recipe itself** | `skill:stream-processor-authoring` | demo pack — **delivered** (declares `kafka:orders-*` + `snowflake:REVENUE`, discoverable via the connector filter) |
+| **Connector onboarding for streaming sources** | Kafka/Kinesis/Pinot connectors + declared connector requirements | **delivered** (roadmap worksession 43 — see `docs/connector-expansion.md`); a consumer-onboarding recipe waits for the first real consumer |
 
 The important property: the plan's missing pieces are **visible as missing
 skills**, not as tribal knowledge — an empty search result is itself
@@ -132,20 +134,17 @@ information.
 ## 5. Implemented now vs proposed next
 
 **Implemented now (usable in the story above):** MCP discovery/load/trust
-tools + resources; readiness-checked data tools; policy templates, dry-run
-simulation, and gate hints; the full authored-SHACL governance pipeline;
-attestations; verify-then-load CLI + lock doctor; Activity/provenance/events
-surfaces; threat-intel advisories.
+tools + resources (with connector-filtered search); readiness-checked data
+tools; the `skill:stream-processor-authoring` recipe that encodes the
+composed plan; policy templates, dry-run simulation, and gate hints; the
+full authored-SHACL governance pipeline; attestations; verify-then-load CLI
++ lock doctor; Activity/provenance/events surfaces; threat-intel advisories.
 
 **Proposed next (deliberately out of scope here):**
 
 - The **SDK v3 runtime** itself (executing the composed recipe: connector
   lifecycle, exactly-once semantics, deployment) — a consumer, not a
   registry feature.
-- A **`skill:stream-processor-authoring`** recipe skill encoding the runtime
-  project conventions.
-- **Streaming connector onboarding** (Kafka/Kinesis/Pinot contract direction,
-  roadmap worksession 43).
 - **Automation of the orchestration** (an executor that drives the steps and
   records tasks automatically): today the agent/human follows the skills;
   the registry already records every lifecycle task with actors and used
