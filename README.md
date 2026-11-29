@@ -701,6 +701,7 @@ Signet is designed to be available to every agent workflow. The current surfaces
 - MCP data access (golden path: readiness → list → describe → query per source, with demo prompts): `docs/mcp-data-access.md`
 - Process skills (the content pipeline, with the verified operational walkthrough): `docs/process-skills.md`
 - Intent-driven workflows (the "SDK v3" killer app: end-to-end story, interaction map, trust checkpoints): `docs/intent-driven-workflows.md`
+- Connector expansion (Pinot / Kafka / Kinesis: contract direction, read-only vs operational boundaries): `docs/connector-expansion.md`
 - beta-v1 readiness and scope: `docs/beta-v1-readiness.md`
 - docs index: `docs/README.md`
 
