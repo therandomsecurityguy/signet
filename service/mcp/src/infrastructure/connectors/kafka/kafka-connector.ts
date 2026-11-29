@@ -1,5 +1,10 @@
-import { ConfigResourceTypes, Kafka } from 'kafkajs';
+// kafkajs is CommonJS and its named exports are not statically detectable by
+// Node's ESM loader (works under newer Node, fails on the CI Node 22 runtime
+// in the production boot smoke), so import the module object and destructure.
+import kafkajs from 'kafkajs';
 import type { Admin, SASLOptions } from 'kafkajs';
+
+const { ConfigResourceTypes, Kafka } = kafkajs;
 
 import type { Env } from '../../config/env.js';
 import type {
