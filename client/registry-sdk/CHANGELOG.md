@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.24](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.23...registry-sdk-v0.1.24) (2026-11-29)
+
+
+### Features
+
+* **activity:** process/task lineage view (WS41 close-out) ([e089545](https://github.com/therandomsecurityguy/signet/commit/e0895453eca04d5a15a1dcfc6d3b3c3b6f019c03))
+* **activity:** process/task lineage view (WS41 close-out) ([d69f3c8](https://github.com/therandomsecurityguy/signet/commit/d69f3c8a87c0d0b5e87012a6e8dc6b697aba8c70))
+
 ## [0.1.23](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.22...registry-sdk-v0.1.23) (2026-11-28)
 
 
