@@ -127,6 +127,9 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
           ...(plan.draft.git_tag ? { git_tag: plan.draft.git_tag } : {}),
           ...(plan.draft.artifact_signature ? { artifact_signature: plan.draft.artifact_signature } : {}),
           ...(plan.draft.capability_claims?.length ? { capability_claims: plan.draft.capability_claims } : {}),
+          ...(plan.draft.connector_requirements?.length
+            ? { connector_requirements: plan.draft.connector_requirements }
+            : {}),
           ...(plan.draft.lineage ? { lineage: plan.draft.lineage } : {}),
           artifact: {
             content: artifactContent,

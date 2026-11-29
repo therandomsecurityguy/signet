@@ -19,6 +19,7 @@ type DemoManifest = {
     skill_key: string;
     artifact_path: string;
     capability_claims: string[];
+    connectors?: string[];
   }>;
   agents: Array<{
     item_id: string;
@@ -83,6 +84,21 @@ describe('signet demo pack manifest', () => {
     expect(manifest.profiles['default']?.agent_item_ids).toContain('agent_content_pipeline');
     expect(manifest.profiles['content']?.skill_item_ids).toEqual(CONTENT_PIPELINE_IDS);
     expect(manifest.profiles['content']?.agent_item_ids).toEqual(['agent_content_pipeline']);
+  });
+
+  it('ships the stream-processor authoring recipe with declared connectors', () => {
+    const recipe = manifest.skills.find(
+      (skill) => skill.item_id === 'skill_stream_processor_authoring',
+    );
+    expect(recipe, 'stream-processor recipe missing from the pack').toBeDefined();
+    expect(recipe?.skill_key).toBe('skill:stream-processor-authoring');
+    expect(recipe?.connectors).toEqual(['kafka:orders-*', 'snowflake:REVENUE']);
+    expect(manifest.profiles['default']?.skill_item_ids).toContain(
+      'skill_stream_processor_authoring',
+    );
+    expect(manifest.profiles['platform']?.skill_item_ids).toContain(
+      'skill_stream_processor_authoring',
+    );
   });
 
   it('keeps every artifact path on disk', () => {

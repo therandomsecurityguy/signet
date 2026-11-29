@@ -128,7 +128,9 @@ Governance extensions (the registry's own vocabulary for these systems):
    400), and `GET /v1/search` / `registry.search` accept a `connector` filter
    (bare `<source>` matches the source, `<source>:<glob>` matches the full
    requirement text; evaluated against the skill's active version; agents are
-   unaffected).
+   unaffected). The demo pack seeds its first example: the
+   `skill:stream-processor-authoring` recipe declares `kafka:orders-*` +
+   `snowflake:REVENUE` through the CLI seed manifest's `connectors` key.
 
 3. **Readiness rows** for the three new sources in `GET /v1/data-sources`,
    including honest notes (e.g. Kafka schema reads need

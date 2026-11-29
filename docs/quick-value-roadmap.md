@@ -309,6 +309,12 @@ onboarding), the trust/certification checkpoints (discovery, load, query,
 authoring, review, release, consumption, recency), an explicit
 implemented-now vs proposed-next table, success criteria, and non-goals.
 Grounded in the shipped surfaces (roadmap killer app C).
+**Follow-up delivered:** the `skill:stream-processor-authoring` recipe (demo
+pack) that the required-skills table listed as a gap — it encodes the
+consume → enrich → emit composition, the read-only data-context grounding
+step, the governed-authoring path, and declares its connector requirements
+(`kafka:orders-*`, `snowflake:REVENUE`); the seed-manifest CLI gained a
+`connectors` key so packs can declare them.
 **Worksession complete.**
 
 Goal:

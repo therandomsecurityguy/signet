@@ -14,6 +14,15 @@ export const SkillSeedSpecSchema = z.object({
   depends_on: z.array(z.string().min(1)).optional(),
   tags: z.array(z.string().min(1)).optional(),
   capability_claims: z.array(z.string().min(1).max(200)).max(200).optional(),
+  /**
+   * Approved connectors the skill's workflow reads from, as
+   * `<source>[:<pattern>]` entries (e.g. `kafka:orders-*`). Seeded into the
+   * draft's `connector_requirements`, where the registry core validates them
+   * (`CONNECTOR_REQUIREMENT_INVALID` refuses malformed entries) and
+   * connector-filtered discovery (`registry.search` / `GET /v1/search`)
+   * can find the skill by what it reads.
+   */
+  connectors: z.array(z.string().min(1).max(300)).max(50).optional(),
   skill_key: z.string().min(1),
   author: z.string().min(1).optional(),
   artifact_path: z.string().min(1),
@@ -143,6 +152,7 @@ export type SkillSeedPlan = {
     git_tag?: string;
     artifact_signature?: string;
     capability_claims?: string[];
+    connector_requirements?: string[];
     lineage?: {
       upstream_skill_version_urns?: string[];
       openlineage?: z.infer<NonNullable<typeof OpenLineageSchema>>;
