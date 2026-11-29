@@ -301,6 +301,18 @@ Suggested slice:
 
 ### Worksession 44. Graph UX deepening
 
+**Delivered:** edge-type filters (per-predicate toggles built from the loaded
+subgraph), a demo-only toggle (server-computed `signet-demo` provenance
+marker; hides non-demo skills/agents/versions while structural nodes stay as
+context), expand-neighbors (button or double-click fetches one hop through
+the webapp's `/api/registry/graph` proxy and merges it into the live canvas
+with a re-layout), and node-detail navigation (copy URN, "Re-root here",
+canonical detail link); the node/edge chips report total vs visible counts
+live. Covered by the unit render tests plus headless-browser smoke checks
+(filters change visible counts; expand reports its merge), and verified
+live against the demo.
+**Worksession complete.**
+
 Goal:
 - make the graph explorer more useful for daily operator work
 

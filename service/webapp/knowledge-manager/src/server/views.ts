@@ -28,38 +28,41 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
   const detailPanel = document.getElementById('graph-detail-panel');
   if (!raw || !container || !detailPanel || typeof window.cytoscape !== 'function') return;
   const graph = JSON.parse(raw.textContent || '{}');
+  const depth = typeof graph.depth === 'number' ? graph.depth : 3;
   const nodeMap = new Map((graph.nodes || []).map((node) => [node.urn, node]));
+  const COPY_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"/></svg>';
+  const nodeData = (node) => ({
+    id: node.id || node.urn,
+    urn: node.urn,
+    label: node.label,
+    entityType: node.entity_type,
+    demo: node.demo === true,
+  });
+  const edgeData = (edge) => ({
+    id: edge.id || edge.from_urn + '|' + edge.predicate + '|' + edge.to_urn,
+    source: edge.from_urn,
+    target: edge.to_urn,
+    predicate: edge.predicate,
+    label: edge.predicate,
+  });
   const elements = [
-    ...(graph.nodes || []).map((node) => ({
-      data: {
-        id: node.id,
-        label: node.label,
-        entityType: node.entity_type,
-        urn: node.urn,
-      },
-    })),
-    ...(graph.edges || []).map((edge) => ({
-      data: {
-        id: edge.id,
-        source: edge.from_urn,
-        target: edge.to_urn,
-        label: edge.predicate,
-      },
-    })),
+    ...(graph.nodes || []).map((node) => ({ data: nodeData(node) })),
+    ...(graph.edges || []).map((edge) => ({ data: edgeData(edge) })),
   ];
   const dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const theme = dark
     ? { label: '#dfe3ee', edge: '#525b6e', edgeLabelBg: '#161923', edgeLabelText: '#9ba3b4' }
     : { label: '#334155', edge: '#94a3b8', edgeLabelBg: '#ffffff', edgeLabelText: '#475467' };
+  const layoutOptions = {
+    name: 'breadthfirst',
+    directed: true,
+    padding: 20,
+    spacingFactor: 1.2,
+  };
   const cy = window.cytoscape({
     container,
     elements,
-    layout: {
-      name: 'breadthfirst',
-      directed: true,
-      padding: 20,
-      spacingFactor: 1.2,
-    },
+    layout: layoutOptions,
     style: [
       {
         selector: 'node',
@@ -113,37 +116,147 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
       },
     ],
   });
+
+  // --- filters (node types, edge predicates, demo-only) ---------------------
+  const filters = { nodeTypes: new Map(), edgePredicates: new Map(), demoOnly: false };
+  const DEMO_HIDEABLE = ['SKILL', 'AGENT', 'SKILL_VERSION', 'AGENT_VERSION'];
+  document.querySelectorAll('#graph-legend input[data-node-type]').forEach((cb) => {
+    filters.nodeTypes.set(cb.getAttribute('data-node-type'), cb.checked);
+    cb.addEventListener('change', () => {
+      filters.nodeTypes.set(cb.getAttribute('data-node-type'), cb.checked);
+      applyFilters();
+    });
+  });
+  document.querySelectorAll('#graph-edge-legend input[data-edge-predicate]').forEach((cb) => {
+    filters.edgePredicates.set(cb.getAttribute('data-edge-predicate'), cb.checked);
+    cb.addEventListener('change', () => {
+      filters.edgePredicates.set(cb.getAttribute('data-edge-predicate'), cb.checked);
+      applyFilters();
+    });
+  });
+  const demoCheckbox = document.getElementById('graph-demo-filter');
+  if (demoCheckbox) {
+    demoCheckbox.addEventListener('change', () => {
+      filters.demoOnly = demoCheckbox.checked;
+      applyFilters();
+    });
+  }
+  function applyFilters() {
+    cy.nodes().forEach((node) => {
+      const data = node.data();
+      const typeVisible = filters.nodeTypes.get(data.entityType) !== false;
+      const demoVisible =
+        !filters.demoOnly || data.demo === true || DEMO_HIDEABLE.indexOf(data.entityType) === -1;
+      node.style('display', typeVisible && demoVisible ? 'element' : 'none');
+    });
+    cy.edges().forEach((edge) => {
+      const data = edge.data();
+      const visible = filters.edgePredicates.get(data.predicate) !== false;
+      edge.style('display', visible ? 'element' : 'none');
+    });
+    updateCounts();
+  }
+  function updateCounts() {
+    const nodeChip = document.getElementById('graph-node-count');
+    const edgeChip = document.getElementById('graph-edge-count');
+    if (nodeChip) {
+      nodeChip.textContent = 'Nodes: ' + cy.nodes().length + ' (visible ' + cy.nodes(':visible').length + ')';
+    }
+    if (edgeChip) {
+      edgeChip.textContent = 'Edges: ' + cy.edges().length + ' (visible ' + cy.edges(':visible').length + ')';
+    }
+  }
+
+  // --- detail panel ----------------------------------------------------------
+  let selectedUrn = null;
   const renderDetail = (urn) => {
     const node = nodeMap.get(urn);
     if (!node) return;
+    selectedUrn = urn;
     const props = Object.entries(node.properties || {})
       .map(([key, value]) => '<div class="kv-row"><span class="kv-key">' + escapeHtmlHtml(key) + '</span><div class="kv-value">' + escapeHtmlHtml(stringifyValue(value)) + '</div></div>')
       .join('');
     const actionLink = detailHref(node);
+    const rerootHref = '/graph?root_urn=' + encodeURIComponent(urn) + '&depth=' + depth;
     detailPanel.innerHTML =
       '<h2>Selected Node</h2>' +
       '<p><strong>Label:</strong> ' + escapeHtmlHtml(node.label) + '</p>' +
       '<p><strong>Entity Type:</strong> ' + escapeHtmlHtml(node.entity_type) + '</p>' +
-      '<p><strong>URN:</strong> <code>' + escapeHtmlHtml(node.urn) + '</code></p>' +
+      '<p><strong>URN:</strong> <code>' + escapeHtmlHtml(node.urn) + '</code>' +
+      ' <button type="button" class="copy-btn" data-copy="' + escapeHtmlHtml(node.urn) + '" aria-label="Copy value" title="Copy">' + COPY_ICON + '</button></p>' +
+      '<p class="toolbar">' +
+      '<button type="button" data-expand-neighbors="' + escapeHtmlHtml(urn) + '">Expand neighbors</button>' +
+      ' <a role="button" class="secondary" href="' + escapeHtmlHtml(rerootHref) + '">Re-root here</a>' +
       (actionLink
-        ? '<p><a href="' + escapeHtmlHtml(actionLink) + '">Open canonical detail page</a></p>'
+        ? ' <a role="button" class="secondary" href="' + escapeHtmlHtml(actionLink) + '">Open canonical detail page</a>'
         : '') +
+      '</p>' +
+      '<p class="muted" data-expand-status></p>' +
       (props.length > 0
         ? '<div class="kv">' + props + '</div>'
         : '<p>No properties.</p>');
   };
   cy.on('tap', 'node', (event) => {
-    const data = event.target.data();
-    renderDetail(data.urn);
+    renderDetail(event.target.data().urn);
   });
-  document.querySelectorAll('#graph-legend input[data-node-type]').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      const type = cb.getAttribute('data-node-type');
-      cy.$('node[entityType = "' + type + '"]').style('display', cb.checked ? 'element' : 'none');
-    });
+  cy.on('dbltap', 'node', (event) => {
+    void expandNeighbors(event.target.data().urn);
   });
+  detailPanel.addEventListener('click', (event) => {
+    const btn = event.target.closest ? event.target.closest('[data-expand-neighbors]') : null;
+    if (btn) {
+      void expandNeighbors(btn.getAttribute('data-expand-neighbors') || selectedUrn);
+    }
+  });
+
+  // --- expand neighbors (one hop, merged into the live graph) ----------------
+  const expanded = new Set();
+  async function expandNeighbors(urn) {
+    if (!urn) return;
+    const status = () => detailPanel.querySelector('[data-expand-status]');
+    const setStatus = (text) => {
+      const element = status();
+      if (element) element.textContent = text;
+    };
+    if (expanded.has(urn)) {
+      setStatus('Already expanded.');
+      return;
+    }
+    setStatus('Expanding…');
+    try {
+      const res = await fetch(
+        '/api/registry/graph?root_urn=' + encodeURIComponent(urn) + '&depth=1',
+        { headers: { accept: 'application/json' } },
+      );
+      if (!res.ok) throw new Error('expand failed (HTTP ' + res.status + ')');
+      const subgraph = await res.json();
+      let addedNodes = 0;
+      let addedEdges = 0;
+      (subgraph.nodes || []).forEach((node) => {
+        if (!nodeMap.has(node.urn)) nodeMap.set(node.urn, node);
+        if (cy.getElementById(node.id || node.urn).empty()) {
+          cy.add({ data: nodeData(node) });
+          addedNodes += 1;
+        }
+      });
+      (subgraph.edges || []).forEach((edge) => {
+        if (cy.getElementById(edge.id || (edge.from_urn + '|' + edge.predicate + '|' + edge.to_urn)).empty()) {
+          cy.add({ data: edgeData(edge) });
+          addedEdges += 1;
+        }
+      });
+      expanded.add(urn);
+      applyFilters();
+      cy.layout(layoutOptions).run();
+      setStatus('Added ' + addedNodes + ' node(s) and ' + addedEdges + ' edge(s).');
+    } catch (err) {
+      setStatus('Could not expand: ' + (err && err.message ? err.message : err));
+    }
+  }
+
   const initialRoot = graph.root_urn || ((graph.nodes || [])[0] || {}).urn;
   if (initialRoot) renderDetail(initialRoot);
+  applyFilters();
 })();
 
 function escapeHtmlHtml(value) {
@@ -1692,8 +1805,27 @@ export function renderGraphPage(input: {
   rootSuggestions?: Array<{ urn: string; label: string }>;
   page?: PageChromeInput;
 }) {
-  const graphJson = serializeJsonForScript(input.graph);
+  // The blob carries the server-computed demo marker (single source for the
+  // explorer's "Demo pack only" filter: entities seeded from the demo pack
+  // carry `signet-demo` in their source_path / commit_sha / git_tag).
+  const graphJson = serializeJsonForScript({
+    ...input.graph,
+    nodes: input.graph.nodes.map((node) => ({ ...node, demo: isDemoPackNode(node) })),
+  });
   const initialNode = input.graph.nodes.find((node) => node.urn === input.graph.root_urn) ?? input.graph.nodes[0] ?? null;
+  const edgePredicates = [...new Set(input.graph.edges.map((edge) => edge.predicate))].sort();
+  const edgeLegend =
+    edgePredicates.length > 0
+      ? `
+      <fieldset class="toolbar" id="graph-edge-legend" aria-label="Filter edge types">
+        ${edgePredicates
+          .map(
+            (predicate) =>
+              `<label><input type="checkbox" data-edge-predicate="${escapeHtml(predicate)}" checked /> ${escapeHtml(predicate)}</label>`,
+          )
+          .join('')}
+      </fieldset>`
+      : '';
   const suggestions =
     input.rootSuggestions && input.rootSuggestions.length > 0
       ? `<p>Pick an existing root:</p><ul>${input.rootSuggestions
@@ -1716,8 +1848,8 @@ export function renderGraphPage(input: {
         <div><button type="submit">Load graph</button></div>
       </form>
       <div class="graph-meta">
-        <span class="chip">Nodes: ${escapeHtml(String(input.graph.nodes.length))}</span>
-        <span class="chip">Edges: ${escapeHtml(String(input.graph.edges.length))}</span>
+        <span class="chip" id="graph-node-count">Nodes: ${escapeHtml(String(input.graph.nodes.length))}</span>
+        <span class="chip" id="graph-edge-count">Edges: ${escapeHtml(String(input.graph.edges.length))}</span>
       </div>
       <fieldset class="toolbar" id="graph-legend" aria-label="Filter node types">
         <label><input type="checkbox" data-node-type="AGENT" checked /> Agent</label>
@@ -1725,14 +1857,18 @@ export function renderGraphPage(input: {
         <label><input type="checkbox" data-node-type="SKILL_VERSION" checked /> Version</label>
         <label><input type="checkbox" data-node-type="ARTIFACT" checked /> Artifact</label>
         <label><input type="checkbox" data-node-type="HARNESS" checked /> Harness</label>
+        <label title="Hide skills/agents/versions that are not part of the demo pack">
+          <input type="checkbox" id="graph-demo-filter" /> Demo pack only
+        </label>
       </fieldset>
+      ${edgeLegend}
       <div class="graph-layout">
         <div id="graph-canvas" class="graph-canvas"></div>
         <aside id="graph-detail-panel" class="panel graph-detail-panel">
           <h2>Selected Node</h2>
           ${
             initialNode
-              ? renderGraphNodeDetail(initialNode)
+              ? renderGraphNodeDetail(initialNode, input.defaults.depth)
               : '<p>No node selected.</p>'
           }
         </aside>
@@ -2038,15 +2174,31 @@ function renderArtifactsTable(artifacts: Array<{ artifact_urn: string; sha256?: 
   );
 }
 
-function renderGraphNodeDetail(node: GraphSubgraph['nodes'][number]) {
+function renderGraphNodeDetail(node: GraphSubgraph['nodes'][number], depth: number) {
   const detailHref = graphEntityDetailHref(node);
+  const rerootHref = `/graph?root_urn=${encodeURIComponent(node.urn)}&depth=${depth}`;
   return `
     <p><strong>Label:</strong> ${escapeHtml(node.label)}</p>
     <p><strong>Entity Type:</strong> ${escapeHtml(node.entity_type)}</p>
     <p><strong>URN:</strong> <code>${escapeHtml(node.urn)}</code> ${copyButton(node.urn)}</p>
-    ${detailHref ? `<p><a href="${escapeHtml(detailHref)}">Open canonical detail page</a></p>` : ''}
+    <p class="toolbar">
+      <button type="button" data-expand-neighbors="${escapeHtml(node.urn)}">Expand neighbors</button>
+      <a role="button" class="secondary" href="${escapeHtml(rerootHref)}">Re-root here</a>
+      ${detailHref ? `<a role="button" class="secondary" href="${escapeHtml(detailHref)}">Open canonical detail page</a>` : ''}
+    </p>
+    <p class="muted" data-expand-status></p>
     ${renderPropertiesTable(node.properties)}
   `;
+}
+
+// Demo-pack provenance marker: seeded entities carry `signet-demo` in their
+// source_path / commit_sha / git_tag properties. The explorer's "Demo pack
+// only" filter uses this for the node classes a human browses (skills,
+// agents, versions); structural nodes stay as context.
+function isDemoPackNode(node: { properties: Record<string, unknown> }): boolean {
+  return Object.values(node.properties ?? {}).some(
+    (value) => typeof value === 'string' && value.includes('signet-demo'),
+  );
 }
 
 function graphEntityDetailHref(node: {

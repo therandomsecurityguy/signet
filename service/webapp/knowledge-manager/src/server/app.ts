@@ -1197,6 +1197,29 @@ const session = await readOperatorSession(c, deps);
 
   app.get('/api/registry/agents', async (c) => c.json(await deps.registryApi.listAgents(), 200));
   app.get('/api/registry/skills', async (c) => c.json(await deps.registryApi.listSkills(), 200));
+  // Graph subgraph proxy for the explorer's expand-neighbors interaction: the
+  // page merges one extra hop into the live cytoscape graph on demand.
+  app.get('/api/registry/graph', async (c) => {
+    const rootUrn = (c.req.query('root_urn') ?? '').trim();
+    if (!rootUrn) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'root_urn is required.' } }, 400);
+    }
+    const depth = parseGraphDepth(c.req.query('depth'));
+    try {
+      return c.json(await deps.registryApi.getGraphSubgraph(rootUrn, depth), 200);
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return c.json(
+        {
+          error: {
+            code: err instanceof RegistryApiError && err.code ? err.code : 'GRAPH_UNAVAILABLE',
+            message: mapped.message,
+          },
+        },
+        mapped.status,
+      );
+    }
+  });
   app.get('/api/knowledge/ontology-projects', async (c) => c.json(await deps.semanticTurkey.listProjects(), 200));
 
   return app;
