@@ -528,6 +528,8 @@ export type RegistrySearchSkillResult = RegistrySkillSummary & {
   trust: RegistryTrustScore;
   match: RegistrySearchMatch;
   active_version?: number;
+  /** Declared connector requirements of the active version. */
+  connector_requirements?: string[];
 };
 
 export type RegistrySearchAgentResult = RegistryAgentSummary & {
@@ -1292,6 +1294,12 @@ export type CreateSkillDraftInput = {
   git_tag?: string;
   artifact_signature?: string;
   capability_claims?: string[];
+  /**
+   * Approved connectors the workflow reads from (`<source>[:<pattern>]`);
+   * validated at draft time (invalid entries are refused) and surfaced to
+   * connector-filtered discovery.
+   */
+  connector_requirements?: string[];
   lineage?: RegistryLineageInput;
   governance?: RegistryGovernanceInput;
 };
@@ -1669,6 +1677,13 @@ export interface RegistryService {
     mode: 'keyword' | 'semantic';
     /** Keyword mode only: 'default' preserves natural scan order; 'trust' (default) trust-ranks. */
     sort?: 'default' | 'trust';
+    /**
+     * Narrow skills to those whose active version declares a matching
+     * connector requirement (`connector_requirements`): `<source>` matches
+     * the source, `<source>:<glob>` matches the full requirement text.
+     * Agents are unaffected.
+     */
+    connector?: string;
     limit?: number;
   }): Promise<RegistrySearchResult>;
   getSkillByKey(input: { skill_key: string }): Promise<RegistrySkillDetails | null>;

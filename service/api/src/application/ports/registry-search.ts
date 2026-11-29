@@ -10,6 +10,7 @@ export interface RegistrySearchPort {
     type: 'skill' | 'agent' | 'all';
     mode: 'keyword' | 'semantic';
     sort: 'default' | 'trust';
+    connector?: string;
     limit?: number;
   }): Promise<RegistrySearchResult>;
 }

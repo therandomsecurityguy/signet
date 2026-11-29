@@ -26,7 +26,7 @@ All tools are read-only. The canonical list is the source of truth
 (`service/mcp/src/domain/tools/tool-registry.ts`).
 
 ### Registry (discovery / load / trust)
-- `registry.search` — search skills and agents by name, key, or description
+- `registry.search` — search skills and agents by name, key, or description; skills can be narrowed by declared connector requirements (`connector`)
 - `registry.list_agents` — list agents
 - `registry.get_agent` — get an agent and its linked entities, including a
   `trust_summary` for the active version

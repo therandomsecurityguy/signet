@@ -65,6 +65,12 @@ export const CreateSkillDraftInputSchema = z.object({
   git_tag: z.string().min(1).max(200).optional(),
   artifact_signature: z.string().min(1).max(1_000).optional(),
   capability_claims: z.array(z.string().min(1).max(200)).max(200).optional(),
+  /**
+   * Approved connectors the workflow reads from, as `<source>[:<pattern>]`
+   * (e.g. `kafka:orders-*`). Validated against the approved sources at draft
+   * time; surfaced to connector-filtered discovery (`GET /v1/search?connector=`).
+   */
+  connector_requirements: z.array(z.string().min(1).max(300)).max(50).optional(),
   lineage: z
     .object({
       upstream_skill_version_urns: z.array(z.string().min(1)).optional(),

@@ -343,7 +343,14 @@ explicit codes), and the **Kafka stream-metadata connector** (topics,
 partitions/config/Schema-Registry/lag detail, contract refusal for
 `data.query`, admin seam + fake tests), plus the **Kinesis stream-metadata
 connector** (streams with prefix/paging, summary + bounded shard detail,
-contract refusal; CloudWatch lag deferred).
+contract refusal; CloudWatch lag deferred), and the **connector
+declarations follow-up**: the `connectors` frontmatter/manifest key compiles
+into `connector_requirements` (invalid entries dropped with warnings),
+skill drafts accept and validate the field (malformed entries refused with
+`CONNECTOR_REQUIREMENT_INVALID`), and `GET /v1/search` / `registry.search`
+filter skills by their active version's declarations (bare `<source>`
+matches the source; `<source>:<glob>` matches the requirement text; agents
+unaffected).
 **Worksession complete.**
 
 Goal:

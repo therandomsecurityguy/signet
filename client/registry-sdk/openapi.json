@@ -16151,6 +16151,16 @@
           },
           {
             "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "connector",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 0,
               "exclusiveMinimum": true,
@@ -16337,6 +16347,12 @@
                           },
                           "active_version": {
                             "type": "number"
+                          },
+                          "connector_requirements": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
@@ -19919,6 +19935,15 @@
                       "maxLength": 200
                     },
                     "maxItems": 200
+                  },
+                  "connector_requirements": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "maxItems": 50
                   },
                   "lineage": {
                     "type": "object",

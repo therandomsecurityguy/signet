@@ -25,7 +25,7 @@ See `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, openco
 
 ### 1. Discover
 Find what already exists. Do not write a new skill until you have searched.
-- `registry.search` — search skills and agents by name, key, or description. Start here.
+- `registry.search` — search skills and agents by name, key, or description; optionally narrow skills by declared connector requirements (`connector: "kafka"` or `"kafka:orders-*"`). Start here.
 - `registry.list_skills` / `registry.list_agents` — browse the full catalog.
 
 Example: `registry.search` with `{ "query": "infra bootstrap", "type": "all" }`.

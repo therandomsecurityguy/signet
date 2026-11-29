@@ -73,6 +73,25 @@ describe('markdown compilation', () => {
     expect(compiled.capability_claims).toEqual([]);
     expect(compiled.warnings).toContain('no capability claims extracted from markdown source');
   });
+
+  it('parses connector requirements, normalizing sources and dropping invalid entries', () => {
+    const compiled = compileMarkdownSkill(`---
+name: Connected
+connectors: [Kafka:orders-*, Snowflake, busted:thing, "pinot"]
+---
+# Connected
+
+Reads orders and revenue.
+`);
+    expect(compiled.connector_requirements).toEqual(['kafka:orders-*', 'pinot', 'snowflake']);
+    expect(compiled.warnings.some((w) => w.includes('busted:thing'))).toBe(true);
+    expect(compiled.connector_requirements).not.toContain('busted:thing');
+  });
+
+  it('defaults connector requirements to an empty list when undeclared', () => {
+    const compiled = compileMarkdownSkill('# Plain\n\nNothing declared.\n');
+    expect(compiled.connector_requirements).toEqual([]);
+  });
 });
 
 describe('tool manifest compilation', () => {
@@ -97,6 +116,23 @@ describe('tool manifest compilation', () => {
   it('rejects invalid JSON and non-object manifests', () => {
     expect(() => compileToolManifest('not json')).toThrow(SemanticCompileError);
     expect(() => compileToolManifest('[1,2]')).toThrow(SemanticCompileError);
+  });
+
+  it('parses connector requirements from tool manifests', () => {
+    const compiled = compileToolManifest(
+      JSON.stringify({
+        name: 'skill:connected',
+        capabilities: ['telemetry-analysis'],
+        connectors: ['kinesis:telemetry-*', 'Athena'],
+        connector_requirements: ['snowflake:REVENUE'],
+      }),
+    );
+    expect(compiled.connector_requirements).toEqual([
+      'athena',
+      'kinesis:telemetry-*',
+      'snowflake:REVENUE',
+    ]);
+    expect(compiled.warnings).toEqual([]);
   });
 });
 

@@ -23,6 +23,13 @@ export type CompiledSkillClaim = {
   display_name?: string;
   description?: string;
   capability_claims: string[];
+  /**
+   * Approved connectors the skill's workflow reads from, as
+   * `<source>[:<pattern>]` entries (e.g. `kafka:orders-*`). Declared via the
+   * `connectors` frontmatter/manifest key; invalid entries are dropped with
+   * a warning (the compiler is evidence-producing, not authoritative).
+   */
+  connector_requirements: string[];
   interfaces: { inputs: string[]; outputs: string[] };
   constraints: string[];
   warnings: string[];
@@ -38,6 +45,36 @@ export class SemanticCompileError extends Error {
 /** Normalize a free-text term toward ontology concept-id style. */
 export function normalizeClaimTerm(term: string): string {
   return term.trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+
+// Approved connector sources (the registry's own copy — the MCP data plane's
+// data_source enum mirrors this list; the registry core never imports the MCP
+// contracts).
+export const APPROVED_CONNECTOR_SOURCES = [
+  'snowflake',
+  'athena',
+  'motherduck',
+  'pinot',
+  'kafka',
+  'kinesis',
+] as const;
+
+/**
+ * Normalize a connector requirement (`<source>` or `<source>:<pattern>`).
+ * The source must be one of the approved connectors (case-insensitive); the
+ * pattern's case is preserved. Returns null for anything invalid — callers
+ * decide whether that is a warning (compile) or a refusal (draft writes).
+ */
+export function normalizeConnectorRequirement(
+  raw: string,
+): { normalized: string; source: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const [sourcePart, ...rest] = trimmed.split(':');
+  const source = (sourcePart ?? '').trim().toLowerCase();
+  if (!(APPROVED_CONNECTOR_SOURCES as readonly string[]).includes(source)) return null;
+  const pattern = rest.join(':').trim();
+  return { normalized: pattern.length > 0 ? `${source}:${pattern}` : source, source };
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +150,24 @@ function splitFrontmatter(content: string): { frontmatter: Record<string, Frontm
 function asStringList(value: FrontmatterValue | undefined): string[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
+}
+
+function collectConnectorRequirements(raws: string[], warnings: string[]): string[] {
+  const requirements: string[] = [];
+  for (const raw of raws) {
+    const parsed = normalizeConnectorRequirement(raw);
+    if (!parsed) {
+      warnings.push(
+        `dropped invalid connector requirement ${JSON.stringify(raw)} (expected <source>[:<pattern>] with an approved source)`,
+      );
+      continue;
+    }
+    if (!requirements.includes(parsed.normalized)) {
+      requirements.push(parsed.normalized);
+    }
+  }
+  requirements.sort((left, right) => left.localeCompare(right));
+  return requirements;
 }
 
 function extractBodySection(body: string, headingNames: string[]): string[] {
@@ -197,6 +252,13 @@ export function compileMarkdownSkill(content: string): CompiledSkillClaim {
   const displayName = frontmatter['display_name'] ?? frontmatter['title'] ?? title;
   const compiled: CompiledSkillClaim = {
     capability_claims,
+    connector_requirements: collectConnectorRequirements(
+      [
+        ...asStringList(frontmatter['connectors']),
+        ...asStringList(frontmatter['connector_requirements']),
+      ],
+      warnings,
+    ),
     interfaces: {
       inputs: asStringList(frontmatter['inputs']),
       outputs: asStringList(frontmatter['outputs']),
@@ -266,6 +328,10 @@ export function compileToolManifest(content: string): CompiledSkillClaim {
   const displayName = record['display_name'] ?? record['title'];
   const compiled: CompiledSkillClaim = {
     capability_claims,
+    connector_requirements: collectConnectorRequirements(
+      [...stringList('connectors'), ...stringList('connector_requirements')],
+      warnings,
+    ),
     interfaces: { inputs: stringList('inputs'), outputs: stringList('outputs') },
     constraints: stringList('constraints'),
     warnings,

@@ -152,9 +152,9 @@ export class ToolRegistry {
       },
       {
         name: ToolName.RegistrySearch,
-        version: '1.2.0',
+        version: '1.3.0',
         description:
-          'Search the registry for skills and agents. Keyword mode (default) matches substrings over key/name/description; semantic mode scores deterministic token and capability-claim coverage (ontology concept ids) with match components per result. Both modes rank by the deterministic trust score (certification tier dominates, then publication recency; ties break on the key).',
+          'Search the registry for skills and agents. Keyword mode (default) matches substrings over key/name/description; semantic mode scores deterministic token and capability-claim coverage (ontology concept ids) with match components per result. Both modes rank by the deterministic trust score (certification tier dominates, then publication recency; ties break on the key). Skills can be narrowed by declared connector requirements (`connector`: `<source>` matches the source, `<source>:<glob>` matches the requirement text); agents are unaffected.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistrySearchInputSchema,
         outputSchema: RegistrySearchOutputSchema,
