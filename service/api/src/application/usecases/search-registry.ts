@@ -10,6 +10,7 @@ export class SearchRegistryUseCase {
       type: input.type,
       mode: input.mode,
       sort: input.sort,
+      ...(input.connector ? { connector: input.connector } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     });
     return {
@@ -24,6 +25,9 @@ export class SearchRegistryUseCase {
         ...(skill.active_version ? { active_version: skill.active_version } : {}),
         ...(skill.tags?.length ? { tags: skill.tags } : {}),
         ...(skill.freshness ? { freshness: skill.freshness } : {}),
+        ...(skill.connector_requirements?.length
+          ? { connector_requirements: skill.connector_requirements }
+          : {}),
         trust: skill.trust,
         match: skill.match,
       })),

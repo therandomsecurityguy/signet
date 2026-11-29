@@ -811,6 +811,8 @@ function mapLifecycleError(err: unknown) {
         return new ApiError(err.code, 404, err.message);
       case 'ONTOLOGY_PACKAGE_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
+      case 'CONNECTOR_REQUIREMENT_INVALID':
+        return new ApiError(err.code, 400, err.message);
       case 'SKILL_VERSION_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);
       default:

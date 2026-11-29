@@ -153,6 +153,9 @@ export class SkillLifecycleUseCase {
       ...(input.git_tag ? { git_tag: input.git_tag } : {}),
       ...(input.artifact_signature ? { artifact_signature: input.artifact_signature } : {}),
       ...(input.capability_claims ? { capability_claims: input.capability_claims } : {}),
+      ...(input.connector_requirements
+        ? { connector_requirements: input.connector_requirements }
+        : {}),
       ...(input.governance
         ? {
             governance: {

@@ -273,6 +273,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       type: input.type,
       mode: input.mode,
       ...(input.sort ? { sort: input.sort } : {}),
+      ...(input.connector ? { connector: input.connector } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     });
 
@@ -287,6 +288,9 @@ export class RegistryServiceConnector implements RegistryConnector {
         ...(skill.source_path ? { source_path: skill.source_path } : {}),
         ...(skill.active_version ? { active_version: skill.active_version } : {}),
         ...(skill.tags?.length ? { tags: skill.tags } : {}),
+        ...(skill.connector_requirements?.length
+          ? { connector_requirements: skill.connector_requirements }
+          : {}),
         ...(skill.freshness ? { freshness: skill.freshness } : {}),
         trust: skill.trust,
         match: skill.match,

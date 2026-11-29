@@ -23,6 +23,12 @@ export const SearchRegistryInputSchema = z.object({
   mode: z.enum(['keyword', 'semantic']).default('keyword'),
   /** Keyword mode only: 'default' preserves natural scan order. */
   sort: z.enum(['default', 'trust']).default('trust'),
+  /**
+   * Narrow skills to those whose active version declares a matching
+   * connector requirement (`<source>` matches the source, `<source>:<glob>`
+   * matches the full requirement text). Agents are unaffected.
+   */
+  connector: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().positive().max(50).optional(),
 });
 
@@ -34,6 +40,8 @@ export const SearchRegistryOutputSchema = z.object({
       trust: TrustScoreSchema,
       match: SearchMatchSchema,
       active_version: z.number().optional(),
+      /** Declared connector requirements of the active version. */
+      connector_requirements: z.array(z.string()).optional(),
     }),
   ),
   agents: z.array(

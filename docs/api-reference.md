@@ -517,6 +517,22 @@ verification payload (`attestations`,
 `ATTESTATION_PAYLOAD_INVALID`, `ATTESTATION_PREDICATE_TYPE_REQUIRED`,
 `ATTESTATION_SUBJECT_MISMATCH`, `ATTESTATION_CONFLICT`.
 
+### Discovery
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/search` | Search skills/agents (keyword or semantic; trust-ranked) |
+
+`GET /v1/search` accepts `query`, `type` (`skill` | `agent` | `all`), `mode`
+(`keyword` | `semantic`), `sort`, `limit`, and — skills only — a `connector`
+filter: a bare `<source>` matches any declared connector requirement on the
+skill's **active version**, and `<source>:<glob>` matches the full
+requirement text (e.g. `kafka` or `kafka:orders-*`). Matched skills surface
+their `connector_requirements` in the result. Declarations flow in through
+the compile path (`connectors` frontmatter/manifest key) and the
+`connector_requirements` field on `POST /v1/skills/{skillKey}/drafts`, where
+malformed entries are refused with `CONNECTOR_REQUIREMENT_INVALID` → HTTP
+400.
+
 ### Time-aware / graph
 | Method | Path | Description |
 |---|---|---|

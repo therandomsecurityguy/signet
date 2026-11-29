@@ -1,12 +1,15 @@
 # Connector expansion — Pinot, Kafka, and Kinesis
 
-> **Status:** specification (roadmap worksession 43), **slices 1–4
-> delivered.** **Pinot is implemented** (query engine: mock + real query
+> **Status:** specification (roadmap worksession 43), **complete.**
+> **Pinot is implemented** (query engine: mock + real query
 > path, controller metadata, readiness, seam-tested), and **Kafka and
 > Kinesis are implemented as the stream-metadata class** (topics/streams,
 > partitions/shards, config/schema detail for Kafka; capability-flag refusal
-> for `data.query`). Kinesis consumer-lag metrics (CloudWatch) remain
-> deferred. This document defines the **contract direction**, the
+> for `data.query`). The registry metadata follow-up is delivered: the
+> `connectors` frontmatter/manifest key compiles into
+> `connector_requirements`, skill drafts validate them, and search filters
+> skills by declared connectors. Kinesis consumer-lag metrics (CloudWatch)
+> remain deferred. This document defines the **contract direction**, the
 > **read-only vs operational boundary**, and the **registry metadata
 > fields**; everything not marked *proposed next* describes the existing
 > model.
@@ -118,8 +121,14 @@ Governance extensions (the registry's own vocabulary for these systems):
    `connectors: ["kafka:orders-*", "snowflake:REVENUE"]`, compiled into a
    structured `connector_requirements` property by the compile path
    (`POST /v1/compile/skill`), so discovery can answer "which skills read
-   from the orders stream?" — proposed: a `connector` filter on
-   `registry.search` / `GET /v1/search`.
+   from the orders stream?" — **delivered:** the compiler parses the
+   `connectors` / `connector_requirements` keys (invalid entries dropped with
+   warnings), skill drafts accept and validate `connector_requirements`
+   (malformed entries are refused with `CONNECTOR_REQUIREMENT_INVALID` → HTTP
+   400), and `GET /v1/search` / `registry.search` accept a `connector` filter
+   (bare `<source>` matches the source, `<source>:<glob>` matches the full
+   requirement text; evaluated against the skill's active version; agents are
+   unaffected).
 
 3. **Readiness rows** for the three new sources in `GET /v1/data-sources`,
    including honest notes (e.g. Kafka schema reads need
@@ -163,7 +172,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Kafka connector** (metadata class: topics, partitions/config/schema/lag detail, contract refusal for queries) | **delivered** |
 | **Kinesis connector** (metadata class: streams, summary, bounded shard detail, contract refusal for queries) | **delivered** |
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **proposed next** |
-| `connectors` frontmatter field + `connector_requirements` + search filter | **proposed next** |
+| `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
 | Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
 | `data.peek` sampling | **proposed, policy-gated, not scheduled** |
 

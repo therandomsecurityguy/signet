@@ -6985,6 +6985,7 @@ export interface paths {
                     type?: "skill" | "agent" | "all";
                     mode?: "keyword" | "semantic";
                     sort?: "default" | "trust";
+                    connector?: string;
                     limit?: number;
                 };
                 header?: never;
@@ -7040,6 +7041,7 @@ export interface paths {
                                     phrase_match: boolean;
                                 };
                                 active_version?: number;
+                                connector_requirements?: string[];
                             }[];
                             agents: {
                                 agent_urn: string;
@@ -8495,6 +8497,7 @@ export interface paths {
                         git_tag?: string;
                         artifact_signature?: string;
                         capability_claims?: string[];
+                        connector_requirements?: string[];
                         lineage?: {
                             upstream_skill_version_urns?: string[];
                             openlineage?: {

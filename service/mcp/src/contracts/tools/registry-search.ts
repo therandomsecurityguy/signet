@@ -40,6 +40,13 @@ export const RegistrySearchInputSchema = z.object({
    * `default` keeps the registry's natural scan order.
    */
   sort: z.enum(['default', 'trust']).default('trust'),
+  /**
+   * Narrow skills to those whose active version declares a matching
+   * connector requirement (`<source>` matches the source, `<source>:<glob>`
+   * matches the full requirement text; e.g. `kafka` or `kafka:orders-*`).
+   * Agents are unaffected.
+   */
+  connector: z.string().min(1).max(200).optional(),
 });
 
 export const RegistrySearchOutputSchema = z.object({
@@ -55,6 +62,8 @@ export const RegistrySearchOutputSchema = z.object({
       certification_status: z.string().optional(),
       /** Operator-curated tags (normalized: sorted, case-insensitively unique). */
       tags: z.array(z.string()).optional(),
+      /** Declared connectors the skill's active version reads from. */
+      connector_requirements: z.array(z.string()).optional(),
       /** Staleness signal for the active version (build plan 2.1). */
       freshness: FreshnessSchema.optional(),
       /** Present when `sort=trust` (the default). */

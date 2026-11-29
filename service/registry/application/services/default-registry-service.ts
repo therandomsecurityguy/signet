@@ -87,6 +87,7 @@ import {
   compileMarkdownSkill,
   compileToolManifest,
   mapClaimsToOntology,
+  normalizeConnectorRequirement,
 } from './semantic-compiler.js';
 import type { LlmValidationResult, LlmValidator } from './llm-validator.js';
 import type {
@@ -2313,6 +2314,7 @@ export class DefaultRegistryService implements RegistryService {
     type: 'skill' | 'agent' | 'all';
     mode: 'keyword' | 'semantic';
     sort?: 'default' | 'trust';
+    connector?: string;
     limit?: number;
   }): Promise<import('../ports/registry-service.js').RegistrySearchResult> {
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
@@ -2348,10 +2350,23 @@ export class DefaultRegistryService implements RegistryService {
                   : {}),
               });
         if (match.score <= 0) continue;
+        const connectorRequirements = stringArrayField(
+          candidate.versionProperties,
+          'connector_requirements',
+        );
+        if (
+          input.connector &&
+          !connectorFilterMatches(input.connector, connectorRequirements)
+        ) {
+          continue;
+        }
         const versionNumber = getVersionNumber(candidate.versionProperties);
         skills.push({
           ...candidate.summary,
           ...(versionNumber > 0 ? { active_version: versionNumber } : {}),
+          ...(connectorRequirements.length > 0
+            ? { connector_requirements: connectorRequirements }
+            : {}),
           match: { ...match, mode: input.mode },
         });
       }
@@ -3638,6 +3653,10 @@ export class DefaultRegistryService implements RegistryService {
   }
 
   async createSkillDraft(input: CreateSkillDraftInput): Promise<RegistryOperationResult<RegistrySkillVersionDetails>> {
+    // Connector requirements are normative at the write boundary: unlike the
+    // advisory compiler (which drops with warnings), a draft with malformed
+    // entries is refused.
+    const connectorRequirements = normalizeDraftConnectorRequirements(input.connector_requirements);
     const logical = await this.ensureLogicalSkill(input);
     const artifact = await this.deps.cas.put({
       bytes: decodeArtifactInput(input.artifact.content, input.artifact.encoding),
@@ -3696,6 +3715,7 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.git_tag ? { git_tag: input.git_tag } : {}),
         ...(input.artifact_signature ? { artifact_signature: input.artifact_signature } : {}),
         ...(input.capability_claims?.length ? { capability_claims: input.capability_claims } : {}),
+        ...(connectorRequirements ? { connector_requirements: connectorRequirements } : {}),
         ...(input.lineage ? { lineage: input.lineage } : {}),
         ...governanceInputHints(input.governance, input.artifact_signature),
       },
@@ -11334,6 +11354,54 @@ function stringArrayField(properties: Record<string, unknown>, key: string): str
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : [];
+}
+
+// Connector-filtered discovery (roadmap worksession 43): a bare `<source>`
+// filter matches any requirement on that source; a `<source>:<pattern>`
+// filter is a LIKE-style glob over the full requirement text.
+function connectorFilterMatches(filter: string, requirements: string[]): boolean {
+  const normalized = filter.trim().toLowerCase();
+  if (!normalized) return true;
+  if (requirements.length === 0) return false;
+  if (!normalized.includes(':')) {
+    return requirements.some((requirement) => {
+      const lower = requirement.trim().toLowerCase();
+      return lower === normalized || lower.startsWith(`${normalized}:`);
+    });
+  }
+  return requirements.some((requirement) => globMatches(normalized, requirement.trim().toLowerCase()));
+}
+
+// Draft-boundary normalization: returns the sorted, deduped requirement list
+// (validating against the approved sources) or throws for malformed entries.
+function normalizeDraftConnectorRequirements(raw: string[] | undefined): string[] | undefined {
+  if (!raw || raw.length === 0) return undefined;
+  const normalized: string[] = [];
+  const invalid: string[] = [];
+  for (const entry of raw) {
+    const parsed = normalizeConnectorRequirement(entry);
+    if (!parsed) {
+      invalid.push(entry);
+      continue;
+    }
+    if (!normalized.includes(parsed.normalized)) {
+      normalized.push(parsed.normalized);
+    }
+  }
+  if (invalid.length > 0) {
+    throw new RegistryCoreError(
+      'CONNECTOR_REQUIREMENT_INVALID',
+      `Invalid connector requirement(s): ${invalid.join(', ')}. Expected <source>[:<pattern>] with an approved connector source.`,
+    );
+  }
+  normalized.sort((left, right) => left.localeCompare(right));
+  return normalized;
+}
+
+function globMatches(pattern: string, value: string): boolean {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^${escaped.replaceAll('%', '.*').replaceAll('_', '.').replaceAll('\\*', '.*')}$`, 'i');
+  return regex.test(value);
 }
 
 function interfacesFromProperties(properties: Record<string, unknown>): {
