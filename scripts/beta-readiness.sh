@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Beta trustability readiness battery (roadmap worksession 45).
+#
+# Verifies that a running deployment is ready for trusted discovery/load:
+# API + MCP health, the MCP tool surface, trust roots, transparency posture,
+# policy packages, the certification share, the review queue, and data-source
+# readiness — plus the fail-closed lock doctor when a signet.lock is present.
+#
+# Every check prints ok / WARN / FAIL with its evidence. WARNs are honest but
+# non-blocking (empty trust store, optional transparency sidecar, beta metric
+# targets); FAILs mean the deployment is not safely operable and exit non-zero.
+#
+# Usage:
+#   API_ORIGIN=http://127.0.0.1:3100 MCP_ORIGIN=http://127.0.0.1:3000 \
+#     [API_TOKEN=...] [MCP_TOKEN=...] [LOCK_FILE=signet.lock] \
+#     bash scripts/beta-readiness.sh
+#
+# Requires: curl, jq. The optional lock check additionally needs a built
+# registry-cli at client/registry-cli/dist/main.js.
+set -euo pipefail
+
+API_ORIGIN="${API_ORIGIN:-http://127.0.0.1:3100}"
+MCP_ORIGIN="${MCP_ORIGIN:-http://127.0.0.1:3000}"
+API_TOKEN="${API_TOKEN:-}"
+MCP_TOKEN="${MCP_TOKEN:-}"
+LOCK_FILE="${LOCK_FILE:-}"
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+oks=0
+warns=0
+fails=0
+ok()   { oks=$((oks + 1)); printf 'ok    %s\n' "$*"; }
+warn() { warns=$((warns + 1)); printf 'WARN  %s\n' "$*"; }
+fail() { fails=$((fails + 1)); printf 'FAIL  %s\n' "$*"; }
+
+for tool in curl jq; do
+  command -v "$tool" >/dev/null 2>&1 || { printf 'FAIL  missing required tool: %s\n' "$tool" >&2; exit 1; }
+done
+
+api_get() { # path
+  if [ -n "$API_TOKEN" ]; then
+    curl -fsS "$API_ORIGIN$1" -H "authorization: Bearer $API_TOKEN"
+  else
+    curl -fsS "$API_ORIGIN$1"
+  fi
+}
+mcp_get() { # path
+  if [ -n "$MCP_TOKEN" ]; then
+    curl -fsS "$MCP_ORIGIN$1" -H "authorization: Bearer $MCP_TOKEN" -H 'accept: application/json'
+  else
+    curl -fsS "$MCP_ORIGIN$1" -H 'accept: application/json'
+  fi
+}
+
+printf '== beta readiness: api %s, mcp %s\n' "$API_ORIGIN" "$MCP_ORIGIN"
+
+# 1. Liveness.
+if curl -fsS -o /dev/null "$API_ORIGIN/healthz"; then ok "api /healthz"; else fail "api /healthz unreachable"; fi
+if curl -fsS -o /dev/null "$MCP_ORIGIN/healthz"; then ok "mcp /healthz"; else fail "mcp /healthz unreachable"; fi
+
+# 2. Boundary fingerprint + auth mode.
+if descriptor="$(api_get /v1 2>/dev/null)" && [ "$(jq -r '.service' <<<"$descriptor")" = "signet-api" ]; then
+  ok "api boundary descriptor (auth $(jq -r '.auth.mode' <<<"$descriptor") / okta $(jq -r '.auth.okta_mode' <<<"$descriptor"))"
+else
+  fail "api /v1 descriptor missing or not signet-api"
+fi
+
+# 3. MCP tool surface: the tools every trust story depends on.
+if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
+  missing="$(jq -r --argjson want '[
+      "registry.search","registry.get_skill","registry.verify_publication",
+      "registry.get_provenance","data.query","data.list_tables","data.describe_table"
+    ]' '[.tools[]?.name] as $have | $want - $have | join(",")' <<<"$tools")"
+  if [ -z "$missing" ]; then
+    ok "mcp tool surface complete ($(jq -r '.tools | length' <<<"$tools") tools)"
+  else
+    fail "mcp tool surface missing: $missing"
+  fi
+else
+  fail "mcp /v1/tools unreachable"
+fi
+
+# 4. Trust roots: without keys, signature gates can never pass.
+if keys="$(api_get /v1/public-keys 2>/dev/null)"; then
+  count="$(jq -r '.public_keys | length' <<<"$keys")"
+  if [ "$count" -gt 0 ]; then
+    ok "trusted public keys: $count"
+  else
+    warn "no trusted public keys registered (require_signature / require_trusted_publisher gates cannot pass)"
+  fi
+else
+  fail "api /v1/public-keys unreachable"
+fi
+
+# 5. Transparency posture: revocation/anchoring evidence (optional sidecar).
+if logs="$(api_get /v1/transparency-logs 2>/dev/null)"; then
+  count="$(jq -r '.transparency_logs | length' <<<"$logs")"
+  if [ "$count" -gt 0 ]; then
+    ok "transparency logs: $count"
+  else
+    warn "no transparency log registered (reconciliation reports companion_empty; embedding an external log is optional)"
+  fi
+else
+  warn "api /v1/transparency-logs unavailable"
+fi
+
+# 6. Policy packages: what "governed the usual way" resolves to.
+if policies="$(api_get /v1/policy-packages 2>/dev/null)"; then
+  count="$(jq -r '.policy_packages | length' <<<"$policies")"
+  if [ "$count" -gt 0 ]; then
+    ok "policy packages: $count"
+  else
+    warn "no policy packages registered (versions fall back to the unregistered default policy; gates are permissive)"
+  fi
+else
+  warn "api /v1/policy-packages unavailable"
+fi
+
+# 7. Certification + freshness posture (beta metric T2.1; warn-only).
+if skills="$(api_get /v1/skills 2>/dev/null)"; then
+  total="$(jq -r '.skills | length' <<<"$skills")"
+  certified="$(jq -r '[.skills[].trust.lifecycle_status] | map(select(. == "certified")) | length' <<<"$skills")"
+  if [ "$total" -eq 0 ]; then
+    warn "no skills registered"
+  elif [ "$certified" -eq "$total" ]; then
+    ok "certification share: $certified/$total active skills certified"
+  else
+    warn "certification share: $certified/$total skills report a certified active version (beta target: >=90%)"
+  fi
+else
+  fail "api /v1/skills unreachable"
+fi
+
+# 8. Review queue: pending human reviews block gated publishes.
+if pending="$(api_get /v1/reviews/pending 2>/dev/null)"; then
+  count="$(jq -r '.pending | length' <<<"$pending")"
+  if [ "$count" -eq 0 ]; then
+    ok "review queue clear"
+  else
+    warn "review queue has $count pending item(s)"
+  fi
+else
+  warn "api /v1/reviews/pending unavailable"
+fi
+
+# 9. Data sources: readiness for the approved connector path.
+if sources="$(mcp_get /v1/data-sources 2>/dev/null)"; then
+  not_ready="$(jq -r '[.data_sources[] | select(.ready != true) | .data_source] | join(",")' <<<"$sources")"
+  summary="$(jq -r '[.data_sources[] | "\(.data_source):\(.mode)"] | join(" ")' <<<"$sources")"
+  if [ -z "$not_ready" ]; then
+    ok "data sources ready ($summary)"
+  else
+    warn "data sources not ready: $not_ready ($summary)"
+  fi
+else
+  warn "mcp /v1/data-sources unavailable"
+fi
+
+# 10. Advisories: active threat-intel posture (informational).
+if advisories="$(api_get /v1/advisories 2>/dev/null)"; then
+  ok "advisories: $(jq -r '.advisories | length' <<<"$advisories") recorded"
+else
+  warn "api /v1/advisories unavailable"
+fi
+
+# 11. Lock doctor (optional): fail-closed verification of pinned publications.
+if [ -n "$LOCK_FILE" ]; then
+  if [ ! -f "$LOCK_FILE" ]; then
+    fail "lock file not found: $LOCK_FILE"
+  elif [ ! -f "$REPO_ROOT/client/registry-cli/dist/main.js" ]; then
+    warn "lock doctor skipped: build registry-cli first (client/registry-cli npm run build)"
+  else
+    if (cd "$REPO_ROOT" && API_ORIGIN="$API_ORIGIN" node client/registry-cli/dist/main.js verify lock --lock-file "$LOCK_FILE" --strict >/dev/null 2>&1); then
+      ok "lock doctor: $LOCK_FILE verified strict"
+    else
+      fail "lock doctor: $LOCK_FILE failed strict verification (run the command for the report)"
+    fi
+  fi
+fi
+
+printf '== summary: %d ok, %d warn, %d fail\n' "$oks" "$warns" "$fails"
+if [ "$fails" -gt 0 ]; then
+  exit 1
+fi
+exit 0

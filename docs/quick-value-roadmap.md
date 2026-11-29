@@ -208,6 +208,14 @@ These are proposed worksessions for future implementation. They are not yet comp
 
 ### Worksession 38. Human entrypoint and product-story hardening
 
+**Delivered (across the Tier 1–3 documentation refreshes):** the root README
+reworked into a feature inventory with an explicit implemented-now list,
+quick-start surfaces, and doc links; the docs index (`docs/README.md`) with a
+canonical-architecture shortcut and per-surface guides; the delivery log and
+status in the build plan (§11); and the "what is next" story carried by this
+roadmap's worksessions with per-session delivered/remaining notes.
+**Worksession complete.**
+
 Goal:
 - finish reshaping the project docs around quick value and internal adoption
 
@@ -245,6 +253,17 @@ Suggested slice:
 - operator docs and demo prompts
 
 ### Worksession 40. Skill trust and certification metadata
+
+**Delivered (across earlier slices, surfaced by the beta package):** trust
+fields on every read surface (`trust_summary` with per-component evidence,
+freshness and usage signals, trust-ranked listings); the certification
+evidence model (certification bound to concrete policy/ontology versions,
+`certification_evidence` artifacts, report signatures over canonical RDF,
+DSSE attestations folded into verification); the recertification posture
+(freshness signals → revalidation queue → in-UI revalidate/recertify →
+expiry); and the consolidated **"safe to use" read surfaces** table in
+`docs/beta-trustability.md`.
+**Worksession complete.**
 
 Goal:
 - deepen certification beyond a thin lifecycle event
@@ -351,6 +370,20 @@ Suggested slice:
 - better node detail navigation
 
 ### Worksession 45. Beta trustability package
+
+**Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
+the operator-facing package: the five beta guarantees and where they bind; an
+**11-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
+but non-blocking, FAILs exit non-zero) covering health, the boundary
+fingerprint, the MCP tool surface, trust roots, transparency posture, policy
+packages, certification share, review queue, data-source readiness,
+advisories, and the optional lock doctor — runnable after every deploy and in
+the environment pipeline, **verified live** against the demo (7 ok / 4 warn /
+0 fail, demo warns expected); the certification workflow recipe (policy →
+predict → validate → review → sign → certify → prove → hand off → recertify)
+with each step's evidence; the safe-to-use read surfaces table; and the beta
+exit checklist with honest boundaries.
+**Worksession complete.**
 
 Goal:
 - prepare a credible internal beta around trusted discovery/load and approved data/process skills

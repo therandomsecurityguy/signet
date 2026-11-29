@@ -1,0 +1,125 @@
+# Beta trustability package
+
+> **Status:** delivered (roadmap worksession 45; folds in worksession 40's
+> "safe to use" read surfaces). The readiness battery below is runnable today
+> — the transcript is a real run against the local OrbStack demo.
+
+This is the operator-facing package for a credible internal beta around
+**trusted discovery/load and approved data/process skills**: what the beta
+asserts, the checks that prove it, the certification recipe, and the read
+surfaces that answer "is this safe to use?".
+
+## 1. What the beta asserts
+
+| Guarantee | Where it binds |
+|---|---|
+| **You can find it** | `registry.search` (+ semantic mode), tags, `signet://index`, trust-ranked listings |
+| **You can trust the bytes** | frozen-envelope digest + detached/keyless signatures + transparency verdicts (`registry.verify_publication`, CLI, SDKs); verified-tolerant read gates |
+| **You can prove where it came from** | PROV-O provenance + canonical RDF digest, review/validation/certification evidence, DSSE attestations |
+| **Gates, not conventions** | policy packages drive publish/certify gates (`require_validation`, `require_human_review`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`) with gate hints + simulate to predict them |
+| **Bad news travels** | revocation + advisories, trust-event feed (+ SSE), `signet.lock` doctor failing closed within one CI cycle |
+
+## 2. The readiness battery
+
+`scripts/beta-readiness.sh` verifies a **running deployment's** trustability
+posture — API + MCP health, the boundary fingerprint, the MCP tool surface,
+trust roots, transparency posture, policy packages, certification share,
+review queue, data-source readiness, advisories, and (when a lock file is
+given) the fail-closed lock doctor.
+
+```bash
+API_ORIGIN=http://127.0.0.1:3100 MCP_ORIGIN=http://127.0.0.1:3000 \
+  API_TOKEN=... MCP_TOKEN=... LOCK_FILE=signet.lock \
+  bash scripts/beta-readiness.sh
+```
+
+Every check prints `ok` / `WARN` / `FAIL` with its evidence. **WARN** is
+honest but non-blocking (empty trust store, optional transparency sidecar,
+beta metric targets); **FAIL** means the deployment is not safely operable
+and exits non-zero. Run it after every deploy, before a beta demo, and in the
+environment repo's pipeline.
+
+Verified against the local demo:
+
+```text
+== beta readiness: api http://127.0.0.1:3100, mcp http://127.0.0.1:3000
+ok    api /healthz
+ok    mcp /healthz
+ok    api boundary descriptor (auth dual / okta mock)
+ok    mcp tool surface complete (12 tools)
+ok    trusted public keys: 1
+WARN  no transparency log registered (reconciliation reports companion_empty; embedding an external log is optional)
+WARN  no policy packages registered (versions fall back to the unregistered default policy; gates are permissive)
+WARN  certification share: 0/15 skills report a certified active version (beta target: >=90%)
+WARN  review queue has 21 pending item(s)
+ok    data sources ready (snowflake:mock athena:mock motherduck:mock)
+ok    advisories: 0 recorded
+== summary: 7 ok, 4 warn, 0 fail
+```
+
+The demo's warnings are expected (no sidecar, no bound policy, seeded
+versions are published rather than certified) — the battery reports state, it
+does not paper over it.
+
+## 3. Certification workflow (operator recipe)
+
+What "certify it properly" means, end to end, with the evidence each step
+leaves behind:
+
+| Step | Command | Evidence produced |
+|---|---|---|
+| 1. Decide the gate policy | `POST /v1/policy-packages` (start from `docs/policy-templates/`) | versioned policy package (CAS digest) |
+| 2. Predict the gates | `POST /v1/policy-packages/{v}/simulate`, `GET .../versions/{v}/gate-hints` | verdicts + "which gate would block, and why" — zero side effects |
+| 3. Bind + validate | draft `governance.policy_version`, `POST .../validate` | `sh:ValidationReport` (graph + policy + ontology layers), RDFC-1.0 digest |
+| 4. Human review | `POST .../review` (`review_role`) | `review_evidence` artifact (`sg:reviewedBy`) |
+| 5. Sign | `POST .../signatures` (or `sign keyless` sign-then-publish in CI) | detached/keyless signature over the frozen envelope |
+| 6. Certify | `POST .../certify` | `certification_evidence` (policy/ontology versions bound; optional expiry); evidence gates enforced here |
+| 7. Prove it | `registry-operator verify publication` / `verify provenance` / `verify report-signatures`; `POST /v1/attestations` | locally re-computed verdicts; SLSA/SBOM attestations |
+| 8. Hand off | `registry-operator pull`, `registry-operator lock` | verified bytes; pinned `signet.lock`; doctor in CI |
+| 9. Keep it true | freshness signals → revalidation queue → `recertify` | re-certification evidence with a fresh window |
+
+## 4. Safe-to-use read surfaces (worksession 40 fold-in)
+
+| Question | Surface |
+|---|---|
+| Is it revoked / stale / unverified? | `GET .../versions/{v}/verification`, `registry.verify_publication` (verdicts re-computed on read; read gates deny revoked by default) |
+| What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
+| How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
+| Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
+| Would a release be blocked, and why? | `GET .../gate-hints` (read-only mirror of enforcement) + `simulate` |
+| What's the security posture right now? | `GET /v1/advisories`; trust-event feed `GET /v1/events` (+ SSE) |
+| Where did this version come from? | `GET .../versions/{v}/provenance` (+ provenance signatures; Activity view for the task trail) |
+
+## 5. Beta exit checklist
+
+A deployment is beta-ready when:
+
+1. `scripts/beta-readiness.sh` exits 0 with **0 FAIL** and every remaining
+   WARN consciously triaged (e.g. trusted key present for signature policies;
+   a policy package bound for the gated flows; review queue drained;
+   certification share trending to the T2.1 target).
+2. `npm run smoke:inspector` (service/mcp) passes against the deployment.
+3. The local-demo walkthroughs work end to end (`docs/local-demo.md`,
+   `docs/mcp-data-access.md`, `docs/process-skills.md`).
+4. The revocation drill holds: the lock doctor fails closed within one CI
+   cycle of a revocation, and the event feed reports it.
+5. The environment repo pins released chart + image digests and gates applies
+   on `scripts/verify-release-signatures.sh` (`docs/runbooks/deploy.md`).
+
+## 6. Honest boundaries
+
+- The battery **reports, it does not remediate** — a fresh deployment will
+  show warns until keys/policies/certifications exist; that is the point.
+- Local demo warns (sidecar, policy, certification share) are expected; a
+  *staging* beta run should have them resolved or explicitly accepted.
+- Everything here stays inside the read-plane and secret-handling
+  invariants (`docs/governance-model.md`, `charts/signet/SECRETS.md`);
+  cloud/IAM readiness is the environment repo's concern (`docs/runbooks`).
+
+## Related
+
+- `docs/intent-driven-workflows.md` — the stories this package makes runnable
+- `docs/supply-chain-model.md` — verify-then-load, lock doctor, advisories
+- `docs/policy-templates/README.md` — gate policies to start from
+- `docs/mcp-data-access.md` — the approved data path the battery checks
+- `docs/beta-v1-readiness.md` — original beta scope notes
