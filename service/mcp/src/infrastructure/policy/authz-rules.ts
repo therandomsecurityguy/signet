@@ -19,8 +19,10 @@ const DataSourcesSchema = z
     // Pinot is flat (no databases/schemas): pattern the `tables` allowlist;
     // the other fields default to wildcards.
     pinot: DataSourceRuleSchema.optional(),
-    // Kafka is a metadata-only stream source: pattern `topics`.
+    // Stream sources are metadata-only: `topics` patterns cover topic names
+    // (Kafka) and stream names (Kinesis).
     kafka: DataSourceRuleSchema.optional(),
+    kinesis: DataSourceRuleSchema.optional(),
   })
   .default({});
 

@@ -1,14 +1,14 @@
 # Connector expansion — Pinot, Kafka, and Kinesis
 
-> **Status:** specification (roadmap worksession 43), **slices 1–3
+> **Status:** specification (roadmap worksession 43), **slices 1–4
 > delivered.** **Pinot is implemented** (query engine: mock + real query
-> path, controller metadata, readiness, seam-tested) and **Kafka is
-> implemented as the first stream-metadata connector** (topics, partitions +
-> config + Schema Registry columns + consumer-group lag, capability-flag
-> refusal for `data.query`). **Kinesis remains proposed next.** This document
-> defines the **contract direction**, the **read-only vs operational
-> boundary**, and the **registry metadata fields** the remaining slices
-> target. Everything not marked *proposed next* describes the existing
+> path, controller metadata, readiness, seam-tested), and **Kafka and
+> Kinesis are implemented as the stream-metadata class** (topics/streams,
+> partitions/shards, config/schema detail for Kafka; capability-flag refusal
+> for `data.query`). Kinesis consumer-lag metrics (CloudWatch) remain
+> deferred. This document defines the **contract direction**, the
+> **read-only vs operational boundary**, and the **registry metadata
+> fields**; everything not marked *proposed next* describes the existing
 > model.
 
 Goal (roadmap killer app D): extend the same discovery/trust surface beyond
@@ -40,7 +40,7 @@ same governance stack, which is the part that must not change:
 |---|---|---|---|
 | **Pinot** | query engine | `data.query`, `data.list_tables`, `data.describe_table` | OLAP query API + schema/catalog metadata — the existing port fits 1:1 |
 | **Kafka** | stream metadata | `data.list_tables` (= **topics**), `data.describe_table` (= topic detail: partitions, retention, key/value schema, consumer-group lag). `data.query` **refused** | Topics are the "tables" of a log; reading *messages* is an operational act (offsets, PII, cost), not a metadata read |
-| **Kinesis** | stream metadata | same as Kafka (streams, shards, retention, lag via CloudWatch metrics). `data.query` **refused** | Same boundary as Kafka, managed variant |
+| **Kinesis** | stream metadata | same as Kafka (streams, shards, retention; consumer lag via CloudWatch metrics — **deferred**). `data.query` **refused** | Same boundary as Kafka, managed variant |
 
 Pinot joins the existing family unchanged. Kafka and Kinesis introduce a
 second connector **class** whose verbs are metadata-only — the contract, not
@@ -144,7 +144,9 @@ Governance extensions (the registry's own vocabulary for these systems):
    consumer-group lag in `describe_table` details, contract refusal for
    queries, admin seam + fake tests).
 4. **Kinesis metadata connector** — `ListStreams` / `DescribeStreamSummary`
-   (+ lag via CloudWatch metrics); streams as tables.
+   (+ lag via CloudWatch metrics); streams as tables. **Delivered** for
+   streams + summary + bounded shard detail; CloudWatch lag **proposed
+   next**.
 5. **Authz + readiness extensions** for the new classes; docs + demo pack
    additions (a `skill:stream-consumer-onboarding`-style recipe lands with
    the first real consumer, not before).
@@ -159,7 +161,8 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Pinot connector** (mock + real query/catalog, readiness, bearer token) | **delivered** |
 | **Capability flags + explicit refusal codes** (router consults before dispatch; widened `data_source` enum) | **delivered** |
 | **Kafka connector** (metadata class: topics, partitions/config/schema/lag detail, contract refusal for queries) | **delivered** |
-| Kinesis connector | **proposed next** (slice 4: streams/shards + CloudWatch lag) |
+| **Kinesis connector** (metadata class: streams, summary, bounded shard detail, contract refusal for queries) | **delivered** |
+| Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **proposed next** |
 | `connectors` frontmatter field + `connector_requirements` + search filter | **proposed next** |
 | Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
 | `data.peek` sampling | **proposed, policy-gated, not scheduled** |

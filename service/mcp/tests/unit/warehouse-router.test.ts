@@ -33,13 +33,18 @@ const engine = fakeConnector({ kind: 'query_engine', query: true, list_tables: t
 const stream = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: true, describe_table: true });
 const metadataOnly = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: false, describe_table: true });
 
-function router(overrides: Partial<Record<'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka', PerSourceConnector>> = {}) {
+function router(
+  overrides: Partial<
+    Record<'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka' | 'kinesis', PerSourceConnector>
+  > = {},
+) {
   return new WarehouseRouterConnector({
     snowflake: engine,
     athena: engine,
     motherduck: engine,
     pinot: engine,
     kafka: stream,
+    kinesis: stream,
     ...overrides,
   });
 }

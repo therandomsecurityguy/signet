@@ -7,6 +7,7 @@ import { AthenaConnector } from '../infrastructure/connectors/athena/athena-conn
 import { MotherDuckConnector } from '../infrastructure/connectors/motherduck/motherduck-connector.js';
 import { PinotConnector } from '../infrastructure/connectors/pinot/pinot-connector.js';
 import { KafkaConnector } from '../infrastructure/connectors/kafka/kafka-connector.js';
+import { KinesisConnector } from '../infrastructure/connectors/kinesis/kinesis-connector.js';
 import { DefaultPolicyService } from '../infrastructure/policy/default-policy-service.js';
 import { ExecuteToolUseCase } from '../application/usecases/execute-tool.js';
 import { ListDataSourcesUseCase } from '../application/usecases/list-data-sources.js';
@@ -53,6 +54,7 @@ export function buildAppDependencies(env: Env) {
     motherduck: new MotherDuckConnector(env),
     pinot: new PinotConnector(env),
     kafka: new KafkaConnector(env),
+    kinesis: new KinesisConnector(env),
   });
 
   const registryCore = buildRegistryCore({

@@ -1,0 +1,239 @@
+import {
+  DescribeStreamSummaryCommand,
+  KinesisClient,
+  type KinesisClientConfig,
+  ListShardsCommand,
+  ListStreamsCommand,
+} from '@aws-sdk/client-kinesis';
+
+import type { Env } from '../../config/env.js';
+import type {
+  ConnectorCapabilities,
+  ExecutionContext,
+} from '../../../application/ports/warehouse-connector.js';
+import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
+import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
+import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
+import { DomainError } from '../../../domain/errors/domain-error.js';
+import { ErrorCode } from '../../../domain/errors/error-codes.js';
+
+// Test seam: production sends through a real Kinesis client; tests inject a
+// fake to exercise pagination, prefix/pattern/limit handling, summary/shard
+// mapping, and failure behavior deterministically.
+export type KinesisClientLike = Pick<KinesisClient, 'send'>;
+
+const LIST_TABLES_DEFAULT_LIMIT = 1000;
+const LIST_TABLES_MAX_LIMIT = 10_000;
+const LIST_STREAMS_HARD_SCAN = 2000;
+const LIST_STREAMS_PAGE_SIZE = 100;
+const LIST_SHARDS_MAX = 100;
+
+// Stream-metadata connector (roadmap worksession 43): Kinesis answers
+// list_tables (streams) and describe_table (status, retention, shards) but
+// REFUSES data.query by contract. Consumer lag via CloudWatch metrics is
+// deliberately deferred (proposed next), unlike Kafka where the admin client
+// made it a single read.
+export class KinesisConnector {
+  readonly capabilities: ConnectorCapabilities = {
+    kind: 'stream_metadata',
+    query: false,
+    list_tables: true,
+    describe_table: true,
+  };
+
+  private readonly client: KinesisClientLike;
+
+  constructor(
+    private readonly env: Env,
+    client?: KinesisClientLike,
+  ) {
+    const cfg: KinesisClientConfig = {};
+    if (env.AWS_REGION) cfg.region = env.AWS_REGION;
+    this.client = client ?? new KinesisClient(cfg);
+  }
+
+  async executeQuery(
+    _input: { sql: string; max_rows?: number; timeout_ms?: number },
+    _ctx: ExecutionContext,
+  ): Promise<DataQueryOutput> {
+    // The router refuses before dispatch; this guard keeps the contract true
+    // even if a future call path bypasses the router.
+    throw new DomainError({
+      code: ErrorCode.QueryNotSupportedForSource,
+      httpStatus: 400,
+      safeMessage: 'data.query is not supported for kinesis; this source is metadata-only.',
+    });
+  }
+
+  async listTables(
+    input: { database?: string; schema?: string; pattern?: string; limit?: number },
+    _ctx: ExecutionContext,
+  ): Promise<DataListTablesOutput> {
+    if (this.env.KINESIS_MODE === 'mock') {
+      return {
+        tables: [{ name: 'KINESIS_STREAM', type: 'STREAM' }],
+        truncated: false,
+      };
+    }
+
+    this.assertConfigured();
+    const names: string[] = [];
+    let exclusiveStart: string | undefined;
+    let scannedToLimit = false;
+    do {
+      const response = await this.client.send(
+        new ListStreamsCommand({
+          Limit: LIST_STREAMS_PAGE_SIZE,
+          ...(exclusiveStart ? { ExclusiveStartStreamName: exclusiveStart } : {}),
+        }),
+      );
+      names.push(...(response.StreamNames ?? []));
+      if (names.length >= LIST_STREAMS_HARD_SCAN) {
+        scannedToLimit = true;
+        break;
+      }
+      exclusiveStart = response.HasMoreStreams ? names[names.length - 1] : undefined;
+      if (!response.HasMoreStreams) break;
+    } while (exclusiveStart);
+
+    const prefix = this.env.KINESIS_STREAM_NAME_PREFIX;
+    let selected = names;
+    if (prefix) {
+      selected = selected.filter((name) => name.startsWith(prefix));
+    }
+    if (input.pattern) {
+      selected = selected.filter((name) => likeMatches(input.pattern ?? '', name));
+    }
+    selected.sort((left, right) => left.localeCompare(right));
+
+    const limit = Math.min(
+      Math.max(input.limit ?? LIST_TABLES_DEFAULT_LIMIT, 1),
+      LIST_TABLES_MAX_LIMIT,
+    );
+    return {
+      tables: selected.slice(0, limit).map((name) => ({ name, type: 'STREAM' })),
+      truncated: scannedToLimit || selected.length > limit,
+    };
+  }
+
+  async describeTable(
+    input: { database: string; schema: string; table: string },
+    _ctx: ExecutionContext,
+  ): Promise<DataDescribeTableOutput> {
+    if (this.env.KINESIS_MODE === 'mock') {
+      return {
+        database: input.database,
+        schema: input.schema,
+        table: input.table,
+        columns: [],
+        details: {
+          status: 'ACTIVE',
+          retention_hours: 24,
+          open_shard_count: 1,
+          shards: [
+            {
+              shard_id: 'shardId-000000000000',
+              hash_key_start: '0',
+              hash_key_end: '340282366920938463463374607431768211455',
+              starting_sequence_number: '49638316702496925881356933104288574681218661213508138114',
+            },
+          ],
+        },
+      };
+    }
+
+    this.assertConfigured();
+    let summary;
+    try {
+      summary = await this.client.send(new DescribeStreamSummaryCommand({ StreamName: input.table }));
+    } catch (err) {
+      throw this.mapError(err);
+    }
+    const description = summary.StreamDescriptionSummary;
+    if (!description) {
+      throw new DomainError({
+        code: ErrorCode.KinesisStreamNotFound,
+        httpStatus: 404,
+        safeMessage: 'Kinesis stream not found.',
+      });
+    }
+
+    // Shards are bounded detail: the first page is reported, and the cap is
+    // surfaced rather than silently trimmed.
+    let shardPage;
+    try {
+      shardPage = await this.client.send(
+        new ListShardsCommand({ StreamName: input.table, MaxResults: LIST_SHARDS_MAX }),
+      );
+    } catch (err) {
+      throw this.mapError(err);
+    }
+    const shards = (shardPage.Shards ?? []).slice(0, LIST_SHARDS_MAX).map((shard) => ({
+      shard_id: shard.ShardId,
+      ...(shard.HashKeyRange?.StartingHashKey
+        ? { hash_key_start: shard.HashKeyRange.StartingHashKey }
+        : {}),
+      ...(shard.HashKeyRange?.EndingHashKey ? { hash_key_end: shard.HashKeyRange.EndingHashKey } : {}),
+      ...(shard.SequenceNumberRange?.StartingSequenceNumber
+        ? { starting_sequence_number: shard.SequenceNumberRange.StartingSequenceNumber }
+        : {}),
+      ...(shard.SequenceNumberRange?.EndingSequenceNumber
+        ? { ending_sequence_number: shard.SequenceNumberRange.EndingSequenceNumber }
+        : {}),
+    }));
+
+    return {
+      database: input.database,
+      schema: input.schema,
+      table: input.table,
+      columns: [],
+      details: {
+        ...(description.StreamStatus ? { status: description.StreamStatus } : {}),
+        ...(typeof description.RetentionPeriodHours === 'number'
+          ? { retention_hours: description.RetentionPeriodHours }
+          : {}),
+        ...(typeof description.OpenShardCount === 'number'
+          ? { open_shard_count: description.OpenShardCount }
+          : {}),
+        ...(description.StreamCreationTimestamp
+          ? { created_at: description.StreamCreationTimestamp.toISOString() }
+          : {}),
+        ...(description.StreamARN ? { stream_arn: description.StreamARN } : {}),
+        shards,
+        ...(shardPage.NextToken ? { shards_truncated: true } : {}),
+      },
+    };
+  }
+
+  private mapError(err: unknown): DomainError {
+    if (err instanceof DomainError) return err;
+    if (err && typeof err === 'object' && (err as { name?: unknown }).name === 'ResourceNotFoundException') {
+      return new DomainError({
+        code: ErrorCode.KinesisStreamNotFound,
+        httpStatus: 404,
+        safeMessage: 'Kinesis stream not found.',
+      });
+    }
+    return new DomainError({
+      code: ErrorCode.InternalError,
+      httpStatus: 502,
+      safeMessage: 'Kinesis request failed.',
+    });
+  }
+
+  private assertConfigured() {
+    if (!this.env.AWS_REGION) {
+      throw new DomainError({
+        code: ErrorCode.InternalError,
+        httpStatus: 500,
+        safeMessage: 'Kinesis is not configured.',
+      });
+    }
+  }
+}
+
+function likeMatches(pattern: string, value: string): boolean {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^${escaped.replaceAll('%', '.*').replaceAll('_', '.')}$`, 'i');
+  return regex.test(value);
+}

@@ -341,7 +341,9 @@ token support, golden-path + fetch-seam tests), the **capability-flag
 contract** (the router refuses unsupported verbs before dispatch with
 explicit codes), and the **Kafka stream-metadata connector** (topics,
 partitions/config/Schema-Registry/lag detail, contract refusal for
-`data.query`, admin seam + fake tests).
+`data.query`, admin seam + fake tests), plus the **Kinesis stream-metadata
+connector** (streams with prefix/paging, summary + bounded shard detail,
+contract refusal; CloudWatch lag deferred).
 **Worksession complete.**
 
 Goal:

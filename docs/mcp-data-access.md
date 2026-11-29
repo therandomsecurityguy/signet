@@ -18,6 +18,7 @@ warehouse access is wired.
 | `motherduck` | same | mock | query and catalog paths live (DuckDB driver); requires `MOTHERDUCK_TOKEN` |
 | `pinot` | same | mock | query and catalog paths live (broker `/query/sql`, controller `/tables` + `/tables/{name}/schema`); requires `PINOT_CONTROLLER_URL` + `PINOT_BROKER_URL` |
 | `kafka` | `data.list_tables` (topics), `data.describe_table` (topic detail) | mock | **metadata-only** (kafkajs admin): partitions, config, Schema Registry columns, consumer-group lag; `data.query` refused by the contract; requires `KAFKA_BOOTSTRAP_SERVERS` |
+| `kinesis` | `data.list_tables` (streams), `data.describe_table` (stream detail) | mock | **metadata-only** (`@aws-sdk/client-kinesis`): status, retention, shards (bounded page); `data.query` refused by the contract; requires `AWS_REGION` + standard AWS credentials; consumer-lag metrics deferred |
 
 ## 1. Check readiness
 
@@ -77,8 +78,9 @@ curl -s -X POST "$API/v1/tools/data.query:execute" \
 Per-source mock tables: `snowflake` → `DB.PUBLIC.EXAMPLE_TABLE`,
 `athena` → `db.default.ATHENA_TABLE`, `motherduck` → `md.main.MOTHERDUCK_TABLE`,
 `pinot` → `pinot.default.PINOT_TABLE`, `kafka` → topic `KAFKA_TOPIC` (type
-`TOPIC`, describe returns key/value columns plus partition/config detail — and
-`data.query` is refused for it by design).
+`TOPIC`) and `kinesis` → stream `KINESIS_STREAM` (type `STREAM`, describe
+returns status/retention/shard detail) — `data.query` is refused for both
+stream sources by design.
 The `data_source` field selects the connector; the same call sequence works
 against every source and over both surfaces (the REST Tool API above and the
 MCP tools with identical names/arguments).
@@ -134,6 +136,16 @@ selected topic config + consumer-group lag (capped at 10 groups, best-effort
 detail) — and **`data.query` is refused by the connector contract**
 (`QUERY_NOT_SUPPORTED_FOR_SOURCE`), because catalog reads are safe while
 firehose reads are an operation (see `docs/connector-expansion.md`).
+
+**Kinesis** (`KINESIS_MODE=real`): required `AWS_REGION` (credentials come
+from the standard AWS chain, shared with Athena); optional
+`KINESIS_STREAM_NAME_PREFIX` scopes listings by default. Same
+**stream-metadata class**: `list_tables` returns streams (paged, prefix +
+`LIKE` + limit applied locally), `describe_table` returns status, retention,
+open-shard count, creation time, and a **bounded shard page** (hash-key and
+sequence ranges; `shards_truncated` when the page ends early) — and
+`data.query` is refused the same way. Consumer-lag (CloudWatch IteratorAge)
+is deliberately not fetched yet.
 
 ## 4. What governs every call
 

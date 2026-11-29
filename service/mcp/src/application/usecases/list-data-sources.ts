@@ -3,7 +3,7 @@ import type { Env } from '../../infrastructure/config/env.js';
 export type DataSourceMode = 'mock' | 'real';
 
 export type DataSourceReadiness = {
-  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka';
+  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka' | 'kinesis';
   mode: DataSourceMode;
   /** True when data.* calls against this source can serve right now. */
   ready: boolean;
@@ -27,6 +27,7 @@ export class ListDataSourcesUseCase {
         this.motherduck(),
         this.pinot(),
         this.kafka(),
+        this.kinesis(),
       ],
     };
   }
@@ -110,6 +111,21 @@ export class ListDataSourcesUseCase {
       ...(missing.length > 0 ? { missing_config: missing } : {}),
       notes:
         'metadata-only connector: data.query is refused by the contract; topic record schemas need KAFKA_SCHEMA_REGISTRY_URL',
+    };
+  }
+
+  private kinesis(): DataSourceReadiness {
+    if (this.env.KINESIS_MODE === 'mock') {
+      return { data_source: 'kinesis', mode: 'mock', ready: true };
+    }
+    const missing = presentCheck('AWS_REGION', this.env.AWS_REGION);
+    return {
+      data_source: 'kinesis',
+      mode: 'real',
+      ready: missing.length === 0,
+      ...(missing.length > 0 ? { missing_config: missing } : {}),
+      notes:
+        'metadata-only connector: data.query is refused by the contract; AWS credentials come from the standard chain; consumer-lag metrics are not fetched yet',
     };
   }
 }

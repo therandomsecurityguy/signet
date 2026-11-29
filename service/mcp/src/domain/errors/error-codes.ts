@@ -13,6 +13,7 @@ export const ErrorCode = {
   ListTablesNotSupportedForSource: 'LIST_TABLES_NOT_SUPPORTED_FOR_SOURCE',
   DescribeTableNotSupportedForSource: 'DESCRIBE_TABLE_NOT_SUPPORTED_FOR_SOURCE',
   KafkaTopicNotFound: 'KAFKA_TOPIC_NOT_FOUND',
+  KinesisStreamNotFound: 'KINESIS_STREAM_NOT_FOUND',
   ConnectorTimeout: 'CONNECTOR_TIMEOUT',
   ResultTooLarge: 'RESULT_TOO_LARGE',
   InternalError: 'INTERNAL_ERROR',
