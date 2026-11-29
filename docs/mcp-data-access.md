@@ -175,4 +175,6 @@ An agent prompt that exercises governance rather than data:
 - `service/mcp/scripts/inspector-smoke.sh` — official-inspector smoke
   (`npm run smoke:inspector`): handshake, strict `tools/list` (required tools
   + schema-portability findings), a read-only query, and a write-SQL refusal
+- `docs/connector-expansion.md` — how Pinot / Kafka / Kinesis would join this
+  model (contract direction + read-only vs operational boundaries)
 - `service/mcp/AGENTS/` — the data-access gateway product/architecture specs

@@ -110,7 +110,7 @@ MCP stays read-only by design: every step above that writes goes through
 | Audit trust before execution | `skill:provenance-audit` | demo pack |
 | A worked process-pipeline example | `skill:content-brief` → `skill:content-draft` → `skill:editorial-review` → `skill:content-publish` | demo pack (`docs/process-skills.md`) |
 | **The SDK v3 stream-processor recipe itself** | — | **proposed next:** a `skill:stream-processor-authoring` that encodes the SDK's project layout, connector wiring, and test story |
-| **Connector onboarding for streaming sources** | — | **proposed next** (roadmap worksession 43: Kafka/Kinesis/Pinot contract direction) |
+| **Connector onboarding for streaming sources** | — | **proposed next** (roadmap worksession 43: Kafka/Kinesis/Pinot contract direction — see `docs/connector-expansion.md`) |
 
 The important property: the plan's missing pieces are **visible as missing
 skills**, not as tribal knowledge — an empty search result is itself

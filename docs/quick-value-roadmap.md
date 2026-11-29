@@ -303,6 +303,22 @@ Suggested slice:
 
 ### Worksession 43. Connector expansion specification
 
+**Delivered:** `docs/connector-expansion.md` — how Pinot, Kafka, and Kinesis
+fit the model: Pinot as a query engine (the existing port fits 1:1); Kafka
+and Kinesis as a new **stream-metadata** connector class (topics/streams as
+"tables", `data.query` refused by the contract) so catalog reads stay safe
+while the firehose stays out of the read plane; the **contract direction**
+(per-source capability flags with explicit refusal codes, unchanged tool
+names, env/readiness conventions); the **read-only vs operational boundary**
+table (metadata reads allowed; produce/consume/offset/admin refused; bounded
+sampling proposed, policy-gated, unscheduled); the **registry metadata
+fields** (authz `topics`/`consumer_groups`/`streams` patterns, a
+`connectors` frontmatter field compiled into `connector_requirements` for
+discovery, readiness rows, ordinary ontology vocabulary); an implementation
+slicing plan; and implemented-now vs proposed-next. Pairs with WS42's SDK v3
+story.
+**Worksession complete.**
+
 Goal:
 - define how Pinot, Kafka, and Kinesis fit the model
 
