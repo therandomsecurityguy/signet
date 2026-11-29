@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.108](https://github.com/therandomsecurityguy/signet/compare/v0.1.107...v0.1.108) (2026-11-29)
+
+
+### Features
+
+* **demo:** content-pipeline skill pack + operational walkthrough (WS41) ([d6bb1d4](https://github.com/therandomsecurityguy/signet/commit/d6bb1d4cb8caa913e05f29980134de0e04be29dd))
+* **demo:** content-pipeline skill pack + operational walkthrough (WS41) ([202ff6c](https://github.com/therandomsecurityguy/signet/commit/202ff6cd18d61a5d18c2a0bcbf257cfac292c2d2))
+
 ## [0.1.107](https://github.com/therandomsecurityguy/signet/compare/v0.1.106...v0.1.107) (2026-11-28)
 
 
