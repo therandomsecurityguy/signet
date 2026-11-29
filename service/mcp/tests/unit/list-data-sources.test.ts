@@ -15,18 +15,24 @@ function baseEnv(overrides: Record<string, string> = {}) {
 }
 
 describe('data source readiness', () => {
-  it('reports all three sources ready in mock mode (the default)', () => {
+  it('reports every approved source ready in mock mode (the default)', () => {
     const result = new ListDataSourcesUseCase(baseEnv()).execute();
     expect(result.data_sources).toEqual([
       { data_source: 'snowflake', mode: 'mock', ready: true },
       { data_source: 'athena', mode: 'mock', ready: true },
       { data_source: 'motherduck', mode: 'mock', ready: true },
+      { data_source: 'pinot', mode: 'mock', ready: true },
     ]);
   });
 
   it('lists missing real-mode config by name (never values)', () => {
     const result = new ListDataSourcesUseCase(
-      baseEnv({ SNOWFLAKE_MODE: 'real', ATHENA_MODE: 'real', MOTHERDUCK_MODE: 'real' }),
+      baseEnv({
+        SNOWFLAKE_MODE: 'real',
+        ATHENA_MODE: 'real',
+        MOTHERDUCK_MODE: 'real',
+        PINOT_MODE: 'real',
+      }),
     ).execute();
     const bySource = Object.fromEntries(result.data_sources.map((row) => [row.data_source, row]));
 
@@ -40,6 +46,8 @@ describe('data source readiness', () => {
     expect(bySource['athena']?.missing_config).toEqual(['ATHENA_WORKGROUP', 'ATHENA_OUTPUT_S3']);
     expect(bySource['motherduck']).toMatchObject({ mode: 'real', ready: false });
     expect(bySource['motherduck']?.missing_config).toEqual(['MOTHERDUCK_TOKEN']);
+    expect(bySource['pinot']).toMatchObject({ mode: 'real', ready: false });
+    expect(bySource['pinot']?.missing_config).toEqual(['PINOT_CONTROLLER_URL', 'PINOT_BROKER_URL']);
   });
 
   it('marks MotherDuck real mode ready with a token and notes the database default', () => {
@@ -62,6 +70,9 @@ describe('data source readiness', () => {
         ATHENA_MODE: 'real',
         ATHENA_WORKGROUP: 'wg',
         ATHENA_OUTPUT_S3: 's3://bucket/out',
+        PINOT_MODE: 'real',
+        PINOT_CONTROLLER_URL: 'http://pinot-controller:9000',
+        PINOT_BROKER_URL: 'http://pinot-broker:8099',
       }),
     ).execute();
     const bySource = Object.fromEntries(result.data_sources.map((row) => [row.data_source, row]));
@@ -71,6 +82,9 @@ describe('data source readiness', () => {
     expect(bySource['snowflake']?.notes).toContain('SNOWFLAKE_DATABASE');
     expect(bySource['athena']).toMatchObject({ mode: 'real', ready: true });
     expect(bySource['athena']?.missing_config).toBeUndefined();
+    expect(bySource['pinot']).toMatchObject({ mode: 'real', ready: true });
+    expect(bySource['pinot']?.missing_config).toBeUndefined();
+    expect(bySource['pinot']?.notes).toContain('PINOT_BROKER_URL');
   });
 
   it('serves GET /v1/data-sources behind bearer auth', async () => {
@@ -88,7 +102,12 @@ describe('data source readiness', () => {
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data_sources: Array<{ data_source: string; mode: string; ready: boolean }> };
-    expect(body.data_sources.map((row) => row.data_source)).toEqual(['snowflake', 'athena', 'motherduck']);
+    expect(body.data_sources.map((row) => row.data_source)).toEqual([
+      'snowflake',
+      'athena',
+      'motherduck',
+      'pinot',
+    ]);
     expect(body.data_sources.every((row) => row.mode === 'mock' && row.ready)).toBe(true);
   });
 });

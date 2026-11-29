@@ -12,6 +12,9 @@ const DataSourcesSchema = z
     snowflake: DataSourceRuleSchema.optional(),
     athena: DataSourceRuleSchema.optional(),
     motherduck: DataSourceRuleSchema.optional(),
+    // Pinot is flat (no databases/schemas): pattern the `tables` allowlist;
+    // the other fields default to wildcards.
+    pinot: DataSourceRuleSchema.optional(),
   })
   .default({});
 

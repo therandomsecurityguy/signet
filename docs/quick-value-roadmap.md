@@ -335,7 +335,9 @@ fields** (authz `topics`/`consumer_groups`/`streams` patterns, a
 `connectors` frontmatter field compiled into `connector_requirements` for
 discovery, readiness rows, ordinary ontology vocabulary); an implementation
 slicing plan; and implemented-now vs proposed-next. Pairs with WS42's SDK v3
-story.
+story. **Follow-up delivered:** the Pinot connector (mock + real query path
+via the broker's `/query/sql`, controller metadata, readiness row, bearer
+token support, golden-path + fetch-seam tests).
 **Worksession complete.**
 
 Goal:

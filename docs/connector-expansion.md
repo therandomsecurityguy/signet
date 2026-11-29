@@ -1,10 +1,12 @@
 # Connector expansion — Pinot, Kafka, and Kinesis
 
-> **Status:** specification (roadmap worksession 43). None of the three
-> connectors exists today; this document defines the **contract direction**,
-> the **read-only vs operational boundary**, and the **registry metadata
-> fields** they need, so implementation slices can target a settled design.
-> Everything not marked *proposed next* describes the existing model.
+> **Status:** specification (roadmap worksession 43), delivery in progress.
+> **Pinot is implemented** (slice 1: mock + real query path, controller
+> metadata, readiness, seam-tested — see `docs/mcp-data-access.md`); **Kafka
+> and Kinesis remain proposed next**. This document defines the **contract
+> direction**, the **read-only vs operational boundary**, and the **registry
+> metadata fields** those remaining slices target. Everything not marked
+> *proposed next* describes the existing model.
 
 Goal (roadmap killer app D): extend the same discovery/trust surface beyond
 warehouse-style systems so structured data access and streaming/process
@@ -128,7 +130,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 ## 6. Proposed implementation slicing
 
 1. **Pinot connector** — mock-first + real query path, golden-path tests,
-   readiness row, docs. Pure win: the existing port fits 1:1.
+   readiness row, docs. Pure win: the existing port fits 1:1. **Delivered.**
 2. **Capability flags + refusal semantics** — contract, router, policy
    tests for `*_NOT_SUPPORTED_FOR_SOURCE`.
 3. **Kafka metadata connector** — mock + real (`AdminClient` topic/group
@@ -146,10 +148,11 @@ Governance extensions (the registry's own vocabulary for these systems):
 | Piece | Status |
 |---|---|
 | Read-only plane, audit, limits, entitlements, readiness, golden-path pattern | **implemented** — these invariants bind any new connector |
-| Pinot / Kafka / Kinesis connectors | **proposed next** (slices above) |
-| Capability flags + explicit refusal codes; widened `data_source` enum | **proposed next** |
+| **Pinot connector** (mock + real query/catalog, readiness, bearer token) | **delivered** |
+| Kafka / Kinesis connectors | **proposed next** (slices above) |
+| Capability flags + explicit refusal codes; widened `data_source` enum | partially delivered for Pinot (no refusal needed — query engine); flags proposed with the stream class |
 | `connectors` frontmatter field + `connector_requirements` + search filter | **proposed next** |
-| Authz `topics`/`consumer_groups`/`streams` patterns | **proposed next** |
+| Authz `topics`/`consumer_groups`/`streams` patterns | **proposed next** (the per-source rule schema already carries `pinot`) |
 | `data.peek` sampling | **proposed, policy-gated, not scheduled** |
 
 ## 8. Non-goals
