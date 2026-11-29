@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.109](https://github.com/therandomsecurityguy/signet/compare/v0.1.108...v0.1.109) (2026-11-29)
+
+
+### Features
+
+* **activity:** process/task lineage view (WS41 close-out) ([e089545](https://github.com/therandomsecurityguy/signet/commit/e0895453eca04d5a15a1dcfc6d3b3c3b6f019c03))
+
 ## [0.1.108](https://github.com/therandomsecurityguy/signet/compare/v0.1.107...v0.1.108) (2026-11-29)
 
 
