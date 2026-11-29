@@ -4,7 +4,10 @@ import type { Env } from '../../config/env.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
-import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
+import type {
+  ConnectorCapabilities,
+  ExecutionContext,
+} from '../../../application/ports/warehouse-connector.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
@@ -21,6 +24,13 @@ const LIST_TABLES_DEFAULT_LIMIT = 1000;
 const LIST_TABLES_MAX_LIMIT = 10_000;
 
 export class SnowflakeConnector {
+  readonly capabilities: ConnectorCapabilities = {
+    kind: 'query_engine',
+    query: true,
+    list_tables: true,
+    describe_table: true,
+  };
+
   private readonly createConnection: SnowflakeConnectionFactory;
 
   constructor(

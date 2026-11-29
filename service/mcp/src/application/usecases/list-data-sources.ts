@@ -3,7 +3,7 @@ import type { Env } from '../../infrastructure/config/env.js';
 export type DataSourceMode = 'mock' | 'real';
 
 export type DataSourceReadiness = {
-  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot';
+  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka';
   mode: DataSourceMode;
   /** True when data.* calls against this source can serve right now. */
   ready: boolean;
@@ -21,7 +21,13 @@ export class ListDataSourcesUseCase {
 
   execute(): { data_sources: DataSourceReadiness[] } {
     return {
-      data_sources: [this.snowflake(), this.athena(), this.motherduck(), this.pinot()],
+      data_sources: [
+        this.snowflake(),
+        this.athena(),
+        this.motherduck(),
+        this.pinot(),
+        this.kafka(),
+      ],
     };
   }
 
@@ -89,6 +95,21 @@ export class ListDataSourcesUseCase {
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
       notes: 'queries go to PINOT_BROKER_URL (/query/sql); table metadata comes from PINOT_CONTROLLER_URL',
+    };
+  }
+
+  private kafka(): DataSourceReadiness {
+    if (this.env.KAFKA_MODE === 'mock') {
+      return { data_source: 'kafka', mode: 'mock', ready: true };
+    }
+    const missing = presentCheck('KAFKA_BOOTSTRAP_SERVERS', this.env.KAFKA_BOOTSTRAP_SERVERS);
+    return {
+      data_source: 'kafka',
+      mode: 'real',
+      ready: missing.length === 0,
+      ...(missing.length > 0 ? { missing_config: missing } : {}),
+      notes:
+        'metadata-only connector: data.query is refused by the contract; topic record schemas need KAFKA_SCHEMA_REGISTRY_URL',
     };
   }
 }

@@ -1,12 +1,15 @@
 # Connector expansion — Pinot, Kafka, and Kinesis
 
-> **Status:** specification (roadmap worksession 43), delivery in progress.
-> **Pinot is implemented** (slice 1: mock + real query path, controller
-> metadata, readiness, seam-tested — see `docs/mcp-data-access.md`); **Kafka
-> and Kinesis remain proposed next**. This document defines the **contract
-> direction**, the **read-only vs operational boundary**, and the **registry
-> metadata fields** those remaining slices target. Everything not marked
-> *proposed next* describes the existing model.
+> **Status:** specification (roadmap worksession 43), **slices 1–3
+> delivered.** **Pinot is implemented** (query engine: mock + real query
+> path, controller metadata, readiness, seam-tested) and **Kafka is
+> implemented as the first stream-metadata connector** (topics, partitions +
+> config + Schema Registry columns + consumer-group lag, capability-flag
+> refusal for `data.query`). **Kinesis remains proposed next.** This document
+> defines the **contract direction**, the **read-only vs operational
+> boundary**, and the **registry metadata fields** the remaining slices
+> target. Everything not marked *proposed next* describes the existing
+> model.
 
 Goal (roadmap killer app D): extend the same discovery/trust surface beyond
 warehouse-style systems so structured data access and streaming/process
@@ -132,9 +135,14 @@ Governance extensions (the registry's own vocabulary for these systems):
 1. **Pinot connector** — mock-first + real query path, golden-path tests,
    readiness row, docs. Pure win: the existing port fits 1:1. **Delivered.**
 2. **Capability flags + refusal semantics** — contract, router, policy
-   tests for `*_NOT_SUPPORTED_FOR_SOURCE`.
+   tests for `*_NOT_SUPPORTED_FOR_SOURCE`. **Delivered** (router consults
+   per-source capabilities; stream sources refuse `data.query` with an
+   explicit code; unit-tested).
 3. **Kafka metadata connector** — mock + real (`AdminClient` topic/group
-   reads; optional Schema Registry); topics as tables.
+   reads; optional Schema Registry); topics as tables. **Delivered**
+   (topics list, partitions + config + Schema Registry columns +
+   consumer-group lag in `describe_table` details, contract refusal for
+   queries, admin seam + fake tests).
 4. **Kinesis metadata connector** — `ListStreams` / `DescribeStreamSummary`
    (+ lag via CloudWatch metrics); streams as tables.
 5. **Authz + readiness extensions** for the new classes; docs + demo pack
@@ -149,10 +157,11 @@ Governance extensions (the registry's own vocabulary for these systems):
 |---|---|
 | Read-only plane, audit, limits, entitlements, readiness, golden-path pattern | **implemented** — these invariants bind any new connector |
 | **Pinot connector** (mock + real query/catalog, readiness, bearer token) | **delivered** |
-| Kafka / Kinesis connectors | **proposed next** (slices above) |
-| Capability flags + explicit refusal codes; widened `data_source` enum | partially delivered for Pinot (no refusal needed — query engine); flags proposed with the stream class |
+| **Capability flags + explicit refusal codes** (router consults before dispatch; widened `data_source` enum) | **delivered** |
+| **Kafka connector** (metadata class: topics, partitions/config/schema/lag detail, contract refusal for queries) | **delivered** |
+| Kinesis connector | **proposed next** (slice 4: streams/shards + CloudWatch lag) |
 | `connectors` frontmatter field + `connector_requirements` + search filter | **proposed next** |
-| Authz `topics`/`consumer_groups`/`streams` patterns | **proposed next** (the per-source rule schema already carries `pinot`) |
+| Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
 | `data.peek` sampling | **proposed, policy-gated, not scheduled** |
 
 ## 8. Non-goals

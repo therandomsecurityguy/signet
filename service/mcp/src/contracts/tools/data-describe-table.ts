@@ -20,6 +20,12 @@ export const DataDescribeTableOutputSchema = z.object({
       nullable: z.boolean().optional(),
     }),
   ),
+  /**
+   * Per-class detail that does not fit the column model (stream sources):
+   * partitions, topic config, consumer-group lag, schema-registry provenance.
+   * Optional and additive — query engines leave it unset.
+   */
+  details: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type DataDescribeTableInput = z.infer<typeof DataDescribeTableInputSchema>;

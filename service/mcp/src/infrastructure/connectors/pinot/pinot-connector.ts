@@ -1,5 +1,8 @@
 import type { Env } from '../../config/env.js';
-import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
+import type {
+  ConnectorCapabilities,
+  ExecutionContext,
+} from '../../../application/ports/warehouse-connector.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
@@ -29,6 +32,13 @@ type PinotQueryResponse = {
 type PinotSchemaField = { name?: unknown; dataType?: unknown; fieldType?: unknown };
 
 export class PinotConnector {
+  readonly capabilities: ConnectorCapabilities = {
+    kind: 'query_engine',
+    query: true,
+    list_tables: true,
+    describe_table: true,
+  };
+
   constructor(
     private readonly env: Env,
     private readonly fetchFn: FetchLike = fetch,

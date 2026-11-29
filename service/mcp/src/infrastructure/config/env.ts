@@ -100,6 +100,22 @@ const EnvSchema = z.object({
   PINOT_BROKER_URL: z.string().optional(),
   PINOT_AUTH_TOKEN: z.string().optional(),
 
+  // Kafka (required only when KAFKA_MODE=real): the metadata-only connector.
+  // data.query is refused by the connector contract regardless of mode.
+  // SASL/SSL material stays deployment secrets; the schema registry is
+  // optional (topic record schemas become describe_table columns when set).
+  KAFKA_MODE: z.enum(['mock', 'real']).default('mock'),
+  KAFKA_BOOTSTRAP_SERVERS: z.string().optional(),
+  KAFKA_CLIENT_ID: z.string().optional(),
+  KAFKA_SCHEMA_REGISTRY_URL: z.string().optional(),
+  KAFKA_SASL_MECHANISM: z.enum(['plain', 'scram-sha-256', 'scram-sha-512']).optional(),
+  KAFKA_SASL_USERNAME: z.string().optional(),
+  KAFKA_SASL_PASSWORD: z.string().optional(),
+  KAFKA_SSL: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+
   // Snowflake (required only when SNOWFLAKE_MODE=real)
   SNOWFLAKE_ACCOUNT: z.string().optional(),
   SNOWFLAKE_USERNAME: z.string().optional(),

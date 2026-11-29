@@ -68,6 +68,7 @@ mcp:
     ATHENA_MODE: mock
     MOTHERDUCK_MODE: mock
     PINOT_MODE: mock
+    KAFKA_MODE: mock
 
 webapp:
   image:

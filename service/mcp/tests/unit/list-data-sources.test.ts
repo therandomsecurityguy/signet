@@ -22,6 +22,7 @@ describe('data source readiness', () => {
       { data_source: 'athena', mode: 'mock', ready: true },
       { data_source: 'motherduck', mode: 'mock', ready: true },
       { data_source: 'pinot', mode: 'mock', ready: true },
+      { data_source: 'kafka', mode: 'mock', ready: true },
     ]);
   });
 
@@ -32,6 +33,7 @@ describe('data source readiness', () => {
         ATHENA_MODE: 'real',
         MOTHERDUCK_MODE: 'real',
         PINOT_MODE: 'real',
+        KAFKA_MODE: 'real',
       }),
     ).execute();
     const bySource = Object.fromEntries(result.data_sources.map((row) => [row.data_source, row]));
@@ -48,6 +50,8 @@ describe('data source readiness', () => {
     expect(bySource['motherduck']?.missing_config).toEqual(['MOTHERDUCK_TOKEN']);
     expect(bySource['pinot']).toMatchObject({ mode: 'real', ready: false });
     expect(bySource['pinot']?.missing_config).toEqual(['PINOT_CONTROLLER_URL', 'PINOT_BROKER_URL']);
+    expect(bySource['kafka']).toMatchObject({ mode: 'real', ready: false });
+    expect(bySource['kafka']?.missing_config).toEqual(['KAFKA_BOOTSTRAP_SERVERS']);
   });
 
   it('marks MotherDuck real mode ready with a token and notes the database default', () => {
@@ -73,6 +77,8 @@ describe('data source readiness', () => {
         PINOT_MODE: 'real',
         PINOT_CONTROLLER_URL: 'http://pinot-controller:9000',
         PINOT_BROKER_URL: 'http://pinot-broker:8099',
+        KAFKA_MODE: 'real',
+        KAFKA_BOOTSTRAP_SERVERS: 'broker:9092',
       }),
     ).execute();
     const bySource = Object.fromEntries(result.data_sources.map((row) => [row.data_source, row]));
@@ -85,6 +91,9 @@ describe('data source readiness', () => {
     expect(bySource['pinot']).toMatchObject({ mode: 'real', ready: true });
     expect(bySource['pinot']?.missing_config).toBeUndefined();
     expect(bySource['pinot']?.notes).toContain('PINOT_BROKER_URL');
+    expect(bySource['kafka']).toMatchObject({ mode: 'real', ready: true });
+    expect(bySource['kafka']?.missing_config).toBeUndefined();
+    expect(bySource['kafka']?.notes).toContain('metadata-only');
   });
 
   it('serves GET /v1/data-sources behind bearer auth', async () => {
@@ -107,6 +116,7 @@ describe('data source readiness', () => {
       'athena',
       'motherduck',
       'pinot',
+      'kafka',
     ]);
     expect(body.data_sources.every((row) => row.mode === 'mock' && row.ready)).toBe(true);
   });
