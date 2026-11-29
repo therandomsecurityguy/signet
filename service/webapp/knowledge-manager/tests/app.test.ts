@@ -1816,6 +1816,78 @@ describe('knowledge-manager app', () => {
     expect(text).toContain('require_signature');
     expect(text).toContain('no verified qualified detached signature');
   });
+
+  it('renders the activity surface with task lineage', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        listTasks: async () => ({
+          total: 2,
+          tasks: [
+            {
+              urn: 'urn:sg:task:1',
+              operation: 'certify',
+              status: 'completed',
+              author: 'pablo',
+              occurred_at: '2026-11-28T10:00:00.000Z',
+              skill_key: 'skill:demo',
+              version: 2,
+              agents: [],
+              used: [],
+            },
+            {
+              urn: 'urn:sg:task:2',
+              operation: 'review',
+              status: 'completed',
+              author: 'dana',
+              occurred_at: '2026-11-28T09:00:00.000Z',
+              skill_key: 'skill:demo',
+              version: 2,
+              agents: [],
+              used: [],
+            },
+          ],
+        }),
+        getTask: async (taskUrn) => ({
+          urn: taskUrn,
+          operation: 'review',
+          status: 'completed',
+          author: 'dana',
+          occurred_at: '2026-11-28T09:00:00.000Z',
+          skill_key: 'skill:demo',
+          version: 2,
+          approved_role: 'editor',
+          note: 'looks good',
+          target_urn: 'urn:sg:skill-version:skill:demo@v2',
+          agents: [{ urn: 'urn:sg:provenance-agent:dana', agent_name: 'dana', role: 'author' }],
+          used: [{ urn: 'urn:sg:artifact:sha256:review', entity_type: 'ARTIFACT' }],
+        }),
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const page = await app.request('/activity');
+    expect(page.status).toBe(200);
+    const text = await page.text();
+    expect(text).toContain('Lifecycle tasks');
+    expect(text).toContain('certify');
+    expect(text).toContain('skill:demo@v2');
+    expect(text).toContain('/skills/skill%3Ademo');
+    expect(text).toContain('/activity/urn%3Asg%3Atask%3A1');
+    expect(text).toContain('2 tasks recorded');
+
+    const detail = await app.request('/activity/urn%3Asg%3Atask%3A2');
+    expect(detail.status).toBe(200);
+    const detailText = await detail.text();
+    expect(detailText).toContain('approved_role:editor');
+    expect(detailText).toContain('looks good');
+    expect(detailText).toContain('Used evidence');
+    expect(detailText).toContain('urn:sg:artifact:sha256:review');
+    expect(detailText).toContain('dana');
+  });
 });
 
 function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): RegistryApiClient {
@@ -1941,6 +2013,15 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     getArtifactJson: async () => null,
     getSkillProvenance: async () => defaultProvenance(),
     getAgentProvenance: async () => defaultProvenance('AGENT', 'urn:sg:agent:cursor:test'),
+    listTasks: async () => ({ tasks: [], total: 0 }),
+    getTask: async (taskUrn) => ({
+      urn: taskUrn,
+      operation: 'publish',
+      status: 'completed',
+      author: 'test',
+      agents: [],
+      used: [],
+    }),
     searchRegistry: async (input) => ({
       query: input.query,
       mode: input.mode,

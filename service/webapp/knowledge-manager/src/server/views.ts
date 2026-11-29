@@ -8,6 +8,7 @@ import type {
   ProvenanceRecord,
   PublicationGateHints,
   RecertificationQueue,
+  RegistryTask,
   RegistryUsageSignal,
   SearchMatch,
   SkillVersionOperationInput,
@@ -920,6 +921,113 @@ export function renderOntologyProjects(input: {
   );
 }
 
+// --- activity (process/task lineage, roadmap worksession 41) -----------------
+
+function taskTargetCell(task: RegistryTask): string {
+  if (task.skill_key) {
+    const label = task.version !== undefined ? `${task.skill_key}@v${task.version}` : task.skill_key;
+    return `<a href="/skills/${encodeURIComponent(task.skill_key)}">${escapeHtml(label)}</a>`;
+  }
+  if (task.agent_key) {
+    const label = task.version !== undefined ? `${task.agent_key}@v${task.version}` : task.agent_key;
+    return `<a href="/agents/${encodeURIComponent(task.agent_key)}">${escapeHtml(label)}</a>`;
+  }
+  return task.target_urn
+    ? `<code>${escapeHtml(task.target_urn)}</code> ${copyButton(task.target_urn)}`
+    : '<span class="muted">&#8212;</span>';
+}
+
+export function renderActivity(input: {
+  tasks: RegistryTask[];
+  total: number;
+  error?: string;
+  paging?: Paging;
+  page?: PageChromeInput;
+}) {
+  const rows = input.tasks.length
+    ? renderTable(
+        ['When', 'Operation', 'Target', 'Actor', 'Status'],
+        input.tasks.map((task) => [
+          escapeHtml((task.occurred_at ?? '').replace('T', ' ').slice(0, 19)),
+          `<a href="/activity/${encodeURIComponent(task.urn)}"><code>${escapeHtml(task.operation)}</code></a>`,
+          taskTargetCell(task),
+          escapeHtml(task.author),
+          escapeHtml(task.status),
+        ]),
+      )
+    : '<div class="empty"><p>No lifecycle activity recorded yet.</p></div>';
+  return renderPage(
+    'Activity',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Activity</p>
+      ${input.error ? `<div class="empty"><p>Activity unavailable: ${escapeHtml(input.error)}</p></div>` : ''}
+      <section class="panel">
+        <h2>Lifecycle tasks</h2>
+        <p class="muted">Every lifecycle operation (draft, validate, review, publish, certify, …) is a
+        recorded task with its target, actors, and used evidence — the process lineage behind each
+        version. ${input.total} task${input.total === 1 ? '' : 's'} recorded.</p>
+        ${rows}
+        ${renderPager(input.paging)}
+      </section>
+    `,
+    input.page,
+  );
+}
+
+export function renderTaskDetail(input: { task: RegistryTask; page?: PageChromeInput }) {
+  const task = input.task;
+  const agents = task.agents.length
+    ? renderTable(
+        ['Agent', 'Role'],
+        task.agents.map((agent) => [
+          `${escapeHtml(agent.agent_name ?? agent.urn)} ${copyButton(agent.urn)}`,
+          escapeHtml(agent.role ?? ''),
+        ]),
+      )
+    : '<p class="muted">No associated agents recorded.</p>';
+  const used = task.used.length
+    ? renderTable(
+        ['Entity', 'Type'],
+        task.used.map((entity) => [
+          `<code>${escapeHtml(entity.urn)}</code> ${copyButton(entity.urn)}`,
+          escapeHtml(entity.entity_type ?? ''),
+        ]),
+      )
+    : '<p class="muted">No used evidence recorded.</p>';
+  return renderPage(
+    `Task ${task.operation}`,
+    `
+      <p class="breadcrumb"><a href="/activity">← Back to activity</a></p>
+      <section class="panel">
+        <h2>Summary</h2>
+        <ul class="summary-list">
+          <li>operation:${escapeHtml(task.operation)}</li>
+          <li>status:${escapeHtml(task.status)}</li>
+          <li>actor:${escapeHtml(task.author)}</li>
+          ${task.occurred_at ? `<li>at:${escapeHtml(task.occurred_at)}</li>` : ''}
+          ${task.version !== undefined ? `<li>version:${escapeHtml(String(task.version))}</li>` : ''}
+          ${task.approved_by ? `<li>approved_by:${escapeHtml(task.approved_by)}</li>` : ''}
+          ${task.approved_role ? `<li>approved_role:${escapeHtml(task.approved_role)}</li>` : ''}
+          ${task.policy_version ? `<li>policy:${escapeHtml(task.policy_version)}</li>` : ''}
+        </ul>
+        <p class="detail-urn">Task URN <code>${escapeHtml(task.urn)}</code> ${copyButton(task.urn)}</p>
+        ${task.note ? `<p class="detail-desc">${escapeHtml(task.note)}</p>` : ''}
+        <h2>Target</h2>
+        <p>${taskTargetCell(task)}</p>
+      </section>
+      <section class="panel">
+        <h2>Actors</h2>
+        ${agents}
+      </section>
+      <section class="panel">
+        <h2>Used evidence</h2>
+        ${used}
+      </section>
+    `,
+    input.page,
+  );
+}
+
 // --- policy playground (build plan 3.3c) -------------------------------------
 
 // Compact gate-hints summary for one publication version: which gates the
@@ -1671,6 +1779,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/skills')) return 'skills';
   if (path.startsWith('/reviews')) return 'reviews';
   if (path.startsWith('/recertification')) return 'recertification';
+  if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
   if (path.startsWith('/graph')) return 'graph';
   if (path.startsWith('/ontology')) return 'ontology';
@@ -1703,6 +1812,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/skills', 'Skills', active, 'skills')}
           ${navItem('/reviews', 'Reviews', active, 'reviews')}
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
+          ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}

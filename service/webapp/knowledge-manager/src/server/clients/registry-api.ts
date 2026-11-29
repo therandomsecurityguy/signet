@@ -460,6 +460,42 @@ export type PolicySimulationResult = {
   targets: PolicySimulationTarget[];
 };
 
+// Process/task lineage (roadmap worksession 41): lifecycle tasks with their
+// target, actors, and used evidence.
+export type RegistryTaskAgent = {
+  urn: string;
+  agent_name?: string;
+  role?: string;
+};
+
+export type RegistryTaskUsedEntity = {
+  urn: string;
+  entity_type?: string;
+};
+
+export type RegistryTask = {
+  urn: string;
+  operation: string;
+  status: string;
+  author: string;
+  occurred_at?: string;
+  version?: number;
+  skill_key?: string;
+  agent_key?: string;
+  note?: string;
+  approved_by?: string;
+  approved_role?: string;
+  policy_version?: string;
+  target_urn?: string;
+  agents: RegistryTaskAgent[];
+  used: RegistryTaskUsedEntity[];
+};
+
+export type RegistryTaskList = {
+  tasks: RegistryTask[];
+  total: number;
+};
+
 export type DeFactoTermDetails = {
   urn: string;
   term: string;
@@ -589,6 +625,14 @@ export interface RegistryApiClient {
   getArtifactJson(sha256: string): Promise<unknown | null>;
   getSkillProvenance(skillKey: string, version: number): Promise<ProvenanceRecord>;
   getAgentProvenance(agentKey: string, version: number): Promise<ProvenanceRecord>;
+  listTasks(opts?: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skill_key?: string;
+    agent_key?: string;
+  }): Promise<RegistryTaskList>;
+  getTask(taskUrn: string): Promise<RegistryTask>;
   searchRegistry(input: {
     query: string;
     type: 'skill' | 'agent' | 'all';
@@ -944,6 +988,27 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(
       `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/provenance`,
     );
+  }
+
+  async listTasks(opts?: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skill_key?: string;
+    agent_key?: string;
+  }): Promise<RegistryTaskList> {
+    const params = new URLSearchParams();
+    if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+    if (opts?.offset !== undefined) params.set('offset', String(opts.offset));
+    if (opts?.operation !== undefined) params.set('operation', opts.operation);
+    if (opts?.skill_key !== undefined) params.set('skill_key', opts.skill_key);
+    if (opts?.agent_key !== undefined) params.set('agent_key', opts.agent_key);
+    const query = params.toString();
+    return await this.fetchJson(`/v1/tasks${query ? `?${query}` : ''}`);
+  }
+
+  async getTask(taskUrn: string): Promise<RegistryTask> {
+    return await this.fetchJson(`/v1/tasks/${encodeURIComponent(taskUrn)}`);
   }
 
   async searchRegistry(input: {

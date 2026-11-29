@@ -380,6 +380,15 @@ function makeRegistryApiClient(): RegistryApiClient {
     },
     getRecertificationQueue: async () => ({ items: [], total: 0, due_count: 0, approaching_count: 0 }),
     getUsageSignal: async () => null,
+    listTasks: async () => ({ tasks: [], total: 0 }),
+    getTask: async (taskUrn) => ({
+      urn: taskUrn,
+      operation: 'publish',
+      status: 'completed',
+      author: 'test',
+      agents: [],
+      used: [],
+    }),
   };
 }
 

@@ -126,4 +126,25 @@ describe('RegistryClient', () => {
     const agentHints = await client.getAgentGateHints('agent:demo', 2);
     expect(agentHints.publication_urn).toBe('urn:sg:agent-version:agent:demo@v2');
   });
+
+  it('exposes typed activity methods for tasks', async () => {
+    const task = {
+      urn: 'urn:sg:task:demo-1',
+      operation: 'publish',
+      status: 'completed',
+      author: 'pablo',
+      agents: [],
+      used: [],
+    };
+    const fetchFn = mockFetch({
+      'http://registry.test/v1/tasks': { body: { tasks: [task], total: 1 } },
+      'http://registry.test/v1/tasks/urn%3Asg%3Atask%3Ademo-1': { body: task },
+    });
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    const listed = await client.listTasks();
+    expect(listed.total).toBe(1);
+    expect(listed.tasks[0]?.operation).toBe('publish');
+    const detail = await client.getTask('urn:sg:task:demo-1');
+    expect(detail.urn).toBe('urn:sg:task:demo-1');
+  });
 });

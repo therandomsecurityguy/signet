@@ -21,6 +21,7 @@ import { registerAttestationRoutes } from './routes/attestations.js';
 import { registerAgentLifecycleRoutes } from './routes/agent-lifecycle.js';
 import { registerCompileRoutes } from './routes/compile.js';
 import { registerReviewRoutes } from './routes/reviews.js';
+import { registerTaskRoutes } from './routes/tasks.js';
 import { registerGovernanceLogRoutes } from './routes/governance-log.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerUsageRoutes } from './routes/usage.js';
@@ -214,6 +215,9 @@ export function buildApp(deps: AppDependencies) {
   });
   registerReviewRoutes(app, {
     reviews: deps.reviews,
+  });
+  registerTaskRoutes(app, {
+    tasks: deps.tasks,
   });
   registerPublicKeyRoutes(app, {
     listPublicKeys: deps.listPublicKeys,

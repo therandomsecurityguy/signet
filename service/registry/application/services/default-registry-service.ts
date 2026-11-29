@@ -6602,6 +6602,121 @@ export class DefaultRegistryService implements RegistryService {
     return { task, result: updated };
   }
 
+  // Process/task lineage (roadmap worksession 41): the cross-cutting activity
+  // surface over lifecycle tasks. List rows carry the task's core properties
+  // plus its target (one edge read each); detail adds actors and used
+  // evidence. Newest first, deterministic tie-break by URN.
+  async listTasks(input: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skill_key?: string;
+    agent_key?: string;
+  }): Promise<import('../ports/registry-service.js').RegistryTaskList> {
+    const pageSize = Math.min(Math.max(input.limit ?? 50, 1), 200);
+    const offset = Math.max(input.offset ?? 0, 0);
+    const nodes = await this.deps.graph.listNodesByType('TASK');
+    const filtered = nodes.filter((node) => {
+      if (input.operation && stringOrUndefined(node.properties['operation']) !== input.operation) {
+        return false;
+      }
+      if (input.skill_key && stringOrUndefined(node.properties['skill_key']) !== input.skill_key) {
+        return false;
+      }
+      if (input.agent_key && stringOrUndefined(node.properties['agent_key']) !== input.agent_key) {
+        return false;
+      }
+      return true;
+    });
+    filtered.sort(
+      (left, right) =>
+        (stringOrUndefined(right.properties['occurred_at']) ?? '').localeCompare(
+          stringOrUndefined(left.properties['occurred_at']) ?? '',
+        ) || left.urn.localeCompare(right.urn),
+    );
+    const tasks: import('../ports/registry-service.js').RegistryTaskRecord[] = [];
+    for (const node of filtered.slice(offset, offset + pageSize)) {
+      tasks.push(await this.buildTaskRecord(node.urn, { includeLineage: false }));
+    }
+    return { tasks, total: filtered.length };
+  }
+
+  async getTask(input: {
+    task_urn: string;
+  }): Promise<import('../ports/registry-service.js').RegistryTaskRecord | null> {
+    const node = await this.deps.graph.getNode(input.task_urn);
+    if (!node || node.entity_type !== 'TASK') return null;
+    return await this.buildTaskRecord(node.urn, { includeLineage: true });
+  }
+
+  private async buildTaskRecord(
+    urn: string,
+    options: { includeLineage: boolean },
+  ): Promise<import('../ports/registry-service.js').RegistryTaskRecord> {
+    const node = await this.deps.graph.getNode(urn);
+    const properties = node?.properties ?? {};
+    const targetEdges = await this.deps.graph.listEdgesFrom(urn, 'sg:targets');
+
+    let agents: import('../ports/registry-service.js').RegistryTaskAgent[] = [];
+    let used: import('../ports/registry-service.js').RegistryTaskUsedEntity[] = [];
+    if (options.includeLineage) {
+      const agentEdges = await this.deps.graph.listEdgesFrom(urn, 'prov:wasAssociatedWith');
+      for (const edge of agentEdges) {
+        const agentNode = await this.deps.graph.getNode(edge.to_urn);
+        agents.push({
+          urn: edge.to_urn,
+          ...(agentNode && stringOrUndefined(agentNode.properties['agent_name'])
+            ? { agent_name: String(agentNode.properties['agent_name']) }
+            : {}),
+          ...(stringOrUndefined(edge.properties['role'])
+            ? { role: String(edge.properties['role']) }
+            : {}),
+        });
+      }
+      agents.sort((left, right) => left.urn.localeCompare(right.urn));
+      const usedEdges = await this.deps.graph.listEdgesFrom(urn, 'prov:used');
+      for (const edge of usedEdges) {
+        const usedNode = await this.deps.graph.getNode(edge.to_urn);
+        used.push({
+          urn: edge.to_urn,
+          ...(usedNode ? { entity_type: usedNode.entity_type as string } : {}),
+        });
+      }
+      used.sort((left, right) => left.urn.localeCompare(right.urn));
+    }
+
+    const version = properties['version'];
+    return {
+      urn,
+      operation: stringOrUndefined(properties['operation']) ?? 'unknown',
+      status: stringOrUndefined(properties['status']) ?? 'completed',
+      author: stringOrUndefined(properties['author']) ?? 'unknown',
+      ...(stringOrUndefined(properties['occurred_at'])
+        ? { occurred_at: String(properties['occurred_at']) }
+        : {}),
+      ...(typeof version === 'number' && Number.isFinite(version) ? { version } : {}),
+      ...(stringOrUndefined(properties['skill_key'])
+        ? { skill_key: String(properties['skill_key']) }
+        : {}),
+      ...(stringOrUndefined(properties['agent_key'])
+        ? { agent_key: String(properties['agent_key']) }
+        : {}),
+      ...(stringOrUndefined(properties['note']) ? { note: String(properties['note']) } : {}),
+      ...(stringOrUndefined(properties['approved_by'])
+        ? { approved_by: String(properties['approved_by']) }
+        : {}),
+      ...(stringOrUndefined(properties['approved_role'])
+        ? { approved_role: String(properties['approved_role']) }
+        : {}),
+      ...(stringOrUndefined(properties['policy_version'])
+        ? { policy_version: String(properties['policy_version']) }
+        : {}),
+      ...(targetEdges[0] ? { target_urn: targetEdges[0].to_urn } : {}),
+      agents,
+      used,
+    };
+  }
+
   async listPendingReviews(): Promise<{ pending: import('../ports/registry-service.js').RegistryPendingReviewItem[] }> {
     const pending: import('../ports/registry-service.js').RegistryPendingReviewItem[] = [];
     for (const entityType of ['SKILL_VERSION', 'AGENT_VERSION'] as const) {

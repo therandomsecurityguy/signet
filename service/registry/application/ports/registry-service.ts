@@ -913,6 +913,49 @@ export type RegistryPendingReviewItem = {
   policy_version?: string;
 };
 
+// Process/task lineage (roadmap worksession 41): lifecycle tasks as a
+// first-class, cross-cutting activity surface — every operation a TASK
+// (prov:Activity) with its target (prov:wasGeneratedBy), actors
+// (prov:wasAssociatedWith + role), and used evidence (prov:used).
+export type RegistryTaskAgent = {
+  urn: string;
+  agent_name?: string;
+  role?: string;
+};
+
+export type RegistryTaskUsedEntity = {
+  urn: string;
+  entity_type?: string;
+};
+
+export type RegistryTaskRecord = {
+  urn: string;
+  operation: string;
+  status: string;
+  author: string;
+  occurred_at?: string;
+  version?: number;
+  skill_key?: string;
+  agent_key?: string;
+  note?: string;
+  /** Review decisions carry the recorded role (review tasks). */
+  approved_by?: string;
+  approved_role?: string;
+  /** The policy version the operation ran against, when recorded. */
+  policy_version?: string;
+  /** The version the task acted on (sg:targets). */
+  target_urn?: string;
+  /** Populated on task detail; empty on list rows. */
+  agents: RegistryTaskAgent[];
+  /** Populated on task detail; empty on list rows. */
+  used: RegistryTaskUsedEntity[];
+};
+
+export type RegistryTaskList = {
+  tasks: RegistryTaskRecord[];
+  total: number;
+};
+
 export type RegistryCompiledSkillClaim = {
   skill_key?: string;
   display_name?: string;
@@ -1685,6 +1728,14 @@ export interface RegistryService {
     input: AgentVersionOperationInput & RegistryReviewInput,
   ): Promise<RegistryOperationResult<RegistryAgentVersionDetails>>;
   listPendingReviews(): Promise<{ pending: RegistryPendingReviewItem[] }>;
+  listTasks(input: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skill_key?: string;
+    agent_key?: string;
+  }): Promise<RegistryTaskList>;
+  getTask(input: { task_urn: string }): Promise<RegistryTaskRecord | null>;
   createSkillDetachedSignature(
     input: { skill_key: string; version: number } & RegistryDetachedSignatureInput,
   ): Promise<RegistryDetachedSignatureRecord>;
