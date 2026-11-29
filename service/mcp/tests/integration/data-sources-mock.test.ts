@@ -106,13 +106,44 @@ describe('data-access golden path (mock sources)', () => {
       error: { code: 'QUERY_NOT_SUPPORTED_FOR_SOURCE' },
     });
 
+    // Kinesis joins the stream-metadata class with the same contract.
+    const kinesisStreams = await call('data.list_tables', { data_source: 'kinesis' });
+    expect((kinesisStreams['tables'] as Array<{ name: string; type?: string }>)[0]).toMatchObject({
+      name: 'KINESIS_STREAM',
+      type: 'STREAM',
+    });
+    const kinesisStream = await call('data.describe_table', {
+      data_source: 'kinesis',
+      database: 'kinesis',
+      schema: 'default',
+      table: 'KINESIS_STREAM',
+    });
+    expect(kinesisStream['details']).toMatchObject({
+      status: 'ACTIVE',
+      shards: [expect.objectContaining({ shard_id: 'shardId-000000000000' })],
+    });
+    const kinesisRefused = await app.request('/v1/tools/data.query:execute', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agent-client': 'golden-path',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ data_source: 'kinesis', sql: 'select 1 as one' }),
+    });
+    expect(kinesisRefused.status).toBe(200);
+    await expect(kinesisRefused.json()).resolves.toMatchObject({
+      result: null,
+      error: { code: 'QUERY_NOT_SUPPORTED_FOR_SOURCE' },
+    });
+
     // Every call is audited as a tool event (12 engine calls + kafka
-    // list/describe + the refused query).
+    // list/describe + refused query + kinesis list/describe + refused query).
     const db = await deps.db.getDb();
     const row = await db.get<{ c: number }>(
       `SELECT COUNT(*) as c FROM audit_events WHERE event_type = 'tool'`,
     );
-    expect(row?.c ?? 0).toBe(QUERY_ENGINES.length * 3 + 3);
+    expect(row?.c ?? 0).toBe(QUERY_ENGINES.length * 3 + 6);
   });
 
   it('reports every source ready before the first query', async () => {
@@ -137,6 +168,7 @@ describe('data-access golden path (mock sources)', () => {
       { data_source: 'motherduck', mode: 'mock', ready: true },
       { data_source: 'pinot', mode: 'mock', ready: true },
       { data_source: 'kafka', mode: 'mock', ready: true },
+      { data_source: 'kinesis', mode: 'mock', ready: true },
     ]);
   });
 });

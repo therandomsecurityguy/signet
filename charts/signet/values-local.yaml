@@ -69,6 +69,7 @@ mcp:
     MOTHERDUCK_MODE: mock
     PINOT_MODE: mock
     KAFKA_MODE: mock
+    KINESIS_MODE: mock
 
 webapp:
   image:

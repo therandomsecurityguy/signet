@@ -116,6 +116,12 @@ const EnvSchema = z.object({
     .optional()
     .transform((value) => value === 'true'),
 
+  // Kinesis (required only when KINESIS_MODE=real): the metadata-only stream
+  // connector. AWS credentials and region come from the standard AWS chain
+  // (shared with Athena); the optional prefix scopes listings by default.
+  KINESIS_MODE: z.enum(['mock', 'real']).default('mock'),
+  KINESIS_STREAM_NAME_PREFIX: z.string().optional(),
+
   // Snowflake (required only when SNOWFLAKE_MODE=real)
   SNOWFLAKE_ACCOUNT: z.string().optional(),
   SNOWFLAKE_USERNAME: z.string().optional(),
