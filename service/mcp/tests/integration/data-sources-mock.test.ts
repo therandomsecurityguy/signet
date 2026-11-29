@@ -5,11 +5,12 @@ import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 
 // Roadmap worksession 39: the data-access golden path. Every approved source
-// must serve data.list_tables -> data.describe_table -> data.query through
-// the real tool execution path (auth + policy + audit) with deterministic
-// mock data, so an operator or agent can follow the same path against any
-// source without warehouse credentials.
-const SOURCES = [
+// must serve its supported verbs through the real tool execution path
+// (auth + policy + audit) with deterministic mock data, so an operator or
+// agent can follow the same path against any source without warehouse
+// credentials. Kafka (worksession 43's stream-metadata class) answers
+// list/describe but REFUSES query by contract — asserted here too.
+const QUERY_ENGINES = [
   { data_source: 'snowflake', table: 'EXAMPLE_TABLE', execId: 'snowflake-mock-query-id' },
   { data_source: 'athena', table: 'ATHENA_TABLE', execId: 'athena-mock-exec' },
   { data_source: 'motherduck', table: 'MOTHERDUCK_TABLE', execId: 'motherduck-mock-exec' },
@@ -45,7 +46,7 @@ describe('data-access golden path (mock sources)', () => {
       return parsed.result;
     };
 
-    for (const source of SOURCES) {
+    for (const source of QUERY_ENGINES) {
       const tables = await call('data.list_tables', { data_source: source.data_source });
       const tableRows = tables['tables'] as Array<{ name: string; type?: string }>;
       expect(tableRows[0]?.name).toBe(source.table);
@@ -70,12 +71,48 @@ describe('data-access golden path (mock sources)', () => {
       expect((queried['rows'] as Array<{ one: number }>)[0]?.one).toBe(1);
     }
 
-    // Every one of the nine calls is audited as a tool event.
+    // Stream-metadata sources (kafka): list/describe answer, query is refused
+    // by the connector contract with an explicit code.
+    const kafkaTopics = await call('data.list_tables', { data_source: 'kafka' });
+    expect((kafkaTopics['tables'] as Array<{ name: string; type?: string }>)[0]).toMatchObject({
+      name: 'KAFKA_TOPIC',
+      type: 'TOPIC',
+    });
+    const kafkaTopic = await call('data.describe_table', {
+      data_source: 'kafka',
+      database: 'kafka',
+      schema: 'default',
+      table: 'KAFKA_TOPIC',
+    });
+    expect((kafkaTopic['columns'] as Array<{ name: string }>)[0]?.name).toBe('key');
+    expect(kafkaTopic['details']).toMatchObject({
+      partitions: [expect.objectContaining({ partition: 0 })],
+    });
+
+    const refused = await app.request('/v1/tools/data.query:execute', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agent-client': 'golden-path',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ data_source: 'kafka', sql: 'select 1 as one' }),
+    });
+    // Denials/failures are audited envelopes (HTTP 200 with result null and
+    // an explicit error code), mirroring the policy-denial convention.
+    expect(refused.status).toBe(200);
+    await expect(refused.json()).resolves.toMatchObject({
+      result: null,
+      error: { code: 'QUERY_NOT_SUPPORTED_FOR_SOURCE' },
+    });
+
+    // Every call is audited as a tool event (12 engine calls + kafka
+    // list/describe + the refused query).
     const db = await deps.db.getDb();
     const row = await db.get<{ c: number }>(
       `SELECT COUNT(*) as c FROM audit_events WHERE event_type = 'tool'`,
     );
-    expect(row?.c ?? 0).toBe(SOURCES.length * 3);
+    expect(row?.c ?? 0).toBe(QUERY_ENGINES.length * 3 + 3);
   });
 
   it('reports every source ready before the first query', async () => {
@@ -99,6 +136,7 @@ describe('data-access golden path (mock sources)', () => {
       { data_source: 'athena', mode: 'mock', ready: true },
       { data_source: 'motherduck', mode: 'mock', ready: true },
       { data_source: 'pinot', mode: 'mock', ready: true },
+      { data_source: 'kafka', mode: 'mock', ready: true },
     ]);
   });
 });

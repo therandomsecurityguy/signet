@@ -17,6 +17,7 @@ warehouse access is wired.
 | `athena` | same | mock | query and catalog paths live (`information_schema`, scoped per database); AWS credentials/region from the standard AWS chain |
 | `motherduck` | same | mock | query and catalog paths live (DuckDB driver); requires `MOTHERDUCK_TOKEN` |
 | `pinot` | same | mock | query and catalog paths live (broker `/query/sql`, controller `/tables` + `/tables/{name}/schema`); requires `PINOT_CONTROLLER_URL` + `PINOT_BROKER_URL` |
+| `kafka` | `data.list_tables` (topics), `data.describe_table` (topic detail) | mock | **metadata-only** (kafkajs admin): partitions, config, Schema Registry columns, consumer-group lag; `data.query` refused by the contract; requires `KAFKA_BOOTSTRAP_SERVERS` |
 
 ## 1. Check readiness
 
@@ -75,7 +76,9 @@ curl -s -X POST "$API/v1/tools/data.query:execute" \
 
 Per-source mock tables: `snowflake` → `DB.PUBLIC.EXAMPLE_TABLE`,
 `athena` → `db.default.ATHENA_TABLE`, `motherduck` → `md.main.MOTHERDUCK_TABLE`,
-`pinot` → `pinot.default.PINOT_TABLE`.
+`pinot` → `pinot.default.PINOT_TABLE`, `kafka` → topic `KAFKA_TOPIC` (type
+`TOPIC`, describe returns key/value columns plus partition/config detail — and
+`data.query` is refused for it by design).
 The `data_source` field selects the connector; the same call sequence works
 against every source and over both surfaces (the REST Tool API above and the
 MCP tools with identical names/arguments).
@@ -121,12 +124,27 @@ deployments. Query responses are mapped from the `resultTable` envelope
 failure. Tables are flat (no databases/schemas), so `pattern`/`limit` apply
 locally with the same LIKE semantics as the other sources.
 
+**Kafka** (`KAFKA_MODE=real`): required `KAFKA_BOOTSTRAP_SERVERS`; optional
+`KAFKA_CLIENT_ID`, `KAFKA_SSL=true`, SASL
+(`KAFKA_SASL_MECHANISM`/`_USERNAME`/`_PASSWORD`), and
+`KAFKA_SCHEMA_REGISTRY_URL` (topic record schemas become `describe_table`
+columns). This is the **stream-metadata class**: `list_tables` returns topics
+(internal `__` topics excluded), `describe_table` returns partitions +
+selected topic config + consumer-group lag (capped at 10 groups, best-effort
+detail) — and **`data.query` is refused by the connector contract**
+(`QUERY_NOT_SUPPORTED_FOR_SOURCE`), because catalog reads are safe while
+firehose reads are an operation (see `docs/connector-expansion.md`).
+
 ## 4. What governs every call
 
 - **Read-only SQL**: a single statement starting with `SELECT` or `WITH`;
   write/DDL keywords (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`,
   `ALTER`, `DROP`, `TRUNCATE`, `GRANT`, `REVOKE`, `COPY`, `UNLOAD`, `CALL`,
   `PUT`, `GET`, `USE`, `SET`) are rejected before any connector sees the SQL.
+- **Capability contract**: the router consults per-source capabilities before
+  dispatch — a verb a source does not support fails with an explicit code
+  (`QUERY_NOT_SUPPORTED_FOR_SOURCE` for metadata-only stream sources), never a
+  silent empty result.
 - **Entitlements** (`AUTHZ_RULES_JSON`, optional): per-group allowlists
   (`allow.tools`, `allow.data_sources.<source>.{databases,schemas,tables}`
   glob patterns). When configured, every principal type is checked and

@@ -5,6 +5,10 @@ const DataSourceRuleSchema = z.object({
   databases: WildcardList.default(['*']),
   schemas: WildcardList.default(['*']),
   tables: WildcardList.default(['*']),
+  // Stream sources: topic and consumer-group patterns; when `topics` is set
+  // it replaces `tables` for topic-level checks.
+  topics: WildcardList.optional(),
+  consumer_groups: WildcardList.optional(),
 });
 
 const DataSourcesSchema = z
@@ -15,6 +19,8 @@ const DataSourcesSchema = z
     // Pinot is flat (no databases/schemas): pattern the `tables` allowlist;
     // the other fields default to wildcards.
     pinot: DataSourceRuleSchema.optional(),
+    // Kafka is a metadata-only stream source: pattern `topics`.
+    kafka: DataSourceRuleSchema.optional(),
   })
   .default({});
 

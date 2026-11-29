@@ -6,6 +6,7 @@ import { SnowflakeConnector } from '../infrastructure/connectors/snowflake/snowf
 import { AthenaConnector } from '../infrastructure/connectors/athena/athena-connector.js';
 import { MotherDuckConnector } from '../infrastructure/connectors/motherduck/motherduck-connector.js';
 import { PinotConnector } from '../infrastructure/connectors/pinot/pinot-connector.js';
+import { KafkaConnector } from '../infrastructure/connectors/kafka/kafka-connector.js';
 import { DefaultPolicyService } from '../infrastructure/policy/default-policy-service.js';
 import { ExecuteToolUseCase } from '../application/usecases/execute-tool.js';
 import { ListDataSourcesUseCase } from '../application/usecases/list-data-sources.js';
@@ -51,6 +52,7 @@ export function buildAppDependencies(env: Env) {
     athena: new AthenaConnector(env),
     motherduck: new MotherDuckConnector(env),
     pinot: new PinotConnector(env),
+    kafka: new KafkaConnector(env),
   });
 
   const registryCore = buildRegistryCore({

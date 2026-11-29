@@ -1,4 +1,7 @@
-import type { WarehouseConnector } from '../../../application/ports/warehouse-connector.js';
+import type {
+  ConnectorCapabilities,
+  WarehouseConnector,
+} from '../../../application/ports/warehouse-connector.js';
 import type { DataSource } from '../../../contracts/tools/common.js';
 import type {
   DataDescribeTableInput,
@@ -13,8 +16,11 @@ import type {
   DataQueryOutput,
 } from '../../../contracts/tools/data-query.js';
 import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
+import { DomainError } from '../../../domain/errors/domain-error.js';
+import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
 export type PerSourceConnector = {
+  capabilities: ConnectorCapabilities;
   executeQuery(input: Omit<DataQueryInput, 'data_source'>, ctx: ExecutionContext): Promise<DataQueryOutput>;
   listTables(
     input: Omit<DataListTablesInput, 'data_source'>,
@@ -26,17 +32,36 @@ export type PerSourceConnector = {
   ): Promise<DataDescribeTableOutput>;
 };
 
+// Per-source capability enforcement (roadmap worksession 43): a verb a source
+// does not support is refused with an explicit code BEFORE dispatch — never a
+// silent empty result, and never a connector-specific surprise.
 export class WarehouseRouterConnector implements WarehouseConnector {
   constructor(private readonly connectors: Record<DataSource, PerSourceConnector>) {}
 
   async executeQuery(input: DataQueryInput, ctx: ExecutionContext): Promise<DataQueryOutput> {
     const { data_source, ...rest } = input;
-    return await this.connectors[data_source].executeQuery(rest, ctx);
+    const target = this.connectors[data_source];
+    if (!target.capabilities.query) {
+      throw new DomainError({
+        code: ErrorCode.QueryNotSupportedForSource,
+        httpStatus: 400,
+        safeMessage: `data.query is not supported for ${data_source}; this source is metadata-only.`,
+      });
+    }
+    return await target.executeQuery(rest, ctx);
   }
 
   async listTables(input: DataListTablesInput, ctx: ExecutionContext): Promise<DataListTablesOutput> {
     const { data_source, ...rest } = input;
-    return await this.connectors[data_source].listTables(rest, ctx);
+    const target = this.connectors[data_source];
+    if (!target.capabilities.list_tables) {
+      throw new DomainError({
+        code: ErrorCode.ListTablesNotSupportedForSource,
+        httpStatus: 400,
+        safeMessage: `data.list_tables is not supported for ${data_source}.`,
+      });
+    }
+    return await target.listTables(rest, ctx);
   }
 
   async describeTable(
@@ -44,7 +69,14 @@ export class WarehouseRouterConnector implements WarehouseConnector {
     ctx: ExecutionContext,
   ): Promise<DataDescribeTableOutput> {
     const { data_source, ...rest } = input;
-    return await this.connectors[data_source].describeTable(rest, ctx);
+    const target = this.connectors[data_source];
+    if (!target.capabilities.describe_table) {
+      throw new DomainError({
+        code: ErrorCode.DescribeTableNotSupportedForSource,
+        httpStatus: 400,
+        safeMessage: `data.describe_table is not supported for ${data_source}.`,
+      });
+    }
+    return await target.describeTable(rest, ctx);
   }
 }
-

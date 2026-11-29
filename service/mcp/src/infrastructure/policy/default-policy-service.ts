@@ -47,7 +47,13 @@ export class DefaultPolicyService implements PolicyService {
         const table = getString(input.parsed_input, 'table');
         if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
         if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
-        if (!matchesPattern(dsRule.tables, table)) return { effect: 'deny', reason: 'table_not_allowed', limits_applied: limits };
+        // Stream sources pattern `topics`; when present it replaces `tables`
+        // for the topic-level check.
+        if (dsRule.topics) {
+          if (!matchesPattern(dsRule.topics, table)) return { effect: 'deny', reason: 'topic_not_allowed', limits_applied: limits };
+        } else if (!matchesPattern(dsRule.tables, table)) {
+          return { effect: 'deny', reason: 'table_not_allowed', limits_applied: limits };
+        }
       }
 
       if (input.tool_name === ToolName.DataListTables) {

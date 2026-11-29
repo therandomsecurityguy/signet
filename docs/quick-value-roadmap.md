@@ -337,7 +337,11 @@ discovery, readiness rows, ordinary ontology vocabulary); an implementation
 slicing plan; and implemented-now vs proposed-next. Pairs with WS42's SDK v3
 story. **Follow-up delivered:** the Pinot connector (mock + real query path
 via the broker's `/query/sql`, controller metadata, readiness row, bearer
-token support, golden-path + fetch-seam tests).
+token support, golden-path + fetch-seam tests), the **capability-flag
+contract** (the router refuses unsupported verbs before dispatch with
+explicit codes), and the **Kafka stream-metadata connector** (topics,
+partitions/config/Schema-Registry/lag detail, contract refusal for
+`data.query`, admin seam + fake tests).
 **Worksession complete.**
 
 Goal:
