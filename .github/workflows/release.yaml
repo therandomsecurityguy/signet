@@ -3,14 +3,27 @@ name: Release
 on:
   push:
     branches: [main]
-  # Re-publish artifacts for an existing tag (e.g. after infra/secrets are set
-  # up). release-please does not run on dispatch; the tag must already exist.
+  # Batched releases: release PRs are (re)generated only on the weekly schedule
+  # or an explicit dispatch (prepare_release). Pushes to main run release-please
+  # in tag-only mode (skip-github-pull-request), so merging a release PR still
+  # tags and publishes immediately, while ordinary merges never open or churn a
+  # release PR.
+  schedule:
+    - cron: '0 15 * * 1'
+  # Publish an existing tag (e.g. after infra/secrets are set up), or prepare a
+  # release now: set prepare_release without a version to run release-please in
+  # full mode and open/update the batched release PR.
   workflow_dispatch:
     inputs:
       version:
-        description: Release tag to publish (e.g. v0.1.1)
-        required: true
+        description: Release tag to publish (e.g. v0.1.1); leave empty to only run release-please
+        required: false
         type: string
+      prepare_release:
+        description: Run release-please to open/update the batched release PR
+        required: false
+        type: boolean
+        default: false
       dry_run:
         description: Resolve the tag without publishing
         required: false
@@ -36,7 +49,10 @@ env:
 
 jobs:
   release-please:
-    if: github.event_name == 'push'
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.prepare_release)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -72,6 +88,11 @@ jobs:
           token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           config-file: .release-please-config.json
           manifest-file: .release-please-manifest.json
+          # Tag-only on pushes: merging a (batched) release PR must still tag
+          # and publish immediately, but ordinary merges must not open or
+          # update a release PR — those appear on the weekly schedule or an
+          # explicit dispatch with prepare_release.
+          skip-github-pull-request: ${{ github.event_name == 'push' }}
 
   # On a release, publish each component image and the Helm chart to GHCR
   # (ghcr.io/<owner>/signet/…) using the workflow's GITHUB_TOKEN — no cloud
@@ -84,8 +105,8 @@ jobs:
     needs: [release-please]
     if: >-
       always() && !cancelled() &&
-      (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true'
-       || github.event_name == 'workflow_dispatch' && inputs.dry_run != true)
+      (needs.release-please.outputs.release_created == 'true'
+       || github.event_name == 'workflow_dispatch' && inputs.version != '' && inputs.dry_run != true)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -98,7 +119,7 @@ jobs:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.release-please.outputs.tag_name }}
     steps:
       - name: Validate version input
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
         shell: bash
         run: |
           set -euo pipefail

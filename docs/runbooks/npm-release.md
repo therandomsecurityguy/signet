@@ -82,20 +82,24 @@ Publishing access to "Require two-factor authentication and disallow tokens".
 
 Client releases are driven by **release-please** alongside the main release
 (`.release-please-config.json`, packages `client/registry-sdk` and
-`client/registry-cli`; one release PR per package because
-`separate-pull-requests` is on, and `bootstrap-sha` keeps the first client
-release PR from sweeping in pre-automation history):
+`client/registry-cli`; **one combined release PR** covers the root, SDK, and
+CLI (`separate-pull-requests` is off), and `bootstrap-sha` keeps the first
+client release PR from sweeping in pre-automation history):
 
 1. Merge normal PRs with conventional commits (`fix(registry-sdk): …`,
    `feat(registry-cli): …`). Pre-1.0 per the shared config,
    `bump-patch-for-minor-pre-major` bumps patch for features and
    `bump-minor-pre-major` bumps minor for breaking changes.
-2. release-please opens/updates `chore(main): release registry-sdk x.y.z`
-   (version in `package.json` + lockfile, `CHANGELOG.md`, release notes).
-   Merge it when that package should go out.
-3. The merge makes release-please create the `registry-sdk-vx.y.z` tag and
-   GitHub release. Those are App-authored (RELEASE_APP secrets), so the tag
-   push triggers `publish-registry-sdk.yml` — OIDC publish, no manual step.
+2. release-please opens/updates the combined release PR (root + `registry-sdk`
+   + `registry-cli` bumps with changelogs; version in `package.json` +
+   lockfile) on the weekly schedule or an explicit `prepare_release` dispatch
+   — pushes to `main` never open or churn it. Merge it when the batch is worth
+   releasing.
+3. The merge makes release-please create the component tags (`vX.Y.Z` root,
+   `registry-sdk-vx.y.z`, `registry-cli-vx.y.z`) and GitHub releases. Those are
+   App-authored (RELEASE_APP secrets), so the tag push triggers
+   `publish-registry-sdk.yml` / `publish-registry-cli.yml` — OIDC publish, no
+   manual step.
 4. Verify the registry got the exact build: rebuild + pack from the tagged
    commit, download the published tarball
    (`npm view <pkg>@<version> dist.tarball`), and compare the
