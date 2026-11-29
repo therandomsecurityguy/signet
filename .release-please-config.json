@@ -1,5 +1,5 @@
 {
-  "separate-pull-requests": true,
+  "separate-pull-requests": false,
   "bootstrap-sha": "c6080ee836523ce5a9f16fe8166dc1c75cee1bdd",
   "packages": {
     ".": {

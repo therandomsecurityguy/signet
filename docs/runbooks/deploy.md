@@ -56,8 +56,14 @@ that owns Terraform state and applies them.
 
 ## Release a new version
 
-1. Merge to `main`; release-please opens/updates the release PR.
-2. Merge the release PR — release-please creates the tag and GitHub release.
+1. Merge to `main`. Pushes run release-please in **tag-only mode**: they never
+   open or update a release PR, and they tag + release a release PR the moment
+   it is merged. Release PRs are (re)generated on the **weekly schedule**
+   (Mondays 15:00 UTC) — one combined PR covering the root, the SDK, and the
+   CLI — or on demand via the `Release` workflow (`prepare_release`), so a
+   release batches as many updates as you like.
+2. Merge the release PR when the batch is worth releasing — release-please
+   creates the tags and GitHub releases (root + client packages).
 3. The `Release` workflow pushes digest-pinned images + the OCI chart to GHCR
    as `ghcr.io/<owner>/signet/{api,mcp,webapp,tessera-sidecar}` and
    `…/charts/signet`, attaches `release-manifest.json`, signs the images,
