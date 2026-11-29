@@ -126,6 +126,11 @@ the release — each step a recorded task with its evidence.
   `GET .../versions/{v}/provenance`) shows the pipeline's steps as a human
   timeline with actors and evidence links; the walkthrough above prints the
   same replay.
+- **The Activity page is the cross-cutting view.** The webapp **Activity**
+  surface (`/activity`) lists lifecycle tasks newest-first (operation, target,
+  actor, status) and opens a per-task lineage view: actors with roles and the
+  used evidence (`GET /v1/tasks` and `GET /v1/tasks/{taskUrn}`). Filter the API
+  by `operation`, `skill_key`, or `agent_key` to watch one pipeline run.
 
 ## Related
 

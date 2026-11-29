@@ -265,6 +265,21 @@ never stale). `GET .../report-signatures` returns
 `verdict`); `registry-operator verify report-signatures [--strict]`
 reproduces the verdicts locally.
 
+### Activity (process/task lineage)
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/tasks` | Lifecycle tasks, newest first (`limit`, `offset`, `operation`, `skill_key`, `agent_key`) |
+| GET | `/v1/tasks/{taskUrn}` | Task detail with actors (roles) and used evidence |
+
+Every lifecycle operation records a TASK — a `prov:Activity` — with its
+target version (`sg:targets` / `prov:wasGeneratedBy`), associated actors
+(`prov:wasAssociatedWith`, carrying roles; review tasks also record
+`approved_by`/`approved_role`), and used evidence (`prov:used`: policy and
+ontology packages, validation reports, certification evidence, …). List
+rows carry the core properties plus the target; detail rows add the actor
+and used-entity sets. The webapp `/activity` surface reads this directly.
+
 ### Policy / ontology / vocabulary
 
 | Method | Path | Description |

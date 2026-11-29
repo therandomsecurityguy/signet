@@ -4779,6 +4779,175 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    offset?: number | null;
+                    operation?: string;
+                    skill_key?: string;
+                    agent_key?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lifecycle tasks, newest first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            tasks: {
+                                urn: string;
+                                operation: string;
+                                status: string;
+                                author: string;
+                                occurred_at?: string;
+                                version?: number;
+                                skill_key?: string;
+                                agent_key?: string;
+                                note?: string;
+                                approved_by?: string;
+                                approved_role?: string;
+                                policy_version?: string;
+                                target_urn?: string;
+                                agents: {
+                                    urn: string;
+                                    agent_name?: string;
+                                    role?: string;
+                                }[];
+                                used: {
+                                    urn: string;
+                                    entity_type?: string;
+                                }[];
+                            }[];
+                            total: number;
+                        };
+                    };
+                };
+                /** @description Invalid task listing request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{taskUrn}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    taskUrn: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Task detail with actors and used evidence */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            urn: string;
+                            operation: string;
+                            status: string;
+                            author: string;
+                            occurred_at?: string;
+                            version?: number;
+                            skill_key?: string;
+                            agent_key?: string;
+                            note?: string;
+                            approved_by?: string;
+                            approved_role?: string;
+                            policy_version?: string;
+                            target_urn?: string;
+                            agents: {
+                                urn: string;
+                                agent_name?: string;
+                                role?: string;
+                            }[];
+                            used: {
+                                urn: string;
+                                entity_type?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid task request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Task not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public-keys": {
         parameters: {
             query?: never;

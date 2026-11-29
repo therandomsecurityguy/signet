@@ -130,6 +130,8 @@ Current lightweight graph UI:
 - `POST /skills/:skillKey/versions/:version/deprecate`
 - `POST /skills/:skillKey/versions/:version/certify`
 - `GET /ontology-projects`
+- `GET /activity`
+- `GET /activity/:taskUrn`
 - `GET /policy-playground`
 - `POST /policy-playground`
 - `GET /fuseki-queries`

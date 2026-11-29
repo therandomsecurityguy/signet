@@ -24,6 +24,7 @@ import {
   type PublicationGateHints,
   type RecertificationQueue,
   type RegistryApiClient,
+  type RegistryTask,
   type RegistryUsageSignal,
   type ReviewVersionInput,
   type SkillDetails,
@@ -56,6 +57,8 @@ import {
   renderReviews,
   renderSkillDetails,
   renderSkills,
+  renderTaskDetail,
+  renderActivity,
 } from './views.js';
 
 const require = createRequire(import.meta.url);
@@ -1051,6 +1054,54 @@ const session = await readOperatorSession(c, deps);
     } catch (err) {
       const mapped = mapRegistryApiError(err);
       return c.redirect(withSessionMessage('/ontology-projects', { sessionError: mapped.message }), 303);
+    }
+  });
+
+  // Process/task lineage (roadmap worksession 41): the cross-cutting activity
+  // surface over lifecycle tasks — lists newest-first, with a detail view
+  // carrying actors and used evidence. Read-only.
+  app.get('/activity', async (c) => {
+    const page = parsePageParam(c.req.query('page'));
+    const offset = (page - 1) * PAGE_SIZE;
+    let tasks: RegistryTask[] = [];
+    let total = 0;
+    let registryError: string | undefined;
+    try {
+      const body = await deps.registryApi.listTasks({ limit: PAGE_SIZE, offset });
+      tasks = body.tasks;
+      total = body.total;
+    } catch (err) {
+      registryError = err instanceof Error ? err.message : 'Failed to load activity.';
+    }
+    return c.html(
+      renderActivity({
+        tasks,
+        total,
+        ...(registryError ? { error: registryError } : {}),
+        paging: {
+          page,
+          pageSize: PAGE_SIZE,
+          hasNext: offset + tasks.length < total,
+          basePath: '/activity',
+        },
+        page: buildPageChrome(deps.env, c.req.path, c.req.query(), await readOperatorSession(c, deps)),
+      }),
+    );
+  });
+
+  app.get('/activity/:taskUrn', async (c) => {
+    const taskUrn = c.req.param('taskUrn');
+    try {
+      const task = await deps.registryApi.getTask(taskUrn);
+      return c.html(
+        renderTaskDetail({
+          task,
+          page: buildPageChrome(deps.env, c.req.path, c.req.query(), await readOperatorSession(c, deps)),
+        }),
+      );
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return c.html(renderSimpleErrorPage('Task not available', mapped.message), mapped.status);
     }
   });
 

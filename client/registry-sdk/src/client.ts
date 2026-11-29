@@ -131,6 +131,22 @@ export class RegistryClient {
     );
   }
 
+  // ---- Activity (process/task lineage) ----
+
+  async listTasks(input?: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skill_key?: string;
+    agent_key?: string;
+  }) {
+    return this.unwrap(await this.client.GET('/v1/tasks', { params: { query: input ?? {} } }));
+  }
+
+  async getTask(taskUrn: string) {
+    return this.unwrap(await this.client.GET('/v1/tasks/{taskUrn}', { params: { path: { taskUrn } } }));
+  }
+
   // ---- Agents ----
 
   async listAgents(input?: { harness_name?: string; limit?: number; offset?: number }) {
