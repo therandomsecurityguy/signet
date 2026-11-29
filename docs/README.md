@@ -22,6 +22,7 @@ These docs are the human-readable overview layer for **Signet**.
 - MCP onboarding: `mcp-onboarding.md`
 - MCP data access (golden path): `mcp-data-access.md`
 - process skills (the content pipeline): `process-skills.md`
+- intent-driven workflows (the "SDK v3" killer app spec): `intent-driven-workflows.md`
 - beta v1 scope and readiness: `beta-v1-readiness.md`
 
 ### Canonical architecture shortcut

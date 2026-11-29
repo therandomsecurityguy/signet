@@ -280,8 +280,20 @@ Suggested slice:
 
 ### Worksession 42. SDK v3 killer-app specification
 
+**Delivered:** `docs/intent-driven-workflows.md` — the end-to-end story
+(human intent → discovered, trust-triaged, composed skills → governed
+authoring → verify-then-load execution), the exact interaction map
+(MCP vs HTTP vs CLI per step), the required-skills table (what the demo
+pack covers today and the two visible gaps: a
+`skill:stream-processor-authoring` recipe and streaming-connector
+onboarding), the trust/certification checkpoints (discovery, load, query,
+authoring, review, release, consumption, recency), an explicit
+implemented-now vs proposed-next table, success criteria, and non-goals.
+Grounded in the shipped surfaces (roadmap killer app C).
+**Worksession complete.**
+
 Goal:
-- specify the intent-driven workflow story for “create a new stream processor with SDK v3”
+- specify the intent-driven workflow story for "create a new stream processor with SDK v3"
 
 Suggested slice:
 - end-to-end user story
