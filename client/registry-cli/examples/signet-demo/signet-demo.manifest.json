@@ -1,10 +1,10 @@
 {
   "pack": {
     "pack_id": "signet-demo-pack",
-    "version": "0.3.0",
-    "description": "Demo pack for Signet: two agents plus skills across registry operations, security & compliance, and platform topics.",
+    "version": "0.4.0",
+    "description": "Demo pack for Signet: three agents plus skills across registry operations, security & compliance, platform, and the content pipeline.",
     "owner": "registry-operator",
-    "tags": ["demo", "signet", "registry", "security", "platform"]
+    "tags": ["demo", "signet", "registry", "security", "platform", "content"]
   },
   "defaults": {
     "skill": {
@@ -25,7 +25,7 @@
   },
   "profiles": {
     "default": {
-      "description": "Seed all Signet demo skills and both agents.",
+      "description": "Seed all Signet demo skills and agents.",
       "skill_item_ids": [
         "skill_registry_search",
         "skill_skill_authoring",
@@ -36,9 +36,13 @@
         "skill_secrets_hygiene",
         "skill_governance_audit",
         "skill_graph_explorer",
-        "skill_policy_authoring"
+        "skill_policy_authoring",
+        "skill_content_brief",
+        "skill_content_draft",
+        "skill_editorial_review",
+        "skill_content_publish"
       ],
-      "agent_item_ids": ["agent_signet_demo", "agent_signet_security"]
+      "agent_item_ids": ["agent_signet_demo", "agent_signet_security", "agent_content_pipeline"]
     },
     "registry": {
       "description": "Registry-operations topic: the demo agent and its skills.",
@@ -60,6 +64,11 @@
       "description": "Platform topic: graph exploration and policy authoring skills.",
       "skill_item_ids": ["skill_graph_explorer", "skill_policy_authoring"],
       "agent_item_ids": []
+    },
+    "content": {
+      "description": "Content pipeline topic: the pipeline agent and its four stage skills.",
+      "skill_item_ids": ["skill_content_brief", "skill_content_draft", "skill_editorial_review", "skill_content_publish"],
+      "agent_item_ids": ["agent_content_pipeline"]
     }
   },
   "skills": [
@@ -182,6 +191,54 @@
       "source_path": "client/registry-cli/examples/signet-demo/skills/policy-authoring.md",
       "commit_sha": "signet-demo-policy-authoring-001",
       "git_tag": "signet-demo-v0-policy-authoring"
+    },
+    {
+      "item_id": "skill_content_brief",
+      "skill_key": "skill:content-brief",
+      "capability_claims": ["source-grounding","research-synthesis"],
+      "artifact_path": "skills/content-brief.md",
+      "tags": ["content", "research", "topic:content"],
+      "display_name": "Content Brief",
+      "description": "Turn a request into a source-grounded brief with cited claims from approved data sources.",
+      "source_path": "client/registry-cli/examples/signet-demo/skills/content-brief.md",
+      "commit_sha": "signet-demo-content-brief-001",
+      "git_tag": "signet-demo-v0-content-brief"
+    },
+    {
+      "item_id": "skill_content_draft",
+      "skill_key": "skill:content-draft",
+      "capability_claims": ["long-form-drafting","style-adherence"],
+      "artifact_path": "skills/content-draft.md",
+      "tags": ["content", "drafting", "topic:content"],
+      "display_name": "Content Draft",
+      "description": "Draft the deliverable against the brief, keeping every citation and the house voice.",
+      "source_path": "client/registry-cli/examples/signet-demo/skills/content-draft.md",
+      "commit_sha": "signet-demo-content-draft-001",
+      "git_tag": "signet-demo-v0-content-draft"
+    },
+    {
+      "item_id": "skill_editorial_review",
+      "skill_key": "skill:editorial-review",
+      "capability_claims": ["editorial-review","claim-verification"],
+      "artifact_path": "skills/editorial-review.md",
+      "tags": ["content", "editorial", "topic:content"],
+      "display_name": "Editorial Review",
+      "description": "Validate a draft, check every citation, and record the editorial decision as review evidence.",
+      "source_path": "client/registry-cli/examples/signet-demo/skills/editorial-review.md",
+      "commit_sha": "signet-demo-editorial-review-001",
+      "git_tag": "signet-demo-v0-editorial-review"
+    },
+    {
+      "item_id": "skill_content_publish",
+      "skill_key": "skill:content-publish",
+      "capability_claims": ["publishing-gates","content-delivery"],
+      "artifact_path": "skills/content-publish.md",
+      "tags": ["content", "publishing", "topic:content"],
+      "display_name": "Content Publish",
+      "description": "Publish and certify the approved draft with provenance, then hand consumers verified material.",
+      "source_path": "client/registry-cli/examples/signet-demo/skills/content-publish.md",
+      "commit_sha": "signet-demo-content-publish-001",
+      "git_tag": "signet-demo-v0-content-publish"
     }
   ],
   "agents": [
@@ -223,6 +280,23 @@
         { "skill_item_id": "skill_access_review" },
         { "skill_item_id": "skill_secrets_hygiene" },
         { "skill_item_id": "skill_governance_audit" }
+      ]
+    },
+    {
+      "item_id": "agent_content_pipeline",
+      "tags": ["content", "pipeline", "topic:content"],
+      "depends_on": ["skill_content_brief", "skill_content_draft", "skill_editorial_review", "skill_content_publish"],
+      "agent_key": "opencode:content-pipeline-agent",
+      "harness_name": "opencode",
+      "display_name": "Content Pipeline Agent",
+      "description": "Runs brief to draft to editorial review to publish as one governed content pipeline.",
+      "source_path": "client/registry-cli/examples/signet-demo/agents/content-pipeline-agent.md",
+      "artifact_path": "agents/content-pipeline-agent.md",
+      "skill_refs": [
+        { "skill_item_id": "skill_content_brief" },
+        { "skill_item_id": "skill_content_draft" },
+        { "skill_item_id": "skill_editorial_review" },
+        { "skill_item_id": "skill_content_publish" }
       ]
     }
   ]

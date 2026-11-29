@@ -699,6 +699,7 @@ Signet is designed to be available to every agent workflow. The current surfaces
 - API reference: `docs/api-reference.md`
 - MCP onboarding: `docs/mcp-onboarding.md`
 - MCP data access (golden path: readiness → list → describe → query per source, with demo prompts): `docs/mcp-data-access.md`
+- Process skills (the content pipeline, with the verified operational walkthrough): `docs/process-skills.md`
 - beta-v1 readiness and scope: `docs/beta-v1-readiness.md`
 - docs index: `docs/README.md`
 
