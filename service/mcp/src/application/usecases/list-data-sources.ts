@@ -3,7 +3,7 @@ import type { Env } from '../../infrastructure/config/env.js';
 export type DataSourceMode = 'mock' | 'real';
 
 export type DataSourceReadiness = {
-  data_source: 'snowflake' | 'athena' | 'motherduck';
+  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot';
   mode: DataSourceMode;
   /** True when data.* calls against this source can serve right now. */
   ready: boolean;
@@ -21,7 +21,7 @@ export class ListDataSourcesUseCase {
 
   execute(): { data_sources: DataSourceReadiness[] } {
     return {
-      data_sources: [this.snowflake(), this.athena(), this.motherduck()],
+      data_sources: [this.snowflake(), this.athena(), this.motherduck(), this.pinot()],
     };
   }
 
@@ -72,6 +72,23 @@ export class ListDataSourcesUseCase {
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
       notes: `database defaults to "my_db" (set MOTHERDUCK_DATABASE to override)`,
+    };
+  }
+
+  private pinot(): DataSourceReadiness {
+    if (this.env.PINOT_MODE === 'mock') {
+      return { data_source: 'pinot', mode: 'mock', ready: true };
+    }
+    const missing = [
+      ...presentCheck('PINOT_CONTROLLER_URL', this.env.PINOT_CONTROLLER_URL),
+      ...presentCheck('PINOT_BROKER_URL', this.env.PINOT_BROKER_URL),
+    ];
+    return {
+      data_source: 'pinot',
+      mode: 'real',
+      ready: missing.length === 0,
+      ...(missing.length > 0 ? { missing_config: missing } : {}),
+      notes: 'queries go to PINOT_BROKER_URL (/query/sql); table metadata comes from PINOT_CONTROLLER_URL',
     };
   }
 }

@@ -16,6 +16,7 @@ warehouse access is wired.
 | `snowflake` | `data.query`, `data.list_tables`, `data.describe_table` | mock | query and catalog paths live (`information_schema`; catalog needs a database) |
 | `athena` | same | mock | query and catalog paths live (`information_schema`, scoped per database); AWS credentials/region from the standard AWS chain |
 | `motherduck` | same | mock | query and catalog paths live (DuckDB driver); requires `MOTHERDUCK_TOKEN` |
+| `pinot` | same | mock | query and catalog paths live (broker `/query/sql`, controller `/tables` + `/tables/{name}/schema`); requires `PINOT_CONTROLLER_URL` + `PINOT_BROKER_URL` |
 
 ## 1. Check readiness
 
@@ -73,7 +74,8 @@ curl -s -X POST "$API/v1/tools/data.query:execute" \
 ```
 
 Per-source mock tables: `snowflake` → `DB.PUBLIC.EXAMPLE_TABLE`,
-`athena` → `db.default.ATHENA_TABLE`, `motherduck` → `md.main.MOTHERDUCK_TABLE`.
+`athena` → `db.default.ATHENA_TABLE`, `motherduck` → `md.main.MOTHERDUCK_TABLE`,
+`pinot` → `pinot.default.PINOT_TABLE`.
 The `data_source` field selects the connector; the same call sequence works
 against every source and over both surfaces (the REST Tool API above and the
 MCP tools with identical names/arguments).
@@ -110,6 +112,14 @@ metadata (`data.list_tables` via `information_schema.tables`,
 `data.describe_table` via `DESCRIBE`) run through the shared DuckDB instance
 cache, with a bounded 30s connect sequence and statement timeouts enforced
 by interrupting the running query.
+
+**Pinot** (`PINOT_MODE=real`): required `PINOT_CONTROLLER_URL` (table
+metadata: `/tables`, `/tables/{name}/schema`) and `PINOT_BROKER_URL`
+(queries: `POST /query/sql`); optional `PINOT_AUTH_TOKEN` for auth-gated
+deployments. Query responses are mapped from the `resultTable` envelope
+(column names/types + row arrays); a non-empty `exceptions` array is a query
+failure. Tables are flat (no databases/schemas), so `pattern`/`limit` apply
+locally with the same LIKE semantics as the other sources.
 
 ## 4. What governs every call
 

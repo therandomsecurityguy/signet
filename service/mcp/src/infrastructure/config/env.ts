@@ -91,6 +91,14 @@ const EnvSchema = z.object({
   SNOWFLAKE_MODE: z.enum(['mock', 'real']).default('mock'),
   ATHENA_MODE: z.enum(['mock', 'real']).default('mock'),
   MOTHERDUCK_MODE: z.enum(['mock', 'real']).default('mock'),
+  PINOT_MODE: z.enum(['mock', 'real']).default('mock'),
+
+  // Pinot (required only when PINOT_MODE=real): the controller serves table
+  // metadata, the broker serves /query/sql. The optional bearer token covers
+  // auth-gated deployments.
+  PINOT_CONTROLLER_URL: z.string().optional(),
+  PINOT_BROKER_URL: z.string().optional(),
+  PINOT_AUTH_TOKEN: z.string().optional(),
 
   // Snowflake (required only when SNOWFLAKE_MODE=real)
   SNOWFLAKE_ACCOUNT: z.string().optional(),

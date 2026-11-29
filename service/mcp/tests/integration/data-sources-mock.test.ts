@@ -13,6 +13,7 @@ const SOURCES = [
   { data_source: 'snowflake', table: 'EXAMPLE_TABLE', execId: 'snowflake-mock-query-id' },
   { data_source: 'athena', table: 'ATHENA_TABLE', execId: 'athena-mock-exec' },
   { data_source: 'motherduck', table: 'MOTHERDUCK_TABLE', execId: 'motherduck-mock-exec' },
+  { data_source: 'pinot', table: 'PINOT_TABLE', execId: 'pinot-mock-exec' },
 ] as const;
 
 describe('data-access golden path (mock sources)', () => {
@@ -97,6 +98,7 @@ describe('data-access golden path (mock sources)', () => {
       { data_source: 'snowflake', mode: 'mock', ready: true },
       { data_source: 'athena', mode: 'mock', ready: true },
       { data_source: 'motherduck', mode: 'mock', ready: true },
+      { data_source: 'pinot', mode: 'mock', ready: true },
     ]);
   });
 });
