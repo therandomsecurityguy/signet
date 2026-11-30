@@ -18,16 +18,17 @@ Cloudflare fronts a small Kubernetes deployment of the released chart:
   model `docs/adoption.md` already documents.
 - **Edge hardening** — WAF, rate limiting, TLS policy, HSTS at the edge;
   the app's own limits/read gates stay authoritative underneath.
-- **Compute** — the `charts/signet` release on k8s. Two viable substrates:
-  the existing AWS/EKS path (`signet-eks`/`signet-data` modules, §6) or a
-  single-node k3s VPS with in-cluster data (§6).
+- **Compute** — the `charts/signet` release on k8s. Three viable
+  substrates: the existing AWS/EKS path (`signet-eks`/`signet-data` modules,
+  §6), a single-node k3s VPS with in-cluster data (§6), or — minimal
+  footprint — a single Docker host running the released images (compose);
+  the chart path is the one the release pipeline is tested against.
 
-**Explicitly rejected: a Cloudflare-native rewrite** (Workers/Containers +
-D1/R2/KV). Fuseki is a Java service, the data plane leans on Postgres/SQLite
-drivers and S3 Object Lock semantics, and the canonical boundaries
-(registry core / api / mcp / webapp) are release artifacts — a rewrite would
-discard the release, verification, and chart machinery for no security gain
-over a tunneled origin.
+**Why not all-Cloudflare?** Containers are now GA (2026-04-13) and can run
+the released images — but the platform's current shape collides with three
+load-bearing requirements (durable local state for the graph/DB tier,
+service-to-service topology, and the deploy/verification/WORM story).
+Assessed in detail, with sources and revisit criteria, in **Appendix A**.
 
 ## 2. Hostnames and surfaces
 
@@ -210,9 +211,9 @@ policy; publish operator runbook deltas (rotate tokens, restore, revoke).
 
 ## 13. Open questions for review
 
-1. **Substrate**: keep the AWS/EKS modules (Option A) or single-node k3s
-   (Option B)? — *recommendation for this domain: B, with the backup drill
-   as the gate.*
+1. **Substrate**: keep the AWS/EKS modules (Option A) or a single small
+   server — k3s, or even a compose host (Option B)? — *recommendation for
+   this domain: B, with the backup drill as the gate.*
 2. **Artifacts**: AWS S3 (Object Lock — WORM stays honest) vs R2 (cheap,
    WORM reported null)? — *recommendation: S3 for the artifact bucket; R2
    acceptable for non-WORM state (e.g. tlog state copies) if desired.*
@@ -228,6 +229,79 @@ policy; publish operator runbook deltas (rotate tokens, restore, revoke).
 6. **Access-JWT validation at the origin** (small repo slice): add now or
    later? — *recommendation: later, after the hosting lands; the two-layer
    model does not depend on it.*
+
+## Appendix A — Could it run entirely on Cloudflare? (assessed 2026-11-30)
+
+Cloudflare Containers went GA on 2026-04-13 and run arbitrary Linux images,
+so "all Cloudflare" is no longer trivially impossible: the released images
+could, in principle, execute as Containers behind a Worker. It is still
+**not a drop-in**, because of three load-bearing requirements.
+
+### A.1 Durable local state has no home there today
+
+- **Fuseki (the registry graph)** is a JVM service on a real filesystem.
+  Cloudflare Containers treat **all disk as ephemeral** — each start gets a
+  fresh disk from the image; durable data must live in KV/R2/D1/Durable
+  Objects, FUSE-to-R2 is explicitly not SSD-like, and snapshots are
+  immutable point-in-time images (beta, `durable_object` policy) rather than
+  a live filesystem a database can run on. Containers also carry no
+  instance-lifetime guarantee: a host restart can stop one. A governance
+  graph that can roll back to an older snapshot between writes is not
+  acceptable, and the registry has no event-log-to-graph replay tooling to
+  make rebuilds safe.
+- **Postgres** (api keys, audit) has no first-party home — D1 is SQLite and
+  Hyperdrive proxies an *external* Postgres. The repo's stores speak
+  sqlite3/pg drivers; a D1 adapter is a contained but real rewrite. Redis's
+  rate-limit role is already pluggable (memory fallback; a DO/KV adapter
+  would be small).
+- **Artifacts + WORM**: R2 is S3-compatible but **does not implement S3
+  Object Lock** (`PutObjectLockConfiguration` and the
+  `x-amz-object-lock-*` headers are unimplemented, and
+  `GET /v1/artifacts/{sha256}/retention` reads Object Lock straight from
+  the bucket). R2's own **bucket locks** are prefix-based retention rules —
+  useful against leaked app keys, but account admins can lift them and
+  there is no compliance mode; the repo does not speak that mechanism.
+  WORM reporting would degrade to null.
+
+### A.2 There is no service mesh
+
+Every Container request routes through a Worker + Durable Object; end-users
+cannot open non-HTTP connections to a container, and containers reach
+bindings/resources via outbound handlers — not service DNS. Signet's
+east–west graph (webapp → api → Fuseki/sidecar; api → shacl-runtime) and
+the chart's Services + NetworkPolicies would be re-plumbed hop-by-hop
+through Workers. That is a new topology, not a port.
+
+### A.3 The deploy and trust model would fork
+
+Deploys today are the released chart with digest pins, verified by the env
+repo (`verify-release-signatures.sh`) and exercised by CI. A Containers
+deployment is a parallel `wrangler` path outside that verification; the
+scheduled jobs (revalidation, fuseki backup, sidecar watchdog) become Cron
+Triggers/Workflows rewrites; container logs carry their own retention; and
+readiness checks against the k8s surface would be re-implemented.
+
+### A.4 What "Cloudflare-maximal" honestly looks like today
+
+A hybrid can move *stateless* work to Containers while an origin keeps the
+stateful tier: `shacl-runtime` (stateless), `tessera-sidecar` (S3 state →
+R2), possibly `mcp`/`api` (with external Postgres and a remote SPARQL
+endpoint), `webapp` (session store aside). But **Fuseki and Postgres still
+need a real home** — so an origin, however small, remains in the picture,
+which is exactly the §3 architecture. Minimal footprint does not mean
+k3s-as-such: a **single small Docker host** (the repo's compose file, fed
+by released images) behind the tunnel gives the same security model.
+
+### A.5 Revisit criteria
+
+Re-open this question when Cloudflare ships (a) container durable volumes /
+snapshots that behave like a live filesystem with instance-lifetime
+guarantees, (b) a first-party managed Postgres (or the repo gains D1
+adapters across every store), (c) container-to-container service
+networking, and (d) S3 Object Lock in R2 (or the repo adopts R2 bucket
+locks explicitly, with the account-takeover caveat documented). Any two
+would justify a design spike; all four would make Cloudflare-native the
+better default.
 
 ## Related
 
