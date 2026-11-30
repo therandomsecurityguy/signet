@@ -250,10 +250,27 @@ could, in principle, execute as Containers behind a Worker. It is still
   acceptable, and the registry has no event-log-to-graph replay tooling to
   make rebuilds safe.
 - **Postgres** (api keys, audit) has no first-party home — D1 is SQLite and
-  Hyperdrive proxies an *external* Postgres. The repo's stores speak
-  sqlite3/pg drivers; a D1 adapter is a contained but real rewrite. Redis's
-  rate-limit role is already pluggable (memory fallback; a DO/KV adapter
-  would be small).
+  Hyperdrive proxies an *external* Postgres. **D1 itself is a plausible
+  answer for this tier** (assessed below): the stores' SQL is already
+  SQLite and the `Db` seam is five methods (`exec/run/get/all/close`), so a
+  D1 storage provider is a scoped slice rather than a rewrite — with three
+  concrete caveats: (1) **transactions are batch-only** — D1 rejects
+  `BEGIN`/`COMMIT`/`SAVEPOINT`, so the migrator's `BEGIN…COMMIT` pattern
+  must become one `batch()` per migration (the stores themselves use single
+  statements; no interactive transactions today, which D1 cannot do);
+  (2) access from services *outside* Workers is best via a small **proxy
+  Worker** (the built-in REST API is administrative and rate-limited), or
+  keep those services as Containers and use bindings; (3) plan limits
+  shape design — 10 GB per database (not raisable), 2 MB rows, 100 KB
+  statements, 50-byte `LIKE`/`GLOB` patterns, single-threaded execution —
+  all comfortable at registry scale, and **Time Travel gives 30 days of
+  point-in-time recovery**. Redis's rate-limit role is separately pluggable
+  (memory fallback; a DO/KV adapter would be small).
+- **Net effect:** D1 + R2 + containerized stateless services would leave
+  **Fuseki as the single stateful outlier** — and there is nowhere on
+  Cloudflare today to run a durable JVM SPARQL store. That is the sharpest
+  way to state the remaining gap: the platform answer to "can it all run on
+  Cloudflare" currently reduces to "who hosts the graph".
 - **Artifacts + WORM**: R2 is S3-compatible but **does not implement S3
   Object Lock** (`PutObjectLockConfiguration` and the
   `x-amz-object-lock-*` headers are unimplemented, and
@@ -296,12 +313,13 @@ by released images) behind the tunnel gives the same security model.
 
 Re-open this question when Cloudflare ships (a) container durable volumes /
 snapshots that behave like a live filesystem with instance-lifetime
-guarantees, (b) a first-party managed Postgres (or the repo gains D1
-adapters across every store), (c) container-to-container service
-networking, and (d) S3 Object Lock in R2 (or the repo adopts R2 bucket
-locks explicitly, with the account-takeover caveat documented). Any two
-would justify a design spike; all four would make Cloudflare-native the
-better default.
+guarantees, (b) a first-party managed Postgres (D1 adapters across the
+stores would cover the SQL tier — a scoped slice, see A.1), (c)
+container-to-container service networking, and (d) S3 Object Lock in R2 (or
+the repo adopts R2 bucket locks explicitly, with the account-takeover
+caveat documented). Any two would justify a design spike; all four would
+make Cloudflare-native the better default — but Fuseki's durable
+filesystem remains the gating item even then.
 
 ## Related
 
