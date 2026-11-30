@@ -692,6 +692,7 @@ Signet is designed to be available to every agent workflow. The current surfaces
 - deploy runbook: `docs/runbooks/deploy.md`
 - demo data reseed: `docs/runbooks/demo-reseed.md`
 - WORM artifact storage (S3 Object Lock): `docs/runbooks/worm-artifacts.md`
+- Cloudflare hosting plan (`signet.randomsecurity.dev`; tunnel + Access, zero public ingress): `docs/runbooks/cloudflare-hosting.md`
 - off-platform migration/cutover: `docs/runbooks/migration-cutover.md`
 - service boundaries: `docs/service-map.md`
 - registry domain/storage model: `docs/registry-model.md`

@@ -1,0 +1,238 @@
+# Hosting Signet on Cloudflare at `signet.randomsecurity.dev` — plan for review
+
+> **Status: plan for review — nothing here is implemented.** This document
+> plans a secure Cloudflare-hosted deployment of the released artifacts.
+> Deployment authority stays where it is today: the environment repo owns
+> Terraform state/apply and pins this repo's chart version + image digests
+> (`docs/runbooks/deploy.md`). Cloudflare is the **secure edge**, not the
+> compute platform.
+
+## 1. Shape of the solution
+
+Cloudflare fronts a small Kubernetes deployment of the released chart:
+
+- **Zero public ingress** — a Cloudflare Tunnel (`cloudflared`) connects
+  outbound-only; no LoadBalancer, no public ALB, no open ports on the origin.
+- **Edge access layer** — Cloudflare Access gates every hostname
+  (SSO for the webapp, service tokens for machines), exactly the two-layer
+  model `docs/adoption.md` already documents.
+- **Edge hardening** — WAF, rate limiting, TLS policy, HSTS at the edge;
+  the app's own limits/read gates stay authoritative underneath.
+- **Compute** — the `charts/signet` release on k8s. Two viable substrates:
+  the existing AWS/EKS path (`signet-eks`/`signet-data` modules, §6) or a
+  single-node k3s VPS with in-cluster data (§6).
+
+**Explicitly rejected: a Cloudflare-native rewrite** (Workers/Containers +
+D1/R2/KV). Fuseki is a Java service, the data plane leans on Postgres/SQLite
+drivers and S3 Object Lock semantics, and the canonical boundaries
+(registry core / api / mcp / webapp) are release artifacts — a rewrite would
+discard the release, verification, and chart machinery for no security gain
+over a tunneled origin.
+
+## 2. Hostnames and surfaces
+
+| Hostname (`randomsecurity.dev` zone) | Routes to (k8s Service) | Edge access | App auth |
+|---|---|---|---|
+| `signet.randomsecurity.dev` | webapp | Access — human SSO (IdP) | existing app sessions (Okta mode) |
+| `api.signet.randomsecurity.dev` | api | Access — service token (machines) | `agk_` API keys / OIDC |
+| `mcp.signet.randomsecurity.dev` | mcp `/mcp` + tool API | Access — service token (machines) | `agk_` API keys |
+| `tlog.signet.randomsecurity.dev` *(optional, §7)* | tessera-sidecar `/tiles/*` only | **public, read-only** (no Access) | none — append-only public data |
+
+**Never routed through the tunnel:** Fuseki (admin + SPARQL), the SHACL
+runtime, tessera-sidecar admin/reconcile surfaces, Postgres/Redis, and any
+`/metrics` surface. East–west traffic stays in-cluster (the webapp already
+talks to the API and Fuseki over Service DNS — `webapp-deployment.yaml`).
+
+**Tunnel routes map hostname → Service directly.** With a tunnel there is no
+need for a Kubernetes Ingress controller at all — `ingress.enabled: false`,
+no ALB. This also sidesteps the current ingress template, which routes `/`
+and `/mcp` to api/mcp on one host and does not route the webapp; with tunnel
+routing each surface gets its own hostname and its own Access policy.
+
+## 3. Network path and origin exposure
+
+1. `cloudflared` runs in a dedicated namespace (`cloudflare-tunnel`, 2
+   replicas) with a remotely-managed tunnel token from the secret manager.
+2. The chart's network policies already gate ingress to api/mcp/webapp from
+   `networkPolicies.ingressControllerNamespaces` — set it to
+   `["cloudflare-tunnel"]` so **only the tunnel connector** can reach the
+   three surfaces; Fuseki/sidecar ingress stays restricted to in-cluster
+   components (already enforced by the chart).
+3. Egress policies stay as shipped (DNS, in-cluster, HTTPS to the CF edge
+   and IdP/hosting dependencies, `egressCidrs` for managed data services).
+4. TLS: browser → Cloudflare (TLS 1.2+; HSTS with a conscious max-age);
+   Cloudflare → origin via the tunnel (encrypted; optional origin
+   certificate if the tunnel terminates at an in-cluster reverse proxy).
+5. Access audit logs on; optional Logpush to durable storage. Alerts on
+   Access denial spikes and tunnel connector outages.
+
+## 4. Access model (two layers, both required)
+
+**Edge (Cloudflare Access):**
+
+- One Access application per hostname; default-deny policies.
+- Humans on the webapp: SSO via an IdP (GitHub org or Okta — the webapp is
+  already Okta-capable, so Okta gives one identity source end to end).
+- Machines on api/mcp: Access **service tokens** with expiry and rotation
+  (the CLI already sends `SIGNET_CF_ACCESS_CLIENT_ID/SECRET`; harnesses send
+  the `CF-Access-Client-Id/Secret` headers per `docs/mcp-onboarding.md`).
+- Upgrade path: client-certificate (mTLS) Access policies for machines,
+  pinned to an internal CA; adopt when the machine fleet grows.
+- Optional hardening follow-up (repo change): validate
+  `Cf-Access-Jwt-Assertion` inside api/mcp/webapp as defense in depth, so a
+  request originating inside the cluster cannot bypass the app's own auth
+  expectations.
+
+**Application (unchanged):** `AUTH_MODE=dual`, Okta groups
+(`app_signet_admin`/`app_signet_viewer`), per-principal `agk_` keys, tool
+rate limits (including the `data.peek` bucket), MCP read gates, audit
+trails. The edge is a gate, never the authority.
+
+## 5. Secrets and supply chain
+
+- **Cloudflare-side secrets:** tunnel token (k8s Secret in the tunnel
+  namespace, ideally injected by ESO like everything else), Access service
+  token id/secret (env repo secret manager; clients), one scoped CF API
+  token for the env repo's Terraform (`Access: Apps Edit`, `Tunnel: Edit`,
+  `DNS: Edit` on the zone only), rotated on a calendar.
+- **App secrets:** unchanged inventory (`charts/signet/SECRETS.md`).
+- **Supply chain:** deploys pin the released chart version + image digests
+  and run `scripts/verify-release-signatures.sh` first (keyless cosign +
+  provenance + SBOMs); the chart already supports pinned keyless trust
+  roots (`keyless-trust.yaml`). GHCR pull credentials are read-only;
+  consider an image proxy later if provenance requires it.
+- **No secret ever lands in Helm values, Terraform state, git, or chat.**
+
+## 6. Compute and data substrate options
+
+| Piece | Option A — existing AWS/EKS path | Option B — k3s VPS (recommended for this domain) |
+|---|---|---|
+| Cluster | `signet-eks` module; nodes sized for Fuseki + 6 workloads | single-node k3s on a small VPS (4–8 GB), `cloudflared` alongside |
+| Postgres/Redis | RDS + ElastiCache via `signet-data` (IRSA, backups, alarms) | in-cluster Postgres/Redis with PVCs + scheduled dumps to object storage |
+| Artifacts + tlog state | S3 with **Object Lock** (WORM reporting stays honest) | S3 (Object Lock, WORM honest) or R2 (cheap; **no Object Lock → `immutability_enforced` stays null — a documented downgrade, not a silent one**) |
+| Secrets | Secrets Manager + ESO + IRSA (unchanged) | SOPS+age or sealed-secrets in the env repo; tunnel/service tokens likewise |
+| Cost (order of magnitude) | ≈ $150–300+/mo | ≈ $10–25/mo |
+| Trade-off | managed everything, existing modules, least new work | cheap, still zero public ingress; single-node SPOF → needs backup/restore discipline |
+
+Both options keep §3/§4 identical. Choose A if operations should stay
+managed; B if cost dominates and a documented backup/restore drill is
+acceptable.
+
+## 7. Optional: public transparency endpoint
+
+A read-only `tlog.signet.randomsecurity.dev` serving only the companion
+log's tiles + checkpoint (C2SP tlog-tiles API, already fixture-verified)
+strengthens the trust story: any third party can verify inclusion without
+credentials. It is append-only public data — no Access. Required controls:
+route **only** `/tiles/*` (and the checkpoint) from the tunnel; the rest of
+the sidecar stays internal; WAF + generous-but-finite edge rate limits;
+cache at the edge; the app's auth token still protects reconcile/admin
+surfaces. If the team prefers full privacy, skip it — nothing else depends
+on it.
+
+## 8. Edge hardening checklist (Cloudflare-side)
+
+- WAF managed ruleset (OWASP) + a small custom ruleset (block obvious
+  scanner patterns on Access-hosted hosts).
+- Rate limiting rules per hostname as a coarse outer bound (the app keeps
+  its per-principal limits).
+- Bot Fight Mode on; TLS min 1.2 (1.3 preferred) + Always Use HTTPS +
+  HSTS; opportunistic encryption off.
+- Access sessions: short lifetimes for humans; service tokens expiring.
+- Zone hygiene: the tunnel only answers the four hostnames; other records
+  unaffected; DNS proxy enabled for routed names.
+- Logging: Access audit log retention; optional Logpush; alert on
+  denials/connector disconnects.
+
+## 9. Application-side hardening checklist (deployment-side)
+
+- Verify-before-load: signature/manifest verification in the deploy
+  pipeline; digest pins in the env repo.
+- NetworkPolicies on (shipped) with `ingressControllerNamespaces` =
+  the tunnel namespace; egress CIDRs filled per substrate.
+- Readiness battery (`scripts/beta-readiness.sh`) as the go-live and
+  post-deploy gate; existing cronjobs (revalidation, fuseki backup,
+  sidecar watchdog) scheduled.
+- Backups + **restore drill**: object storage (WORM where available),
+  Postgres dumps, Fuseki snapshots; document RPO/RTO and exercise a
+  restore before go-live.
+- Observability: ServiceMonitor/alarms where available; otherwise the
+  readiness script + connector health checks.
+
+## 10. Threat-model quick pass
+
+| Concern | Control |
+|---|---|
+| Internet scans / exploit attempts | No public ingress at all (tunnel is egress-only); Cloudflare terminates at the edge; WAF in front |
+| Stolen machine credential | Two layers: CF service token **and** `agk_` key; token scope/expiry/rotation; Access + app audit |
+| CI compromise | Env repo uses OIDC for cloud auth where possible; CF API token scoped to zone resources; no prod kube credentials in app repos |
+| Compromised pod | NetworkPolicies (only tunnel reaches surfaces; Fuseki/sidecar in-cluster only); least-privilege secrets; no IMDS exposure on k3s |
+| Data exfiltration via tools | Shape-only peek + Tier 1 fingerprints; raw values rejected for this plane; per-principal rate limits + audit |
+| Webapp session theft / XSS | Access SSO + app sessions; CSP already shipped; keep app auth authoritative |
+| Supply chain | Signed releases, digest pins, SBOM + attestation verification before apply |
+| Denial of service | Edge WAF/rate limits + app limits; HPA (EKS) or resource-quota discipline (k3s) |
+| Stale transparency state | Sidecar watchdog + reconcile endpoint (already shipped, internal) |
+
+## 11. Deliverables and phases
+
+**Phase 0 — decisions (this review).** Substrate (§6), artifact storage
+(§6 WORM choice), human IdP (§4), public tlog yes/no (§7), mTLS now/later
+(§4).
+
+**Phase 1 — repo work (this repository, small PRs).**
+1. This runbook, finalized after review.
+2. Optional: reusable Terraform module `signet-cloudflare` — tunnel, DNS
+   records, Access apps/policies/service tokens via the Cloudflare
+   provider (same pattern as `signet-eks`/`signet-data`; state stays in the
+   env repo).
+3. Optional: chart/documentation follow-ups — a tunnel-based values
+   overlay example; Access-JWT validation middleware (security slice);
+   extend the ingress template for the webapp only if the ALB path is kept.
+
+**Phase 2 — environment repo.** Provision zone records + tunnel + Access;
+seed the tunnel token; deploy the released chart with digest pins; smoke
+with the readiness battery.
+
+**Phase 3 — hardening verification.** WAF/rate-limit rules; Access policy
+tests (deny-by-default proofs); restore drill; credential rotation runbook;
+tunnel outage drill.
+
+**Phase 4 — go-live review.** Cross-check `docs/beta-trustability.md`
+guarantees in the hosted context; short scoped red-team pass on the edge
+policy; publish operator runbook deltas (rotate tokens, restore, revoke).
+
+## 12. Cost sketch (monthly, order of magnitude)
+
+- Option B: VPS €6–15 + Cloudflare free tier (Access free for small teams)
+  + object storage pennies + existing domain.
+- Option A: EKS control plane ≈ $73 + nodes + RDS + ElastiCache (ALB removed
+  by the tunnel) — typically $150–300+.
+
+## 13. Open questions for review
+
+1. **Substrate**: keep the AWS/EKS modules (Option A) or single-node k3s
+   (Option B)? — *recommendation for this domain: B, with the backup drill
+   as the gate.*
+2. **Artifacts**: AWS S3 (Object Lock — WORM stays honest) vs R2 (cheap,
+   WORM reported null)? — *recommendation: S3 for the artifact bucket; R2
+   acceptable for non-WORM state (e.g. tlog state copies) if desired.*
+3. **Human IdP**: Okta (one identity source, webapp already supports it) or
+   GitHub org SSO? — *recommendation: Okta if the webapp identity matters;
+   GitHub if speed matters more.*
+4. **Public transparency endpoint** at `tlog.…` (read-only tiles)? —
+   *recommendation: yes; it is the trust story's strongest public artifact,
+   and it exposes only append-only public data.*
+5. **Machine auth**: service tokens now with mTLS as a later upgrade, or
+   mTLS from day one? — *recommendation: service tokens first; mTLS when
+   the fleet grows.*
+6. **Access-JWT validation at the origin** (small repo slice): add now or
+   later? — *recommendation: later, after the hosting lands; the two-layer
+   model does not depend on it.*
+
+## Related
+
+- `docs/adoption.md` — the two-auth-layer model and CF service-token usage
+- `docs/runbooks/deploy.md` — release/deploy flow (env repo pins chart + digests)
+- `charts/signet/SECRETS.md` — secret inventory and ownership
+- `docs/beta-trustability.md` — the guarantees to re-verify in the hosted context
+- `infra/terraform/modules/` — existing `signet-eks` / `signet-data` / registry modules

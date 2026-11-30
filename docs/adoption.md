@@ -19,7 +19,9 @@ For local development see `local-development.md`; for the full API surface see
 
 Replace `example.com` hosts with your deployment's domains. A common setup
 puts all three behind an edge access layer (for example Cloudflare Access)
-with internal-only routing.
+with internal-only routing; a worked plan for a Cloudflare Tunnel + Access
+deployment at `signet.randomsecurity.dev` is in
+`docs/runbooks/cloudflare-hosting.md`.
 
 ## Two auth layers (both required in that setup)
 
