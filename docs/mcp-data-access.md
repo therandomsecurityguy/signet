@@ -18,7 +18,7 @@ warehouse access is wired.
 | `motherduck` | same | mock | query and catalog paths live (DuckDB driver); requires `MOTHERDUCK_TOKEN` |
 | `pinot` | same | mock | query and catalog paths live (broker `/query/sql`, controller `/tables` + `/tables/{name}/schema`); requires `PINOT_CONTROLLER_URL` + `PINOT_BROKER_URL` |
 | `kafka` | `data.list_tables` (topics), `data.describe_table` (topic detail) | mock | **metadata-only** (kafkajs admin): partitions, config, Schema Registry columns, consumer-group lag; `data.query` refused by the contract; requires `KAFKA_BOOTSTRAP_SERVERS` |
-| `kinesis` | `data.list_tables` (streams), `data.describe_table` (stream detail) | mock | **metadata-only** (`@aws-sdk/client-kinesis`): status, retention, shards (bounded page); `data.query` refused by the contract; requires `AWS_REGION` + standard AWS credentials; consumer-lag metrics deferred |
+| `kinesis` | `data.list_tables` (streams), `data.describe_table` (stream detail) | mock | **metadata-only** (`@aws-sdk/client-kinesis` + CloudWatch): status, retention, shards (bounded page), best-effort consumer lag via CloudWatch `IteratorAge`; `data.query` refused by the contract; requires `AWS_REGION` + standard AWS credentials |
 
 ## 1. Check readiness
 
@@ -144,8 +144,13 @@ from the standard AWS chain, shared with Athena); optional
 `LIKE` + limit applied locally), `describe_table` returns status, retention,
 open-shard count, creation time, and a **bounded shard page** (hash-key and
 sequence ranges; `shards_truncated` when the page ends early) — and
-`data.query` is refused the same way. Consumer-lag (CloudWatch IteratorAge)
-is deliberately not fetched yet.
+`data.query` is refused the same way. Consumer lag is **best-effort
+CloudWatch `IteratorAge`**: one `GetRecords.IteratorAgeMilliseconds` read
+(`Maximum` statistic) over a window of three `KINESIS_LAG_PERIOD_SECONDS`
+periods (default 300s, clamped to [60, 3600]); the `consumer_lag` detail
+carries `latest_milliseconds` / `maximum_milliseconds` / `observed_at`, or
+`datapoint_count: 0` when the window is empty. A failed metrics read omits
+the detail — describe still answers.
 
 ## 4. What governs every call
 

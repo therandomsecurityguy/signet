@@ -119,8 +119,12 @@ const EnvSchema = z.object({
   // Kinesis (required only when KINESIS_MODE=real): the metadata-only stream
   // connector. AWS credentials and region come from the standard AWS chain
   // (shared with Athena); the optional prefix scopes listings by default.
+  // Consumer lag is read best-effort from CloudWatch
+  // (GetRecords.IteratorAgeMilliseconds); the period is clamped to
+  // [60, 3600] seconds and the window is three periods.
   KINESIS_MODE: z.enum(['mock', 'real']).default('mock'),
   KINESIS_STREAM_NAME_PREFIX: z.string().optional(),
+  KINESIS_LAG_PERIOD_SECONDS: z.coerce.number().int().positive().optional(),
 
   // Snowflake (required only when SNOWFLAKE_MODE=real)
   SNOWFLAKE_ACCOUNT: z.string().optional(),

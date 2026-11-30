@@ -1,4 +1,9 @@
 import {
+  CloudWatchClient,
+  GetMetricStatisticsCommand,
+  type CloudWatchClientConfig,
+} from '@aws-sdk/client-cloudwatch';
+import {
   DescribeStreamSummaryCommand,
   KinesisClient,
   type KinesisClientConfig,
@@ -19,8 +24,10 @@ import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
 // Test seam: production sends through a real Kinesis client; tests inject a
 // fake to exercise pagination, prefix/pattern/limit handling, summary/shard
-// mapping, and failure behavior deterministically.
+// mapping, and failure behavior deterministically. The CloudWatch client is
+// a second seam for the best-effort consumer-lag read.
 export type KinesisClientLike = Pick<KinesisClient, 'send'>;
+export type CloudWatchClientLike = Pick<CloudWatchClient, 'send'>;
 
 const LIST_TABLES_DEFAULT_LIMIT = 1000;
 const LIST_TABLES_MAX_LIMIT = 10_000;
@@ -28,11 +35,20 @@ const LIST_STREAMS_HARD_SCAN = 2000;
 const LIST_STREAMS_PAGE_SIZE = 100;
 const LIST_SHARDS_MAX = 100;
 
+// Consumer lag comes from the AWS/Kinesis CloudWatch metric; the window is
+// three periods, and the period is clamped so a describe never issues an
+// unbounded metrics read.
+const LAG_METRIC_NAMESPACE = 'AWS/Kinesis';
+const LAG_METRIC_NAME = 'GetRecords.IteratorAgeMilliseconds';
+const LAG_PERIOD_DEFAULT_SECONDS = 300;
+const LAG_PERIOD_MIN_SECONDS = 60;
+const LAG_PERIOD_MAX_SECONDS = 3600;
+const LAG_LOOKBACK_PERIODS = 3;
+
 // Stream-metadata connector (roadmap worksession 43): Kinesis answers
-// list_tables (streams) and describe_table (status, retention, shards) but
-// REFUSES data.query by contract. Consumer lag via CloudWatch metrics is
-// deliberately deferred (proposed next), unlike Kafka where the admin client
-// made it a single read.
+// list_tables (streams) and describe_table (status, retention, shards,
+// best-effort consumer lag via CloudWatch IteratorAge) but REFUSES
+// data.query by contract.
 export class KinesisConnector {
   readonly capabilities: ConnectorCapabilities = {
     kind: 'stream_metadata',
@@ -42,14 +58,19 @@ export class KinesisConnector {
   };
 
   private readonly client: KinesisClientLike;
+  private readonly cloudWatch: CloudWatchClientLike;
 
   constructor(
     private readonly env: Env,
     client?: KinesisClientLike,
+    cloudWatchClient?: CloudWatchClientLike,
   ) {
     const cfg: KinesisClientConfig = {};
     if (env.AWS_REGION) cfg.region = env.AWS_REGION;
     this.client = client ?? new KinesisClient(cfg);
+    const cloudWatchCfg: CloudWatchClientConfig = {};
+    if (env.AWS_REGION) cloudWatchCfg.region = env.AWS_REGION;
+    this.cloudWatch = cloudWatchClient ?? new CloudWatchClient(cloudWatchCfg);
   }
 
   async executeQuery(
@@ -138,6 +159,17 @@ export class KinesisConnector {
               starting_sequence_number: '49638316702496925881356933104288574681218661213508138114',
             },
           ],
+          consumer_lag: {
+            source: 'cloudwatch',
+            metric: LAG_METRIC_NAME,
+            statistic: 'Maximum',
+            period_seconds: LAG_PERIOD_DEFAULT_SECONDS,
+            window_seconds: LAG_PERIOD_DEFAULT_SECONDS * LAG_LOOKBACK_PERIODS,
+            datapoint_count: 1,
+            latest_milliseconds: 0,
+            maximum_milliseconds: 0,
+            observed_at: '1970-01-01T00:00:00.000Z',
+          },
         },
       };
     }
@@ -182,6 +214,11 @@ export class KinesisConnector {
         : {}),
     }));
 
+    // Consumer lag is best-effort detail (mirroring Kafka's optional
+    // consumer-group lag): a metrics read that fails still answers with
+    // everything else the describe call knows.
+    const consumerLag = await this.readConsumerLag(input.table);
+
     return {
       database: input.database,
       schema: input.schema,
@@ -201,8 +238,63 @@ export class KinesisConnector {
         ...(description.StreamARN ? { stream_arn: description.StreamARN } : {}),
         shards,
         ...(shardPage.NextToken ? { shards_truncated: true } : {}),
+        ...(consumerLag ? { consumer_lag: consumerLag } : {}),
       },
     };
+  }
+
+  // Best-effort CloudWatch read of the consumer lag (IteratorAge) for the
+  // stream: one GetMetricStatistics call over a bounded window, Maximum
+  // statistic. Returns undefined when the read fails (detail is omitted);
+  // returns datapoint_count 0 when the window is simply empty, so "could
+  // not read" and "read, nothing recent" stay distinguishable.
+  private async readConsumerLag(streamName: string): Promise<Record<string, unknown> | undefined> {
+    const periodSeconds = clamp(
+      this.env.KINESIS_LAG_PERIOD_SECONDS ?? LAG_PERIOD_DEFAULT_SECONDS,
+      LAG_PERIOD_MIN_SECONDS,
+      LAG_PERIOD_MAX_SECONDS,
+    );
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - periodSeconds * LAG_LOOKBACK_PERIODS * 1000);
+    try {
+      const response = await this.cloudWatch.send(
+        new GetMetricStatisticsCommand({
+          Namespace: LAG_METRIC_NAMESPACE,
+          MetricName: LAG_METRIC_NAME,
+          Dimensions: [{ Name: 'StreamName', Value: streamName }],
+          StartTime: startTime,
+          EndTime: endTime,
+          Period: periodSeconds,
+          Statistics: ['Maximum'],
+        }),
+      );
+      const datapoints = (response.Datapoints ?? [])
+        .filter(
+          (datapoint): datapoint is { Timestamp: Date; Maximum: number } =>
+            datapoint.Timestamp instanceof Date && typeof datapoint.Maximum === 'number',
+        )
+        .sort((left, right) => left.Timestamp.getTime() - right.Timestamp.getTime());
+      const latest = datapoints.at(-1);
+      const maximum = datapoints.reduce((max, datapoint) => Math.max(max, datapoint.Maximum), 0);
+      return {
+        source: 'cloudwatch',
+        metric: LAG_METRIC_NAME,
+        statistic: 'Maximum',
+        period_seconds: periodSeconds,
+        window_seconds: periodSeconds * LAG_LOOKBACK_PERIODS,
+        datapoint_count: datapoints.length,
+        ...(latest
+          ? {
+              latest_milliseconds: latest.Maximum,
+              maximum_milliseconds: maximum,
+              observed_at: latest.Timestamp.toISOString(),
+            }
+          : {}),
+      };
+    } catch {
+      // Ignored: lag is optional detail.
+      return undefined;
+    }
   }
 
   private mapError(err: unknown): DomainError {
@@ -236,4 +328,8 @@ function likeMatches(pattern: string, value: string): boolean {
   const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = new RegExp(`^${escaped.replaceAll('%', '.*').replaceAll('_', '.')}$`, 'i');
   return regex.test(value);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
