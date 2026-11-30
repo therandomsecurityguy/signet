@@ -1,11 +1,16 @@
 # Bounded message sampling (`data.peek`): design proposal
 
-> **Status: proposal — not implemented, not scheduled.** Nothing in this
-> document exists today. Implementation starts only after the review
-> questions in §8 are resolved and the proposal is accepted. Until then the
-> connector boundary stands as written in `docs/connector-expansion.md`:
-> catalog reads are safe; firehose reads are an operation, and none happen
-> in this plane.
+> **Status: accepted — implementation in progress.** Slice 1 is delivered:
+> the tool contract (`data.peek`, shape-only), the two gating locks
+> (deployment switch off by default, `peek` policy patterns), deterministic
+> mock samples for Kafka and Kinesis, and the golden path (off → explicit
+> `PEEK_NOT_ENABLED_FOR_SOURCE`; on → shape-only samples; query engines →
+> `PEEK_NOT_SUPPORTED_FOR_SOURCE`). Real stream reads are the next slices;
+> value escalation (`include_values`) is deliberately deferred. This
+> document stays the contract of record; everything below that is not yet
+> delivered remains a proposal. The connector boundary stands as written in
+> `docs/connector-expansion.md`: catalog reads are safe; firehose reads are
+> an operation — `data.peek` is the deliberate, bounded exception.
 
 ## 1. Context
 
@@ -97,7 +102,7 @@ Sketch rules:
 - `limit` default 5, hard max 25 (a sample, not a feed).
 - `max_bytes` default `MAX_OUTPUT_BYTES`-adjacent 16 KiB, hard cap 64 KiB
   (never larger than what one tool result may ship today).
-- `timeout_ms` default 5 s, capped by the existing `TOOL_TIMEOUT_MS_HARD_MAX`.
+- `timeout_ms` default 5 s, hard cap 15 s (enforced in the policy limits).
 - Idle streams produce an **honest empty result** (`messages: []` with a
   `scan` report), mirroring the consumer-lag `datapoint_count: 0`
   convention — "read, nothing recent" stays distinguishable from "could
@@ -128,22 +133,22 @@ Three locks, all fail-closed (any missing lock = explicit refusal, never a
 silent empty result):
 
 1. **Deployment switch**: `<SOURCE>_PEEK_ENABLED` (default `false`). When
-   off, the tool exists but refuses with a proposed explicit code
-   `PEEK_NOT_ENABLED_FOR_SOURCE` (mirroring
-   `QUERY_NOT_SUPPORTED_FOR_SOURCE` semantics).
+   off, the tool exists but refuses with the explicit code
+   `PEEK_NOT_ENABLED_FOR_SOURCE`. **Delivered (slice 1).**
 2. **Policy**: tool-level policy entry for `data.peek` plus per-object
    pattern entries reusing the existing fail-closed matching, e.g.
    `AUTHZ_RULES_JSON.allow.data_sources.kafka = { "topics": [...],
    "peek": ["orders-*"] }` and
-   `...kinesis = { "topics": [...], "peek": ["analytics-*"] }`. Value
-   access, if granted, is a **separate** grant (`peek_values`), never
-   implied by `peek`.
-3. **Caller intent**: `include_values: true` is required on the call for
-   anything beyond shape; it is an operator-visible decision in the audit
-   trail, not a silent default.
+   `...kinesis = { "topics": [...], "peek": ["analytics-*"] }`. Metadata
+   grants never imply sampling: a missing or non-matching `peek` pattern is
+   `peek_not_allowed`. **Delivered (slice 1).**
+3. **Caller intent**: `include_values: true` would be required on the call
+   for anything beyond shape; it is an operator-visible decision in the
+   audit trail, not a silent default. **Deferred with the shape-only
+   decision; nothing beyond shape exists in v1.**
 
-Rate limiting reuses the existing middleware; §8 Q6 asks whether peek
-should get its own (smaller) bucket.
+Rate limiting reuses the existing middleware; §8 records the decision to
+give peek its own (smaller) bucket with the real read slices.
 
 ## 6. Invariants (binding if approved)
 
@@ -180,7 +185,21 @@ should get its own (smaller) bucket.
 Both sketches intentionally buy simplicity: tail-only reads avoid offset
 arithmetic entirely, and "empty" is a truthful answer for a quiet stream.
 
-## 8. Open review questions
+## 8. Review questions and outcome
+
+Reviewed 2026-11-30; recorded decisions:
+
+| Question | Decision |
+|---|---|
+| Value posture | **A — shape-only by default.** Raw values never ship in v1. |
+| Tool name | **`data.peek`** (same family, routed by `data_source`). |
+| `include_values` | **Deferred.** Shape-only ships first; the `peek_values` grant and the per-call flag are not part of v1. |
+| Kafka read identity | A recognizable `signet-mcp-peek` label. Implementation note: kafkajs exposes no manual partition assignment, so each call uses a unique suffixed group id (`signet-mcp-peek-<rand>`) with no commits — coordination-free, visible in logs, no durable state. |
+| Limits | Messages 5 default / 25 max; bytes 16 KiB default / 64 KiB max; timeout 5 s default / 15 s max. |
+| Kinesis shard scope | First 5 sorted shard ids, one `GetRecords` each (cost cap); `shards_truncated` reported. |
+| Rate limiting | A separate, smaller bucket for peek — planned with the real read slices. |
+
+The original question list follows.
 
 1. **Value posture**: A (shape-only default), B (redacted default), or C
    (raw when enabled)? — recommended A.

@@ -14,6 +14,8 @@ import type {
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
@@ -50,6 +52,7 @@ export class KafkaConnector {
     query: false,
     list_tables: true,
     describe_table: true,
+    peek: true,
   };
 
   private readonly createAdmin: KafkaAdminFactory;
@@ -235,6 +238,56 @@ export class KafkaConnector {
       };
     } finally {
       await admin.disconnect();
+    }
+  }
+
+  // Bounded message sampling (docs/data-peek-design.md): shape-only, capped,
+  // no offset commits. Mock mode returns a deterministic sample; the real
+  // read path lands in a follow-up slice and refuses explicitly until then
+  // (never a silent empty result).
+  async peek(
+    input: Omit<DataPeekInput, 'data_source'>,
+    _ctx: ExecutionContext,
+  ): Promise<DataPeekOutput> {
+    this.assertPeekEnabled();
+    if (this.env.KAFKA_MODE === 'mock') {
+      return {
+        data_source: 'kafka',
+        table: input.table,
+        messages: [
+          {
+            partition: 0,
+            offset: '0',
+            timestamp: '1970-01-01T00:00:00.000Z',
+            key: { present: true, bytes: 12 },
+            value: shapeOfValue(
+              Buffer.from(
+                '{"order_id":"00000000-0000-0000-0000-000000000000","amount":0,"region":"demoland"}',
+              ),
+            ),
+          },
+        ],
+        messages_truncated: false,
+        bytes_truncated: false,
+        scan: { partitions: 3 },
+        redaction: { posture: 'shape-only', values_included: false },
+      };
+    }
+    throw new DomainError({
+      code: ErrorCode.PeekNotSupportedForSource,
+      httpStatus: 501,
+      safeMessage: 'Kafka peek is not implemented in real mode yet.',
+    });
+  }
+
+  private assertPeekEnabled() {
+    if (!this.env.KAFKA_PEEK_ENABLED) {
+      throw new DomainError({
+        code: ErrorCode.PeekNotEnabledForSource,
+        httpStatus: 400,
+        safeMessage:
+          'data.peek is not enabled for kafka; set KAFKA_PEEK_ENABLED=true to allow bounded sampling.',
+      });
     }
   }
 

@@ -152,6 +152,22 @@ carries `latest_milliseconds` / `maximum_milliseconds` / `observed_at`, or
 `datapoint_count: 0` when the window is empty. A failed metrics read omits
 the detail — describe still answers.
 
+**Peek (bounded message sampling)** — `data.peek` is the deliberate, bounded
+exception to the metadata-only line (`docs/data-peek-design.md`; accepted,
+slice 1 delivered). One stream source per call; **shape-only**: each message
+carries key presence/size, value byte size, best-effort encoding
+(json/text/binary/empty), and — for JSON — top-level field names with type
+hints. Raw content never ships in v1. Hard caps: 5 messages default (max 25),
+16 KiB default (max 64 KiB), 5 s default timeout (max 15 s). **Off by
+default**: `KAFKA_PEEK_ENABLED` / `KINESIS_PEEK_ENABLED` must be `"true"`, and
+when configured, entitlements need an explicit `peek` pattern for the topic/
+stream (`topics` metadata grants never imply sampling). No offset commits, no
+durable consumer state. Mock modes answer deterministic samples; real stream
+reads land in the next slices — until then they refuse explicitly
+(`PEEK_NOT_SUPPORTED_FOR_SOURCE`), never a silent empty result. Query engines
+refuse peek by contract (stream-class verb). The local demo enables both
+switches in `charts/signet/values-local.yaml`.
+
 ## 4. What governs every call
 
 - **Read-only SQL**: a single statement starting with `SELECT` or `WITH`;
@@ -173,7 +189,9 @@ the detail — describe still answers.
   objects extracted — including comma-separated source lists and quoted
   identifiers — and checked against the same allowlists, denying
   `unparseable_object_refs` for anything the extractor cannot name (table
-  functions, stages, unusual unquoted identifiers).
+  functions, stages, unusual unquoted identifiers). Stream sampling is a
+  separate grant: `allow.data_sources.<source>.peek` patterns gate
+  `data.peek` (`peek_not_allowed` when absent or non-matching).
 - **Limits**: `max_rows` defaults to 50 (hard max 500), `timeout_ms` to
   15s (hard max 60s), output to 65,536 bytes — rows are dropped and
   `truncated: true` is set when a cap is hit. Requested values are clamped,
@@ -215,6 +233,8 @@ An agent prompt that exercises governance rather than data:
 | `not_read_only` / `forbidden_keyword` / `multiple_statements` | The SQL is not a single read-only statement; rewrite it. |
 | `source_not_allowed` / `table_not_allowed` | `AUTHZ_RULES_JSON` is configured and the principal's group lacks this source/object; extend the rule. |
 | `unparseable_object_refs` | The FROM/JOIN source could not be resolved to a plain table name (table function, stage path, unusual unquoted identifier); use a plain or quoted identifier. |
+| `PEEK_NOT_ENABLED_FOR_SOURCE` | `data.peek` is off for that source (`<SOURCE>_PEEK_ENABLED` unset); enable it deliberately or stay on metadata tools. |
+| `PEEK_NOT_SUPPORTED_FOR_SOURCE` / `peek_not_allowed` | Peek is a stream-class verb (engines refuse by contract), and under `AUTHZ_RULES_JSON` it needs its own `peek` pattern grant — `topics` access is not enough. |
 | Catalog query needs a database (Snowflake/Athena) | Pass `?database` (Snowflake falls back to `SNOWFLAKE_DATABASE`); the information schema resolves per database. |
 | `MotherDuck is not configured` | Real mode without `MOTHERDUCK_TOKEN` — set it or switch back to `mock`. |
 | MotherDuck `request failed` | Token rejected or the `md:` database is unreachable; check `MOTHERDUCK_TOKEN`/`MOTHERDUCK_DATABASE` and connectivity. |

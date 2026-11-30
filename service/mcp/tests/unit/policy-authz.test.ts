@@ -569,5 +569,85 @@ describe('policy authz (phase 9)', () => {
     expect(stage.effect).toBe('deny');
     expect(stage.reason).toBe('unparseable_object_refs');
   });
+
+  it('gates data.peek behind its own grant and patterns', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataPeek],
+              data_sources: {
+                kafka: { topics: ['orders-*'] },
+                kinesis: { topics: ['analytics-*'], peek: ['analytics-*'] },
+              },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    const peek = (data_source: string, table: string) =>
+      policy.evaluate({
+        tool_name: ToolName.DataPeek,
+        principal,
+        parsed_input: { data_source, table },
+      });
+
+    // Kafka has a metadata grant but no peek grant: metadata access never
+    // implies sampling.
+    const kafkaNoGrant = await peek('kafka', 'orders-v1');
+    expect(kafkaNoGrant.effect).toBe('deny');
+    expect(kafkaNoGrant.reason).toBe('peek_not_allowed');
+
+    // Kinesis grants peek for analytics-*: matches allow, others refuse.
+    const kinesisAllowed = await peek('kinesis', 'analytics-orders');
+    expect(kinesisAllowed.effect).toBe('allow');
+
+    const kinesisDenied = await peek('kinesis', 'orders-v1');
+    expect(kinesisDenied.effect).toBe('deny');
+    expect(kinesisDenied.reason).toBe('peek_not_allowed');
+  });
+
+  it('gives data.peek its own timeout envelope (5s default, 15s hard cap)', async () => {
+    const policy = new DefaultPolicyService(loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }));
+
+    const principal: ApiKeyPrincipal = {
+      type: 'api_key',
+      id: 'agk-peek',
+      scopes: ['read'],
+      groups: [],
+      claims: {},
+      authMethod: 'api_key',
+    };
+
+    const byDefault = await policy.evaluate({
+      tool_name: ToolName.DataPeek,
+      principal,
+      parsed_input: { data_source: 'kafka', table: 'orders-v1' },
+    });
+    expect(byDefault.effect).toBe('allow');
+    expect(byDefault.limits_applied.timeout_ms).toBe(5_000);
+
+    const requestedHigh = await policy.evaluate({
+      tool_name: ToolName.DataPeek,
+      principal,
+      parsed_input: { data_source: 'kafka', table: 'orders-v1', timeout_ms: 60_000 },
+    });
+    expect(requestedHigh.limits_applied.timeout_ms).toBe(15_000);
+  });
 });
 

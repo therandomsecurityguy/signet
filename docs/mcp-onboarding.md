@@ -89,6 +89,8 @@ discovers that something is revoked or unverified.
 - `data.query`
 - `data.list_tables`
 - `data.describe_table`
+- `data.peek` — bounded message sampling from stream sources (shape-only, off
+  by default; see `docs/data-peek-design.md`)
 
 Before the first data call, `GET /v1/data-sources` reports each approved
 source's mode (`mock`/`real`) and readiness (`missing_config` names, never

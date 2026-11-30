@@ -26,12 +26,24 @@ function fakeConnector(capabilities: ConnectorCapabilities): PerSourceConnector 
       if (!capabilities.describe_table) throw new Error('describe_table must not dispatch');
       return { database: 'db', schema: 's', table: 'x', columns: [] };
     },
+    peek: async (input) => {
+      if (!capabilities.peek) throw new Error('peek must not dispatch for this source');
+      return {
+        data_source: 'kafka',
+        table: input.table,
+        messages: [],
+        messages_truncated: false,
+        bytes_truncated: false,
+        scan: {},
+        redaction: { posture: 'shape-only', values_included: false },
+      };
+    },
   };
 }
 
-const engine = fakeConnector({ kind: 'query_engine', query: true, list_tables: true, describe_table: true });
-const stream = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: true, describe_table: true });
-const metadataOnly = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: false, describe_table: true });
+const engine = fakeConnector({ kind: 'query_engine', query: true, list_tables: true, describe_table: true, peek: false });
+const stream = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: true, describe_table: true, peek: true });
+const metadataOnly = fakeConnector({ kind: 'stream_metadata', query: false, list_tables: false, describe_table: true, peek: false });
 
 function router(
   overrides: Partial<
@@ -80,5 +92,22 @@ describe('warehouse router capability enforcement', () => {
     await expect(
       guarded.describeTable({ data_source: 'pinot', database: 'db', schema: 's', table: 'x' }, ctx),
     ).resolves.toMatchObject({ table: 'x' });
+  });
+
+  it('refuses data.peek for query engines before dispatch and dispatches it for streams', async () => {
+    await expect(
+      router().peek({ data_source: 'snowflake', table: 'orders' }, ctx),
+    ).rejects.toMatchObject({
+      code: 'PEEK_NOT_SUPPORTED_FOR_SOURCE',
+      httpStatus: 400,
+      safeMessage: 'data.peek is not supported for snowflake; it is a stream-source capability.',
+    });
+
+    await expect(
+      router().peek({ data_source: 'kafka', table: 'orders-v1' }, ctx),
+    ).resolves.toMatchObject({
+      table: 'orders-v1',
+      redaction: { posture: 'shape-only', values_included: false },
+    });
   });
 });

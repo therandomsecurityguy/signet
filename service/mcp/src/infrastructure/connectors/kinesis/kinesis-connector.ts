@@ -19,6 +19,8 @@ import type {
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
@@ -55,6 +57,7 @@ export class KinesisConnector {
     query: false,
     list_tables: true,
     describe_table: true,
+    peek: true,
   };
 
   private readonly client: KinesisClientLike;
@@ -294,6 +297,52 @@ export class KinesisConnector {
     } catch {
       // Ignored: lag is optional detail.
       return undefined;
+    }
+  }
+
+  // Bounded message sampling (docs/data-peek-design.md): shape-only, capped,
+  // no shard-iterator state kept. Mock mode returns a deterministic sample;
+  // the real read path lands in a follow-up slice and refuses explicitly
+  // until then (never a silent empty result).
+  async peek(
+    input: Omit<DataPeekInput, 'data_source'>,
+    _ctx: ExecutionContext,
+  ): Promise<DataPeekOutput> {
+    this.assertPeekEnabled();
+    if (this.env.KINESIS_MODE === 'mock') {
+      return {
+        data_source: 'kinesis',
+        table: input.table,
+        messages: [
+          {
+            shard: 'shardId-000000000000',
+            sequence_number: '49638316702496925881356933104288574681218661213508138114',
+            timestamp: '1970-01-01T00:00:00.000Z',
+            key: { present: false, bytes: 0 },
+            value: shapeOfValue(Buffer.from('{"event":"demo","payload_bytes":0}')),
+          },
+        ],
+        messages_truncated: false,
+        bytes_truncated: false,
+        scan: { shards: 1, shards_truncated: false },
+        redaction: { posture: 'shape-only', values_included: false },
+      };
+    }
+    throw new DomainError({
+      code: ErrorCode.PeekNotSupportedForSource,
+      httpStatus: 501,
+      safeMessage: 'Kinesis peek is not implemented in real mode yet.',
+    });
+  }
+
+  private assertPeekEnabled() {
+    if (!this.env.KINESIS_PEEK_ENABLED) {
+      throw new DomainError({
+        code: ErrorCode.PeekNotEnabledForSource,
+        httpStatus: 400,
+        safeMessage:
+          'data.peek is not enabled for kinesis; set KINESIS_PEEK_ENABLED=true to allow bounded sampling.',
+      });
     }
   }
 

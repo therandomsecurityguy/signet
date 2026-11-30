@@ -12,6 +12,7 @@ describe('contract: MCP tools == Tool API tools', () => {
       'data.query',
       'data.list_tables',
       'data.describe_table',
+      'data.peek',
       'registry.list_agents',
       'registry.get_agent',
       'registry.list_skills',

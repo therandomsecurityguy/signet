@@ -70,6 +70,10 @@ mcp:
     PINOT_MODE: mock
     KAFKA_MODE: mock
     KINESIS_MODE: mock
+    # Bounded sampling is off by default everywhere else; the local demo
+    # enables it so `data.peek` is demonstrable (still shape-only, capped).
+    KAFKA_PEEK_ENABLED: "true"
+    KINESIS_PEEK_ENABLED: "true"
 
 webapp:
   image:

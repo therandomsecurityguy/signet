@@ -176,4 +176,91 @@ describe('data-access golden path (mock sources)', () => {
       { data_source: 'kinesis', mode: 'mock', ready: true },
     ]);
   });
+
+  it('gates data.peek off by default and serves shape-only samples when enabled', async () => {
+    const buildHarness = async (overrides: Record<string, string> = {}) => {
+      const env = loadEnv({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: ':memory:',
+        ...overrides,
+      });
+      const deps = buildAppDependencies(env);
+      await deps.ready();
+      const { token } = await deps.apiKeys.create({ owner_label: 'Peek Path' });
+      const app = buildApp(deps);
+      const execute = async (body: Record<string, unknown>) => {
+        const res = await app.request('/v1/tools/data.peek:execute', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-agent-client': 'golden-path',
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(body),
+        });
+        expect(res.status).toBe(200);
+        return (await res.json()) as {
+          error: { code: string } | null;
+          result: Record<string, unknown> | null;
+          audit_id?: string;
+        };
+      };
+      return { execute };
+    };
+
+    // Off by default: the tool exists and refuses explicitly per stream source.
+    const { execute: off } = await buildHarness();
+    const refusal = await off({ data_source: 'kafka', table: 'orders-v1' });
+    expect(refusal.error).toMatchObject({ code: 'PEEK_NOT_ENABLED_FOR_SOURCE' });
+    expect(refusal.result).toBeNull();
+
+    // Enabled: bounded, shape-only samples for both stream sources.
+    const { execute: on } = await buildHarness({
+      KAFKA_PEEK_ENABLED: 'true',
+      KINESIS_PEEK_ENABLED: 'true',
+    });
+
+    const kafka = await on({ data_source: 'kafka', table: 'orders-v1', limit: 1 });
+    expect(kafka.error).toBeNull();
+    expect(kafka.result).toMatchObject({
+      data_source: 'kafka',
+      table: 'orders-v1',
+      messages_truncated: false,
+      bytes_truncated: false,
+      scan: { partitions: 3 },
+      redaction: { posture: 'shape-only', values_included: false },
+    });
+    const messages = kafka.result?.['messages'] as Array<{
+      partition: number;
+      offset: string;
+      key: { present: boolean; bytes: number };
+      value: { bytes: number; encoding: string; shape?: { fields?: Record<string, string> } };
+    }>;
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ partition: 0, offset: '0', key: { present: true, bytes: 12 } });
+    expect(messages[0]?.value.encoding).toBe('json');
+    expect(messages[0]?.value.shape?.fields).toMatchObject({
+      order_id: expect.stringMatching(/^string\(\d+\)$/),
+      amount: 'number',
+      region: expect.stringMatching(/^string\(\d+\)$/),
+    });
+    // Shape only: the raw content never appears anywhere in the result.
+    expect(JSON.stringify(kafka.result)).not.toContain('demoland');
+    expect(JSON.stringify(kafka.result)).not.toContain('00000000-0000');
+
+    const kinesis = await on({ data_source: 'kinesis', table: 'analytics-orders' });
+    expect(kinesis.error).toBeNull();
+    expect(kinesis.result).toMatchObject({
+      data_source: 'kinesis',
+      table: 'analytics-orders',
+      scan: { shards: 1, shards_truncated: false },
+      redaction: { posture: 'shape-only', values_included: false },
+    });
+
+    // Query engines refuse peek by contract, even with the stream switches on.
+    const engine = await on({ data_source: 'snowflake', table: 'EXAMPLE_TABLE' });
+    expect(engine.error).toMatchObject({ code: 'PEEK_NOT_SUPPORTED_FOR_SOURCE' });
+    expect(engine.result).toBeNull();
+  });
 });

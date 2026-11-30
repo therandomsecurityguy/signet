@@ -3,6 +3,10 @@ import type { PolicyEvaluationInput, PolicyService } from '../../application/por
 import type { PolicyDecision } from '../../domain/policy/policy-decision.js';
 import { ToolName } from '../../domain/tools/tool-names.js';
 import { DataSourceSchema, type DataSource } from '../../contracts/tools/common.js';
+import {
+  PEEK_TIMEOUT_DEFAULT_MS,
+  PEEK_TIMEOUT_HARD_MS,
+} from '../../contracts/tools/data-peek.js';
 import { validateReadOnlySql } from '../../domain/sql/validation.js';
 import { extractTableRefs } from '../../domain/sql/object-extraction.js';
 import type { AuthzRules } from './authz-rules.js';
@@ -16,7 +20,7 @@ export class DefaultPolicyService implements PolicyService {
   }
 
   async evaluate(input: PolicyEvaluationInput): Promise<PolicyDecision> {
-    const limits = mergeLimits(this.env, input.parsed_input);
+    const limits = mergeLimits(this.env, input.parsed_input, input.tool_name);
 
     // Stage 2 authorization (Phase 9): enforce entitlements when configured.
     // Rules apply to every authenticated principal type, not just Okta users —
@@ -62,6 +66,19 @@ export class DefaultPolicyService implements PolicyService {
         const schema = getString(input.parsed_input, 'schema');
         if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
         if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
+      }
+
+      // Bounded sampling (docs/data-peek-design.md) needs its own grant:
+      // `peek` patterns per source, on top of source/database/schema checks.
+      if (input.tool_name === ToolName.DataPeek) {
+        const database = getString(input.parsed_input, 'database');
+        const schema = getString(input.parsed_input, 'schema');
+        const table = getString(input.parsed_input, 'table');
+        if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
+        if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
+        if (!dsRule.peek || !matchesPattern(dsRule.peek, table)) {
+          return { effect: 'deny', reason: 'peek_not_allowed', limits_applied: limits };
+        }
       }
 
       if (input.tool_name === ToolName.DataQuery) {
@@ -123,9 +140,10 @@ export class DefaultPolicyService implements PolicyService {
   }
 }
 
-function mergeLimits(env: Env, parsedInput: unknown) {
+function mergeLimits(env: Env, parsedInput: unknown, toolName?: string) {
   const requestedMaxRows = getOptionalInt(parsedInput, 'max_rows');
   const requestedTimeout = getOptionalInt(parsedInput, 'timeout_ms');
+  const isPeek = toolName === ToolName.DataPeek;
 
   const max_rows = clamp(
     requestedMaxRows ?? env.MAX_ROWS_DEFAULT,
@@ -133,10 +151,11 @@ function mergeLimits(env: Env, parsedInput: unknown) {
     env.MAX_ROWS_HARD_MAX,
   );
 
+  // data.peek carries its own timeout envelope: 5 s default, 15 s hard cap.
   const timeout_ms = clamp(
-    requestedTimeout ?? env.TOOL_TIMEOUT_MS_DEFAULT,
+    requestedTimeout ?? (isPeek ? PEEK_TIMEOUT_DEFAULT_MS : env.TOOL_TIMEOUT_MS_DEFAULT),
     1,
-    env.TOOL_TIMEOUT_MS_HARD_MAX,
+    isPeek ? PEEK_TIMEOUT_HARD_MS : env.TOOL_TIMEOUT_MS_HARD_MAX,
   );
 
   return {

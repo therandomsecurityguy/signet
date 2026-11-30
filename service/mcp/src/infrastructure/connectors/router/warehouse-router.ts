@@ -15,6 +15,10 @@ import type {
   DataQueryInput,
   DataQueryOutput,
 } from '../../../contracts/tools/data-query.js';
+import type {
+  DataPeekInput,
+  DataPeekOutput,
+} from '../../../contracts/tools/data-peek.js';
 import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
@@ -30,6 +34,7 @@ export type PerSourceConnector = {
     input: Omit<DataDescribeTableInput, 'data_source'>,
     ctx: ExecutionContext,
   ): Promise<DataDescribeTableOutput>;
+  peek(input: Omit<DataPeekInput, 'data_source'>, ctx: ExecutionContext): Promise<DataPeekOutput>;
 };
 
 // Per-source capability enforcement (roadmap worksession 43): a verb a source
@@ -78,5 +83,18 @@ export class WarehouseRouterConnector implements WarehouseConnector {
       });
     }
     return await target.describeTable(rest, ctx);
+  }
+
+  async peek(input: DataPeekInput, ctx: ExecutionContext): Promise<DataPeekOutput> {
+    const { data_source, ...rest } = input;
+    const target = this.connectors[data_source];
+    if (!target.capabilities.peek) {
+      throw new DomainError({
+        code: ErrorCode.PeekNotSupportedForSource,
+        httpStatus: 400,
+        safeMessage: `data.peek is not supported for ${data_source}; it is a stream-source capability.`,
+      });
+    }
+    return await target.peek(rest, ctx);
   }
 }

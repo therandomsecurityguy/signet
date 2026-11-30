@@ -6,9 +6,12 @@ const DataSourceRuleSchema = z.object({
   schemas: WildcardList.default(['*']),
   tables: WildcardList.default(['*']),
   // Stream sources: topic and consumer-group patterns; when `topics` is set
-  // it replaces `tables` for topic-level checks.
+  // it replaces `tables` for topic-level checks. `peek` gates bounded
+  // message sampling (docs/data-peek-design.md) — a separate grant, never
+  // implied by `topics`.
   topics: WildcardList.optional(),
   consumer_groups: WildcardList.optional(),
+  peek: WildcardList.optional(),
 });
 
 const DataSourcesSchema = z

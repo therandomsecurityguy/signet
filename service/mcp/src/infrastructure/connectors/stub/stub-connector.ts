@@ -7,6 +7,7 @@ import type {
   DataListTablesInput,
   DataListTablesOutput,
 } from '../../../contracts/tools/data-list-tables.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import type {
   DataQueryInput,
   DataQueryOutput,
@@ -46,6 +47,18 @@ export class StubWarehouseConnector implements WarehouseConnector {
         { name: 'id', type: 'VARCHAR', nullable: false },
         { name: 'created_at', type: 'TIMESTAMP', nullable: true },
       ],
+    };
+  }
+
+  async peek(input: DataPeekInput): Promise<DataPeekOutput> {
+    return {
+      data_source: input.data_source,
+      table: input.table,
+      messages: [],
+      messages_truncated: false,
+      bytes_truncated: false,
+      scan: {},
+      redaction: { posture: 'shape-only', values_included: false },
     };
   }
 }
