@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.25](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.24...registry-sdk-v0.1.25) (2026-11-30)
+
+
+### Features
+
+* **registry:** connector requirements + connector-filtered discovery (WS43 slice 5) ([1fba95e](https://github.com/therandomsecurityguy/signet/commit/1fba95e41f0f8ae71eb0fe013ed74a91071affaa))
+* **registry:** connector requirements + connector-filtered discovery (WS43 slice 5) ([b650ea3](https://github.com/therandomsecurityguy/signet/commit/b650ea31a0916ba25ce3e8c6b222cbf9ab9f8534))
+
 ## [0.1.24](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.23...registry-sdk-v0.1.24) (2026-11-29)
 
 

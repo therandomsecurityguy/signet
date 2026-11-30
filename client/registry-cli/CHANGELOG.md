@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.12](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.11...registry-cli-v0.1.12) (2026-11-30)
+
+
+### Features
+
+* **cli:** seed-manifest connectors + stream-processor authoring recipe (WS42 follow-up) ([9bbb533](https://github.com/therandomsecurityguy/signet/commit/9bbb53364c71a4323f62153159b6a5f6cee5f755))
+* **cli:** seed-manifest connectors + stream-processor authoring recipe (WS42 follow-up) ([35b4b05](https://github.com/therandomsecurityguy/signet/commit/35b4b0552cf65035c2bff8f0baf4d724c7a3a176))
+
 ## [0.1.11](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.10...registry-cli-v0.1.11) (2026-11-29)
 
 
