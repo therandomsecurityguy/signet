@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import {
   DescribeStreamSummaryCommand,
   ListShardsCommand,
@@ -7,14 +8,16 @@ import {
 
 import {
   KinesisConnector,
+  type CloudWatchClientLike,
   type KinesisClientLike,
 } from '../../src/infrastructure/connectors/kinesis/kinesis-connector.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 
-// Exercises the Kinesis stream-metadata real path through an injected client:
+// Exercises the Kinesis stream-metadata real path through injected clients:
 // stream listing (pagination, prefix, pattern, limit), summary/shard mapping,
-// not-found handling, refusal-by-contract for queries, and fail-closed
-// behavior — all deterministic, no AWS needed.
+// best-effort CloudWatch consumer-lag reads, not-found handling,
+// refusal-by-contract for queries, and fail-closed behavior — all
+// deterministic, no AWS needed.
 const ctx = { request_id: 'test', client_name: 'test' };
 
 function kinesisEnv(overrides: Record<string, string> = {}) {
@@ -68,6 +71,24 @@ function fakeClient(script: Script): { client: KinesisClientLike; commands: stri
     },
   };
   return { client: client as unknown as KinesisClientLike, commands };
+}
+
+function fakeCloudWatch(script: {
+  datapoints?: Array<{ Timestamp: Date; Maximum: number }>;
+  fail?: boolean;
+}): { client: CloudWatchClientLike; commands: GetMetricStatisticsCommand[] } {
+  const commands: GetMetricStatisticsCommand[] = [];
+  const client = {
+    send: async (command: unknown) => {
+      if (command instanceof GetMetricStatisticsCommand) {
+        commands.push(command);
+        if (script.fail) throw new Error('metrics unavailable');
+        return { Datapoints: script.datapoints ?? [] };
+      }
+      throw new Error('unexpected command');
+    },
+  };
+  return { client: client as unknown as CloudWatchClientLike, commands };
 }
 
 describe('Kinesis connector (stream metadata, real path via injected client)', () => {
@@ -142,7 +163,7 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
         ],
       },
     });
-    const connector = new KinesisConnector(kinesisEnv(), client);
+    const connector = new KinesisConnector(kinesisEnv(), client, fakeCloudWatch({}).client);
 
     const described = await connector.describeTable(
       { database: 'kinesis', schema: 'default', table: 'orders' },
@@ -180,7 +201,11 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
       summary: { StreamStatus: 'UPDATING', OpenShardCount: 1 },
       shards: { Shards: [{ ShardId: 'shardId-000000000000' }], NextToken: 'more' },
     });
-    const truncatedConnector = new KinesisConnector(kinesisEnv(), truncated.client);
+    const truncatedConnector = new KinesisConnector(
+      kinesisEnv(),
+      truncated.client,
+      fakeCloudWatch({}).client,
+    );
     const described = await truncatedConnector.describeTable(
       { database: 'kinesis', schema: 'default', table: 'orders' },
       ctx,
@@ -188,10 +213,135 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
     expect(described.details?.['shards_truncated']).toBe(true);
 
     const missing = fakeClient({ notFound: true });
-    const missingConnector = new KinesisConnector(kinesisEnv(), missing.client);
+    const missingConnector = new KinesisConnector(
+      kinesisEnv(),
+      missing.client,
+      fakeCloudWatch({}).client,
+    );
     await expect(
       missingConnector.describeTable({ database: 'kinesis', schema: 'default', table: 'missing' }, ctx),
     ).rejects.toMatchObject({ code: 'KINESIS_STREAM_NOT_FOUND', httpStatus: 404 });
+  });
+
+  it('reads consumer lag from CloudWatch IteratorAge as best-effort detail', async () => {
+    const { client } = fakeClient({
+      summary: { StreamStatus: 'ACTIVE' },
+      shards: { Shards: [] },
+    });
+    const cloudWatch = fakeCloudWatch({
+      datapoints: [
+        { Timestamp: new Date('2026-01-15T12:00:00.000Z'), Maximum: 45000 },
+        { Timestamp: new Date('2026-01-15T12:05:00.000Z'), Maximum: 12000 },
+      ],
+    });
+    const connector = new KinesisConnector(kinesisEnv(), client, cloudWatch.client);
+
+    const described = await connector.describeTable(
+      { database: 'kinesis', schema: 'default', table: 'orders' },
+      ctx,
+    );
+    expect(described.details?.['consumer_lag']).toEqual({
+      source: 'cloudwatch',
+      metric: 'GetRecords.IteratorAgeMilliseconds',
+      statistic: 'Maximum',
+      period_seconds: 300,
+      window_seconds: 900,
+      datapoint_count: 2,
+      latest_milliseconds: 12000,
+      maximum_milliseconds: 45000,
+      observed_at: '2026-01-15T12:05:00.000Z',
+    });
+
+    // The read is one bounded GetMetricStatistics over a three-period window.
+    expect(cloudWatch.commands).toHaveLength(1);
+    const input = cloudWatch.commands[0]?.input;
+    expect(input).toMatchObject({
+      Namespace: 'AWS/Kinesis',
+      MetricName: 'GetRecords.IteratorAgeMilliseconds',
+      Dimensions: [{ Name: 'StreamName', Value: 'orders' }],
+      Period: 300,
+      Statistics: ['Maximum'],
+    });
+    const windowMs =
+      (input?.EndTime as Date).getTime() - (input?.StartTime as Date).getTime();
+    expect(windowMs).toBe(900 * 1000);
+  });
+
+  it('clamps the lag period and reports an empty window honestly', async () => {
+    const low = fakeCloudWatch({ datapoints: [] });
+    const lowConnector = new KinesisConnector(
+      kinesisEnv({ KINESIS_LAG_PERIOD_SECONDS: '10' }),
+      fakeClient({ summary: {}, shards: { Shards: [] } }).client,
+      low.client,
+    );
+    const lowDescribed = await lowConnector.describeTable(
+      { database: 'kinesis', schema: 'default', table: 'orders' },
+      ctx,
+    );
+    expect(lowDescribed.details?.['consumer_lag']).toEqual({
+      source: 'cloudwatch',
+      metric: 'GetRecords.IteratorAgeMilliseconds',
+      statistic: 'Maximum',
+      period_seconds: 60,
+      window_seconds: 180,
+      datapoint_count: 0,
+    });
+    expect(low.commands[0]?.input.Period).toBe(60);
+
+    const high = fakeCloudWatch({ datapoints: [] });
+    const highConnector = new KinesisConnector(
+      kinesisEnv({ KINESIS_LAG_PERIOD_SECONDS: '999999' }),
+      fakeClient({ summary: {}, shards: { Shards: [] } }).client,
+      high.client,
+    );
+    await highConnector.describeTable(
+      { database: 'kinesis', schema: 'default', table: 'orders' },
+      ctx,
+    );
+    expect(high.commands[0]?.input.Period).toBe(3600);
+  });
+
+  it('degrades when CloudWatch is unavailable: lag is omitted, describe still answers', async () => {
+    const { client } = fakeClient({
+      summary: { StreamStatus: 'ACTIVE' },
+      shards: { Shards: [] },
+    });
+    const connector = new KinesisConnector(
+      kinesisEnv(),
+      client,
+      fakeCloudWatch({ fail: true }).client,
+    );
+
+    const described = await connector.describeTable(
+      { database: 'kinesis', schema: 'default', table: 'orders' },
+      ctx,
+    );
+    expect(described.details?.['consumer_lag']).toBeUndefined();
+    expect(described.details?.['status']).toBe('ACTIVE');
+  });
+
+  it('answers the mock shape with placeholder lag data and never calls CloudWatch', async () => {
+    const cloudWatch = fakeCloudWatch({ fail: true });
+    const connector = new KinesisConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+      undefined,
+      cloudWatch.client,
+    );
+
+    const described = await connector.describeTable(
+      { database: 'kinesis', schema: 'default', table: 'KINESIS_STREAM' },
+      ctx,
+    );
+    expect(described.details?.['consumer_lag']).toMatchObject({
+      source: 'cloudwatch',
+      metric: 'GetRecords.IteratorAgeMilliseconds',
+      period_seconds: 300,
+      window_seconds: 900,
+      datapoint_count: 1,
+      latest_milliseconds: 0,
+      maximum_milliseconds: 0,
+    });
+    expect(cloudWatch.commands).toHaveLength(0);
   });
 
   it('fails closed without a region', async () => {

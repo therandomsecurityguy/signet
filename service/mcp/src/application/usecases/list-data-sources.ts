@@ -125,7 +125,7 @@ export class ListDataSourcesUseCase {
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
       notes:
-        'metadata-only connector: data.query is refused by the contract; AWS credentials come from the standard chain; consumer-lag metrics are not fetched yet',
+        'metadata-only connector: data.query is refused by the contract; AWS credentials come from the standard chain; consumer lag is read best-effort from CloudWatch IteratorAge',
     };
   }
 }

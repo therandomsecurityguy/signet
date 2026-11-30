@@ -120,6 +120,11 @@ describe('data-access golden path (mock sources)', () => {
     });
     expect(kinesisStream['details']).toMatchObject({
       status: 'ACTIVE',
+      consumer_lag: expect.objectContaining({
+        metric: 'GetRecords.IteratorAgeMilliseconds',
+        statistic: 'Maximum',
+        latest_milliseconds: 0,
+      }),
       shards: [expect.objectContaining({ shard_id: 'shardId-000000000000' })],
     });
     const kinesisRefused = await app.request('/v1/tools/data.query:execute', {

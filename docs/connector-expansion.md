@@ -8,8 +8,9 @@
 > for `data.query`). The registry metadata follow-up is delivered: the
 > `connectors` frontmatter/manifest key compiles into
 > `connector_requirements`, skill drafts validate them, and search filters
-> skills by declared connectors. Kinesis consumer-lag metrics (CloudWatch)
-> remain deferred. This document defines the **contract direction**, the
+> skills by declared connectors. Kinesis consumer-lag metrics are delivered
+> as best-effort CloudWatch `IteratorAge` detail (`KINESIS_LAG_PERIOD_SECONDS`
+> bounds the read). This document defines the **contract direction**, the
 > **read-only vs operational boundary**, and the **registry metadata
 > fields**; everything not marked *proposed next* describes the existing
 > model.
@@ -43,7 +44,7 @@ same governance stack, which is the part that must not change:
 |---|---|---|---|
 | **Pinot** | query engine | `data.query`, `data.list_tables`, `data.describe_table` | OLAP query API + schema/catalog metadata — the existing port fits 1:1 |
 | **Kafka** | stream metadata | `data.list_tables` (= **topics**), `data.describe_table` (= topic detail: partitions, retention, key/value schema, consumer-group lag). `data.query` **refused** | Topics are the "tables" of a log; reading *messages* is an operational act (offsets, PII, cost), not a metadata read |
-| **Kinesis** | stream metadata | same as Kafka (streams, shards, retention; consumer lag via CloudWatch metrics — **deferred**). `data.query` **refused** | Same boundary as Kafka, managed variant |
+| **Kinesis** | stream metadata | same as Kafka (streams, shards, retention; consumer lag via CloudWatch `IteratorAge`, best-effort). `data.query` **refused** | Same boundary as Kafka, managed variant |
 
 Pinot joins the existing family unchanged. Kafka and Kinesis introduce a
 second connector **class** whose verbs are metadata-only — the contract, not
@@ -155,9 +156,11 @@ Governance extensions (the registry's own vocabulary for these systems):
    consumer-group lag in `describe_table` details, contract refusal for
    queries, admin seam + fake tests).
 4. **Kinesis metadata connector** — `ListStreams` / `DescribeStreamSummary`
-   (+ lag via CloudWatch metrics); streams as tables. **Delivered** for
-   streams + summary + bounded shard detail; CloudWatch lag **proposed
-   next**.
+   (+ lag via CloudWatch metrics); streams as tables. **Delivered** —
+   streams + summary + bounded shard detail + best-effort consumer lag
+   (`GetRecords.IteratorAgeMilliseconds` over a three-period window,
+   `Maximum` statistic, clamped period; omitted when the metrics read
+   fails, `datapoint_count: 0` when the window is empty).
 5. **Authz + readiness extensions** for the new classes; docs + demo pack
    additions (a `skill:stream-consumer-onboarding`-style recipe lands with
    the first real consumer, not before).
@@ -172,8 +175,8 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Pinot connector** (mock + real query/catalog, readiness, bearer token) | **delivered** |
 | **Capability flags + explicit refusal codes** (router consults before dispatch; widened `data_source` enum) | **delivered** |
 | **Kafka connector** (metadata class: topics, partitions/config/schema/lag detail, contract refusal for queries) | **delivered** |
-| **Kinesis connector** (metadata class: streams, summary, bounded shard detail, contract refusal for queries) | **delivered** |
-| Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **proposed next** |
+| **Kinesis connector** (metadata class: streams, summary, bounded shard detail, best-effort consumer lag, contract refusal for queries) | **delivered** |
+| Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
 | Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
 | `data.peek` sampling | **proposed, policy-gated, not scheduled** |
