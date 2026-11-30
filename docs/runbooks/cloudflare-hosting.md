@@ -321,6 +321,28 @@ caveat documented). Any two would justify a design spike; all four would
 make Cloudflare-native the better default — but Fuseki's durable
 filesystem remains the gating item even then.
 
+### A.6 Cloudflare storage services mapped to Signet's needs
+
+| Signet storage need | Cloudflare service | Verdict |
+|---|---|---|
+| Relational stores (api keys, audit, webapp sessions; SQLite today, Postgres option) | **D1** | Viable with a scoped adapter (A.1): SQLite dialect already, five-method seam, batch-only transactions, proxy Worker for non-Worker access |
+| The same stores, zero code change | **Hyperdrive** → an external Postgres/MySQL | Hyperdrive is a connection pool + query cache in front of a database hosted *elsewhere* (AWS, Neon, Supabase, …). Official glue: the repo's `pg` path works as-is from Workers/Containers — but it gives Postgres no home on Cloudflare |
+| Rate limiting (Redis optional) | Durable Objects (atomic counters) — KV is unsuitable (no atomic increments) | Small adapter (store pluggable; memory fallback exists) |
+| Registry graph (Fuseki TDB, SPARQL) | **none** | The irreducible gap |
+| Artifacts CAS + WORM | R2 | Usable, but no S3 Object Lock (A.1) — WORM reporting degrades; bucket locks are a weaker, account-editable mechanism |
+| Transparency-log state | R2 | Fine (append-only state via the S3 API) |
+| Cognitive-layer summary cache (in-memory today) | KV / Durable Objects | Natural fit |
+| Semantic-search embeddings (existing opt-in port) | Vectorize | Optional, aligned with that port |
+| Scheduled work (currently cronjobs) | Cron Triggers (+ Queues) | Straightforward rewrites |
+| LLM validator seam (OpenAI-compatible) | Workers AI | Optional drop-in |
+
+**Net:** with every Cloudflare storage service on the table, exactly two hard
+gaps remain — **Fuseki's durable filesystem** and **S3 Object Lock for
+WORM** — plus the topology/deploy concerns (A.2/A.3). D1-vs-Hyperdrive is the
+real fork for the SQL tier: D1 is all-Cloudflare with adapter work;
+Hyperdrive keeps the existing `pg` code untouched but the database stays
+outside Cloudflare.
+
 ## Related
 
 - `docs/adoption.md` — the two-auth-layer model and CF service-token usage
