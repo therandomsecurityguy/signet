@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { GetMetricStatisticsCommand } from '@aws-sdk/client-cloudwatch';
 import {
   DescribeStreamSummaryCommand,
+  GetRecordsCommand,
+  GetShardIteratorCommand,
   ListShardsCommand,
   ListStreamsCommand,
 } from '@aws-sdk/client-kinesis';
@@ -35,14 +37,25 @@ type Script = {
   pages?: Array<{ StreamNames: string[]; HasMoreStreams: boolean }>;
   summary?: Record<string, unknown>;
   shards?: { Shards: Array<Record<string, unknown>>; NextToken?: string };
+  records?: Record<
+    string,
+    Array<{ SequenceNumber?: string; Data?: Uint8Array; ApproximateArrivalTimestamp?: Date }>
+  >;
   notFound?: boolean;
 };
 
-function fakeClient(script: Script): { client: KinesisClientLike; commands: string[] } {
+function fakeClient(script: Script): {
+  client: KinesisClientLike;
+  commands: string[];
+  raw: unknown[];
+} {
   const commands: string[] = [];
+  const raw: unknown[] = [];
+  const iteratorShard = new Map<string, string>();
   let pageIndex = 0;
   const client = {
     send: async (command: unknown) => {
+      raw.push(command);
       if (command instanceof ListStreamsCommand) {
         commands.push('ListStreams');
         const page = script.pages?.[pageIndex] ?? { StreamNames: [], HasMoreStreams: false };
@@ -67,10 +80,25 @@ function fakeClient(script: Script): { client: KinesisClientLike; commands: stri
         }
         return script.shards ?? { Shards: [] };
       }
+      if (command instanceof GetShardIteratorCommand) {
+        commands.push('GetShardIterator');
+        const shardId = command.input.ShardId ?? '';
+        const iterator = `it:${shardId}`;
+        iteratorShard.set(iterator, shardId);
+        return { ShardIterator: iterator };
+      }
+      if (command instanceof GetRecordsCommand) {
+        commands.push('GetRecords');
+        const shardId = iteratorShard.get(command.input.ShardIterator ?? '') ?? '';
+        return {
+          Records: script.records?.[shardId] ?? [],
+          MillisBehindLatest: 0,
+        };
+      }
       throw new Error('unexpected command');
     },
   };
-  return { client: client as unknown as KinesisClientLike, commands };
+  return { client: client as unknown as KinesisClientLike, commands, raw };
 }
 
 function fakeCloudWatch(script: {
@@ -351,5 +379,131 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
       code: 'INTERNAL_ERROR',
       safeMessage: 'Kinesis is not configured.',
     });
+  });
+
+  it('refuses peek when the switch is off, before any AWS call', async () => {
+    const { client, commands } = fakeClient({});
+    const connector = new KinesisConnector(kinesisEnv(), client, fakeCloudWatch({}).client);
+    await expect(connector.peek({ table: 'orders' }, ctx)).rejects.toMatchObject({
+      code: 'PEEK_NOT_ENABLED_FOR_SOURCE',
+      httpStatus: 400,
+    });
+    expect(commands).toHaveLength(0);
+  });
+
+  it('reads a bounded, shape-only sample from the first sorted shard ids', async () => {
+    const shardIds = Array.from({ length: 7 }, (_, index) => `shardId-00000000000${index}`);
+    const records: Record<string, Array<{ SequenceNumber: string; Data: Uint8Array; ApproximateArrivalTimestamp: Date }>> = {};
+    for (const shardId of shardIds) {
+      records[shardId] = [
+        {
+          SequenceNumber: `seq:${shardId}`,
+          Data: Buffer.from(`{"shard":"${shardId}","n":1}`),
+          ApproximateArrivalTimestamp: new Date('2026-01-15T12:00:00.000Z'),
+        },
+      ];
+    }
+    const { client, commands, raw } = fakeClient({
+      summary: { StreamStatus: 'ACTIVE' },
+      shards: { Shards: [...shardIds].reverse().map((shardId) => ({ ShardId: shardId })) },
+      records,
+    });
+    const connector = new KinesisConnector(
+      kinesisEnv({ KINESIS_PEEK_ENABLED: 'true' }),
+      client,
+      fakeCloudWatch({}).client,
+    );
+
+    const peeked = await connector.peek({ table: 'orders', limit: 3 }, ctx);
+    expect(peeked).toMatchObject({
+      data_source: 'kinesis',
+      table: 'orders',
+      messages_truncated: true,
+      bytes_truncated: false,
+      scan: { shards: 3, shards_truncated: true },
+      redaction: { posture: 'shape-only', values_included: false },
+    });
+    // Sorted shard order, only the first three (the message cap stopped it).
+    expect(peeked.messages.map((message) => message.shard)).toEqual(shardIds.slice(0, 3));
+    expect(peeked.messages[0]).toMatchObject({
+      shard: 'shardId-000000000000',
+      sequence_number: 'seq:shardId-000000000000',
+      timestamp: '2026-01-15T12:00:00.000Z',
+      key: { present: false, bytes: 0 },
+      value: {
+        encoding: 'json',
+        shape: { format: 'json', fields: { shard: expect.stringMatching(/^string\(/), n: 'number' } },
+      },
+    });
+    // Shape only: the raw value content never crosses.
+    expect(JSON.stringify(peeked)).not.toContain('"n":1');
+
+    // One GetRecords per attempted shard, bounded by the remaining budget.
+    expect(commands.filter((name) => name === 'GetShardIterator')).toHaveLength(3);
+    expect(commands.filter((name) => name === 'GetRecords')).toHaveLength(3);
+    const getRecords = raw.filter((command) => command instanceof GetRecordsCommand) as GetRecordsCommand[];
+    expect(getRecords[0]?.input).toMatchObject({ Limit: 3, ShardIterator: 'it:shardId-000000000000' });
+    const iterators = raw.filter((command) => command instanceof GetShardIteratorCommand) as GetShardIteratorCommand[];
+    expect(iterators[0]?.input).toMatchObject({
+      ShardIteratorType: 'LATEST',
+      ShardId: 'shardId-000000000000',
+    });
+  });
+
+  it('stops at the byte cap and reports it', async () => {
+    const data = Buffer.from('x'.repeat(30));
+    const { client } = fakeClient({
+      summary: { StreamStatus: 'ACTIVE' },
+      shards: { Shards: [{ ShardId: 'shardId-000000000000' }, { ShardId: 'shardId-000000000001' }] },
+      records: {
+        'shardId-000000000000': [{ SequenceNumber: 'seq:0', Data: data }],
+        'shardId-000000000001': [{ SequenceNumber: 'seq:1', Data: data }],
+      },
+    });
+    const connector = new KinesisConnector(
+      kinesisEnv({ KINESIS_PEEK_ENABLED: 'true' }),
+      client,
+      fakeCloudWatch({}).client,
+    );
+
+    const peeked = await connector.peek({ table: 'orders', limit: 5, max_bytes: 20 }, ctx);
+    expect(peeked.messages).toHaveLength(1);
+    expect(peeked.messages_truncated).toBe(false);
+    expect(peeked.bytes_truncated).toBe(true);
+    expect(peeked.scan).toMatchObject({ shards: 1 });
+  });
+
+  it('answers an honest empty sample for a stream with no recent records', async () => {
+    const { client } = fakeClient({
+      summary: { StreamStatus: 'ACTIVE' },
+      shards: { Shards: [{ ShardId: 'shardId-000000000000' }, { ShardId: 'shardId-000000000001' }] },
+    });
+    const connector = new KinesisConnector(
+      kinesisEnv({ KINESIS_PEEK_ENABLED: 'true' }),
+      client,
+      fakeCloudWatch({}).client,
+    );
+
+    const peeked = await connector.peek({ table: 'orders' }, ctx);
+    expect(peeked).toMatchObject({
+      messages: [],
+      messages_truncated: false,
+      bytes_truncated: false,
+      scan: { shards: 2, shards_truncated: false },
+    });
+  });
+
+  it('maps a missing stream to not-found before any shard read', async () => {
+    const { client, commands } = fakeClient({ notFound: true });
+    const connector = new KinesisConnector(
+      kinesisEnv({ KINESIS_PEEK_ENABLED: 'true' }),
+      client,
+      fakeCloudWatch({}).client,
+    );
+    await expect(connector.peek({ table: 'missing' }, ctx)).rejects.toMatchObject({
+      code: 'KINESIS_STREAM_NOT_FOUND',
+      httpStatus: 404,
+    });
+    expect(commands).toEqual(['DescribeStreamSummary']);
   });
 });

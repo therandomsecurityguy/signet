@@ -101,8 +101,15 @@ export class ListDataSourcesUseCase {
   }
 
   private kafka(): DataSourceReadiness {
+    const peekEnabled = this.env.KAFKA_PEEK_ENABLED;
+    const peekNote = peekEnabled ? '; data.peek is enabled (bounded, shape-only samples)' : '';
     if (this.env.KAFKA_MODE === 'mock') {
-      return { data_source: 'kafka', mode: 'mock', ready: true };
+      return {
+        data_source: 'kafka',
+        mode: 'mock',
+        ready: true,
+        ...(peekEnabled ? { notes: 'data.peek is enabled (mock samples)' } : {}),
+      };
     }
     const missing = presentCheck('KAFKA_BOOTSTRAP_SERVERS', this.env.KAFKA_BOOTSTRAP_SERVERS);
     return {
@@ -110,14 +117,20 @@ export class ListDataSourcesUseCase {
       mode: 'real',
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
-      notes:
-        'metadata-only connector: data.query is refused by the contract; topic record schemas need KAFKA_SCHEMA_REGISTRY_URL',
+      notes: `metadata-only connector: data.query is refused by the contract; topic record schemas need KAFKA_SCHEMA_REGISTRY_URL${peekNote}`,
     };
   }
 
   private kinesis(): DataSourceReadiness {
+    const peekEnabled = this.env.KINESIS_PEEK_ENABLED;
+    const peekNote = peekEnabled ? '; data.peek is enabled (bounded, shape-only samples)' : '';
     if (this.env.KINESIS_MODE === 'mock') {
-      return { data_source: 'kinesis', mode: 'mock', ready: true };
+      return {
+        data_source: 'kinesis',
+        mode: 'mock',
+        ready: true,
+        ...(peekEnabled ? { notes: 'data.peek is enabled (mock samples)' } : {}),
+      };
     }
     const missing = presentCheck('AWS_REGION', this.env.AWS_REGION);
     return {
@@ -125,8 +138,7 @@ export class ListDataSourcesUseCase {
       mode: 'real',
       ready: missing.length === 0,
       ...(missing.length > 0 ? { missing_config: missing } : {}),
-      notes:
-        'metadata-only connector: data.query is refused by the contract; AWS credentials come from the standard chain; consumer lag is read best-effort from CloudWatch IteratorAge',
+      notes: `metadata-only connector: data.query is refused by the contract; AWS credentials come from the standard chain; consumer lag is read best-effort from CloudWatch IteratorAge${peekNote}`,
     };
   }
 }

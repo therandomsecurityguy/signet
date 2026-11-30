@@ -26,6 +26,7 @@ function createMockEnv(overrides: Partial<Env> = {}): Env {
     RATE_LIMIT_ENABLED: true,
     RATE_LIMIT_REQUESTS: 100,
     RATE_LIMIT_WINDOW_MS: 60000,
+    PEEK_RATE_LIMIT_REQUESTS: 10,
     ...overrides,
   } as Env;
 }
@@ -169,6 +170,37 @@ describe('rate-limit middleware', () => {
 
     // Other addresses are unaffected.
     const other = await app.request(createMockRequest({ auth: 'good-token', ip: '203.0.113.10' }));
+    expect(other.status).toBe(200);
+  });
+
+  it('gives data.peek its own smaller bucket without touching the general one', async () => {
+    const app = new Hono();
+    const env = createMockEnv({ RATE_LIMIT_REQUESTS: 100, PEEK_RATE_LIMIT_REQUESTS: 2 });
+    app.use('*', buildRateLimitMiddleware(env));
+    app.post('/v1/tools/data.peek:execute', (c) => c.json({ ok: true }));
+    app.get('/test', (c) => c.json({ ok: true }));
+
+    const peekRequest = () =>
+      new Request('http://localhost/v1/tools/data.peek:execute', {
+        method: 'POST',
+        headers: new Headers({ Authorization: 'Bearer peek-token' }),
+      });
+
+    expect((await app.request(peekRequest())).status).toBe(200);
+    expect((await app.request(peekRequest())).status).toBe(200);
+
+    const blocked = await app.request(peekRequest());
+    expect(blocked.status).toBe(429);
+    await expect(blocked.json()).resolves.toMatchObject({
+      error: { code: 'RATE_LIMIT_EXCEEDED' },
+    });
+
+    // The general bucket was never charged for the peek requests.
+    const other = await app.request(
+      new Request('http://localhost/test', {
+        headers: new Headers({ Authorization: 'Bearer peek-token' }),
+      }),
+    );
     expect(other.status).toBe(200);
   });
 });
