@@ -1,0 +1,242 @@
+# Bounded message sampling (`data.peek`): design proposal
+
+> **Status: proposal — not implemented, not scheduled.** Nothing in this
+> document exists today. Implementation starts only after the review
+> questions in §8 are resolved and the proposal is accepted. Until then the
+> connector boundary stands as written in `docs/connector-expansion.md`:
+> catalog reads are safe; firehose reads are an operation, and none happen
+> in this plane.
+
+## 1. Context
+
+The MCP data plane today offers three verbs — `data.query`,
+`data.list_tables`, `data.describe_table` — across warehouse engines
+(Snowflake, Athena, MotherDuck, Pinot) and the **stream-metadata class**
+(Kafka, Kinesis). For streams, agents can learn *what exists* (topics,
+streams, partitions/shards, retention, schema-registry columns, consumer
+lag) but never *what a message looks like*.
+
+That leaves a real grounding gap: an agent authoring a stream processor
+wants to see one or two representative messages to derive a mapping — not to
+consume a firehose. Today it cannot, by design. This document proposes the
+smallest crossing of that line: **peek** — N messages, hard caps, no side
+effects — or explains why the line should stay.
+
+## 2. What a peek is (and is not)
+
+If approved, `data.peek` reads a bounded number of **recent** messages from
+one topic/stream and returns them (or their structural shape — §4):
+
+- **Bounded**: message count, byte count, and time caps, enforced always.
+- **Side-effect-free**: no offset commits, no durable consumer groups, no
+  records produced, no stream topology changes. Peek reads; it never
+  *consumes* in the Kafka sense.
+- **Tail-only (proposed v1)**: messages available at the tail of the log;
+  no historical seeks, no offset windows, no replay.
+- **Per-call, not per-stream**: no subscriptions, no polling loops, no
+  buffering for later calls.
+
+The distinction that keeps the boundary crisp: `data.query` *transforms*
+(and is refused for streams); `data.peek` merely *observes a sample*; the
+SDK v3 runtime (a consumer, outside this plane) does the real consuming
+(`docs/intent-driven-workflows.md`).
+
+## 3. Proposed contract
+
+A new tool with its own schema — proposed name `data.peek` (§8 Q3), routed
+by `data_source` like every other data tool.
+
+**Input (proposed):**
+
+```json
+{
+  "data_source": "kafka | kinesis",
+  "database": "<as per data_source conventions>",
+  "schema": "<as per data_source conventions>",
+  "table": "<topic or stream name>",
+  "limit": 5,
+  "max_bytes": 16384,
+  "timeout_ms": 5000,
+  "include_values": false
+}
+```
+
+**Output (proposed):**
+
+```json
+{
+  "data_source": "kafka",
+  "table": "orders-v1",
+  "messages": [
+    {
+      "partition": 0,
+      "offset": "4212",
+      "timestamp": "2026-01-15T12:00:00.000Z",
+      "key": { "present": true, "bytes": 12 },
+      "value": {
+        "bytes": 431,
+        "shape": {
+          "format": "json",
+          "fields": { "order_id": "string(36)", "amount": "number", "region": "string(7)" }
+        }
+      }
+    }
+  ],
+  "messages_truncated": false,
+  "bytes_truncated": false,
+  "scan": { "partitions": 3 },
+  "redaction": { "posture": "shape-only", "values_included": false }
+}
+```
+
+(Kinesis responses report `scan.shards` / `scan.shards_truncated` instead of
+`partitions`; see §7.)
+
+Sketch rules:
+
+- `limit` default 5, hard max 25 (a sample, not a feed).
+- `max_bytes` default `MAX_OUTPUT_BYTES`-adjacent 16 KiB, hard cap 64 KiB
+  (never larger than what one tool result may ship today).
+- `timeout_ms` default 5 s, capped by the existing `TOOL_TIMEOUT_MS_HARD_MAX`.
+- Idle streams produce an **honest empty result** (`messages: []` with a
+  `scan` report), mirroring the consumer-lag `datapoint_count: 0`
+  convention — "read, nothing recent" stays distinguishable from "could
+  not read".
+- Every response keeps the standard audit envelope and limits report.
+
+## 4. Value posture — the core review question
+
+Three postures, in increasing exposure:
+
+- **A — shape-only by default (recommended).** Values are summarized:
+  encoding, byte length, and (for JSON) top-level field names with
+  type/length hints. Raw values are returned only when **both** the policy
+  grants value access **and** the call sets `include_values: true`.
+- **B — redacted by default.** Values ship, but fields matching a
+  deployment-configured redaction list are replaced; raw still opt-in.
+- **C — raw when enabled.** Peek-enabled means values flow. Simplest;
+  highest exposure; hardest to argue to a security reviewer.
+
+Recommendation: **A**. The cheapest useful signal for grounding is
+structural; raw content is a deliberate, separately-granted escalation. It
+also keeps the default answer to "can an agent read message bodies?" a
+categorical no — the same posture as the metadata class.
+
+## 5. Proposed gating model
+
+Three locks, all fail-closed (any missing lock = explicit refusal, never a
+silent empty result):
+
+1. **Deployment switch**: `<SOURCE>_PEEK_ENABLED` (default `false`). When
+   off, the tool exists but refuses with a proposed explicit code
+   `PEEK_NOT_ENABLED_FOR_SOURCE` (mirroring
+   `QUERY_NOT_SUPPORTED_FOR_SOURCE` semantics).
+2. **Policy**: tool-level policy entry for `data.peek` plus per-object
+   pattern entries reusing the existing fail-closed matching, e.g.
+   `AUTHZ_RULES_JSON.allow.data_sources.kafka = { "topics": [...],
+   "peek": ["orders-*"] }` and
+   `...kinesis = { "streams": [...], "peek": ["analytics-*"] }`. Value
+   access, if granted, is a **separate** grant (`peek_values`), never
+   implied by `peek`.
+3. **Caller intent**: `include_values: true` is required on the call for
+   anything beyond shape; it is an operator-visible decision in the audit
+   trail, not a silent default.
+
+Rate limiting reuses the existing middleware; §8 Q6 asks whether peek
+should get its own (smaller) bucket.
+
+## 6. Invariants (binding if approved)
+
+- **No commits, ever.** No offset commits, no consumer-group management,
+  no `Ack` semantics — even when the read fails mid-way.
+- **No durable state.** Kafka reads use an ephemeral consumer identity and
+  are torn down per call; Kinesis reads use shard iterators only.
+- **Hard caps always enforced.** Messages, bytes, and time are checked
+  before and during the read; truncation is reported, never silent.
+- **Redaction is not caller-disableable.** A caller can request raw values
+  only to the extent the policy grants them; it can never turn redaction
+  off.
+- **Audit everything.** Every call (allow, deny, failure) is audited with
+  redacted input previews, like every other tool; the cognitive layer's
+  token-context accounting applies to peek results.
+- **Fail closed.** Disabled switch, missing policy, unsupported source, or
+  an unreadable stream all produce explicit domain errors; peek never
+  fabricates data.
+
+## 7. Source mechanics (sketch, not spec)
+
+- **Kafka (proposed)**: one ephemeral consumer (`group.id` random,
+  `autoCommit: false`), subscribe to the single topic, read from the tail
+  until the caps trip, disconnect. No partition seeks into history; a
+  message in every partition is possible, so the result may exceed
+  `limit` before trimming — trimming is reported. An idle topic yields the
+  honest empty result.
+- **Kinesis (proposed)**: bounded `GetShardIterator(LATEST)` +
+  `GetRecords` per shard, capped at the first N shard ids
+  (sorted; default 5, §8 Q5), one `GetRecords` per shard, stop at caps;
+  `scan.shards` / `scan.shards_truncated` report the scope. GetRecords is
+  priced per call, so the shard cap is also the cost cap.
+
+Both sketches intentionally buy simplicity: tail-only reads avoid offset
+arithmetic entirely, and "empty" is a truthful answer for a quiet stream.
+
+## 8. Open review questions
+
+1. **Value posture**: A (shape-only default), B (redacted default), or C
+   (raw when enabled)? — recommended A.
+2. **Limits**: confirm defaults/caps — messages 5/25, bytes 16 KiB/64 KiB,
+   timeout 5 s/15 s.
+3. **Tool name/family**: `data.peek` (same family, routed by
+   `data_source`) or a separate `stream.peek` family? — recommended
+   `data.peek`; the risk tier is already distinguishable in the tool
+   registry.
+4. **Kafka read identity**: is an ephemeral consumer with a random group
+   id acceptable operationally, or does the platform want a fixed,
+   identifiable service identity for these reads?
+5. **Kinesis shard scope**: first N sorted shard ids (N=5)? Or a
+   caller-supplied shard filter?
+6. **Rate limiting**: separate, smaller bucket for peek?
+7. **`include_values` in v1**: ship the escalation path at the same time,
+   or ship shape-only first and add value access later?
+
+## 9. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| PII or secrets in sampled messages | Posture A default; separate `peek_values` grant; per-field redaction patterns; audit-visible flag |
+| Accidental consumption semantics (offsets moved) | No commits, ephemeral identity, no durable state (invariants §6) |
+| Cost/latency on large streams | Hard caps on messages/bytes/time; Kafka tail-only; Kinesis shard cap = GetRecords call cap |
+| Peek becomes a de-facto data plane | Tool refuses anything unbounded; per-call only; no subscriptions; non-goals below |
+| Callers treat samples as representative of all traffic | `scan` report + truncation flags; docs state peek is a sample, not an audit |
+| Redaction bypass via exotic encodings | Shape extraction is best-effort and explicitly labeled; raw values still require the grant + flag |
+
+## 10. Slicing plan (if approved)
+
+1. Contract + gating + policy wiring + Kafka **mock** + golden path.
+2. Kafka real (bounded read mechanics, admin/consumer seams, tests).
+3. Kinesis real + mock (shard-capped iterator reads).
+4. Docs close-out: `docs/mcp-data-access.md`, `docs/connector-expansion.md`
+   status flips, readiness notes, demo pack touch-ups.
+
+## 11. Non-goals
+
+- No produce/publish, no consumer-group administration, no offset resets —
+  ever, in any plane.
+- No continuous reads, subscriptions, polling, or durable buffers.
+- No historical scans or replay windows in v1 (tail only).
+- No joins/transforms/aggregations — that is `data.query`'s job on engines
+  that support it.
+- No schema inference guarantees: shape extraction is a hint, not a
+  contract.
+- No peek on query engines; this is a stream-class capability.
+
+## Related
+
+- `docs/connector-expansion.md` — the boundary this document proposes to
+  extend (and the decision to defer peek)
+- `docs/mcp-data-access.md` — the existing verbs and governance stack
+- `docs/intent-driven-workflows.md` — the consumer-side runtime that does
+  real consuming
+- `service/mcp/src/infrastructure/connectors/` — per-source implementations
+- `docs/shacl-af-in-process-design.md` — precedent for decision records in
+  this repo

@@ -702,6 +702,7 @@ Signet is designed to be available to every agent workflow. The current surfaces
 - Process skills (the content pipeline, with the verified operational walkthrough): `docs/process-skills.md`
 - Intent-driven workflows (the "SDK v3" killer app: end-to-end story, interaction map, trust checkpoints): `docs/intent-driven-workflows.md`
 - Connector expansion (Pinot / Kafka / Kinesis: contract direction, read-only vs operational boundaries): `docs/connector-expansion.md`
+- Bounded message sampling design proposal (`data.peek`; nothing implemented, not scheduled): `docs/data-peek-design.md`
 - Beta trustability package (readiness battery `scripts/beta-readiness.sh`, certification recipe, safe-to-use read surfaces): `docs/beta-trustability.md`
 - beta-v1 readiness and scope: `docs/beta-v1-readiness.md`
 - docs index: `docs/README.md`
