@@ -1,9 +1,10 @@
 import type { Env } from '../../infrastructure/config/env.js';
+import type { DataSource } from '../../contracts/tools/common.js';
 
 export type DataSourceMode = 'mock' | 'real';
 
 export type DataSourceReadiness = {
-  data_source: 'snowflake' | 'athena' | 'motherduck' | 'pinot' | 'kafka' | 'kinesis';
+  data_source: DataSource;
   mode: DataSourceMode;
   /** True when data.* calls against this source can serve right now. */
   ready: boolean;
