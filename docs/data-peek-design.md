@@ -9,7 +9,10 @@
 > as the contract of record for what shipped. The connector boundary stands
 > as written in `docs/connector-expansion.md`: catalog reads are safe;
 > firehose reads are an operation — `data.peek` is the deliberate, bounded
-> exception.
+> exception. The deferred value-escalation path has a drafted ladder for
+> review (§4.1): a content-free Tier 1 (value-class fingerprints) is the
+> proposed next slice; Tier 2 (field-scoped redacted reveal) stays a
+> separate review; raw values are recommended rejected for this plane.
 
 ## 1. Context
 
@@ -124,7 +127,95 @@ Three postures, in increasing exposure:
 Recommendation: **A**. The cheapest useful signal for grounding is
 structural; raw content is a deliberate, separately-granted escalation. It
 also keeps the default answer to "can an agent read message bodies?" a
-categorical no — the same posture as the metadata class.
+categorical no — the same posture as the metadata class. The deferred
+escalation path now has a drafted ladder (§4.1, for review); nothing there
+changes the shipped posture.
+
+### 4.1 The value-escalation ladder (`include_values`) — drafted for review
+
+> **Status: proposal for review — nothing here is implemented.** This
+> subsection drafts the escalation path §4 deferred. Tier 1 is the proposed
+> next slice; Tier 2 remains a separate review; Tier 3 is recommended
+> rejected for this plane.
+
+**The framing question.** This plane's consumers are agents and harnesses:
+any value a peek returns enters an LLM context — i.e. it leaves the
+deployment perimeter. Escalation must be designed around *that* flow, not
+only around PII labels. The legitimate need is narrower than "see the
+messages": it is **deriving exact mappings** when `string(36)` is not
+enough — is it a UUID? what timestamp format? which field is the
+correlation key?
+
+**The ladder.**
+
+| Tier | Adds | Gate | Status |
+|---|---|---|---|
+| 0 | bytes, encoding, JSON field hints (today) | `peek` switch + grant | delivered |
+| 1 | `fingerprint_v1` value classes — content-free | rides `peek` (recommended; see Q1) | **proposed here** |
+| 2 | field-scoped redacted reveal | separate grants + per-scope policy + budgets + sensitive-result rule | separate review |
+| 3 | raw values in this plane | — | **recommended rejected** |
+
+**Tier 1 — `fingerprint_v1` (the proposed next slice).** A deterministic,
+fixed, versioned vocabulary computed from bytes, never caller-extensible:
+
+- Classes: `uuid_v4` / `uuid`, `iso8601_utc`, `date`, `epoch_ms`,
+  `epoch_s`, `url_shape`, `email_shape`, `phone_shape`, `boolean_like` —
+  shapes and formats only, never content.
+- Warning: a `high_entropy` note (length ≥ 16, unclassified, entropy above
+  a conservative threshold) flags likely identifier/secret material —
+  still never the bytes.
+- Placement: classified JSON string leaves surface as
+  `value.shape.field_fingerprints`; classified whole values (text scalars)
+  get a `value.fingerprint`; responses tag the vocabulary version
+  (`fingerprint_v1`) so consumers can pin expectations.
+- Determinism: a pure function of bytes; an input that does not match the
+  frozen set yields *nothing* (never a guess). Classifying a field as
+  `email_shape` reveals schema semantics, not the instance — exactly the
+  signal Tier 2 masking will want to target.
+
+**Tier 2 — field-scoped redacted reveal (separate review, not part of the
+Tier 1 ask).** If Tier 1 proves insufficient, the next rung is not
+whole-value raw but:
+
+- Caller scope: `fields: [...]` (top-level JSON fields) — never the whole
+  value; headers and non-JSON blobs stay out entirely.
+- Per-scope policy, fail-closed (no policy = no values): a `peek_values`
+  grant plus per-field modes — `enum_set` (the observed value set under a
+  small cardinality cap; this is where value sets live — they reveal
+  instance content, so they need the content machinery), `mask`, `hash`
+  (HMAC, deployment-held salt), `format_preserve`, `truncate(n)`, and
+  `reveal` only via explicit per-field allowlisting.
+- Caps tighten with exposure (limit ≤ 5, `max_bytes` ≤ 4 KiB) plus a
+  per-principal byte budget per window on top of the peek rate bucket.
+- Every value-bearing response is marked sensitive: the cognitive layer
+  may count tokens but must never summarize or re-emit content; audit
+  records the tier, grant, policy version, fields served/masked, and
+  bytes.
+
+**Tier 3 — raw values in this plane: recommended rejected.** If a team
+needs message bodies, the right reader is the data platform or the SDK v3
+runtime with real credentials and platform controls — not an agent-facing
+tool whose output transits model providers. Revisiting would need its own
+decision record (non-LLM consumers, per-scope raw allowlists, budgets), not
+a config toggle.
+
+**Open questions for this review:**
+
+1. Tier 1 gating: fingerprints are content-free enrichment of `shape` —
+   recommend they ride the existing `peek` switch/grant with no new lock.
+   Confirm, or require a separate `peek_classes` grant?
+2. Vocabulary: confirm the initial fixed set and the `fingerprint_v1`
+   versioning scheme (extensions always ship as a new version).
+3. The entropy warning: thresholds, and whether it appears at all (a
+   heuristic; recommend conservative and warning-only).
+4. Tier 2: park it now (recommended), or approve the machinery in the same
+   pass?
+5. Tier 3: confirm the rejection for this plane.
+
+**If Tier 1 is approved, the slices are:** (1) contract + shaper
+(`fingerprint_v1` matcher set, fixed vectors, determinism and
+no-content-assertion tests); (2) mock + real parity in both connectors;
+(3) docs close-out (`mcp-data-access`, this section's status).
 
 ## 5. Gating model
 
@@ -144,7 +235,8 @@ silent empty result):
 3. **Caller intent**: `include_values: true` would be required on the call
    for anything beyond shape; it is an operator-visible decision in the
    audit trail, not a silent default. **Deferred with the shape-only
-   decision; nothing beyond shape exists in v1.**
+   decision; nothing beyond shape exists in v1 — the escalation ladder and
+   its content-free Tier 1 are drafted for review in §4.1.**
 
 Rate limiting reuses the existing middleware; §8 records the decision to
 give peek its own (smaller) bucket with the real read slices.
@@ -199,7 +291,7 @@ Reviewed 2026-11-30; recorded decisions:
 |---|---|
 | Value posture | **A — shape-only by default.** Raw values never ship in v1. |
 | Tool name | **`data.peek`** (same family, routed by `data_source`). |
-| `include_values` | **Deferred.** Shape-only ships first; the `peek_values` grant and the per-call flag are not part of v1. |
+| `include_values` | **Deferred.** Value-escalation ladder drafted for review in §4.1: Tier 1 = content-free value-class fingerprints (proposed next slice); Tier 2 = field-scoped redacted reveal (separate review); raw values recommended rejected for this plane. |
 | Kafka read identity | A recognizable `signet-mcp-peek` label. Implementation note: kafkajs exposes no manual partition assignment, so each call uses a unique suffixed group id (`signet-mcp-peek-<rand>`) with no commits — coordination-free, visible in logs, no durable state. |
 | Limits | Messages 5 default / 25 max; bytes 16 KiB default / 64 KiB max; timeout 5 s default / 15 s max. |
 | Kinesis shard scope | First 5 sorted shard ids, one `GetRecords` each (cost cap); `shards_truncated` reported. |
