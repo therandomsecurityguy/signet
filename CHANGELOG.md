@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.1.110](https://github.com/therandomsecurityguy/signet/compare/v0.1.109...v0.1.110) (2026-11-30)
+
+
+### Features
+
+* **beta:** trustability package — readiness battery + operator docs (WS45, WS40, WS38) ([a01b386](https://github.com/therandomsecurityguy/signet/commit/a01b3868d057248166a1b9b948e67779b2b13626))
+* **beta:** trustability package — readiness battery + operator docs (WS45, WS40, WS38) ([91ea4b4](https://github.com/therandomsecurityguy/signet/commit/91ea4b4af804f2ef06479ef696c19a2367388867))
+* **cli:** seed-manifest connectors + stream-processor authoring recipe (WS42 follow-up) ([9bbb533](https://github.com/therandomsecurityguy/signet/commit/9bbb53364c71a4323f62153159b6a5f6cee5f755))
+* **cli:** seed-manifest connectors + stream-processor authoring recipe (WS42 follow-up) ([35b4b05](https://github.com/therandomsecurityguy/signet/commit/35b4b0552cf65035c2bff8f0baf4d724c7a3a176))
+* **graph:** deeper explorer UX — filters, demo toggle, expand, navigation (WS44) ([5d8c5a4](https://github.com/therandomsecurityguy/signet/commit/5d8c5a488181ee0befd2fbd8fdda7989f409a4e4))
+* **graph:** deeper explorer UX — filters, demo toggle, expand, navigation (WS44) ([3aa63eb](https://github.com/therandomsecurityguy/signet/commit/3aa63eb6ca844c06a86c5838a0965173887dbd95))
+* **mcp:** capability contract + Kafka stream-metadata connector (WS43 slices 2-3) ([1344737](https://github.com/therandomsecurityguy/signet/commit/13447373491e20ccf89147de6d5e378d560a398f))
+* **mcp:** capability contract + Kafka stream-metadata connector (WS43 slices 2-3) ([b4c2f41](https://github.com/therandomsecurityguy/signet/commit/b4c2f41c1e9eab774c1e176cf79a135866ed874e))
+* **mcp:** data.peek slice 1 — contract, gating, and shape-only mock samples ([1511b88](https://github.com/therandomsecurityguy/signet/commit/1511b88e0a5b902f4d2abb0103e7f144df6c1c33))
+* **mcp:** data.peek slice 1 — contract, gating, and shape-only mock samples ([da2c0ca](https://github.com/therandomsecurityguy/signet/commit/da2c0cadf29f396fc7e6857810702905b0216dcd))
+* **mcp:** data.peek slice 2 — real Kafka reads (bounded, commitless) ([50def77](https://github.com/therandomsecurityguy/signet/commit/50def775af6c983eb47dd766a6ee4b19c449c4f9))
+* **mcp:** data.peek slice 2 — real Kafka reads (bounded, commitless) ([2011da7](https://github.com/therandomsecurityguy/signet/commit/2011da74a249244021fdc3b5726816b3231a20cb))
+* **mcp:** Kinesis consumer lag via CloudWatch IteratorAge (WS43 close-out) ([93b6ecd](https://github.com/therandomsecurityguy/signet/commit/93b6ecdd245729414f13cceab19765735fa1fd1f))
+* **mcp:** Kinesis consumer lag via CloudWatch IteratorAge (WS43 close-out) ([a0c776f](https://github.com/therandomsecurityguy/signet/commit/a0c776f7ad9d4295fcf64d4068d484bea9a181e9))
+* **mcp:** Kinesis stream-metadata connector (WS43 slice 4) ([3d510d5](https://github.com/therandomsecurityguy/signet/commit/3d510d575fa26ef74d5116627b4378ce4e119798))
+* **mcp:** Kinesis stream-metadata connector (WS43 slice 4) ([85bd3e6](https://github.com/therandomsecurityguy/signet/commit/85bd3e64e9a239f7b48a3793c37eea0a6a18f458))
+* **mcp:** Pinot connector — first slice of the connector expansion (WS43) ([67a0103](https://github.com/therandomsecurityguy/signet/commit/67a0103f085f33ef99268d9e0d06c9ec9c7b6747))
+* **mcp:** Pinot connector — first slice of the connector expansion (WS43) ([fd3d9e2](https://github.com/therandomsecurityguy/signet/commit/fd3d9e29902b98ad6dcc416e595bc382ef1d3dd0))
+* **registry:** connector requirements + connector-filtered discovery (WS43 slice 5) ([1fba95e](https://github.com/therandomsecurityguy/signet/commit/1fba95e41f0f8ae71eb0fe013ed74a91071affaa))
+* **registry:** connector requirements + connector-filtered discovery (WS43 slice 5) ([b650ea3](https://github.com/therandomsecurityguy/signet/commit/b650ea31a0916ba25ce3e8c6b222cbf9ab9f8534))
+
+
+### Bug Fixes
+
+* **mcp:** enforce entitlements for every data source + close SQL allowlist bypasses ([4bc25ef](https://github.com/therandomsecurityguy/signet/commit/4bc25efb4301e374f3892a868dfddb035f82d2cf))
+* **mcp:** enforce entitlements for every data source + close SQL allowlist bypasses ([d31991a](https://github.com/therandomsecurityguy/signet/commit/d31991a6da08c2b6d3ca1e0341b5e5bf1898a5ac))
+* **mcp:** import kafkajs via its module object (CJS named exports) ([23c6ce7](https://github.com/therandomsecurityguy/signet/commit/23c6ce716da7b16d80be18c92de7cddf6f5c2fc9))
+
 ## [0.1.109](https://github.com/therandomsecurityguy/signet/compare/v0.1.108...v0.1.109) (2026-11-29)
 
 
