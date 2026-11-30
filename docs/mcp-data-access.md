@@ -158,7 +158,11 @@ and delivered, slices 1–3). One stream source per call; **shape-only**: each
 message
 carries key presence/size, value byte size, best-effort encoding
 (json/text/binary/empty), and — for JSON — top-level field names with type
-hints. Raw content never ships in v1. Hard caps: 5 messages default (max 25),
+hints. String leaves and whole text values also carry content-free
+`fingerprint_v1` classes (uuid, iso8601, date, epoch ms/s, URL/email/phone
+shapes, boolean-like) plus a conservative `high_entropy` warning — formats
+and shapes only, never content (design §4.1). Raw content never ships in
+v1. Hard caps: 5 messages default (max 25),
 16 KiB default (max 64 KiB), 5 s default timeout (max 15 s). **Off by
 default**: `KAFKA_PEEK_ENABLED` / `KINESIS_PEEK_ENABLED` must be `"true"`, and
 when configured, entitlements need an explicit `peek` pattern for the topic/

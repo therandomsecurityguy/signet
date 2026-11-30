@@ -9,10 +9,10 @@
 > as the contract of record for what shipped. The connector boundary stands
 > as written in `docs/connector-expansion.md`: catalog reads are safe;
 > firehose reads are an operation — `data.peek` is the deliberate, bounded
-> exception. The deferred value-escalation path has a drafted ladder for
-> review (§4.1): a content-free Tier 1 (value-class fingerprints) is the
-> proposed next slice; Tier 2 (field-scoped redacted reveal) stays a
-> separate review; raw values are recommended rejected for this plane.
+> exception. The value-escalation ladder (§4.1) has its Tier 1 delivered:
+> content-free `fingerprint_v1` value classes; Tier 2 (field-scoped
+> redacted reveal) stays parked as a separate review; raw values are
+> rejected for this plane.
 
 ## 1. Context
 
@@ -127,15 +127,17 @@ Three postures, in increasing exposure:
 Recommendation: **A**. The cheapest useful signal for grounding is
 structural; raw content is a deliberate, separately-granted escalation. It
 also keeps the default answer to "can an agent read message bodies?" a
-categorical no — the same posture as the metadata class. The deferred
-escalation path now has a drafted ladder (§4.1, for review); nothing there
-changes the shipped posture.
+categorical no — the same posture as the metadata class. The escalation
+path now has a delivered content-free Tier 1 (§4.1: `fingerprint_v1` value
+classes); nothing there changes the shipped posture.
 
 ### 4.1 The value-escalation ladder (`include_values`) — drafted for review
 
-> **Status: proposal for review — nothing here is implemented.** This
-> subsection drafts the escalation path §4 deferred. Tier 1 is the proposed
-> next slice; Tier 2 remains a separate review; Tier 3 is recommended
+> **Status: Tier 1 delivered; Tier 2 parked; Tier 3 rejected.** The review
+> recommendations were adopted: `fingerprint_v1` value classes ride the
+> existing `peek` switch/grant (no new lock), the vocabulary is frozen and
+> versioned, and the entropy warning is conservative. Tier 2 (field-scoped
+> redacted reveal) remains a separate future review; raw values stay
 > rejected for this plane.
 
 **The framing question.** This plane's consumers are agents and harnesses:
@@ -151,11 +153,11 @@ correlation key?
 | Tier | Adds | Gate | Status |
 |---|---|---|---|
 | 0 | bytes, encoding, JSON field hints (today) | `peek` switch + grant | delivered |
-| 1 | `fingerprint_v1` value classes — content-free | rides `peek` (recommended; see Q1) | **proposed here** |
-| 2 | field-scoped redacted reveal | separate grants + per-scope policy + budgets + sensitive-result rule | separate review |
-| 3 | raw values in this plane | — | **recommended rejected** |
+| 1 | `fingerprint_v1` value classes — content-free | rides `peek` (no new lock) | **delivered** |
+| 2 | field-scoped redacted reveal | separate grants + per-scope policy + budgets + sensitive-result rule | **parked** (separate review) |
+| 3 | raw values in this plane | — | **rejected for this plane** |
 
-**Tier 1 — `fingerprint_v1` (the proposed next slice).** A deterministic,
+**Tier 1 — `fingerprint_v1` (delivered).** A deterministic,
 fixed, versioned vocabulary computed from bytes, never caller-extensible:
 
 - Classes: `uuid_v4` / `uuid`, `iso8601_utc`, `date`, `epoch_ms`,
@@ -199,23 +201,26 @@ tool whose output transits model providers. Revisiting would need its own
 decision record (non-LLM consumers, per-scope raw allowlists, budgets), not
 a config toggle.
 
-**Open questions for this review:**
+**Review outcome (recommendations adopted, Tier 1 delivered):**
 
 1. Tier 1 gating: fingerprints are content-free enrichment of `shape` —
-   recommend they ride the existing `peek` switch/grant with no new lock.
-   Confirm, or require a separate `peek_classes` grant?
-2. Vocabulary: confirm the initial fixed set and the `fingerprint_v1`
-   versioning scheme (extensions always ship as a new version).
-3. The entropy warning: thresholds, and whether it appears at all (a
-   heuristic; recommend conservative and warning-only).
-4. Tier 2: park it now (recommended), or approve the machinery in the same
-   pass?
-5. Tier 3: confirm the rejection for this plane.
+   they ride the existing `peek` switch/grant with no new lock.
+   **Confirmed.**
+2. Vocabulary: the initial fixed set is frozen as `fingerprint_v1`; the
+   entropy warning is part of it as the `high_entropy` warning class
+   (spirit of the sketch — one map, warning labelled); extensions always
+   ship as a new version. **Confirmed.**
+3. The entropy warning: conservative and warning-only — length ≥ 24,
+   whitespace-free, per-character entropy ≥ 4.0 bits. **Confirmed with
+   concrete thresholds.**
+4. Tier 2: parked as a separate review. **Confirmed.**
+5. Tier 3: rejected for this plane. **Confirmed.**
 
-**If Tier 1 is approved, the slices are:** (1) contract + shaper
+**Tier 1 slicing (delivered with these slices):** (1) contract + shaper
 (`fingerprint_v1` matcher set, fixed vectors, determinism and
-no-content-assertion tests); (2) mock + real parity in both connectors;
-(3) docs close-out (`mcp-data-access`, this section's status).
+no-content-assertion tests) — **delivered**; (2) mock + real parity in both
+connectors — **delivered**; (3) docs close-out (`mcp-data-access`, this
+section's status) — **delivered**.
 
 ## 5. Gating model
 

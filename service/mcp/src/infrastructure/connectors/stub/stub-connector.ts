@@ -8,6 +8,7 @@ import type {
   DataListTablesOutput,
 } from '../../../contracts/tools/data-list-tables.js';
 import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import { FINGERPRINT_VERSION } from '../../../contracts/tools/data-peek.js';
 import type {
   DataQueryInput,
   DataQueryOutput,
@@ -57,6 +58,7 @@ export class StubWarehouseConnector implements WarehouseConnector {
       messages: [],
       messages_truncated: false,
       bytes_truncated: false,
+      fingerprint_version: FINGERPRINT_VERSION,
       scan: {},
       redaction: { posture: 'shape-only', values_included: false },
     };

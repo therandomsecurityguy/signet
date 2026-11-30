@@ -34,6 +34,7 @@ function fakeConnector(capabilities: ConnectorCapabilities): PerSourceConnector 
         messages: [],
         messages_truncated: false,
         bytes_truncated: false,
+        fingerprint_version: 'fingerprint_v1',
         scan: {},
         redaction: { posture: 'shape-only', values_included: false },
       };

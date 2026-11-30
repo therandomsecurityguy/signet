@@ -138,7 +138,7 @@ describe('Kafka peek (real path via injected seams)', () => {
           message: {
             offset: '41',
             key: Buffer.from('k-000000001'),
-            value: Buffer.from('{"order_id":"abc","amount":12.5}'),
+            value: Buffer.from('{"order_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","amount":12.5}'),
           },
         },
         { partition: 1, message: { offset: '7', value: Buffer.from('plain note') } },
@@ -153,6 +153,7 @@ describe('Kafka peek (real path via injected seams)', () => {
       table: 'orders-v1',
       messages_truncated: true,
       bytes_truncated: false,
+      fingerprint_version: 'fingerprint_v1',
       scan: { partitions: 3 },
       redaction: { posture: 'shape-only', values_included: false },
     });
@@ -162,7 +163,14 @@ describe('Kafka peek (real path via injected seams)', () => {
       offset: '41',
       timestamp: new Date(1_700_000_000_000).toISOString(),
       key: { present: true, bytes: 11 },
-      value: { encoding: 'json', shape: { format: 'json', fields: { order_id: 'string(3)', amount: 'number' } } },
+      value: {
+        encoding: 'json',
+        shape: {
+          format: 'json',
+          fields: { order_id: 'string(36)', amount: 'number' },
+          field_fingerprints: { order_id: 'uuid_v4' },
+        },
+      },
     });
     expect(peeked.messages[1]).toMatchObject({
       partition: 1,
@@ -172,7 +180,7 @@ describe('Kafka peek (real path via injected seams)', () => {
     });
     // Shape only: raw content never appears in the response.
     expect(JSON.stringify(peeked)).not.toContain('plain note');
-    expect(JSON.stringify(peeked)).not.toContain('abc');
+    expect(JSON.stringify(peeked)).not.toContain('f47ac10b');
 
     // Invariants: throwaway recognizable identity, tail-only, no commits.
     expect(log.groups).toHaveLength(1);

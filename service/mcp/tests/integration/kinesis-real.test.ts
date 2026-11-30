@@ -398,7 +398,9 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
       records[shardId] = [
         {
           SequenceNumber: `seq:${shardId}`,
-          Data: Buffer.from(`{"shard":"${shardId}","n":1}`),
+          Data: Buffer.from(
+            `{"shard":"${shardId}","event_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","n":1}`,
+          ),
           ApproximateArrivalTimestamp: new Date('2026-01-15T12:00:00.000Z'),
         },
       ];
@@ -420,6 +422,7 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
       table: 'orders',
       messages_truncated: true,
       bytes_truncated: false,
+      fingerprint_version: 'fingerprint_v1',
       scan: { shards: 3, shards_truncated: true },
       redaction: { posture: 'shape-only', values_included: false },
     });
@@ -432,11 +435,20 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
       key: { present: false, bytes: 0 },
       value: {
         encoding: 'json',
-        shape: { format: 'json', fields: { shard: expect.stringMatching(/^string\(/), n: 'number' } },
+        shape: {
+          format: 'json',
+          fields: {
+            shard: expect.stringMatching(/^string\(/),
+            event_id: 'string(36)',
+            n: 'number',
+          },
+          field_fingerprints: { event_id: 'uuid_v4' },
+        },
       },
     });
     // Shape only: the raw value content never crosses.
     expect(JSON.stringify(peeked)).not.toContain('"n":1');
+    expect(JSON.stringify(peeked)).not.toContain('f47ac10b');
 
     // One GetRecords per attempted shard, bounded by the remaining budget.
     expect(commands.filter((name) => name === 'GetShardIterator')).toHaveLength(3);

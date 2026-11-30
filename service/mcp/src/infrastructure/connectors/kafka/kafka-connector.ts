@@ -17,6 +17,7 @@ import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
 import {
+  FINGERPRINT_VERSION,
   PEEK_LIMIT_DEFAULT,
   PEEK_LIMIT_MAX,
   PEEK_MAX_BYTES_DEFAULT,
@@ -284,13 +285,14 @@ export class KafkaConnector {
             key: { present: true, bytes: 12 },
             value: shapeOfValue(
               Buffer.from(
-                '{"order_id":"00000000-0000-0000-0000-000000000000","amount":0,"region":"demoland"}',
+                '{"order_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","created_at":"2026-01-15T12:00:00.000Z","amount":0,"region":"demoland"}',
               ),
             ),
           },
         ],
         messages_truncated: false,
         bytes_truncated: false,
+        fingerprint_version: FINGERPRINT_VERSION,
         scan: { partitions: 3 },
         redaction: { posture: 'shape-only', values_included: false },
       };
@@ -383,6 +385,7 @@ export class KafkaConnector {
       messages,
       messages_truncated: messagesTruncated,
       bytes_truncated: bytesTruncated,
+      fingerprint_version: FINGERPRINT_VERSION,
       scan: { partitions: partitionCount },
       redaction: { posture: 'shape-only', values_included: false },
     };
