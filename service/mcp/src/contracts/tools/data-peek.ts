@@ -19,6 +19,11 @@ export const DataPeekInputSchema = z.object({
   timeout_ms: z.number().int().positive().max(60_000).optional(),
 });
 
+// Value fingerprints (design §4.1, Tier 1): content-free, deterministic
+// classes computed from bytes. The vocabulary is frozen per version;
+// extensions always ship as a new version.
+export const FINGERPRINT_VERSION = 'fingerprint_v1' as const;
+
 export const DataPeekValueSchema = z.object({
   /** Byte length of the value as read. */
   bytes: z.number().int().nonnegative(),
@@ -28,8 +33,16 @@ export const DataPeekValueSchema = z.object({
     .object({
       format: z.string(),
       fields: z.record(z.string(), z.string()).optional(),
+      /**
+       * fingerprint_v1 classes for top-level JSON string leaves — formats and
+       * shapes only (uuid_v4, iso8601_utc, …, or the conservative
+       * `high_entropy` warning class). Never content.
+       */
+      field_fingerprints: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
+  /** fingerprint_v1 class for a whole non-JSON text value. */
+  fingerprint: z.string().optional(),
 });
 
 export const DataPeekMessageSchema = z.object({
@@ -55,6 +68,8 @@ export const DataPeekOutputSchema = z.object({
   messages: z.array(DataPeekMessageSchema),
   messages_truncated: z.boolean(),
   bytes_truncated: z.boolean(),
+  /** Vocabulary version for every fingerprint in this response. */
+  fingerprint_version: z.literal(FINGERPRINT_VERSION),
   scan: z.object({
     /** Kafka partitions read for the sample. */
     partitions: z.number().int().nonnegative().optional(),

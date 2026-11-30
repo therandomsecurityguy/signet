@@ -182,7 +182,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
 | Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements); `consumer_groups` remains declarative |
-| `data.peek` sampling | **delivered** (slices 1–3): contract + gating + shape-only samples, real Kafka/Kinesis tail reads, own rate-limit bucket; value escalation ladder drafted for review (§4.1 of `docs/data-peek-design.md`) |
+| `data.peek` sampling | **delivered** (slices 1–3): contract + gating + shape-only samples, real Kafka/Kinesis tail reads, own rate-limit bucket; value-escalation Tier 1 (`fingerprint_v1` value classes) delivered, Tier 2 parked, raw rejected (§4.1 of `docs/data-peek-design.md`) |
 
 ## 8. Non-goals
 

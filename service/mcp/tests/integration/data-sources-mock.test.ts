@@ -235,7 +235,14 @@ describe('data-access golden path (mock sources)', () => {
       partition: number;
       offset: string;
       key: { present: boolean; bytes: number };
-      value: { bytes: number; encoding: string; shape?: { fields?: Record<string, string> } };
+      value: {
+        bytes: number;
+        encoding: string;
+        shape?: {
+          fields?: Record<string, string>;
+          field_fingerprints?: Record<string, string>;
+        };
+      };
     }>;
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ partition: 0, offset: '0', key: { present: true, bytes: 12 } });
@@ -245,9 +252,15 @@ describe('data-access golden path (mock sources)', () => {
       amount: 'number',
       region: expect.stringMatching(/^string\(\d+\)$/),
     });
+    // Tier 1 (design §4.1): content-free fingerprints — formats only.
+    expect(messages[0]?.value.shape?.field_fingerprints).toMatchObject({
+      order_id: 'uuid_v4',
+      created_at: 'iso8601_utc',
+    });
+    expect(kafka.result?.['fingerprint_version']).toBe('fingerprint_v1');
     // Shape only: the raw content never appears anywhere in the result.
     expect(JSON.stringify(kafka.result)).not.toContain('demoland');
-    expect(JSON.stringify(kafka.result)).not.toContain('00000000-0000');
+    expect(JSON.stringify(kafka.result)).not.toContain('f47ac10b');
 
     const kinesis = await on({ data_source: 'kinesis', table: 'analytics-orders' });
     expect(kinesis.error).toBeNull();
@@ -257,6 +270,13 @@ describe('data-access golden path (mock sources)', () => {
       scan: { shards: 1, shards_truncated: false },
       redaction: { posture: 'shape-only', values_included: false },
     });
+    const kinesisMessages = kinesis.result?.['messages'] as Array<{
+      value: { shape?: { field_fingerprints?: Record<string, string> } };
+    }>;
+    expect(kinesisMessages[0]?.value.shape?.field_fingerprints).toMatchObject({
+      event_id: 'uuid_v4',
+    });
+    expect(JSON.stringify(kinesis.result)).not.toContain('f47ac10b');
 
     // Query engines refuse peek by contract, even with the stream switches on.
     const engine = await on({ data_source: 'snowflake', table: 'EXAMPLE_TABLE' });

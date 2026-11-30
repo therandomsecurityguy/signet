@@ -88,9 +88,9 @@ export class ToolRegistry {
       },
       {
         name: ToolName.DataPeek,
-        version: '1.0.0',
+        version: '1.1.0',
         description:
-          'Peek at a bounded sample of recent messages from a stream source (Kafka, Kinesis): shape-only (byte sizes, encodings, JSON field hints), hard caps, no offset commits, disabled by default (PEEK_NOT_ENABLED_FOR_SOURCE).',
+          'Peek at a bounded sample of recent messages from a stream source (Kafka, Kinesis): shape-only with fingerprint_v1 value classes (byte sizes, encodings, JSON field hints, formats/shapes such as uuid/iso8601 — never content), hard caps, no offset commits, disabled by default (PEEK_NOT_ENABLED_FOR_SOURCE).',
         risk_tier: 'READ_ONLY',
         inputSchema: DataPeekInputSchema,
         outputSchema: DataPeekOutputSchema,

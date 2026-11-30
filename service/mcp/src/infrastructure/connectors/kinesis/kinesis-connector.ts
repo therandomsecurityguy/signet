@@ -23,6 +23,7 @@ import type { DataListTablesOutput } from '../../../contracts/tools/data-list-ta
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
 import type { DataPeekInput, DataPeekMessage, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import {
+  FINGERPRINT_VERSION,
   PEEK_LIMIT_DEFAULT,
   PEEK_LIMIT_MAX,
   PEEK_MAX_BYTES_DEFAULT,
@@ -333,11 +334,12 @@ export class KinesisConnector {
             sequence_number: '49638316702496925881356933104288574681218661213508138114',
             timestamp: '1970-01-01T00:00:00.000Z',
             key: { present: false, bytes: 0 },
-            value: shapeOfValue(Buffer.from('{"event":"demo","payload_bytes":0}')),
+            value: shapeOfValue(Buffer.from('{"event":"demo","event_id":"f47ac10b-58cc-4372-a567-0e02b2c3d479","payload_bytes":0}')),
           },
         ],
         messages_truncated: false,
         bytes_truncated: false,
+        fingerprint_version: FINGERPRINT_VERSION,
         scan: { shards: 1, shards_truncated: false },
         redaction: { posture: 'shape-only', values_included: false },
       };
@@ -429,6 +431,7 @@ export class KinesisConnector {
       messages,
       messages_truncated: messagesTruncated,
       bytes_truncated: bytesTruncated,
+      fingerprint_version: FINGERPRINT_VERSION,
       scan: {
         shards: shardsRead,
         shards_truncated: allShardIds.length > shardIds.length,

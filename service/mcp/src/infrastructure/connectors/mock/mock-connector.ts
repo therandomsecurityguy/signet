@@ -5,6 +5,7 @@ import type {
   DataListTablesOutput,
 } from '../../../contracts/tools/data-list-tables.js';
 import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import { FINGERPRINT_VERSION } from '../../../contracts/tools/data-peek.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
@@ -63,6 +64,7 @@ export class MockConnector {
       ],
       messages_truncated: false,
       bytes_truncated: false,
+      fingerprint_version: FINGERPRINT_VERSION,
       scan: {},
       redaction: { posture: 'shape-only', values_included: false },
     };
