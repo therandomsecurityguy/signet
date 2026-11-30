@@ -1,8 +1,10 @@
 // kafkajs is CommonJS and its named exports are not statically detectable by
 // Node's ESM loader (works under newer Node, fails on the CI Node 22 runtime
 // in the production boot smoke), so import the module object and destructure.
+import { randomUUID } from 'node:crypto';
+
 import kafkajs from 'kafkajs';
-import type { Admin, SASLOptions } from 'kafkajs';
+import type { Admin, Consumer, KafkaMessage, SASLOptions } from 'kafkajs';
 
 const { ConfigResourceTypes, Kafka } = kafkajs;
 
@@ -14,7 +16,15 @@ import type {
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
-import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import {
+  PEEK_LIMIT_DEFAULT,
+  PEEK_LIMIT_MAX,
+  PEEK_MAX_BYTES_DEFAULT,
+  PEEK_MAX_BYTES_HARD,
+  type DataPeekInput,
+  type DataPeekMessage,
+  type DataPeekOutput,
+} from '../../../contracts/tools/data-peek.js';
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
@@ -22,7 +32,7 @@ import { ErrorCode } from '../../../domain/errors/error-codes.js';
 // Test seam: production builds and connects a kafkajs admin client; tests
 // inject a fake so topic listing, metadata mapping, configs, schema-registry
 // columns, consumer-group lag, and failure behavior run deterministically
-// without a broker.
+// without a broker. The consumer factory is the second seam for data.peek.
 export type KafkaAdminLike = Pick<
   Admin,
   | 'connect'
@@ -35,12 +45,26 @@ export type KafkaAdminLike = Pick<
   | 'fetchOffsets'
 >;
 export type KafkaAdminFactory = () => Promise<KafkaAdminLike>;
+export type KafkaConsumerLike = Pick<
+  Consumer,
+  'connect' | 'subscribe' | 'run' | 'stop' | 'disconnect'
+>;
+export type KafkaConsumerFactory = (groupId: string) => KafkaConsumerLike | Promise<KafkaConsumerLike>;
 export type FetchLike = typeof fetch;
 
 const LIST_TABLES_DEFAULT_LIMIT = 1000;
 const LIST_TABLES_MAX_LIMIT = 10_000;
 const CONSUMER_GROUP_LAG_MAX = 10;
 const CONFIG_KEYS = ['retention.ms', 'cleanup.policy', 'segment.bytes', 'min.insync.replicas'];
+
+// data.peek (docs/data-peek-design.md): a throwaway, recognizable consumer
+// identity per call — kafkajs exposes no manual partition assignment, so the
+// fixed-label decision is realized as a unique suffixed group id with no
+// commits (coordination-free, visible in logs, zero durable state). The idle
+// window bounds a quiet-topic peek so "read, nothing recent" answers
+// promptly instead of running into the tool timeout.
+const KAFKA_PEEK_GROUP_PREFIX = 'signet-mcp-peek-';
+const KAFKA_PEEK_IDLE_MS = 1_500;
 
 // Stream-metadata connector (roadmap worksession 43): Kafka answers
 // list_tables (topics) and describe_table (partitions, config, schema,
@@ -56,31 +80,29 @@ export class KafkaConnector {
   };
 
   private readonly createAdmin: KafkaAdminFactory;
+  private readonly createConsumer: KafkaConsumerFactory;
   private readonly fetchFn: FetchLike;
+  private readonly peekIdleMs: number;
 
   constructor(
     private readonly env: Env,
     createAdmin?: KafkaAdminFactory,
     fetchFn: FetchLike = fetch,
+    createConsumer?: KafkaConsumerFactory,
+    peekOptions?: { idleMs?: number },
   ) {
     this.fetchFn = fetchFn;
+    this.peekIdleMs = peekOptions?.idleMs ?? KAFKA_PEEK_IDLE_MS;
     this.createAdmin =
       createAdmin ??
       (async () => {
-        const sasl = buildSaslOptions(env);
-        const kafka = new Kafka({
-          clientId: env.KAFKA_CLIENT_ID ?? 'signet-mcp',
-          brokers: (env.KAFKA_BOOTSTRAP_SERVERS ?? '')
-            .split(',')
-            .map((broker) => broker.trim())
-            .filter(Boolean),
-          ...(env.KAFKA_SSL ? { ssl: true } : {}),
-          ...(sasl ? { sasl } : {}),
-        });
-        const admin = kafka.admin();
+        const admin = buildKafkaClient(env).admin();
         await admin.connect();
         return admin;
       });
+    this.createConsumer =
+      createConsumer ??
+      ((groupId) => buildKafkaClient(env).consumer({ groupId }));
   }
 
   async executeQuery(
@@ -273,11 +295,97 @@ export class KafkaConnector {
         redaction: { posture: 'shape-only', values_included: false },
       };
     }
-    throw new DomainError({
-      code: ErrorCode.PeekNotSupportedForSource,
-      httpStatus: 501,
-      safeMessage: 'Kafka peek is not implemented in real mode yet.',
-    });
+    this.assertConfigured();
+    const limit = clamp(input.limit ?? PEEK_LIMIT_DEFAULT, 1, PEEK_LIMIT_MAX);
+    const maxBytes = clamp(input.max_bytes ?? PEEK_MAX_BYTES_DEFAULT, 1, PEEK_MAX_BYTES_HARD);
+
+    // Pre-flight topic check: an unknown topic answers deterministically
+    // instead of a consumer retry storm, and gives the partition count for
+    // the scan report.
+    const admin = await this.createAdmin();
+    let partitionCount: number;
+    try {
+      const metadata = await admin.fetchTopicMetadata({ topics: [input.table] });
+      const topic = metadata.topics.find((candidate) => candidate.name === input.table);
+      if (!topic) {
+        throw new DomainError({
+          code: ErrorCode.KafkaTopicNotFound,
+          httpStatus: 404,
+          safeMessage: 'Kafka topic not found.',
+        });
+      }
+      partitionCount = topic.partitions.length;
+    } finally {
+      await admin.disconnect().catch(() => undefined);
+    }
+
+    // One bounded read at the tail with a throwaway identity: unique group id
+    // (kafkajs has no manual assignment), autoCommit false, torn down per
+    // call — no offsets are ever committed and no durable group state exists.
+    // Caps stop the read; an idle window ends it when nothing more arrives.
+    const groupId = `${KAFKA_PEEK_GROUP_PREFIX}${randomUUID().slice(0, 8)}`;
+    const consumer = await this.createConsumer(groupId);
+    const messages: DataPeekMessage[] = [];
+    let bytesRead = 0;
+    let messagesTruncated = false;
+    let bytesTruncated = false;
+    try {
+      await consumer.connect();
+      await consumer.subscribe({ topic: input.table, fromBeginning: false });
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        let idleTimer: NodeJS.Timeout | undefined;
+        const settle = (error?: unknown) => {
+          if (settled) return;
+          settled = true;
+          if (idleTimer) clearTimeout(idleTimer);
+          if (error) reject(error);
+          else resolve();
+        };
+        const armIdle = () => {
+          if (settled) return;
+          if (idleTimer) clearTimeout(idleTimer);
+          idleTimer = setTimeout(() => settle(), this.peekIdleMs);
+        };
+        consumer
+          .run({
+            autoCommit: false,
+            eachMessage: async ({ partition, message }) => {
+              if (settled) return;
+              messages.push(mapPeekMessage(partition, message));
+              bytesRead += message.value?.length ?? 0;
+              if (messages.length >= limit) {
+                // The cap stopped the read; more messages may exist.
+                messagesTruncated = true;
+                settle();
+                return;
+              }
+              if (bytesRead >= maxBytes) {
+                bytesTruncated = true;
+                settle();
+                return;
+              }
+              armIdle();
+            },
+          })
+          .then(armIdle)
+          .catch((err) => settle(err));
+      });
+    } catch (err) {
+      throw mapPeekError(err);
+    } finally {
+      await consumer.disconnect().catch(() => undefined);
+    }
+
+    return {
+      data_source: 'kafka',
+      table: input.table,
+      messages,
+      messages_truncated: messagesTruncated,
+      bytes_truncated: bytesTruncated,
+      scan: { partitions: partitionCount },
+      redaction: { posture: 'shape-only', values_included: false },
+    };
   }
 
   private assertPeekEnabled() {
@@ -325,6 +433,50 @@ export class KafkaConnector {
 
 function trimTrailingSlash(value: string): string {
   return value.replace(/\/+$/, '');
+}
+
+function buildKafkaClient(env: Env) {
+  const sasl = buildSaslOptions(env);
+  return new Kafka({
+    clientId: env.KAFKA_CLIENT_ID ?? 'signet-mcp',
+    brokers: (env.KAFKA_BOOTSTRAP_SERVERS ?? '')
+      .split(',')
+      .map((broker) => broker.trim())
+      .filter(Boolean),
+    ...(env.KAFKA_SSL ? { ssl: true } : {}),
+    ...(sasl ? { sasl } : {}),
+  });
+}
+
+// Shape-only sample mapping (docs/data-peek-design.md): the raw key/value
+// content never leaves the connector.
+function mapPeekMessage(partition: number, message: KafkaMessage): DataPeekMessage {
+  const timestamp = Number(message.timestamp);
+  return {
+    partition,
+    offset: message.offset,
+    ...(Number.isFinite(timestamp) && timestamp > 0
+      ? { timestamp: new Date(timestamp).toISOString() }
+      : {}),
+    key: {
+      present: message.key !== null && message.key !== undefined,
+      bytes: message.key?.length ?? 0,
+    },
+    value: shapeOfValue(message.value ?? new Uint8Array(0)),
+  };
+}
+
+function mapPeekError(err: unknown): DomainError {
+  if (err instanceof DomainError) return err;
+  return new DomainError({
+    code: ErrorCode.InternalError,
+    httpStatus: 502,
+    safeMessage: 'Kafka peek failed.',
+  });
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
 function buildSaslOptions(env: Env): SASLOptions | undefined {

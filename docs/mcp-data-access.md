@@ -162,11 +162,14 @@ hints. Raw content never ships in v1. Hard caps: 5 messages default (max 25),
 default**: `KAFKA_PEEK_ENABLED` / `KINESIS_PEEK_ENABLED` must be `"true"`, and
 when configured, entitlements need an explicit `peek` pattern for the topic/
 stream (`topics` metadata grants never imply sampling). No offset commits, no
-durable consumer state. Mock modes answer deterministic samples; real stream
-reads land in the next slices — until then they refuse explicitly
-(`PEEK_NOT_SUPPORTED_FOR_SOURCE`), never a silent empty result. Query engines
-refuse peek by contract (stream-class verb). The local demo enables both
-switches in `charts/signet/values-local.yaml`.
+durable consumer state. Mock modes answer deterministic samples; **real
+Kafka reads are live** (tail-only; throwaway `signet-mcp-peek-<rand>`
+identity with no commits; pre-flight topic check → `KAFKA_TOPIC_NOT_FOUND`;
+caps and a 1.5 s idle window bound the read, so quiet topics answer an
+honest empty sample); real Kinesis reads land in the next slice and refuse
+explicitly (`PEEK_NOT_SUPPORTED_FOR_SOURCE`) until then, never a silent
+empty result. Query engines refuse peek by contract (stream-class verb).
+The local demo enables both switches in `charts/signet/values-local.yaml`.
 
 ## 4. What governs every call
 

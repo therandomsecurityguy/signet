@@ -1,16 +1,17 @@
 # Bounded message sampling (`data.peek`): design proposal
 
-> **Status: accepted — implementation in progress.** Slice 1 is delivered:
-> the tool contract (`data.peek`, shape-only), the two gating locks
-> (deployment switch off by default, `peek` policy patterns), deterministic
-> mock samples for Kafka and Kinesis, and the golden path (off → explicit
-> `PEEK_NOT_ENABLED_FOR_SOURCE`; on → shape-only samples; query engines →
-> `PEEK_NOT_SUPPORTED_FOR_SOURCE`). Real stream reads are the next slices;
-> value escalation (`include_values`) is deliberately deferred. This
-> document stays the contract of record; everything below that is not yet
-> delivered remains a proposal. The connector boundary stands as written in
-> `docs/connector-expansion.md`: catalog reads are safe; firehose reads are
-> an operation — `data.peek` is the deliberate, bounded exception.
+> **Status: accepted — implementation in progress.** Slices 1–2 are
+> delivered: the tool contract (`data.peek`, shape-only), the two gating
+> locks (deployment switch off by default, `peek` policy patterns),
+> deterministic mock samples, the golden path, and the **real Kafka read
+> path** (tail-only, throwaway `signet-mcp-peek-<rand>` identity with no
+> commits, cap- and idle-bounded, deterministic not-found). Real Kinesis
+> reads are the next slice; value escalation (`include_values`) stays
+> deliberately deferred. This document stays the contract of record;
+> everything below that is not yet delivered remains a proposal. The
+> connector boundary stands as written in `docs/connector-expansion.md`:
+> catalog reads are safe; firehose reads are an operation — `data.peek` is
+> the deliberate, bounded exception.
 
 ## 1. Context
 
@@ -170,12 +171,16 @@ give peek its own (smaller) bucket with the real read slices.
 
 ## 7. Source mechanics (sketch, not spec)
 
-- **Kafka (proposed)**: one ephemeral consumer (`group.id` random,
-  `autoCommit: false`), subscribe to the single topic, read from the tail
-  until the caps trip, disconnect. No partition seeks into history; a
-  message in every partition is possible, so the result may exceed
-  `limit` before trimming — trimming is reported. An idle topic yields the
-  honest empty result.
+- **Kafka (delivered, slice 2)**: pre-flight topic metadata (deterministic
+  `KAFKA_TOPIC_NOT_FOUND`, partition count for the scan report), then one
+  throwaway consumer (`group.id = signet-mcp-peek-<rand>` — kafkajs exposes
+  no manual assignment; `autoCommit: false`), subscribe with
+  `fromBeginning: false` (tail-only), read until the caps trip or an idle
+  window (`1.5 s`) ends the read, disconnect. No offset commits, no durable
+  state. Messages are shape-mapped (`partition`, `offset`, `timestamp`, key
+  presence/size, value size/encoding/JSON hints). Cap-stopped reads report
+  `messages_truncated`/`bytes_truncated`; an idle topic answers the honest
+  empty result.
 - **Kinesis (proposed)**: bounded `GetShardIterator(LATEST)` +
   `GetRecords` per shard, capped at the first N shard ids
   (sorted; default 5, §8 Q5), one `GetRecords` per shard, stop at caps;
@@ -232,8 +237,10 @@ The original question list follows.
 ## 10. Slicing plan (if approved)
 
 1. Contract + gating + policy wiring + Kafka **mock** + golden path.
+   **(delivered)**
 2. Kafka real (bounded read mechanics, admin/consumer seams, tests).
-3. Kinesis real + mock (shard-capped iterator reads).
+   **(delivered)**
+3. Kinesis real + mock (shard-capped iterator reads). **Next.**
 4. Docs close-out: `docs/mcp-data-access.md`, `docs/connector-expansion.md`
    status flips, readiness notes, demo pack touch-ups.
 
