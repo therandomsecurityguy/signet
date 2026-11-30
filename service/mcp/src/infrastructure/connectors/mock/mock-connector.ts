@@ -4,7 +4,9 @@ import type {
 import type {
   DataListTablesOutput,
 } from '../../../contracts/tools/data-list-tables.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
+import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
 
 export class MockConnector {
@@ -43,6 +45,26 @@ export class MockConnector {
       schema: input.schema,
       table: input.table,
       columns: [{ name: 'id', type: 'VARCHAR', nullable: false }],
+    };
+  }
+
+  async peek(
+    input: DataPeekInput,
+    _ctx: ExecutionContext,
+  ): Promise<DataPeekOutput> {
+    return {
+      data_source: input.data_source,
+      table: input.table,
+      messages: [
+        {
+          key: { present: true, bytes: 3 },
+          value: shapeOfValue(Buffer.from('{"demo":true}')),
+        },
+      ],
+      messages_truncated: false,
+      bytes_truncated: false,
+      scan: {},
+      redaction: { posture: 'shape-only', values_included: false },
     };
   }
 }

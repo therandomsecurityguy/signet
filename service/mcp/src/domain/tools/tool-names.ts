@@ -2,6 +2,7 @@ export const ToolName = {
   DataQuery: 'data.query',
   DataListTables: 'data.list_tables',
   DataDescribeTable: 'data.describe_table',
+  DataPeek: 'data.peek',
 
 RegistryListAgents: 'registry.list_agents',
   RegistryGetAgent: 'registry.get_agent',

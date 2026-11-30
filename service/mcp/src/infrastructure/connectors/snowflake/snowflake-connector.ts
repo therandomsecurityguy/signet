@@ -2,6 +2,7 @@ import snowflake from 'snowflake-sdk';
 
 import type { Env } from '../../config/env.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type {
@@ -29,6 +30,7 @@ export class SnowflakeConnector {
     query: true,
     list_tables: true,
     describe_table: true,
+    peek: false,
   };
 
   private readonly createConnection: SnowflakeConnectionFactory;
@@ -38,6 +40,20 @@ export class SnowflakeConnector {
     createConnection?: SnowflakeConnectionFactory,
   ) {
     this.createConnection = createConnection ?? (() => this.buildConnection());
+  }
+
+  // data.peek is a stream-source capability (docs/data-peek-design.md): the
+  // router refuses before dispatch; this guard keeps the contract true even
+  // if a future call path bypasses the router.
+  async peek(
+    _input: Omit<DataPeekInput, 'data_source'>,
+    _ctx: ExecutionContext,
+  ): Promise<DataPeekOutput> {
+    throw new DomainError({
+      code: ErrorCode.PeekNotSupportedForSource,
+      httpStatus: 400,
+      safeMessage: 'data.peek is not supported for snowflake; it is a stream-source capability.',
+    });
   }
 
   async executeQuery(

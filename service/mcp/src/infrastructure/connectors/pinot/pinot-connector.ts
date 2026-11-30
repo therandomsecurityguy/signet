@@ -6,6 +6,7 @@ import type {
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
+import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
 
@@ -37,12 +38,27 @@ export class PinotConnector {
     query: true,
     list_tables: true,
     describe_table: true,
+    peek: false,
   };
 
   constructor(
     private readonly env: Env,
     private readonly fetchFn: FetchLike = fetch,
   ) {}
+
+  // data.peek is a stream-source capability (docs/data-peek-design.md): the
+  // router refuses before dispatch; this guard keeps the contract true even
+  // if a future call path bypasses the router.
+  async peek(
+    _input: Omit<DataPeekInput, 'data_source'>,
+    _ctx: ExecutionContext,
+  ): Promise<DataPeekOutput> {
+    throw new DomainError({
+      code: ErrorCode.PeekNotSupportedForSource,
+      httpStatus: 400,
+      safeMessage: 'data.peek is not supported for pinot; it is a stream-source capability.',
+    });
+  }
 
   async executeQuery(
     input: { sql: string; max_rows?: number; timeout_ms?: number },

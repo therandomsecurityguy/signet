@@ -115,6 +115,12 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((value) => value === 'true'),
+  // Bounded message sampling (docs/data-peek-design.md): off by default.
+  // When off, data.peek refuses with PEEK_NOT_ENABLED_FOR_SOURCE.
+  KAFKA_PEEK_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
 
   // Kinesis (required only when KINESIS_MODE=real): the metadata-only stream
   // connector. AWS credentials and region come from the standard AWS chain
@@ -125,6 +131,11 @@ const EnvSchema = z.object({
   KINESIS_MODE: z.enum(['mock', 'real']).default('mock'),
   KINESIS_STREAM_NAME_PREFIX: z.string().optional(),
   KINESIS_LAG_PERIOD_SECONDS: z.coerce.number().int().positive().optional(),
+  // Bounded message sampling (docs/data-peek-design.md): off by default.
+  KINESIS_PEEK_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
 
   // Snowflake (required only when SNOWFLAKE_MODE=real)
   SNOWFLAKE_ACCOUNT: z.string().optional(),

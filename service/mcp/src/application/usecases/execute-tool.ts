@@ -13,6 +13,7 @@ import type { ExecutionContext, WarehouseConnector } from '../ports/warehouse-co
 import type { RegistryConnector } from '../ports/registry-connector.js';
 import type { DataDescribeTableInput } from '../../contracts/tools/data-describe-table.js';
 import type { DataListTablesInput } from '../../contracts/tools/data-list-tables.js';
+import type { DataPeekInput, DataPeekOutput } from '../../contracts/tools/data-peek.js';
 import type { DataQueryInput } from '../../contracts/tools/data-query.js';
 import type { DataQueryOutput } from '../../contracts/tools/data-query.js';
 import type { RegistryGetAgentInput } from '../../contracts/tools/registry-get-agent.js';
@@ -212,6 +213,8 @@ async function executeToolByName(
       return await connectors.warehouse.listTables(parsedInput as DataListTablesInput, ctx);
     case ToolName.DataDescribeTable:
       return await connectors.warehouse.describeTable(parsedInput as DataDescribeTableInput, ctx);
+    case ToolName.DataPeek:
+      return await connectors.warehouse.peek(parsedInput as DataPeekInput, ctx);
 
     case ToolName.RegistryListAgents:
       return await connectors.registry.listAgents(parsedInput as RegistryListAgentsInput, ctx);
@@ -354,7 +357,34 @@ function shapeResult(
   if (toolName === ToolName.RegistryGetArtifact) {
     return truncateArtifactOutput(rawResult as RegistryGetArtifactOutput, limits.max_output_bytes);
   }
+  if (toolName === ToolName.DataPeek) {
+    return truncatePeekOutput(rawResult as DataPeekOutput, limits.max_output_bytes);
+  }
   return rawResult;
+}
+
+// data.peek output is already bounded by the connector (messages/bytes); this
+// is the last-resort result-size guard: drop messages from the end and report
+// the truncation rather than shipping an oversized result.
+function truncatePeekOutput(input: DataPeekOutput, maxBytes: number): DataPeekOutput {
+  const messages = [...input.messages];
+  let truncated = input.messages_truncated;
+  while (
+    messages.length > 0 &&
+    Buffer.byteLength(JSON.stringify({ ...input, messages }), 'utf8') > maxBytes
+  ) {
+    messages.pop();
+    truncated = true;
+  }
+  const result: DataPeekOutput = { ...input, messages, messages_truncated: truncated };
+  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > maxBytes) {
+    throw new DomainError({
+      code: ErrorCode.ResultTooLarge,
+      httpStatus: 413,
+      safeMessage: safeErrorMessage(ErrorCode.ResultTooLarge),
+    });
+  }
+  return result;
 }
 
 function truncateArtifactOutput(

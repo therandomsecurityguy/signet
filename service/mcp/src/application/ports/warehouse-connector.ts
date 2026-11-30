@@ -1,5 +1,6 @@
 import type { DataDescribeTableInput, DataDescribeTableOutput } from '../../contracts/tools/data-describe-table.js';
 import type { DataListTablesInput, DataListTablesOutput } from '../../contracts/tools/data-list-tables.js';
+import type { DataPeekInput, DataPeekOutput } from '../../contracts/tools/data-peek.js';
 import type { DataQueryInput, DataQueryOutput } from '../../contracts/tools/data-query.js';
 
 export type ExecutionContext = {
@@ -11,10 +12,12 @@ export type ExecutionContext = {
 // these flags BEFORE dispatch, so a verb a source does not support fails with
 // an explicit domain error — never a silent empty result.
 // - `query_engine`: SQL-style sources (snowflake, athena, motherduck, pinot)
-//   support all three verbs.
+//   support the three query verbs.
 // - `stream_metadata`: log/metadata sources (kafka, kinesis) answer
 //   `list_tables`/`describe_table` (topics/streams) but refuse `query` by
-//   contract: catalog reads are safe, firehose reads are not.
+//   contract: catalog reads are safe, firehose reads are not. Bounded
+//   sampling (`peek`) is a stream-class verb behind an explicit deployment
+//   switch (docs/data-peek-design.md).
 export type ConnectorKind = 'query_engine' | 'stream_metadata';
 
 export type ConnectorCapabilities = {
@@ -25,6 +28,8 @@ export type ConnectorCapabilities = {
   list_tables: boolean;
   /** data.describe_table is available for this source. */
   describe_table: boolean;
+  /** data.peek is a stream-class verb (still gated by <SOURCE>_PEEK_ENABLED). */
+  peek: boolean;
 };
 
 export interface WarehouseConnector {
@@ -37,5 +42,5 @@ export interface WarehouseConnector {
     input: DataDescribeTableInput,
     ctx: ExecutionContext,
   ): Promise<DataDescribeTableOutput>;
+  peek(input: DataPeekInput, ctx: ExecutionContext): Promise<DataPeekOutput>;
 }
-

@@ -12,6 +12,8 @@ export const ErrorCode = {
   QueryNotSupportedForSource: 'QUERY_NOT_SUPPORTED_FOR_SOURCE',
   ListTablesNotSupportedForSource: 'LIST_TABLES_NOT_SUPPORTED_FOR_SOURCE',
   DescribeTableNotSupportedForSource: 'DESCRIBE_TABLE_NOT_SUPPORTED_FOR_SOURCE',
+  PeekNotSupportedForSource: 'PEEK_NOT_SUPPORTED_FOR_SOURCE',
+  PeekNotEnabledForSource: 'PEEK_NOT_ENABLED_FOR_SOURCE',
   KafkaTopicNotFound: 'KAFKA_TOPIC_NOT_FOUND',
   KinesisStreamNotFound: 'KINESIS_STREAM_NOT_FOUND',
   ConnectorTimeout: 'CONNECTOR_TIMEOUT',
