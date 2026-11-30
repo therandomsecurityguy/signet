@@ -135,7 +135,7 @@ silent empty result):
    pattern entries reusing the existing fail-closed matching, e.g.
    `AUTHZ_RULES_JSON.allow.data_sources.kafka = { "topics": [...],
    "peek": ["orders-*"] }` and
-   `...kinesis = { "streams": [...], "peek": ["analytics-*"] }`. Value
+   `...kinesis = { "topics": [...], "peek": ["analytics-*"] }`. Value
    access, if granted, is a **separate** grant (`peek_values`), never
    implied by `peek`.
 3. **Caller intent**: `include_values: true` is required on the call for

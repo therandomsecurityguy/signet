@@ -163,12 +163,17 @@ the detail — describe still answers.
   (`QUERY_NOT_SUPPORTED_FOR_SOURCE` for metadata-only stream sources), never a
   silent empty result.
 - **Entitlements** (`AUTHZ_RULES_JSON`, optional): per-group allowlists
-  (`allow.tools`, `allow.data_sources.<source>.{databases,schemas,tables}`
-  glob patterns). When configured, every principal type is checked and
-  unmatched requests fail closed (`no_matching_entitlement`,
-  `source_not_allowed`, `table_not_allowed`, …). `data.query` statements have
-  their referenced objects extracted and checked against the same allowlists,
-  denying `unparseable_object_refs` when objects cannot be identified.
+  (`allow.tools`, `allow.data_sources.<source>.{databases,schemas,tables}`)
+  covering every data source — warehouse engines, Pinot, and the stream
+  sources (`topics` patterns cover Kafka topic names and Kinesis stream
+  names). Patterns are exact matches or `*` globs (`orders-*`). When
+  configured, every principal type is checked and unmatched requests fail
+  closed (`no_matching_entitlement`, `source_not_allowed`,
+  `table_not_allowed`, …). `data.query` statements have their referenced
+  objects extracted — including comma-separated source lists and quoted
+  identifiers — and checked against the same allowlists, denying
+  `unparseable_object_refs` for anything the extractor cannot name (table
+  functions, stages, unusual unquoted identifiers).
 - **Limits**: `max_rows` defaults to 50 (hard max 500), `timeout_ms` to
   15s (hard max 60s), output to 65,536 bytes — rows are dropped and
   `truncated: true` is set when a cap is hit. Requested values are clamped,
@@ -209,6 +214,7 @@ An agent prompt that exercises governance rather than data:
 | `ready: false` with `missing_config` | Real mode selected but env vars absent — set them or switch back to `mock`. |
 | `not_read_only` / `forbidden_keyword` / `multiple_statements` | The SQL is not a single read-only statement; rewrite it. |
 | `source_not_allowed` / `table_not_allowed` | `AUTHZ_RULES_JSON` is configured and the principal's group lacks this source/object; extend the rule. |
+| `unparseable_object_refs` | The FROM/JOIN source could not be resolved to a plain table name (table function, stage path, unusual unquoted identifier); use a plain or quoted identifier. |
 | Catalog query needs a database (Snowflake/Athena) | Pass `?database` (Snowflake falls back to `SNOWFLAKE_DATABASE`); the information schema resolves per database. |
 | `MotherDuck is not configured` | Real mode without `MOTHERDUCK_TOKEN` — set it or switch back to `mock`. |
 | MotherDuck `request failed` | Token rejected or the `md:` database is unreachable; check `MOTHERDUCK_TOKEN`/`MOTHERDUCK_DATABASE` and connectivity. |

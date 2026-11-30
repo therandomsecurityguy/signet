@@ -2,6 +2,7 @@ import type { Env } from '../config/env.js';
 import type { PolicyEvaluationInput, PolicyService } from '../../application/ports/policy-service.js';
 import type { PolicyDecision } from '../../domain/policy/policy-decision.js';
 import { ToolName } from '../../domain/tools/tool-names.js';
+import { DataSourceSchema, type DataSource } from '../../contracts/tools/common.js';
 import { validateReadOnlySql } from '../../domain/sql/validation.js';
 import { extractTableRefs } from '../../domain/sql/object-extraction.js';
 import type { AuthzRules } from './authz-rules.js';
@@ -66,10 +67,16 @@ export class DefaultPolicyService implements PolicyService {
       if (input.tool_name === ToolName.DataQuery) {
         const sql = getString(input.parsed_input, 'sql');
         if (sql) {
-          const refs = extractTableRefs(sql);
-          // Fail closed when the statement references FROM/JOIN objects that
-          // the conservative extractor cannot identify: an unparsed object
-          // cannot be checked against the allowlist.
+          const { refs, unparseable } = extractTableRefs(sql);
+          // Fail closed when any FROM/JOIN source cannot be named by the
+          // conservative extractor (table functions, exotic identifiers):
+          // an object that cannot be identified cannot be checked against
+          // the allowlist.
+          if (unparseable) {
+            return { effect: 'deny', reason: 'unparseable_object_refs', limits_applied: limits };
+          }
+          // Belt-and-braces: a FROM/JOIN statement that yielded no refs at
+          // all was not parseable either.
           if (refs.length === 0 && /\b(from|join)\b/i.test(sql)) {
             return { effect: 'deny', reason: 'unparseable_object_refs', limits_applied: limits };
           }
@@ -149,10 +156,9 @@ function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
-function getDataSource(parsedInput: unknown): 'snowflake' | 'athena' | 'motherduck' | null {
-  const v = getString(parsedInput, 'data_source');
-  if (v === 'snowflake' || v === 'athena' || v === 'motherduck') return v;
-  return null;
+function getDataSource(parsedInput: unknown): DataSource | null {
+  const parsed = DataSourceSchema.safeParse(getString(parsedInput, 'data_source'));
+  return parsed.success ? parsed.data : null;
 }
 
 function getString(parsedInput: unknown, key: string): string | undefined {

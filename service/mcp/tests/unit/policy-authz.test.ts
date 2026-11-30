@@ -278,5 +278,296 @@ describe('policy authz (phase 9)', () => {
     expect(denied.effect).toBe('deny');
     expect(denied.reason).toBe('table_not_allowed');
   });
+
+  it('allows entitlement-granted calls for every source, including pinot/kafka/kinesis', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataListTables, ToolName.DataDescribeTable, ToolName.DataQuery],
+              data_sources: {
+                kafka: { topics: ['orders-*'] },
+                kinesis: { topics: ['analytics-*'] },
+                pinot: { tables: ['orders-*'] },
+              },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    // Kafka topics: the glob matches, a non-matching topic is denied.
+    const kafkaAllowed = await policy.evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: { data_source: 'kafka', database: 'kafka', schema: 'default', table: 'orders-v1' },
+    });
+    expect(kafkaAllowed.effect).toBe('allow');
+
+    const kafkaDenied = await policy.evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: { data_source: 'kafka', database: 'kafka', schema: 'default', table: 'users-v1' },
+    });
+    expect(kafkaDenied.effect).toBe('deny');
+    expect(kafkaDenied.reason).toBe('topic_not_allowed');
+
+    // Kinesis stream names use the same `topics` patterns.
+    const kinesisAllowed = await policy.evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: { data_source: 'kinesis', database: 'kinesis', schema: 'default', table: 'analytics-orders' },
+    });
+    expect(kinesisAllowed.effect).toBe('allow');
+
+    // Pinot query references check the table glob.
+    const pinotAllowed = await policy.evaluate({
+      tool_name: ToolName.DataQuery,
+      principal,
+      parsed_input: { data_source: 'pinot', sql: 'select * from `orders-v1`' },
+    });
+    expect(pinotAllowed.effect).toBe('allow');
+
+    const pinotDenied = await policy.evaluate({
+      tool_name: ToolName.DataQuery,
+      principal,
+      parsed_input: { data_source: 'pinot', sql: 'select * from `users-v1`' },
+    });
+    expect(pinotDenied.effect).toBe('deny');
+    expect(pinotDenied.reason).toBe('table_not_allowed');
+  });
+
+  it('denies an ungranted source as source_not_allowed and unknown values as missing_data_source', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataListTables],
+              data_sources: { snowflake: { tables: ['*'] } },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    // A valid source missing from the rule is source_not_allowed.
+    const ungranted = await policy.evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kinesis' },
+    });
+    expect(ungranted.effect).toBe('deny');
+    expect(ungranted.reason).toBe('source_not_allowed');
+
+    // Unknown/unsupported values still fail closed as missing_data_source.
+    const unknown = await policy.evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'bigquery' },
+    });
+    expect(unknown.effect).toBe('deny');
+    expect(unknown.reason).toBe('missing_data_source');
+  });
+
+  it('keeps non-glob patterns exact and anchors globs to the full value', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataDescribeTable],
+              data_sources: { snowflake: { tables: ['orders-*', 'exact_table'] } },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    const evaluateTable = (table: string) =>
+      policy.evaluate({
+        tool_name: ToolName.DataDescribeTable,
+        principal,
+        parsed_input: { data_source: 'snowflake', database: 'db', schema: 'public', table },
+      });
+
+    expect((await evaluateTable('exact_table')).effect).toBe('allow');
+    expect((await evaluateTable('exact_tabl')).effect).toBe('deny');
+    // Globs anchor to the whole value: a suffix is not a prefix match.
+    expect((await evaluateTable('preorders-v1')).effect).toBe('deny');
+    expect((await evaluateTable('orders-v1')).effect).toBe('allow');
+  });
+
+  it('checks comma-separated source lists against the allowlist', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataQuery],
+              data_sources: { snowflake: { tables: ['allowed'] } },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    const evaluateSql = (sql: string) =>
+      policy.evaluate({
+        tool_name: ToolName.DataQuery,
+        principal,
+        parsed_input: { data_source: 'snowflake', sql },
+      });
+
+    expect((await evaluateSql('select * from allowed')).effect).toBe('allow');
+
+    const commaList = await evaluateSql('select * from allowed, secret');
+    expect(commaList.effect).toBe('deny');
+    expect(commaList.reason).toBe('table_not_allowed');
+
+    const aliasedList = await evaluateSql('select * from allowed as a, secret as s');
+    expect(aliasedList.effect).toBe('deny');
+    expect(aliasedList.reason).toBe('table_not_allowed');
+  });
+
+  it('resolves quoted identifiers with non-basic characters before matching', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataQuery],
+              data_sources: { snowflake: { tables: ['orders-*'] } },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    const evaluateSql = (sql: string) =>
+      policy.evaluate({
+        tool_name: ToolName.DataQuery,
+        principal,
+        parsed_input: { data_source: 'snowflake', sql },
+      });
+
+    // The whole quoted name is matched against the glob — never a truncated
+    // prefix of it.
+    expect((await evaluateSql('select * from `orders-v1`')).effect).toBe('allow');
+    expect((await evaluateSql('select * from "orders-v1"')).effect).toBe('allow');
+
+    const denied = await evaluateSql('select * from `users-v1`');
+    expect(denied.effect).toBe('deny');
+    expect(denied.reason).toBe('table_not_allowed');
+  });
+
+  it('fails closed on sources the extractor cannot name, even under a wildcard allowlist', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      AUTHZ_RULES_JSON: JSON.stringify({
+        rules: [
+          {
+            id: 'rule-1',
+            when: { any_group: ['analytics'] },
+            allow: {
+              tools: [ToolName.DataQuery],
+              data_sources: { snowflake: { tables: ['*'] } },
+            },
+          },
+        ],
+      }),
+    });
+    const policy = new DefaultPolicyService(env);
+
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+
+    const evaluateSql = (sql: string) =>
+      policy.evaluate({
+        tool_name: ToolName.DataQuery,
+        principal,
+        parsed_input: { data_source: 'snowflake', sql },
+      });
+
+    const fn = await evaluateSql('select * from table(flatten(input => x))');
+    expect(fn.effect).toBe('deny');
+    expect(fn.reason).toBe('unparseable_object_refs');
+
+    const stage = await evaluateSql('select * from @stage/file.csv');
+    expect(stage.effect).toBe('deny');
+    expect(stage.reason).toBe('unparseable_object_refs');
+  });
 });
 

@@ -108,14 +108,15 @@ Governance extensions (the registry's own vocabulary for these systems):
    ```json
    {
      "kafka":    { "topics": ["orders-*"], "consumer_groups": ["analytics-*"] },
-     "kinesis":  { "streams": ["orders-*"] },
+     "kinesis":  { "topics": ["orders-*"] },
      "pinot":    { "databases": ["*"], "tables": ["*"] }
    }
    ```
 
-   `data.list_tables` / `describe_table` checks map naturally (`topics` ⇄
-   `tables`, `streams` ⇄ `tables`); `data.query` on Pinot uses the existing
-   database/schema/table extraction.
+   Patterns are exact names or `*` globs. `data.list_tables` /
+   `describe_table` checks map naturally (`topics` covers Kafka topic names
+   and Kinesis stream names; `consumer_groups` remains declarative);
+   `data.query` on Pinot uses the existing database/schema/table extraction.
 
 2. **Skill/agent connector declarations**: a `connectors` list in skill
    frontmatter and seed manifests, e.g.
@@ -180,7 +181,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Kinesis connector** (metadata class: streams, summary, bounded shard detail, best-effort consumer lag, contract refusal for queries) | **delivered** |
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
-| Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
+| Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements); `consumer_groups` remains declarative |
 | `data.peek` sampling | **design proposal for review** (`docs/data-peek-design.md`); not implemented, not scheduled |
 
 ## 8. Non-goals
