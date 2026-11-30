@@ -92,7 +92,7 @@ type ConnectorCapabilities = {
 |---|---|---|
 | **Allowed reads** (metadata) | topics/streams list+describe, partitions/shards, retention, schema (Schema Registry / describe), consumer-group state and lag, Pinot schemas and SQL queries | MCP `data.*` tools — audited, entitlement-checked, bounded |
 | **Refused operations** | produce/publish, consume/commit offsets, consumer-group resets, topic/stream create/delete/reconfigure, ACL/IAM changes, schema-registry writes | **Never** in the MCP plane. Belongs to the SDK v3 runtime / owning tooling (`docs/intent-driven-workflows.md`), which may *consume* registry skills but writes nothing back |
-| **Proposed next, policy-gated** | bounded message **sampling** (`data.peek`: N messages, hard byte cap, no offset commits, redaction rules, off by default, explicit policy opt-in) | A future tool with its own schema — only after the metadata class ships; the spec intentionally does not bundle it |
+| **Proposed next, policy-gated** | bounded message **sampling** (`data.peek`: N messages, hard byte cap, no offset commits, redaction rules, off by default, explicit policy opt-in) | A future tool with its own schema — **design proposal for review: `docs/data-peek-design.md`**; nothing implemented, not scheduled |
 
 The line: **reads of the catalog are safe; reads of the firehose are an
 operation.** The metadata class gives discovery, planning, and trust without
@@ -165,7 +165,9 @@ Governance extensions (the registry's own vocabulary for these systems):
    additions (a `skill:stream-consumer-onboarding`-style recipe lands with
    the first real consumer, not before).
 6. *(Later, separately reviewed)* bounded `data.peek` sampling under an
-   explicit policy opt-in.
+   explicit policy opt-in — **design proposal for review:
+   `docs/data-peek-design.md`** (nothing implemented; open questions must
+   be resolved first).
 
 ## 7. Implemented now vs proposed next
 
@@ -179,7 +181,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
 | Authz `topics`/`consumer_groups`/`streams` patterns | partially delivered (rule schema + `topics` enforcement for describe; `consumer_groups` declarative) |
-| `data.peek` sampling | **proposed, policy-gated, not scheduled** |
+| `data.peek` sampling | **design proposal for review** (`docs/data-peek-design.md`); not implemented, not scheduled |
 
 ## 8. Non-goals
 
@@ -195,6 +197,8 @@ Governance extensions (the registry's own vocabulary for these systems):
 
 ## Related
 
+- `docs/data-peek-design.md` — the bounded-sampling proposal this document
+  defers to
 - `docs/mcp-data-access.md` — the existing golden path this extends
 - `docs/intent-driven-workflows.md` — the SDK v3 story these connectors feed
 - `docs/api-reference.md` — `GET /v1/data-sources` and policy surfaces
