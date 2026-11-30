@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.111](https://github.com/therandomsecurityguy/signet/compare/v0.1.110...v0.1.111) (2026-11-30)
+
+
+### Features
+
+* **mcp:** data.peek value-escalation Tier 1 — fingerprint_v1 value classes ([4aa43c2](https://github.com/therandomsecurityguy/signet/commit/4aa43c216ce52c69cb7d57719a27f0b2558ba5a0))
+* **mcp:** data.peek value-escalation Tier 1 — fingerprint_v1 value classes ([db7461a](https://github.com/therandomsecurityguy/signet/commit/db7461a0efa7b4e813e4194ef5a10855737c3833))
+
 ## [0.1.110](https://github.com/therandomsecurityguy/signet/compare/v0.1.109...v0.1.110) (2026-11-30)
 
 
