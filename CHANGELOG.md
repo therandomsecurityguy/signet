@@ -17,6 +17,7 @@
 * **mcp:** data.peek slice 1 — contract, gating, and shape-only mock samples ([da2c0ca](https://github.com/therandomsecurityguy/signet/commit/da2c0cadf29f396fc7e6857810702905b0216dcd))
 * **mcp:** data.peek slice 2 — real Kafka reads (bounded, commitless) ([50def77](https://github.com/therandomsecurityguy/signet/commit/50def775af6c983eb47dd766a6ee4b19c449c4f9))
 * **mcp:** data.peek slice 2 — real Kafka reads (bounded, commitless) ([2011da7](https://github.com/therandomsecurityguy/signet/commit/2011da74a249244021fdc3b5726816b3231a20cb))
+* **mcp:** data.peek slice 3 — real Kinesis reads + peek rate bucket + docs close-out ([cefd648](https://github.com/therandomsecurityguy/signet/commit/cefd6486b1520f177dd9e60162cb4ef099f33240))
 * **mcp:** Kinesis consumer lag via CloudWatch IteratorAge (WS43 close-out) ([93b6ecd](https://github.com/therandomsecurityguy/signet/commit/93b6ecdd245729414f13cceab19765735fa1fd1f))
 * **mcp:** Kinesis consumer lag via CloudWatch IteratorAge (WS43 close-out) ([a0c776f](https://github.com/therandomsecurityguy/signet/commit/a0c776f7ad9d4295fcf64d4068d484bea9a181e9))
 * **mcp:** Kinesis stream-metadata connector (WS43 slice 4) ([3d510d5](https://github.com/therandomsecurityguy/signet/commit/3d510d575fa26ef74d5116627b4378ce4e119798))
