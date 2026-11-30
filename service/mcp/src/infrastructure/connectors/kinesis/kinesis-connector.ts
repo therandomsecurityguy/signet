@@ -5,6 +5,8 @@ import {
 } from '@aws-sdk/client-cloudwatch';
 import {
   DescribeStreamSummaryCommand,
+  GetRecordsCommand,
+  GetShardIteratorCommand,
   KinesisClient,
   type KinesisClientConfig,
   ListShardsCommand,
@@ -19,7 +21,13 @@ import type {
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import type { DataListTablesOutput } from '../../../contracts/tools/data-list-tables.js';
 import type { DataDescribeTableOutput } from '../../../contracts/tools/data-describe-table.js';
-import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import type { DataPeekInput, DataPeekMessage, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
+import {
+  PEEK_LIMIT_DEFAULT,
+  PEEK_LIMIT_MAX,
+  PEEK_MAX_BYTES_DEFAULT,
+  PEEK_MAX_BYTES_HARD,
+} from '../../../contracts/tools/data-peek.js';
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
@@ -36,6 +44,12 @@ const LIST_TABLES_MAX_LIMIT = 10_000;
 const LIST_STREAMS_HARD_SCAN = 2000;
 const LIST_STREAMS_PAGE_SIZE = 100;
 const LIST_SHARDS_MAX = 100;
+
+// data.peek (docs/data-peek-design.md): the shard cap is also the GetRecords
+// cost cap — one call per shard, first N sorted shard ids, LATEST iterators
+// (tail-only, nothing consumed, no state kept).
+const KINESIS_PEEK_SHARD_MAX = 5;
+const KINESIS_GET_RECORDS_MAX = 10_000;
 
 // Consumer lag comes from the AWS/Kinesis CloudWatch metric; the window is
 // three periods, and the period is clamped so a describe never issues an
@@ -328,11 +342,99 @@ export class KinesisConnector {
         redaction: { posture: 'shape-only', values_included: false },
       };
     }
-    throw new DomainError({
-      code: ErrorCode.PeekNotSupportedForSource,
-      httpStatus: 501,
-      safeMessage: 'Kinesis peek is not implemented in real mode yet.',
-    });
+    this.assertConfigured();
+
+    const limit = clamp(input.limit ?? PEEK_LIMIT_DEFAULT, 1, PEEK_LIMIT_MAX);
+    const maxBytes = clamp(input.max_bytes ?? PEEK_MAX_BYTES_DEFAULT, 1, PEEK_MAX_BYTES_HARD);
+
+    // Pre-flight existence check (deterministic KINESIS_STREAM_NOT_FOUND) and
+    // the sorted shard scope for the read.
+    let shardPage;
+    try {
+      const summary = await this.client.send(
+        new DescribeStreamSummaryCommand({ StreamName: input.table }),
+      );
+      if (!summary.StreamDescriptionSummary) {
+        throw new DomainError({
+          code: ErrorCode.KinesisStreamNotFound,
+          httpStatus: 404,
+          safeMessage: 'Kinesis stream not found.',
+        });
+      }
+      shardPage = await this.client.send(
+        new ListShardsCommand({ StreamName: input.table, MaxResults: LIST_SHARDS_MAX }),
+      );
+    } catch (err) {
+      throw this.mapError(err);
+    }
+    const allShardIds = (shardPage.Shards ?? [])
+      .map((shard) => shard.ShardId)
+      .filter((shardId): shardId is string => typeof shardId === 'string')
+      .sort((left, right) => left.localeCompare(right));
+    const shardIds = allShardIds.slice(0, KINESIS_PEEK_SHARD_MAX);
+
+    const messages: DataPeekMessage[] = [];
+    let bytesRead = 0;
+    let messagesTruncated = false;
+    let bytesTruncated = false;
+    let shardsRead = 0;
+    try {
+      for (const shardId of shardIds) {
+        if (messages.length >= limit || bytesRead >= maxBytes) break;
+        shardsRead += 1;
+        const remainder = limit - messages.length;
+        const iterator = await this.client.send(
+          new GetShardIteratorCommand({
+            StreamName: input.table,
+            ShardId: shardId,
+            ShardIteratorType: 'LATEST',
+          }),
+        );
+        if (!iterator.ShardIterator) continue;
+        const recordsResponse = await this.client.send(
+          new GetRecordsCommand({
+            ShardIterator: iterator.ShardIterator,
+            Limit: Math.min(remainder, KINESIS_GET_RECORDS_MAX),
+          }),
+        );
+        for (const record of recordsResponse.Records ?? []) {
+          if (messages.length >= limit) break;
+          const data = record.Data ?? new Uint8Array(0);
+          messages.push({
+            shard: shardId,
+            ...(record.SequenceNumber ? { sequence_number: record.SequenceNumber } : {}),
+            ...(record.ApproximateArrivalTimestamp
+              ? { timestamp: record.ApproximateArrivalTimestamp.toISOString() }
+              : {}),
+            key: { present: false, bytes: 0 },
+            value: shapeOfValue(data),
+          });
+          bytesRead += data.length;
+          if (bytesRead >= maxBytes) {
+            bytesTruncated = true;
+            break;
+          }
+        }
+        // Reaching the message cap means the cap stopped the read; whether
+        // more records existed is not knowable (mirrors Kafka's semantics).
+        if (messages.length >= limit) messagesTruncated = true;
+      }
+    } catch (err) {
+      throw this.mapError(err);
+    }
+
+    return {
+      data_source: 'kinesis',
+      table: input.table,
+      messages,
+      messages_truncated: messagesTruncated,
+      bytes_truncated: bytesTruncated,
+      scan: {
+        shards: shardsRead,
+        shards_truncated: allShardIds.length > shardIds.length,
+      },
+      redaction: { posture: 'shape-only', values_included: false },
+    };
   }
 
   private assertPeekEnabled() {

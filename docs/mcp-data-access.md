@@ -153,8 +153,9 @@ carries `latest_milliseconds` / `maximum_milliseconds` / `observed_at`, or
 the detail — describe still answers.
 
 **Peek (bounded message sampling)** — `data.peek` is the deliberate, bounded
-exception to the metadata-only line (`docs/data-peek-design.md`; accepted,
-slice 1 delivered). One stream source per call; **shape-only**: each message
+exception to the metadata-only line (`docs/data-peek-design.md`; accepted
+and delivered, slices 1–3). One stream source per call; **shape-only**: each
+message
 carries key presence/size, value byte size, best-effort encoding
 (json/text/binary/empty), and — for JSON — top-level field names with type
 hints. Raw content never ships in v1. Hard caps: 5 messages default (max 25),
@@ -163,13 +164,21 @@ default**: `KAFKA_PEEK_ENABLED` / `KINESIS_PEEK_ENABLED` must be `"true"`, and
 when configured, entitlements need an explicit `peek` pattern for the topic/
 stream (`topics` metadata grants never imply sampling). No offset commits, no
 durable consumer state. Mock modes answer deterministic samples; **real
-Kafka reads are live** (tail-only; throwaway `signet-mcp-peek-<rand>`
-identity with no commits; pre-flight topic check → `KAFKA_TOPIC_NOT_FOUND`;
-caps and a 1.5 s idle window bound the read, so quiet topics answer an
-honest empty sample); real Kinesis reads land in the next slice and refuse
-explicitly (`PEEK_NOT_SUPPORTED_FOR_SOURCE`) until then, never a silent
-empty result. Query engines refuse peek by contract (stream-class verb).
-The local demo enables both switches in `charts/signet/values-local.yaml`.
+reads are live for both stream sources**:
+
+- **Kafka**: tail-only; throwaway `signet-mcp-peek-<rand>` identity with no
+  commits; pre-flight topic check → `KAFKA_TOPIC_NOT_FOUND`; caps and a
+  1.5 s idle window bound the read, so quiet topics answer an honest empty
+  sample.
+- **Kinesis**: `GetShardIterator(LATEST)` + one bounded `GetRecords` over
+  the first 5 sorted shard ids (`shards_truncated` reports a wider stream);
+  the shard cap is the cost cap.
+
+Peek carries its own smaller rate-limit bucket (`PEEK_RATE_LIMIT_REQUESTS`,
+default 10 per window) on top of the general limiter. Query engines refuse
+peek by contract (stream-class verb). The local demo enables both switches
+in `charts/signet/values-local.yaml`, and readiness rows note when peek is
+enabled.
 
 ## 4. What governs every call
 

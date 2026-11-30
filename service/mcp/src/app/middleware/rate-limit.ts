@@ -121,6 +121,28 @@ export function buildRateLimitMiddleware(env: Env): MiddlewareHandler<AppEnv> {
       );
     }
 
+    // Bounded sampling gets its own, smaller bucket on top of the general
+    // per-credential limit (docs/data-peek-design.md): it is the most
+    // operationally expensive tool.
+    if (c.req.path === '/v1/tools/data.peek:execute') {
+      const peek = await store.increment(`peek:${key}`, windowMs);
+      if (peek.count > env.PEEK_RATE_LIMIT_REQUESTS) {
+        c.res.headers.set(
+          'Retry-After',
+          String(Math.max(1, Math.ceil((peek.resetAt - Date.now()) / 1000))),
+        );
+        return c.json(
+          {
+            error: {
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Too many peek requests. Please retry after the rate limit window resets.',
+            },
+          },
+          429
+        );
+      }
+    }
+
     await next();
 
     if (c.res.status === 401) {

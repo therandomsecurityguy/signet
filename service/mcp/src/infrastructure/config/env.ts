@@ -166,6 +166,10 @@ const EnvSchema = z.object({
     .transform((value) => value !== 'false'),
   RATE_LIMIT_REQUESTS: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  // Bounded sampling gets its own, smaller bucket on top of the general
+  // per-credential limit (docs/data-peek-design.md): it is the most
+  // operationally expensive tool.
+  PEEK_RATE_LIMIT_REQUESTS: z.coerce.number().int().positive().default(10),
   // Credential-guessing budget: failed authentications per client address
   // before the limiter rejects with 429. Independent of the per-credential
   // bucket, which cannot see guessing attempts (each guess is a new key).

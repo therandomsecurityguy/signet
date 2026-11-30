@@ -1,17 +1,15 @@
 # Bounded message sampling (`data.peek`): design proposal
 
-> **Status: accepted — implementation in progress.** Slices 1–2 are
-> delivered: the tool contract (`data.peek`, shape-only), the two gating
-> locks (deployment switch off by default, `peek` policy patterns),
-> deterministic mock samples, the golden path, and the **real Kafka read
-> path** (tail-only, throwaway `signet-mcp-peek-<rand>` identity with no
-> commits, cap- and idle-bounded, deterministic not-found). Real Kinesis
-> reads are the next slice; value escalation (`include_values`) stays
-> deliberately deferred. This document stays the contract of record;
-> everything below that is not yet delivered remains a proposal. The
-> connector boundary stands as written in `docs/connector-expansion.md`:
-> catalog reads are safe; firehose reads are an operation — `data.peek` is
-> the deliberate, bounded exception.
+> **Status: accepted — delivered (slices 1–3).** The tool contract
+> (`data.peek`, shape-only), both gating locks (deployment switch off by
+> default, `peek` patterns), the per-call peek rate-limit bucket, mock
+> samples, the golden path, and the **real Kafka and Kinesis read paths**
+> are live. Value escalation (`include_values`) remains deliberately
+> deferred — a future proposal, not a pending slice. This document stands
+> as the contract of record for what shipped. The connector boundary stands
+> as written in `docs/connector-expansion.md`: catalog reads are safe;
+> firehose reads are an operation — `data.peek` is the deliberate, bounded
+> exception.
 
 ## 1. Context
 
@@ -47,7 +45,7 @@ The distinction that keeps the boundary crisp: `data.query` *transforms*
 SDK v3 runtime (a consumer, outside this plane) does the real consuming
 (`docs/intent-driven-workflows.md`).
 
-## 3. Proposed contract
+## 3. The contract
 
 A new tool with its own schema — proposed name `data.peek` (§8 Q3), routed
 by `data_source` like every other data tool.
@@ -128,7 +126,7 @@ structural; raw content is a deliberate, separately-granted escalation. It
 also keeps the default answer to "can an agent read message bodies?" a
 categorical no — the same posture as the metadata class.
 
-## 5. Proposed gating model
+## 5. Gating model
 
 Three locks, all fail-closed (any missing lock = explicit refusal, never a
 silent empty result):
@@ -181,11 +179,14 @@ give peek its own (smaller) bucket with the real read slices.
   presence/size, value size/encoding/JSON hints). Cap-stopped reads report
   `messages_truncated`/`bytes_truncated`; an idle topic answers the honest
   empty result.
-- **Kinesis (proposed)**: bounded `GetShardIterator(LATEST)` +
-  `GetRecords` per shard, capped at the first N shard ids
-  (sorted; default 5, §8 Q5), one `GetRecords` per shard, stop at caps;
-  `scan.shards` / `scan.shards_truncated` report the scope. GetRecords is
-  priced per call, so the shard cap is also the cost cap.
+- **Kinesis (delivered, slice 3)**: pre-flight summary + shard list
+  (deterministic `KINESIS_STREAM_NOT_FOUND`), then the first 5 sorted shard
+  ids with `GetShardIterator(LATEST)` + one bounded `GetRecords` each — the
+  shard cap is also the cost cap, and `shards_truncated` reports a wider
+  stream. The read stops at the message/byte caps (reported); records are
+  shape-mapped (shard, sequence number, approximate arrival timestamp,
+  value size/encoding/JSON hints). Empty shards answer the honest empty
+  result. No checkpoints, no state kept.
 
 Both sketches intentionally buy simplicity: tail-only reads avoid offset
 arithmetic entirely, and "empty" is a truthful answer for a quiet stream.
@@ -202,7 +203,7 @@ Reviewed 2026-11-30; recorded decisions:
 | Kafka read identity | A recognizable `signet-mcp-peek` label. Implementation note: kafkajs exposes no manual partition assignment, so each call uses a unique suffixed group id (`signet-mcp-peek-<rand>`) with no commits — coordination-free, visible in logs, no durable state. |
 | Limits | Messages 5 default / 25 max; bytes 16 KiB default / 64 KiB max; timeout 5 s default / 15 s max. |
 | Kinesis shard scope | First 5 sorted shard ids, one `GetRecords` each (cost cap); `shards_truncated` reported. |
-| Rate limiting | A separate, smaller bucket for peek — planned with the real read slices. |
+| Rate limiting | **Delivered:** `PEEK_RATE_LIMIT_REQUESTS` (default 10 per limiter window) gives `data.peek` its own smaller bucket on top of the general per-credential limit. |
 
 The original question list follows.
 
@@ -240,9 +241,10 @@ The original question list follows.
    **(delivered)**
 2. Kafka real (bounded read mechanics, admin/consumer seams, tests).
    **(delivered)**
-3. Kinesis real + mock (shard-capped iterator reads). **Next.**
+3. Kinesis real + mock (shard-capped iterator reads). **(delivered)**
 4. Docs close-out: `docs/mcp-data-access.md`, `docs/connector-expansion.md`
-   status flips, readiness notes, demo pack touch-ups.
+   status flips, readiness notes, demo pack touch-ups. **(delivered with
+   slice 3)**
 
 ## 11. Non-goals
 

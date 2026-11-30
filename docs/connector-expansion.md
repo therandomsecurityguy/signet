@@ -92,7 +92,7 @@ type ConnectorCapabilities = {
 |---|---|---|
 | **Allowed reads** (metadata) | topics/streams list+describe, partitions/shards, retention, schema (Schema Registry / describe), consumer-group state and lag, Pinot schemas and SQL queries | MCP `data.*` tools — audited, entitlement-checked, bounded |
 | **Refused operations** | produce/publish, consume/commit offsets, consumer-group resets, topic/stream create/delete/reconfigure, ACL/IAM changes, schema-registry writes | **Never** in the MCP plane. Belongs to the SDK v3 runtime / owning tooling (`docs/intent-driven-workflows.md`), which may *consume* registry skills but writes nothing back |
-| **Proposed next, policy-gated** | bounded message **sampling** (`data.peek`: N messages, hard byte cap, no offset commits, redaction rules, off by default, explicit policy opt-in) | Its own schema — **accepted and in progress:** slice 1 delivered (contract, gating, shape-only mock samples); real reads next (`docs/data-peek-design.md`) |
+| **Delivered, policy-gated** | bounded message **sampling** (`data.peek`: N messages, hard byte cap, no offset commits, redaction rules, off by default, explicit policy opt-in) | **Delivered** (slices 1–3, `docs/data-peek-design.md`): shape-only samples, real Kafka + Kinesis tail reads, own rate-limit bucket; value escalation deferred |
 
 The line: **reads of the catalog are safe; reads of the firehose are an
 operation.** The metadata class gives discovery, planning, and trust without
@@ -165,10 +165,10 @@ Governance extensions (the registry's own vocabulary for these systems):
 5. **Authz + readiness extensions** for the new classes; docs + demo pack
    additions (a `skill:stream-consumer-onboarding`-style recipe lands with
    the first real consumer, not before).
-6. *(Later, separately reviewed)* bounded `data.peek` sampling under an
-   explicit policy opt-in — **design proposal for review:
-   `docs/data-peek-design.md`** (nothing implemented; open questions must
-   be resolved first).
+6. *(Separately reviewed and delivered)* bounded `data.peek` sampling under
+   an explicit policy opt-in — **delivered in slices 1–3:
+   `docs/data-peek-design.md`** (shape-only samples; real Kafka/Kinesis
+   tail reads; value escalation deferred).
 
 ## 7. Implemented now vs proposed next
 
@@ -182,7 +182,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
 | Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements); `consumer_groups` remains declarative |
-| `data.peek` sampling | **in progress** — slices 1–2 delivered (contract, gating, shape-only samples incl. real Kafka tail reads); real Kinesis next (`docs/data-peek-design.md`) |
+| `data.peek` sampling | **delivered** (slices 1–3): contract + gating + shape-only samples, real Kafka/Kinesis tail reads, own rate-limit bucket; value escalation deferred (`docs/data-peek-design.md`) |
 
 ## 8. Non-goals
 
