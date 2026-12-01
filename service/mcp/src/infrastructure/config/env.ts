@@ -38,12 +38,18 @@ const EnvSchema = z.object({
   AUTHZ_RULES_JSON: z.string().optional(),
 
   // Registry (graph + CAS)
-  REGISTRY_GRAPH_BACKEND: z.enum(['memory', 'json_file', 'sparql']).default('memory'),
+  REGISTRY_GRAPH_BACKEND: z.enum(['memory', 'json_file', 'sparql', 'd1']).default('memory'),
   REGISTRY_GRAPH_STATE_FILE: z.string().default('../../data/registry/graph/registry-state.json'),
   REGISTRY_SPARQL_QUERY_URL: z.string().optional(),
   REGISTRY_SPARQL_UPDATE_URL: z.string().optional(),
   REGISTRY_SPARQL_USERNAME: z.string().optional(),
   REGISTRY_SPARQL_PASSWORD: z.string().optional(),
+  // Cloudflare D1 (REST API lane; the Cloudflare-native target uses
+  // bindings instead). Required when REGISTRY_GRAPH_BACKEND=d1; the token
+  // needs D1 Read/D1 Write permissions and is never committed.
+  D1_ACCOUNT_ID: z.string().optional(),
+  D1_DATABASE_ID: z.string().optional(),
+  D1_API_TOKEN: z.string().optional(),
   REGISTRY_ARTIFACT_BACKEND: z.enum(['fs', 's3']).default('fs'),
   REGISTRY_OBJECTS_DIR: z.string().default('../../data/registry/objects'),
   REGISTRY_ARTIFACT_INTEGRITY_MODE: z.enum(['warn', 'enforce']).default('warn'),

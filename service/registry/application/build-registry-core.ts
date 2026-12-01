@@ -3,6 +3,8 @@ import {
   S3CasArtifactStore,
   type ArtifactStore,
 } from '../domain/signet/db/graph/freeform/registry/artifact-store.js';
+import type { D1ClientLike } from '../domain/signet/db/graph/freeform/registry/d1-client.js';
+import { D1GraphStore } from '../domain/signet/db/graph/freeform/registry/d1-graph-store.js';
 import type { GraphStore } from '../domain/signet/db/graph/freeform/registry/graph-store.js';
 import { InMemoryGraphStore } from '../domain/signet/db/graph/freeform/registry/graph-store.js';
 import { JsonFileGraphStore } from '../domain/signet/db/graph/freeform/registry/json-file-graph-store.js';
@@ -12,12 +14,18 @@ import { fetchWithRetry } from './services/fetch-with-retry.js';
 import { HeuristicLlmValidator, HttpLlmValidator, OpenAiCompatibleLlmValidator } from './services/llm-validator.js';
 
 export type RegistryCoreConfig = {
-  graph_backend: 'memory' | 'json_file' | 'sparql';
+  graph_backend: 'memory' | 'json_file' | 'sparql' | 'd1';
   graph_state_file?: string;
   sparql_query_url?: string;
   sparql_update_url?: string;
   sparql_username?: string;
   sparql_password?: string;
+  /**
+   * D1 lane (Cloudflare-native / self-hosted): an injected D1 client — the
+   * Workers binding wrapper or `createD1RestClient` (d1-rest-client.ts).
+   * Required when graph_backend=d1.
+   */
+  d1_client?: D1ClientLike;
   artifact_backend?: 'fs' | 's3';
   objects_dir?: string;
   // Whether CAS reads recompute the object digest. `warn` (default) reports
@@ -252,6 +260,11 @@ function buildGraphStore(cfg: RegistryCoreConfig): GraphStore {
         ...(cfg.sparql_username ? { username: cfg.sparql_username } : {}),
         ...(cfg.sparql_password ? { password: cfg.sparql_password } : {}),
       });
+    case 'd1':
+      if (!cfg.d1_client) {
+        throw new Error('d1_client is required when graph_backend=d1');
+      }
+      return new D1GraphStore(cfg.d1_client);
     case 'json_file':
     default:
       if (!cfg.graph_state_file) {

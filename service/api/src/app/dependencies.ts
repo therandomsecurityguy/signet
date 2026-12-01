@@ -7,6 +7,7 @@ import { SqliteAuditPublisher } from '../infrastructure/audit/sqlite-audit-publi
 import { SqliteApiKeyStore } from '../infrastructure/auth/sqlite-api-key-store.js';
 import { buildLogger } from '../infrastructure/logging/pino.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
+import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import { buildTimeAwareCore } from '../../../registry/application/time-aware/build-time-aware-core.js';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { Env } from '../infrastructure/config/env.js';
@@ -75,8 +76,24 @@ export function buildAppDependencies(env: Env) {
       'Rekor trust requires the keyless trust policy (KEYLESS_TRUSTED_ROOTS, KEYLESS_ALLOWED_ISSUERS, KEYLESS_ALLOWED_SUBJECTS).',
     );
   }
+  const d1Client =
+    env.REGISTRY_GRAPH_BACKEND === 'd1'
+      ? (() => {
+          if (!env.D1_ACCOUNT_ID || !env.D1_DATABASE_ID || !env.D1_API_TOKEN) {
+            throw new Error(
+              'D1_ACCOUNT_ID, D1_DATABASE_ID, and D1_API_TOKEN are required when REGISTRY_GRAPH_BACKEND=d1',
+            );
+          }
+          return createD1RestClient({
+            account_id: env.D1_ACCOUNT_ID,
+            database_id: env.D1_DATABASE_ID,
+            api_token: env.D1_API_TOKEN,
+          });
+        })()
+      : undefined;
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,
+    ...(d1Client ? { d1_client: d1Client } : {}),
     ...(env.REGISTRY_GRAPH_STATE_FILE ? { graph_state_file: env.REGISTRY_GRAPH_STATE_FILE } : {}),
     ...(env.REGISTRY_SPARQL_QUERY_URL ? { sparql_query_url: env.REGISTRY_SPARQL_QUERY_URL } : {}),
     ...(env.REGISTRY_SPARQL_UPDATE_URL ? { sparql_update_url: env.REGISTRY_SPARQL_UPDATE_URL } : {}),

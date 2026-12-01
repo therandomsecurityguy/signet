@@ -133,6 +133,13 @@ Current runtime graph backends:
 - `InMemoryGraphStore`
 - `JsonFileGraphStore`
 - `SparqlGraphStore`
+- `D1GraphStore` — Cloudflare D1 (SQLite) behind the `D1ClientLike` seam:
+  the Workers binding in the Cloudflare-native target, or the Cloudflare
+  REST client (`createD1RestClient`) for services running outside Workers.
+  Selected with `REGISTRY_GRAPH_BACKEND=d1` plus `D1_ACCOUNT_ID` /
+  `D1_DATABASE_ID` / `D1_API_TOKEN` (REST lane); it is the lane for
+  deployments without Java/SPARQL or Postgres. Rows are ordered
+  deterministically by URN (D1 offers no insertion order).
 
 Current documented local default:
 - Fuseki-backed `sparql`

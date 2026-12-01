@@ -21,6 +21,7 @@ import { RegistryServiceConnector } from '../infrastructure/registry/registry-se
 import { RegistryReadGate } from '../infrastructure/registry/read-gate.js';
 import { DefaultCognitiveService } from '../infrastructure/cognitive/default-cognitive-service.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
+import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
@@ -57,8 +58,24 @@ export function buildAppDependencies(env: Env) {
     kinesis: new KinesisConnector(env),
   });
 
+  const d1Client =
+    env.REGISTRY_GRAPH_BACKEND === 'd1'
+      ? (() => {
+          if (!env.D1_ACCOUNT_ID || !env.D1_DATABASE_ID || !env.D1_API_TOKEN) {
+            throw new Error(
+              'D1_ACCOUNT_ID, D1_DATABASE_ID, and D1_API_TOKEN are required when REGISTRY_GRAPH_BACKEND=d1',
+            );
+          }
+          return createD1RestClient({
+            account_id: env.D1_ACCOUNT_ID,
+            database_id: env.D1_DATABASE_ID,
+            api_token: env.D1_API_TOKEN,
+          });
+        })()
+      : undefined;
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,
+    ...(d1Client ? { d1_client: d1Client } : {}),
     ...(env.REGISTRY_GRAPH_STATE_FILE ? { graph_state_file: path.resolve(env.REGISTRY_GRAPH_STATE_FILE) } : {}),
     ...(env.REGISTRY_SPARQL_QUERY_URL ? { sparql_query_url: env.REGISTRY_SPARQL_QUERY_URL } : {}),
     ...(env.REGISTRY_SPARQL_UPDATE_URL ? { sparql_update_url: env.REGISTRY_SPARQL_UPDATE_URL } : {}),
