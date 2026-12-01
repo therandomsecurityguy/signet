@@ -226,6 +226,9 @@ strategy) are deployment choices, documented here rather than baked in.
 
 ## Deploying
 
+For account setup from zero (resources, secrets, smoke tests, hardening),
+follow **`docs/runbooks/cloudflare-deploy.md`**. In short:
+
 One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`),
 `wrangler deploy --config wrangler.api.toml` for api, and `wrangler deploy
 --config wrangler.sidecars.toml` for the sidecars (or `wrangler versions

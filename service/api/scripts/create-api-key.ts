@@ -26,7 +26,12 @@ async function main() {
   const ttl_days = ttlDaysRaw ? Number(ttlDaysRaw) : undefined;
 
   const env = loadEnv();
-  const db = createDbProvider(env.DATABASE_URL);
+  // Same lane selection as the services: d1:// URLs use the REST API with
+  // D1_API_TOKEN, so keys can be minted against a DEPLOYED D1 (the Workers
+  // lane) from a laptop, not just local files.
+  const db = createDbProvider(env.DATABASE_URL, {
+    ...(env.D1_API_TOKEN ? { d1_api_token: env.D1_API_TOKEN } : {}),
+  });
   await db.ready();
 
   const store = new SqliteApiKeyStore(db, env.API_KEY_PEPPER ? { pepper: env.API_KEY_PEPPER } : {});
