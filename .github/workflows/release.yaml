@@ -29,6 +29,15 @@ on:
         required: false
         type: boolean
         default: false
+      bundles_only:
+        description: >-
+          With `version` set: run ONLY the cloudflare-bundles job for an
+          existing tag (backfill/re-repair the Worker bundle assets without
+          re-running publish — publish intentionally refuses to re-push an
+          existing chart).
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -106,7 +115,7 @@ jobs:
     if: >-
       always() && !cancelled() &&
       (needs.release-please.outputs.release_created == 'true'
-       || github.event_name == 'workflow_dispatch' && inputs.version != '' && inputs.dry_run != true)
+       || github.event_name == 'workflow_dispatch' && inputs.version != '' && inputs.dry_run != true && inputs.bundles_only != true)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
