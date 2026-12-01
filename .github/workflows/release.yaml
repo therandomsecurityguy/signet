@@ -451,6 +451,21 @@ jobs:
           cosign version
           syft version
 
+      # The bundle ARTIFACT is always built from the checked-out tag's
+      # sources; the build MACHINERY (this script) follows main instead. A
+      # backfill dispatch (bundles_only) runs this job from main and must use
+      # the current builder — the v0.1.115 backfill first proved why: the
+      # tag's older script had the relative-outdir bug fixed later in #401.
+      # Fresh tag runs are unaffected (content identical; the script is
+      # guarded on main by the release-bundle smoke in CI).
+      - name: Refresh bundle build tooling (main)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin main
+          git checkout FETCH_HEAD -- scripts/build-cloudflare-worker-bundles.sh
+          echo "builder refreshed from main: $(git log -1 --format=%h FETCH_HEAD -- scripts/build-cloudflare-worker-bundles.sh)"
+
       - name: Build worker bundles (mcp, api, sidecars)
         shell: bash
         run: bash scripts/build-cloudflare-worker-bundles.sh "$RELEASE_TAG" dist/cloudflare
