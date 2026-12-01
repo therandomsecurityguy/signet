@@ -6,11 +6,22 @@ import { open, type Database } from 'sqlite';
 
 export type SqliteDb = Database<sqlite3.Database, sqlite3.Statement>;
 
+export type DbBatchStatement = {
+  sql: string;
+  params?: ReadonlyArray<unknown>;
+};
+
 export type Db = {
   exec(sql: string): Promise<unknown>;
   run(sql: string, ...params: unknown[]): Promise<unknown>;
   get<T = unknown>(sql: string, ...params: unknown[]): Promise<T | undefined>;
   all<T = unknown>(sql: string, ...params: unknown[]): Promise<T>;
+  /**
+   * Optional atomic batch (the D1 lane): statements run sequentially in
+   * one transaction, all-or-nothing. Backends with interactive
+   * transactions leave it unset; the migrator falls back to BEGIN/COMMIT.
+   */
+  batch?(statements: ReadonlyArray<DbBatchStatement>): Promise<void>;
   close(): Promise<void>;
 };
 

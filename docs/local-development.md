@@ -96,6 +96,9 @@ Important values:
     use Postgres (the production RDS URL arrives this way). When service/api
     and service/mcp share one Postgres database, both run the same migrations
     (identical IDs and schema) — the first service to boot creates the tables.
+  - `d1://<account_id>/<database_id>` uses Cloudflare D1 through the REST
+    API (`D1_API_TOKEN` required; migrations apply as atomic batches — D1
+    has no interactive transactions).
 - `AUTH_MODE=api_key`
 - `OKTA_MODE=mock`
 - `REGISTRY_GRAPH_BACKEND=json_file`
@@ -111,6 +114,13 @@ Optional SPARQL backend values:
 - `REGISTRY_SPARQL_UPDATE_URL`
 - `REGISTRY_SPARQL_USERNAME`
 - `REGISTRY_SPARQL_PASSWORD`
+
+Optional D1 backend values (Cloudflare-native / self-hosted lane; graph
+and/or `d1://` database URL):
+- `REGISTRY_GRAPH_BACKEND=d1`
+- `D1_ACCOUNT_ID`
+- `D1_DATABASE_ID`
+- `D1_API_TOKEN` (secret)
 
 #### Registry service env
 Files:

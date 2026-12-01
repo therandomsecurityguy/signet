@@ -1,9 +1,10 @@
-import type { D1ClientLike } from './d1-client.js';
+import type { D1BatchStatement, D1ClientLike } from './d1-client.js';
 
 // Cloudflare REST API lane for D1 (docs: "Query D1 Database"):
 //
 //   POST /accounts/{account_id}/d1/database/{database_id}/query
 //   body:    { "sql": "...", "params": [...] }
+//            { "batch": [{ "sql": "...", "params": [...] }, ...] }
 //   returns: { "result": [{ "results": [...], "success": true }], "success": true }
 //
 // Used by services running outside Workers (self-hosted, local
@@ -25,17 +26,16 @@ export function createD1RestClient(cfg: D1RestClientConfig): D1ClientLike {
   const baseUrl = (cfg.base_url ?? 'https://api.cloudflare.com/client/v4').replace(/\/+$/, '');
   const endpoint = `${baseUrl}/accounts/${encodeURIComponent(cfg.account_id)}/d1/database/${encodeURIComponent(cfg.database_id)}/query`;
 
-  const send = async (
-    sql: string,
-    params: ReadonlyArray<unknown> | undefined,
-  ): Promise<Array<Record<string, unknown>>> => {
+  const post = async (
+    payload: unknown,
+  ): Promise<Array<{ success?: boolean; results?: Array<Record<string, unknown>> }>> => {
     const response = await fetchFn(endpoint, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${cfg.api_token}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify(params && params.length > 0 ? { sql, params } : { sql }),
+      body: JSON.stringify(payload),
     });
     if (!response.ok) {
       throw new Error(`D1 query failed with HTTP ${response.status}`);
@@ -46,17 +46,29 @@ export function createD1RestClient(cfg: D1RestClientConfig): D1ClientLike {
       result?: Array<{ success?: boolean; results?: Array<Record<string, unknown>> }>;
     };
     const firstError = body.errors?.[0]?.message;
-    const statement = body.result?.[0];
-    if (!body.success || firstError || (statement && statement.success === false)) {
+    const statements = body.result ?? [];
+    const statementFailed = statements.some((statement) => statement.success === false);
+    if (!body.success || firstError || statementFailed) {
       throw new Error(`D1 query failed${firstError ? `: ${firstError}` : ''}`);
     }
-    return statement?.results ?? [];
+    return statements;
   };
 
+  const toBody = (statement: D1BatchStatement): unknown =>
+    statement.params && statement.params.length > 0
+      ? { sql: statement.sql, params: statement.params }
+      : { sql: statement.sql };
+
   return {
-    query: (sql, params) => send(sql, params),
+    query: async (sql, params) => {
+      const statements = await post(params && params.length > 0 ? { sql, params } : { sql });
+      return statements[0]?.results ?? [];
+    },
     execute: async (sql, params) => {
-      await send(sql, params);
+      await post(params && params.length > 0 ? { sql, params } : { sql });
+    },
+    batch: async (statements) => {
+      await post({ batch: statements.map(toBody) });
     },
   };
 }
