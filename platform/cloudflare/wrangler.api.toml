@@ -53,6 +53,9 @@ DATABASE_URL = "d1://binding/local"
 # Whether CAS reads fail (`enforce`) or report (`warn`) on a digest mismatch.
 REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
 AUTH_MODE = "api_key"
+TESSERA_SIDECAR_URL = "https://signet-sidecars.therandomsecurityguy.workers.dev/tessera"
+SHACL_RUNTIME_URL = "https://signet-sidecars.therandomsecurityguy.workers.dev/shacl"
+TESSERA_LOG_NOTE_VERIFIER = "signet.randomsecurity.dev+23769769+Ab/TJO3VHx3BfWqqBLgCXUe+GoB050bYrLxZHvzeuZhT"
 OKTA_MODE = "mock"
 # Re-validation scope/limit for the cron run (chart defaults: due / 25).
 REVALIDATION_SCOPE = "due"
