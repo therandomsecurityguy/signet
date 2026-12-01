@@ -10,7 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY service/shacl-runtime/requirements.txt ./requirements.txt
 RUN pip install --require-hashes -r requirements.txt
-COPY service/shacl-runtime/server.py ./server.py
+COPY service/shacl-runtime/server.py service/shacl-runtime/engine.py service/shacl-runtime/worker.py ./
 RUN useradd --create-home --uid 10001 signet && chown -R signet /app
 USER signet
 
