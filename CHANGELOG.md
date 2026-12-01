@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.112](https://github.com/therandomsecurityguy/signet/compare/v0.1.111...v0.1.112) (2026-12-01)
+
+
+### Features
+
+* **registry:** D1 graph backend — the Cloudflare-native / self-hosted graph lane ([79f9d50](https://github.com/therandomsecurityguy/signet/commit/79f9d50398700a6da8439c1ee7c1d24a67ec6063))
+* **registry:** D1 graph backend — the Cloudflare-native / self-hosted graph lane ([ca96747](https://github.com/therandomsecurityguy/signet/commit/ca96747c288e599662c2c7a3981be5131b29a7e0))
+
 ## [0.1.111](https://github.com/therandomsecurityguy/signet/compare/v0.1.110...v0.1.111) (2026-11-30)
 
 
