@@ -28,6 +28,7 @@ One Secrets Manager secret per key, under `<secret_prefix>/` (default
 | `tessera-log-note-key` | `tessera-log-note-key` | tessera-sidecar (note mode) |
 | `tessera-sidecar-auth-token` | `tessera-sidecar-auth-token` | api, tessera-sidecar |
 | `shacl-runtime-token` | `shacl-runtime-token` | api, shacl-runtime |
+| `d1-api-token` | `d1-api-token` | api, mcp (D1 lane only) |
 
 S3 artifact access uses **IRSA**, not static keys: the release ServiceAccount's
 role (from the `signet-data` module) grants the artifact-bucket policy, and the
@@ -41,7 +42,7 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   by the `signet-data` module.
 - **Operator-seeded** (never in Terraform state, never in Helm values):
   `okta-client-secret`, `tessera-log-private-key`, `tessera-log-note-key`,
-  `tessera-sidecar-auth-token`, `shacl-runtime-token`.
+  `tessera-sidecar-auth-token`, `shacl-runtime-token`, `d1-api-token`.
 
 ## Seeding operator secrets
 
@@ -106,6 +107,40 @@ transparency-dev note mode instead: generate a key with
 suppresses the PEM injection — one signing mode per deployment), and set the
 public verifier string as `tesseraSidecar.logNoteVerifier` (mutually
 exclusive with `logPublicKeyPem`).
+
+## Cloudflare D1 lane
+
+Signet's graph backend and its SQL stores (API keys, audit) can run on
+Cloudflare D1 (SQLite) instead of Fuseki + Postgres — the
+Cloudflare-native / self-hosted lane. No Java, no Postgres.
+
+- Graph on D1: `registryGraph.backend: d1` plus `d1.accountId` /
+  `d1.databaseId` (both required; the chart fails closed without them).
+  Set `fuseki.enabled: false` — the bundled Fuseki is then unused.
+- SQL stores on D1: `secrets.databaseUrl: d1://<account_id>/<database_id>`
+  and `d1.enabled: true` (injects the token for the SQL provider).
+  Mutually exclusive with the Postgres RDS URL.
+
+Either lane needs the operator-seeded API token (D1 Read / D1 Write, never
+in values) — seed it *before* enabling the lane; when the lane is active
+the chart refuses to render without it (`secrets.create`) or the
+ExternalSecret sync fails loudly (`secrets.external`, key mapped only when
+the lane is active):
+
+```bash
+aws secretsmanager put-secret-value \
+  --secret-id signet-prod/runtime/d1-api-token \
+  --secret-string "<cloudflare-api-token>"
+```
+
+The token is injected as `D1_API_TOKEN`; the graph lane also consumes
+`D1_ACCOUNT_ID` / `D1_DATABASE_ID` from the values above. Runtime access is
+the Cloudflare REST API (`api.cloudflare.com`), so outbound egress to it
+must be allowed in `networkPolicies.egressCidrs`-governed environments.
+Operational notes: D1 databases cap at 10 GB and have no interactive
+transactions (Signet applies migrations as atomic batches, which D1
+guarantees all-or-nothing); back up with D1 Time Travel (30 days) — the
+`fusekiBackup` CronJob is Fuseki-only and stays disabled on this lane.
 
 ## Non-secret per-env values
 

@@ -18,6 +18,10 @@ that owns Terraform state and applies them.
 - Workloads: `api`, `mcp`, `webapp`, `tessera-sidecar` (Deployments) + `fuseki`
   (StatefulSet). Backing stores: RDS Postgres, ElastiCache Redis, S3 artifacts,
   Secrets Manager — all provisioned by the `signet-data` module.
+  - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the
+    registry graph and SQL stores can run on Cloudflare D1 instead — set
+    `registryGraph.backend: d1` + `d1.accountId`/`d1.databaseId` and
+    `fuseki.enabled: false`; see `charts/signet/SECRETS.md` for the token.
 - Chart source: `charts/signet`. Terraform modules: `infra/terraform/modules/signet-{registry,data,eks}`.
 
 ## Configuration
@@ -34,8 +38,10 @@ that owns Terraform state and applies them.
   publications that do not verify). Denials surface as
   `REGISTRY_READ_DENIED_REVOKED` / `REGISTRY_READ_DENIED_UNVERIFIED`;
   verification itself is never gated.
-- Postgres TLS: `DATABASE_URL` accepts `postgres://`/`postgresql://` (RDS) or
-  `file:` (SQLite, local dev). The RDS instance chains to a **regional** CA
+- Database lane: `DATABASE_URL` accepts `postgres://`/`postgresql://` (RDS),
+  `file:` (SQLite, local dev), or `d1://<account_id>/<database_id>` (Cloudflare
+  D1 — API token from `charts/signet/SECRETS.md`; migrations apply as atomic
+  batches). Postgres TLS: the RDS instance chains to a **regional** CA
   (`Amazon RDS us-west-2 Root CA RSA2048 G1`) that public trust stores do not
   know, so verified TLS needs the region bundle: set
   `database.sslRootCert.enabled: true` (bundles `us-west-2-bundle.pem`, mounts

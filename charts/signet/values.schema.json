@@ -260,6 +260,33 @@
         }
       }
     },
+    "registryGraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "backend": {
+          "enum": [
+            "sparql",
+            "d1"
+          ]
+        }
+      }
+    },
+    "d1": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "databaseId": {
+          "type": "string"
+        }
+      }
+    },
     "auth": {
       "type": "object",
       "additionalProperties": false,
@@ -347,6 +374,9 @@
           "type": "string"
         },
         "databaseUrl": {
+          "type": "string"
+        },
+        "d1ApiToken": {
           "type": "string"
         },
         "fusekiAdminPassword": {
