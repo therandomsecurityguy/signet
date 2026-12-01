@@ -5,7 +5,7 @@
 # them to the account's managed registry, and `wrangler containers build` /
 # `wrangler containers push` do it standalone. Images are linux/amd64;
 # local `wrangler dev` / vitest with live containers requires Docker.
-name = "signet-sidecars-poc"
+name = "signet-sidecars"
 main = "sidecars/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
@@ -53,6 +53,7 @@ LOG_LEVEL = "info"
 #   TESSERA_SIDECAR_BUCKET, TESSERA_SIDECAR_REGION=auto,
 #   TESSERA_SIDECAR_AWS_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com,
 #   TESSERA_SIDECAR_FORCE_PATH_STYLE=true, plus TESSERA_SIDECAR_AWS_* keys.
-TESSERA_SIDECAR_BUCKET = "signet-poc-tessera"
+TESSERA_SIDECAR_BUCKET = "signet-tessera"
 TESSERA_SIDECAR_REGION = "auto"
 TESSERA_SIDECAR_FORCE_PATH_STYLE = "true"
+TESSERA_SIDECAR_AWS_ENDPOINT = "https://b5e2c95da8d2ae048a795fe45896ace7.r2.cloudflarestorage.com"

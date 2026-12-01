@@ -3,7 +3,7 @@
 # Bindings declared here are what `wrangler deploy` provisions and what
 # `@cloudflare/vitest-plugin` boots under workerd for tests, so the test lane
 # and the deploy lane run the same entry against the same bindings.
-name = "signet-mcp-poc"
+name = "signet-mcp"
 main = "mcp/index.ts"
 compatibility_date = "2026-11-01"
 # The canonical core and the mcp service use node:crypto and node:path;
@@ -15,15 +15,15 @@ compatibility_flags = ["nodejs_compat"]
 # DATABASE_URL=d1://<account>/<database> (here: via the binding, no REST token).
 [[d1_databases]]
 binding = "DB"
-database_name = "signet-poc"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_name = "signet"
+database_id = "0ee99cc1-37cb-4b84-ba69-01f2cff24b5e"
 
 # Artifact CAS bytes (publication envelopes, reports, attestations). The
 # binding backs the injected R2CasArtifactStore; reads always re-hash the
 # bytes they serve (REGISTRY_ARTIFACT_INTEGRITY_MODE below).
 [[r2_buckets]]
 binding = "BUCKET"
-bucket_name = "signet-poc-artifacts"
+bucket_name = "signet-artifacts"
 
 # Rate limiting (RATE_LIMIT_ENABLED defaults to on): a Durable Object per
 # rate-limit key, fixed window in DO storage; strictly ordered per key across
@@ -38,7 +38,7 @@ new_sqlite_classes = ["RateLimiterDO"]
 
 [vars]
 NODE_ENV = "development"
-SERVICE_NAME = "signet-mcp-poc"
+SERVICE_NAME = "signet-mcp"
 LOG_LEVEL = "info"
 REGISTRY_GRAPH_BACKEND = "d1"
 # The DB binding carries the real account/database; the URL segments are
@@ -48,9 +48,6 @@ DATABASE_URL = "d1://binding/local"
 REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
 AUTH_MODE = "api_key"
 OKTA_MODE = "mock"
-# Dev-only pepper for the POC lane; deployments override it (wrangler secret /
-# environment vars) — production requires an explicit allowlist and pepper.
-API_KEY_PEPPER = "poc-local-pepper"
 
 # Node-only packages reachable from the shared service code but unusable on
 # Workers (no filesystem, no native addons, no TCP). Aliased to shims that
