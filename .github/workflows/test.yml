@@ -233,6 +233,12 @@ jobs:
         run: npm run deploy:dry-run
         working-directory: platform/cloudflare
 
+      # Same entrypoint the release job runs (repo-root CWD, relative outdir):
+      # guards the packaging/path handling that a relative outdir once broke.
+      # Docker-free — the sidecars bundle uses --containers-rollout none.
+      - name: Release bundle smoke (release entrypoint, relative outdir)
+        run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0 dist/ci-bundles
+
   # The sidecar containers Worker is validated separately: its dry-run builds
   # the released sidecar Dockerfiles (tessera-sidecar, shacl-runtime), which
   # is the only CI check of the container config's build contexts and the
@@ -259,6 +265,16 @@ jobs:
       - name: Build sidecar images + dry-run deploy
         run: npm run deploy:dry-run:containers
         working-directory: platform/cloudflare
+
+      # The dry-run builds images but never RUNS them; import the SHACL
+      # runtime's modules in the built image so missing files (server.py
+      # imports engine.py/worker.py) fail here instead of on first request.
+      - name: SHACL runtime image import smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f service/shacl-runtime/infra/Dockerfile -t signet-shacl-runtime-smoke .
+          docker run --rm --entrypoint python signet-shacl-runtime-smoke -c "import server, engine, worker"
 
   # The human-facing webapp previously had no CI coverage. It is a canonical
   # boundary and the registry's browser surface, so it gets the same gate as
