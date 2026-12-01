@@ -46,7 +46,10 @@ export class CasIntegrityError extends Error {
 // Content addresses are opaque keys. Anything that is not a lowercase hex
 // sha256 is rejected before it can reach a filesystem path or object key, so
 // a crafted address can never escape the CAS root.
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+// Exported for runtime adapters (the Cloudflare R2 store in
+// platform/cloudflare): content addresses are validated and verified
+// identically across every CAS implementation.
+export const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 export type S3ArtifactStoreConfig = {
   bucket: string;
@@ -284,11 +287,13 @@ export class S3CasArtifactStore implements ArtifactStore {
   }
 }
 
-function sha256Hex(bytes: Uint8Array): string {
+// Exported for runtime adapters; see SHA256_PATTERN.
+export function sha256Hex(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function verifyReadDigest(
+// Exported for runtime adapters; see SHA256_PATTERN.
+export function verifyReadDigest(
   requestedSha256: string,
   bytes: Uint8Array,
   mode: ArtifactIntegrityMode,

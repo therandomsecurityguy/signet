@@ -2,18 +2,20 @@ import { buildAppDependencies } from '../../../service/mcp/src/app/dependencies.
 import { buildApp } from '../../../service/mcp/src/app/server.js';
 import { loadEnv } from '../../../service/mcp/src/infrastructure/config/env.js';
 import { createD1BindingClient } from '../adapters/d1-binding.js';
+import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
 
 // Cloudflare-native mcp read plane.
 //
 // The wrangler `env` carries the service configuration as text vars plus the
-// DB binding. The binding backs BOTH storage lanes behind the service's
-// existing seams — the registry graph (`REGISTRY_GRAPH_BACKEND=d1`) and the
-// SQL stores (`DATABASE_URL=d1://…`, API keys + audit) — with no Cloudflare
-// API token, no REST proxy, and no Postgres. The composition root is the same
-// `buildAppDependencies` the Node service uses; the binding arrives through
-// `AppDependencyOverrides`.
+// bindings. The bindings back ALL storage lanes behind the service's existing
+// seams — the registry graph (`REGISTRY_GRAPH_BACKEND=d1`), the SQL stores
+// (`DATABASE_URL=d1://…`, API keys + audit), and the artifact CAS (R2) — with
+// no Cloudflare API token, no REST proxy, and no Postgres. The composition
+// root is the same `buildAppDependencies` the Node service uses; the binding
+// adapters arrive through `AppDependencyOverrides`.
 type Bindings = {
   DB: D1Database;
+  BUCKET: R2BucketLike;
 } & Record<string, unknown>;
 
 // One composition per isolate: `ready()` applies migrations once (atomic D1
@@ -27,7 +29,10 @@ function getApp(env: Bindings): Promise<ReturnType<typeof buildApp>> {
       // loadEnv reads the service config from the vars (bindings are ignored).
       const parsed = loadEnv(env as unknown as NodeJS.ProcessEnv);
       const d1 = createD1BindingClient(env.DB);
-      const deps = buildAppDependencies(parsed, { d1_client: d1 });
+      const artifacts = new R2CasArtifactStore(env.BUCKET, {
+        integrity_mode: parsed.REGISTRY_ARTIFACT_INTEGRITY_MODE,
+      });
+      const deps = buildAppDependencies(parsed, { d1_client: d1, artifact_store: artifacts });
       await deps.ready();
       return buildApp(deps);
     })().catch((error: unknown) => {

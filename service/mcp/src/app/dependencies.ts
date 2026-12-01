@@ -23,6 +23,7 @@ import { DefaultCognitiveService } from '../infrastructure/cognitive/default-cog
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
+import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 
@@ -40,6 +41,11 @@ export type AppDependencyOverrides = {
    * needed). See platform/cloudflare/adapters/d1-binding.ts.
    */
   d1_client?: D1ClientLike;
+  /**
+   * Injected CAS store — the Cloudflare Workers target passes its R2-backed
+   * store here; the Node services build the configured fs/s3 backend.
+   */
+  artifact_store?: ArtifactStore;
 };
 
 export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides = {}) {
@@ -97,6 +103,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,
     ...(d1Client ? { d1_client: d1Client } : {}),
+    ...(overrides.artifact_store ? { artifact_store: overrides.artifact_store } : {}),
     ...(env.REGISTRY_GRAPH_STATE_FILE ? { graph_state_file: path.resolve(env.REGISTRY_GRAPH_STATE_FILE) } : {}),
     ...(env.REGISTRY_SPARQL_QUERY_URL ? { sparql_query_url: env.REGISTRY_SPARQL_QUERY_URL } : {}),
     ...(env.REGISTRY_SPARQL_UPDATE_URL ? { sparql_update_url: env.REGISTRY_SPARQL_UPDATE_URL } : {}),

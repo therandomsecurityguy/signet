@@ -26,17 +26,41 @@ interface D1Database {
   batch<T = unknown>(statements: D1PreparedStatement[]): Promise<Array<D1Result<T>>>;
 }
 
+// R2 binding surface used by adapters/r2-artifacts.ts (subset, mirroring the
+// D1 note above).
+interface R2HTTPMetadata {
+  contentType?: string;
+}
+
+interface R2ObjectBodyLike {
+  size: number;
+  httpMetadata?: R2HTTPMetadata;
+  customMetadata?: Record<string, string>;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+interface R2BucketLike {
+  put(
+    key: string,
+    value: Uint8Array,
+    options?: {
+      httpMetadata?: R2HTTPMetadata;
+      customMetadata?: Record<string, string>;
+    },
+  ): Promise<unknown>;
+  get(key: string): Promise<R2ObjectBodyLike | null>;
+}
+
 declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
+    BUCKET: R2BucketLike;
     NODE_ENV: string;
     SERVICE_NAME: string;
     LOG_LEVEL: string;
     REGISTRY_GRAPH_BACKEND: string;
     DATABASE_URL: string;
-    REGISTRY_ARTIFACT_BACKEND: string;
     REGISTRY_ARTIFACT_INTEGRITY_MODE: string;
-    REGISTRY_OBJECTS_DIR: string;
     AUTH_MODE: string;
     OKTA_MODE: string;
     API_KEY_PEPPER: string;
