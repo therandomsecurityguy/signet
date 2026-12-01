@@ -24,13 +24,24 @@ it('serves the registry read plane on Workers backed by D1', async () => {
   const health = await worker('/healthz');
   expect(health.status).toBe(200);
 
-  // 2. SQL stores on D1: mint an API key through the same binding the worker
+  // 2. Rate limiting runs through the Durable Object limiter injected at
+  //    composition: the headers come from the middleware, and the shared
+  //    anonymous bucket decreases between requests — proving the counter
+  //    lives in DO storage across requests, not per-request memory.
+  const health2 = await worker('/healthz');
+  expect(Number(health.headers.get('x-ratelimit-limit'))).toBe(100);
+  const remaining1 = Number(health.headers.get('x-ratelimit-remaining'));
+  const remaining2 = Number(health2.headers.get('x-ratelimit-remaining'));
+  expect(remaining1).toBeGreaterThan(0);
+  expect(remaining2).toBe(remaining1 - 1);
+
+  // 3. SQL stores on D1: mint an API key through the same binding the worker
   //    reads from (api_key auth mode).
   const db = openD1Db(createD1BindingClient(env.DB));
   const store = new SqliteApiKeyStore({ getDb: async () => db }, { pepper: env.API_KEY_PEPPER });
   const { token } = await store.create({ owner_label: 'cf-poc-e2e' });
 
-  // 3. Authenticated tool listing: D1-backed key resolution + policy.
+  // 4. Authenticated tool listing: D1-backed key resolution + policy.
   const toolsRes = await worker('/v1/tools', {
     headers: { authorization: `Bearer ${token}` },
   });
@@ -41,7 +52,7 @@ it('serves the registry read plane on Workers backed by D1', async () => {
   // Unauthenticated calls stay refused.
   await expect(worker('/v1/tools')).resolves.toMatchObject({ status: 401 });
 
-  // 4. Graph on D1: seed a skill through the same binding.
+  // 5. Graph on D1: seed a skill through the same binding.
   const graph = new D1GraphStore(createD1BindingClient(env.DB));
   await graph.upsertNode({
     urn: 'urn:sg:skill:cf-poc',
@@ -54,7 +65,7 @@ it('serves the registry read plane on Workers backed by D1', async () => {
     },
   });
 
-  // 5. The read plane returns it over the real HTTP surface.
+  // 6. The read plane returns it over the real HTTP surface.
   const listRes = await worker('/v1/tools/registry.list_skills:execute', {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -71,7 +82,7 @@ it('serves the registry read plane on Workers backed by D1', async () => {
   // round-trip through D1, not just row presence.
   expect(seeded).toMatchObject({ skill_key: 'cf-poc', tags: ['cloudflare'] });
 
-  // 6. Artifact CAS on R2: the entry injects the R2-backed store; the read
+  // 7. Artifact CAS on R2: the entry injects the R2-backed store; the read
   //    plane fetches the bytes and re-verifies the content address (the
   //    response's digest_verified comes from the store's re-hash, not a
   //    stored flag).

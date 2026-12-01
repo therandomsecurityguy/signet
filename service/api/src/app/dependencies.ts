@@ -10,6 +10,7 @@ import { buildRegistryCore } from '../../../registry/application/build-registry-
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
+import type { RateLimitStore } from './middleware/rate-limit-store.js';
 import { buildTimeAwareCore } from '../../../registry/application/time-aware/build-time-aware-core.js';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { Env } from '../infrastructure/config/env.js';
@@ -76,6 +77,11 @@ export type AppDependencyOverrides = {
    * store here; the Node services build the configured fs/s3 backend.
    */
   artifact_store?: ArtifactStore;
+  /**
+   * Injected rate-limit store — the Cloudflare Workers target passes its
+   * Durable Object-backed store here; the in-memory fallback still applies.
+   */
+  rate_limit_store?: RateLimitStore;
 };
 
 export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides = {}) {
@@ -197,6 +203,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     ready: dbProvider.ready,
     db: dbProvider,
     env,
+    rateLimitStore: overrides.rate_limit_store,
     graph: registryCore.graph,
     registryCas: registryCore.cas,
     registryCore: registryCore.service,

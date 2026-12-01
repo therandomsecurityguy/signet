@@ -6,16 +6,16 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 5 — mcp read plane AND api management plane on Workers.**
-> Both Workers boot under workerd against real Cloudflare bindings: D1 carries
-> the registry graph and the SQL stores (API keys, audit), **R2 carries the
-> artifact CAS** (same content-addressing and read-time digest verification as
-> the fs/s3 stores), migrations apply through D1 batch, and the production
-> surfaces answer from them — mcp's `/v1/tools` + `/mcp` (with
-> `registry.get_artifact` verified by a live re-hash) and the api's OpenAPI
-> routes (public reads, D1-backed write auth, and the fail-closed
-> `/v1/artifacts/{sha256}` byte surface). Durable-Object rate limiting, Cron
-> close-out, and Containers for the sidecars are the following slices.
+> Status: **slice 6 — both planes on Workers with the storage and limiter
+> lanes done.** mcp and api boot under workerd against real Cloudflare
+> bindings: D1 carries the registry graph and the SQL stores (API keys,
+> audit), **R2 carries the artifact CAS** (same content-addressing and
+> read-time digest verification as the fs/s3 stores), **rate limiting runs on
+> Durable Objects** (strictly ordered per key across isolates, alarm-cleaned
+> windows), migrations apply through D1 batch, and the production surfaces
+> answer from them — mcp's `/v1/tools` + `/mcp` and the api's OpenAPI routes
+> (public reads, D1-backed write auth, fail-closed `/v1/artifacts/{sha256}`).
+> Cron close-out and Containers for the sidecars are the following slices.
 
 ## Layout
 
@@ -26,6 +26,7 @@ platform/cloudflare/
   adapters/            # Cloudflare-side port implementations
     d1-binding.ts      #   DB binding → D1ClientLike (graph + SQL stores)
     r2-artifacts.ts    #   BUCKET binding → ArtifactStore (content-addressed CAS)
+    rate-limit-do.ts   #   RATE_LIMITER namespace → RateLimitStore (Durable Object)
   shims/               # Node-only packages made loadable-but-inert (see below)
   tests/               # vitest, running inside workerd via @cloudflare/vitest-plugin
     mcp/               #   mcp entry e2e + module-graph guard
@@ -60,6 +61,9 @@ own wrangler config, and covers three layers:
   binding: round-trip + content address, `[prefix/]ab/<sha256>` layout,
   null for unknown/malformed addresses, and tamper handling (warn reports
   `digest_verified: false`, enforce refuses the read).
+- `tests/rate-limit-do.spec.ts` — the Durable Object limiter: fixed window
+  with a stable reset, per-key isolation, **strict per-key ordering under
+  concurrent increments** (counts are exactly 1..10), and window expiry.
 - `tests/mcp/mcp-worker.spec.ts` — end-to-end through the real entry
   (`exports.default` service binding): boot + migrations, D1-backed API-key
   auth, authenticated tool listing, D1 graph seed, `registry.list_skills`
@@ -68,9 +72,9 @@ own wrangler config, and covers three layers:
   re-hash (unknown addresses follow the tool's error envelope).
 - `tests/api/api-worker.spec.ts` — the api entry end-to-end: public reads on
   D1, write auth with a D1-backed key (401 without; created skill visible on
-  the next read), and `/v1/artifacts/{sha256}` over R2 with the fail-closed
-  HTTP contract (`Content-Digest` + verified marker; tampered bytes → 409,
-  even in `warn` mode).
+  the next read), DO-backed rate-limit headers, and `/v1/artifacts/{sha256}`
+  over R2 with the fail-closed HTTP contract (`Content-Digest` + verified
+  marker; tampered bytes → 409, even in `warn` mode).
 - `tests/{mcp,api}/*-module-graph.spec.ts` — regression guards: both
   Workers' shared module graphs (composition root, HTTP app, registry core)
   stay loadable under workerd.
@@ -108,7 +112,7 @@ loadable and **fail loudly on use** — the k8s lane keeps the real packages:
 | package | why it cannot run | shape of the shim |
 |---|---|---|
 | `sqlite3`, `pg` | native addon / `node:net`; this lane is D1 | throws on use |
-| `ioredis` | TCP; rate limiting uses the in-memory store (DO adapter planned) | throws on construction |
+| `ioredis` | TCP; this lane rate-limits through the Durable Object limiter | throws on construction |
 | `snowflake-sdk` | native TCP driver + unloadable winston tree; stays container-side | throws on connect |
 | `@duckdb/node-api` | native NAPI addon; stays container-side | throws on instance creation |
 | `readable-stream` | userland primordials clash with workerd's `node:util` | re-exports `node:stream` (same behavior the package delegates to on Node ≥ 16) |
@@ -134,6 +138,10 @@ package cannot load, and document it here.
   concern, not a read path.
 - **SHACL.** CPU-heavy SHACL/SHACL-AF execution stays the containerized
   `shacl-runtime`; policies route to it over HTTP (`SHACL_RUNTIME_URL`).
+- **Rate limiting is per plane.** Each Worker hosts its own `RateLimiterDO`
+  class, so mcp and api enforce independent buckets; sharing one limiter
+  across both planes means binding one Worker's DO class from the other via
+  `script_name` — a deployment-coupling choice left out of the POC.
 - **Transparency.** The Tessera sidecar is a Go binary on ephemeral-friendly
   infrastructure (Containers slice); append intents are no-ops without it,
   exactly as on the Node services.
