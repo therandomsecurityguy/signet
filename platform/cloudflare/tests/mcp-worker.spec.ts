@@ -1,0 +1,72 @@
+import { env, exports } from 'cloudflare:workers';
+import { expect, it } from 'vitest';
+
+import { SqliteApiKeyStore } from '../../../service/mcp/src/infrastructure/auth/sqlite-api-key-store.js';
+import { openD1Db } from '../../../service/mcp/src/infrastructure/persistence/d1-db.js';
+import { D1GraphStore } from '../../../service/registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
+import { createD1BindingClient } from '../adapters/d1-binding.js';
+
+// End-to-end through the real Worker entry (mcp/index.ts) inside workerd:
+// `exports.default` is the service binding to the deployment under test, so
+// every request travels the full production path — loadEnv(vars), the D1
+// binding client, `buildAppDependencies` with the override, migrations, auth
+// middleware, policy, registry core, and the D1 graph store.
+//
+// One test on purpose: the Worker memoizes its composition (and with it the
+// applied migrations) per isolate, while test storage is restored per test.
+const worker = (path: string, init?: RequestInit) =>
+  exports.default.fetch(`http://poc.local${path}`, init);
+
+it('serves the registry read plane on Workers backed by D1', async () => {
+  // 1. Boot: /healthz is open; the first request composes the app and applies
+  //    migrations through the D1 batch path.
+  const health = await worker('/healthz');
+  expect(health.status).toBe(200);
+
+  // 2. SQL stores on D1: mint an API key through the same binding the worker
+  //    reads from (api_key auth mode).
+  const db = openD1Db(createD1BindingClient(env.DB));
+  const store = new SqliteApiKeyStore({ getDb: async () => db }, { pepper: env.API_KEY_PEPPER });
+  const { token } = await store.create({ owner_label: 'cf-poc-e2e' });
+
+  // 3. Authenticated tool listing: D1-backed key resolution + policy.
+  const toolsRes = await worker('/v1/tools', {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(toolsRes.status).toBe(200);
+  const tools = (await toolsRes.json()) as { tools: Array<{ name: string }> };
+  expect(tools.tools.map((tool) => tool.name)).toContain('registry.list_skills');
+
+  // Unauthenticated calls stay refused.
+  await expect(worker('/v1/tools')).resolves.toMatchObject({ status: 401 });
+
+  // 4. Graph on D1: seed a skill through the same binding.
+  const graph = new D1GraphStore(createD1BindingClient(env.DB));
+  await graph.upsertNode({
+    urn: 'urn:sg:skill:cf-poc',
+    entity_type: 'SKILL',
+    properties: {
+      skill_key: 'cf-poc',
+      display_name: 'Cloudflare POC',
+      description: 'Registry read plane on Workers + D1',
+      tags: ['cloudflare'],
+    },
+  });
+
+  // 5. The read plane returns it over the real HTTP surface.
+  const listRes = await worker('/v1/tools/registry.list_skills:execute', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  expect(listRes.status).toBe(200);
+  const body = (await listRes.json()) as {
+    result: { skills: Array<{ skill_key: string; tags?: string[] }> } | null;
+    error: unknown;
+  };
+  expect(body.error).toBeNull();
+  const seeded = body.result?.skills.find((skill) => skill.skill_key === 'cf-poc');
+  // `tags` comes from the node properties, so this proves the JSON property
+  // round-trip through D1, not just row presence.
+  expect(seeded).toMatchObject({ skill_key: 'cf-poc', tags: ['cloudflare'] });
+});

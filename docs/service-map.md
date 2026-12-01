@@ -9,6 +9,13 @@ This document explains the intended roles of the services under `service/` in **
 - `service/webapp`
 - `service/shacl-runtime` (optional companion)
 
+### Runtime targets
+- `platform/cloudflare`
+  - the Cloudflare-native target: Workers entries + Cloudflare adapters (D1
+    graph/SQL lanes, ...) hosting the same services over the canonical core
+    by path — additive, not a fork, and not a new canonical boundary
+  - see `platform/cloudflare/README.md` for status and boundaries
+
 ### Canonical boundaries
 - `service/registry`
   - canonical internal registry core

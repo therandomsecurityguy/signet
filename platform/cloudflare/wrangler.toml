@@ -1,0 +1,49 @@
+# Cloudflare-native Signet — Workers entries.
+#
+# Bindings declared here are what `wrangler deploy` provisions and what
+# `@cloudflare/vitest-plugin` boots under workerd for tests, so the test lane
+# and the deploy lane run the same entry against the same bindings.
+name = "signet-mcp-poc"
+main = "mcp/index.ts"
+compatibility_date = "2026-11-01"
+# The canonical core and the mcp service use node:crypto and node:path;
+# nodejs_compat provides the Workers-side implementations.
+compatibility_flags = ["nodejs_compat"]
+
+# D1 is the graph backend AND the SQL store (API keys, audit) on this target —
+# the lanes the services already support via REGISTRY_GRAPH_BACKEND=d1 and
+# DATABASE_URL=d1://<account>/<database> (here: via the binding, no REST token).
+[[d1_databases]]
+binding = "DB"
+database_name = "signet-mcp-poc"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+NODE_ENV = "development"
+SERVICE_NAME = "signet-mcp-poc"
+LOG_LEVEL = "info"
+REGISTRY_GRAPH_BACKEND = "d1"
+# The DB binding carries the real account/database; the URL segments are
+# nominal (the injected binding client replaces the REST lane).
+DATABASE_URL = "d1://binding/local"
+REGISTRY_ARTIFACT_BACKEND = "fs"
+REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
+REGISTRY_OBJECTS_DIR = "/tmp/objects"
+AUTH_MODE = "api_key"
+OKTA_MODE = "mock"
+# Dev-only pepper for the POC lane; deployments override it (wrangler secret /
+# environment vars) — production requires an explicit allowlist and pepper.
+API_KEY_PEPPER = "poc-local-pepper"
+
+# Node-only packages reachable from the shared service code but unusable on
+# Workers (no filesystem, no native addons, no TCP). Aliased to shims that
+# load cleanly and fail with an explicit message if ever used — the k8s lane
+# (service/mcp) keeps the real packages. See shims/*.js and vitest.config.ts.
+[alias]
+"@opentelemetry/api" = "./shims/opentelemetry-api.js"
+"readable-stream" = "./shims/readable-stream.js"
+"ioredis" = "./shims/ioredis.js"
+"@duckdb/node-api" = "./shims/duckdb-node-api.js"
+"snowflake-sdk" = "./shims/snowflake-sdk.js"
+"sqlite3" = "./shims/sqlite3.js"
+"pg" = "./shims/pg.js"

@@ -52,3 +52,6 @@ __pycache__/
 .pytest_cache/
 service/shacl-runtime/.venv/
 client/registry-sdk-py/.venv/
+
+# macOS
+.DS_Store

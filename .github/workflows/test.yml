@@ -181,6 +181,53 @@ jobs:
         env:
           COGNITIVE_LAYER_ENABLED: 'true'
 
+  # The Cloudflare-native target runs the same canonical core as the k8s
+  # services (shared by path, like service/mcp), with Workers entries booted
+  # under workerd against a real D1 binding by @cloudflare/vitest-plugin.
+  # Typecheck + bindings-backed tests + the deploy bundle (dry run) form the
+  # gate; service/mcp and service/registry installs are needed because the
+  # entry resolves the shared modules through their node_modules.
+  cloudflare-mcp:
+    name: platform/cloudflare (Workers POC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            platform/cloudflare/package-lock.json
+            service/mcp/package-lock.json
+            service/registry/package-lock.json
+
+      - name: Install registry core dependencies
+        run: npm ci
+        working-directory: service/registry
+
+      - name: Install MCP dependencies
+        run: npm ci
+        working-directory: service/mcp
+
+      - name: Install Cloudflare target dependencies
+        run: npm ci
+        working-directory: platform/cloudflare
+
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: platform/cloudflare
+
+      - name: Test (workerd + D1 binding)
+        run: npm test
+        working-directory: platform/cloudflare
+
+      - name: Deploy bundle (dry run)
+        run: npm run deploy:dry-run
+        working-directory: platform/cloudflare
+
   # The human-facing webapp previously had no CI coverage. It is a canonical
   # boundary and the registry's browser surface, so it gets the same gate as
   # the other services: typecheck, lint, tests, and a production-build boot

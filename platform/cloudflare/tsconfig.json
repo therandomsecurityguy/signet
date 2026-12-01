@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": [
+    "adapters/**/*.ts",
+    "mcp/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts",
+    "env.d.ts",
+    "../../service/registry/application/**/*.ts",
+    "../../service/registry/domain/signet/db/graph/freeform/**/*.ts"
+  ],
+  "exclude": ["dist", "node_modules"]
+}
