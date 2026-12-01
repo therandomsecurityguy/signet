@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.114](https://github.com/therandomsecurityguy/signet/compare/v0.1.113...v0.1.114) (2026-12-01)
+
+
+### Features
+
+* **cloudflare:** cron + logging close-out — scheduled revalidation in-process ([d2f630c](https://github.com/therandomsecurityguy/signet/commit/d2f630c6f8f9439bb54ae16b68f0bb4218f6245e))
+* **cloudflare:** cron + logging close-out — scheduled revalidation in-process ([8819edd](https://github.com/therandomsecurityguy/signet/commit/8819edd73229d74359b3ee06a7632a33a17e0180))
+* **cloudflare:** Durable Object rate limiting for the Workers lane ([084fb15](https://github.com/therandomsecurityguy/signet/commit/084fb15da264b43949c6f23baabf90c36330a4ee))
+* **cloudflare:** sidecar containers — tessera-sidecar + SHACL-AF on Workers ([809faec](https://github.com/therandomsecurityguy/signet/commit/809faecdd68b9a6336f7f8d3d8674ee2ccffc3bb))
+* **cloudflare:** sidecar containers — tessera-sidecar + SHACL-AF on Workers ([9f9971f](https://github.com/therandomsecurityguy/signet/commit/9f9971f9cf0ee3a6b5daaadbbb22dfb92a50455f))
+
+
+### Bug Fixes
+
+* **mcp:** bump transitive minimatch to 11.0.10 (GHSA-cf2h-pxjq-68xw) ([7883802](https://github.com/therandomsecurityguy/signet/commit/788380265803b1d0c1f8022d7c61b49ad0b6d2b8))
+* **mcp:** bump transitive minimatch to 11.0.10 (GHSA-cf2h-pxjq-68xw) ([0282661](https://github.com/therandomsecurityguy/signet/commit/02826619c6bb7854803fc74d3dcd9428550855f3))
+
 ## [0.1.113](https://github.com/therandomsecurityguy/signet/compare/v0.1.112...v0.1.113) (2026-12-01)
 
 
