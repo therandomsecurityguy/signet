@@ -6,7 +6,10 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 8 — track feature-complete.** The released sidecar images
+> Status: **track complete — release-wired.** The release workflow now also
+> builds + signs all three Worker bundles and attaches them to GitHub
+> releases (verify with `scripts/verify-cloudflare-bundles.sh`). The released
+> sidecar images
 > run as Cloudflare Containers behind a thin transport Worker, the api Worker
 > runs the scheduled re-validation cron **in-process** (same create→execute
 > flow as the k8s CronJob, no API key or loopback call), and all three
@@ -168,7 +171,7 @@ Wire the planes at the deployers' discretion:
   (`TESSERA_LOG_PUBLIC_KEY` or the spec note verifier) as on the k8s lane.
 - Deploy: `wrangler deploy --config wrangler.sidecars.toml` builds and pushes
   both images to the account's managed registry (or `wrangler containers
-  build` / `push` standalone); images are linux/amd64. `instance_type = "dev"`
+  build` / `push` standalone); images are linux/amd64. `instance_type = "lite"`
   is POC sizing — pick a real size before dependents point at it.
 - Local: `wrangler dev` on the sidecars config needs Docker (and pulls the
   images); the CI job builds both images on every change to validate the
@@ -226,11 +229,38 @@ strategy) are deployment choices, documented here rather than baked in.
 One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`),
 `wrangler deploy --config wrangler.api.toml` for api, and `wrangler deploy
 --config wrangler.sidecars.toml` for the sidecars (or `wrangler versions
-upload` for staged rollouts) from a pinned commit; mcp and api bind the same
-D1 database and R2 bucket — one Signet instance, two surfaces — and the
-sidecars Worker runs the two released sidecar images. `env.DB` must
-point at the Signet D1 database for the environment. The release workflow does not build this target yet — deploys
-are independent (see the hosting plan's "parallelism mechanics"). When
-deploying to production: `wrangler secret put` for every secret-shaped var
-(pepper first), review the `[vars]` block per environment, and use `wrangler
-versions` + gradual rollout for the same safety move as a chart bump.
+upload` for staged rollouts); mcp and api bind the same D1 database and R2
+bucket — one Signet instance, two surfaces — and the sidecars Worker runs the
+two released sidecar images. `env.DB` must point at the Signet D1 database
+for the environment.
+
+### Deploying from a release (recommended)
+
+The release workflow builds all three Worker bundles at the tag and attaches
+them to the GitHub release — **publish artifacts here, deploy with your own
+credentials** (no Cloudflare account in this repo's CI), the same model as
+the images and chart:
+
+- Assets per release: `signet-{mcp,api,sidecars}-worker-vX.Y.Z.tar.gz`
+  (`index.js` + source map + `DEPLOY.md`), each with a keyless cosign
+  `.sigstore.json` signature bundle, a per-bundle SPDX SBOM
+  (`cloudflare-*-bundle.spdx.json`), and `cloudflare-bundles-SHA256SUMS`.
+  The tarballs are deterministic (fixed timestamps/ordering) and carry
+  GitHub build-provenance attestations.
+- Verify first: `scripts/verify-cloudflare-bundles.sh vX.Y.Z` (checksums +
+  keyless signatures against the release workflow identity).
+- Deploy: extract a bundle and upload it with your environment's wrangler
+  config — bindings, vars, and routes stay yours:
+
+  ```bash
+  npx wrangler versions upload --no-bundle --config wrangler.<env>.toml
+  ```
+
+  then promote the version (`wrangler versions deploy`) with gradual rollout
+  — the same safety move as a chart bump. The `DEPLOY.md` inside each tarball
+  lists the binding set the bundle expects.
+
+When deploying to production: `wrangler secret put` for every secret-shaped
+var (pepper first), review the `[vars]` block per environment, and remember
+the sidecars' container images are their own deployment concern (released as
+signed images; Cloudflare pulls them from a configured registry).

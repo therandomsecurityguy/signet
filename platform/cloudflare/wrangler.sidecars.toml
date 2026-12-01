@@ -14,14 +14,14 @@ compatibility_flags = ["nodejs_compat"]
 class_name = "TesseraSidecar"
 image = "../../service/tessera-sidecar/Dockerfile"
 image_build_context = "../../"
-instance_type = "dev"
+instance_type = "lite"
 max_instances = 1
 
 [[containers]]
 class_name = "ShaclRuntime"
 image = "../../service/shacl-runtime/infra/Dockerfile"
 image_build_context = "../../"
-instance_type = "dev"
+instance_type = "lite"
 max_instances = 1
 
 [[durable_objects.bindings]]
