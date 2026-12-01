@@ -1,11 +1,11 @@
 import { env, exports } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
 
-import { SqliteApiKeyStore } from '../../../service/mcp/src/infrastructure/auth/sqlite-api-key-store.js';
-import { openD1Db } from '../../../service/mcp/src/infrastructure/persistence/d1-db.js';
-import { D1GraphStore } from '../../../service/registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
-import { createD1BindingClient } from '../adapters/d1-binding.js';
-import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
+import { SqliteApiKeyStore } from '../../../../service/mcp/src/infrastructure/auth/sqlite-api-key-store.js';
+import { openD1Db } from '../../../../service/mcp/src/infrastructure/persistence/d1-db.js';
+import { D1GraphStore } from '../../../../service/registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
+import { createD1BindingClient } from '../../adapters/d1-binding.js';
+import { R2CasArtifactStore } from '../../adapters/r2-artifacts.js';
 
 // End-to-end through the real Worker entry (mcp/index.ts) inside workerd:
 // `exports.default` is the service binding to the deployment under test, so

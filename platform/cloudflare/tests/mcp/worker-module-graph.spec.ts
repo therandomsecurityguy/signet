@@ -1,8 +1,8 @@
 import { it } from 'vitest';
 
-import { buildAppDependencies } from '../../../service/mcp/src/app/dependencies.js';
-import { buildApp } from '../../../service/mcp/src/app/server.js';
-import { buildRegistryCore } from '../../../service/registry/application/build-registry-core.js';
+import { buildAppDependencies } from '../../../../service/mcp/src/app/dependencies.js';
+import { buildApp } from '../../../../service/mcp/src/app/server.js';
+import { buildRegistryCore } from '../../../../service/registry/application/build-registry-core.js';
 
 // Regression guard for the Workers lane: the shared service module graph —
 // the composition root, the HTTP app, and the registry core — must stay

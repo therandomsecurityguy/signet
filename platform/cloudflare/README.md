@@ -6,29 +6,35 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 4 — mcp read plane on Workers.** The mcp Worker boots under
-> workerd against real Cloudflare bindings: D1 carries the registry graph and
-> the SQL stores (API keys, audit), **R2 carries the artifact CAS** (same
-> content-addressing and read-time digest verification as the fs/s3 stores),
-> migrations apply through D1 batch, and the authenticated tool surface
-> (`/v1/tools`, `/mcp`) answers from them — including
-> `registry.get_artifact` with `digest_verified` from a live re-hash. The api
-> entry, Durable-Object rate limiting, Cron close-out, and Containers for the
-> sidecars are the following slices.
+> Status: **slice 5 — mcp read plane AND api management plane on Workers.**
+> Both Workers boot under workerd against real Cloudflare bindings: D1 carries
+> the registry graph and the SQL stores (API keys, audit), **R2 carries the
+> artifact CAS** (same content-addressing and read-time digest verification as
+> the fs/s3 stores), migrations apply through D1 batch, and the production
+> surfaces answer from them — mcp's `/v1/tools` + `/mcp` (with
+> `registry.get_artifact` verified by a live re-hash) and the api's OpenAPI
+> routes (public reads, D1-backed write auth, and the fail-closed
+> `/v1/artifacts/{sha256}` byte surface). Durable-Object rate limiting, Cron
+> close-out, and Containers for the sidecars are the following slices.
 
 ## Layout
 
 ```
 platform/cloudflare/
   mcp/index.ts         # Workers entry for the read plane (Hono fetch handler)
+  api/index.ts         # Workers entry for the management plane (OpenAPIHono)
   adapters/            # Cloudflare-side port implementations
     d1-binding.ts      #   DB binding → D1ClientLike (graph + SQL stores)
     r2-artifacts.ts    #   BUCKET binding → ArtifactStore (content-addressed CAS)
   shims/               # Node-only packages made loadable-but-inert (see below)
   tests/               # vitest, running inside workerd via @cloudflare/vitest-plugin
+    mcp/               #   mcp entry e2e + module-graph guard
+    api/               #   api entry e2e + module-graph guard
+    adapters/          #   D1/R2 adapter suites (run under the mcp project)
   wrangler.toml        # bindings + vars for BOTH `wrangler deploy` and the tests
-  vitest.config.ts     # the same wrangler config boots the test workers
-  env.d.ts             # curated Workers typings (D1, env, cloudflare:workers)
+  wrangler.api.toml    #   same, for the api Worker (shared resource names)
+  vitest.config.ts     # one project per Worker, same wrangler configs as deploy
+  env.d.ts             # curated Workers typings (D1, R2, env, cloudflare:workers)
 ```
 
 ## Running it
@@ -44,7 +50,8 @@ npm test             # vitest: workerd runtime, real (miniflare) D1 binding
 npm run deploy:dry-run   # what `wrangler deploy` would upload
 ```
 
-`npm test` covers three layers:
+`npm test` runs one vitest project per Worker (mcp + api), each against its
+own wrangler config, and covers three layers:
 
 - `tests/d1-binding.spec.ts` — the binding adapter against real D1 SQL:
   round-trips, **transactional batch** (a failing statement rolls the batch
@@ -53,15 +60,20 @@ npm run deploy:dry-run   # what `wrangler deploy` would upload
   binding: round-trip + content address, `[prefix/]ab/<sha256>` layout,
   null for unknown/malformed addresses, and tamper handling (warn reports
   `digest_verified: false`, enforce refuses the read).
-- `tests/mcp-worker.spec.ts` — end-to-end through the real entry
+- `tests/mcp/mcp-worker.spec.ts` — end-to-end through the real entry
   (`exports.default` service binding): boot + migrations, D1-backed API-key
   auth, authenticated tool listing, D1 graph seed, `registry.list_skills`
   returning the seeded skill over HTTP, and `registry.get_artifact` serving
   bytes put through the R2 store with `digest_verified: true` from a live
   re-hash (unknown addresses follow the tool's error envelope).
-- `tests/worker-module-graph.spec.ts` — regression guard: the whole shared
-  module graph (composition root, HTTP app, registry core) stays loadable
-  under workerd.
+- `tests/api/api-worker.spec.ts` — the api entry end-to-end: public reads on
+  D1, write auth with a D1-backed key (401 without; created skill visible on
+  the next read), and `/v1/artifacts/{sha256}` over R2 with the fail-closed
+  HTTP contract (`Content-Digest` + verified marker; tampered bytes → 409,
+  even in `warn` mode).
+- `tests/{mcp,api}/*-module-graph.spec.ts` — regression guards: both
+  Workers' shared module graphs (composition root, HTTP app, registry core)
+  stay loadable under workerd.
 
 ## How the shared code runs here
 
@@ -128,9 +140,11 @@ package cannot load, and document it here.
 
 ## Deploying
 
-`wrangler deploy` (or `wrangler versions upload` for staged rollouts) from a
-pinned commit; `env.DB` must point at the Signet D1 database for the
-environment. The release workflow does not build this target yet — deploys
+One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`) and
+`wrangler deploy --config wrangler.api.toml` for api (or `wrangler versions
+upload` for staged rollouts) from a pinned commit; both bind the same D1
+database and R2 bucket — one Signet instance, two surfaces. `env.DB` must
+point at the Signet D1 database for the environment. The release workflow does not build this target yet — deploys
 are independent (see the hosting plan's "parallelism mechanics"). When
 deploying to production: `wrangler secret put` for every secret-shaped var
 (pepper first), review the `[vars]` block per environment, and use `wrangler

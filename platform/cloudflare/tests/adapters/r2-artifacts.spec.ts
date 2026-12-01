@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { sha256Hex } from '../../../service/registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
-import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
+import { sha256Hex } from '../../../../service/registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
+import { R2CasArtifactStore } from '../../adapters/r2-artifacts.js';
 
 // Runs against the real R2 binding inside workerd (miniflare R2 for tests):
 // no mocks, the same binding type production uses.

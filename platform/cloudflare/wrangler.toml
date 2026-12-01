@@ -15,7 +15,7 @@ compatibility_flags = ["nodejs_compat"]
 # DATABASE_URL=d1://<account>/<database> (here: via the binding, no REST token).
 [[d1_databases]]
 binding = "DB"
-database_name = "signet-mcp-poc"
+database_name = "signet-poc"
 database_id = "00000000-0000-0000-0000-000000000000"
 
 # Artifact CAS bytes (publication envelopes, reports, attestations). The
@@ -23,7 +23,7 @@ database_id = "00000000-0000-0000-0000-000000000000"
 # bytes they serve (REGISTRY_ARTIFACT_INTEGRITY_MODE below).
 [[r2_buckets]]
 binding = "BUCKET"
-bucket_name = "signet-mcp-poc-artifacts"
+bucket_name = "signet-poc-artifacts"
 
 [vars]
 NODE_ENV = "development"

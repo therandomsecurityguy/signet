@@ -1,10 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 
-import { SqliteApiKeyStore } from '../../../service/mcp/src/infrastructure/auth/sqlite-api-key-store.js';
-import { openD1Db } from '../../../service/mcp/src/infrastructure/persistence/d1-db.js';
-import { runMigrations } from '../../../service/mcp/src/infrastructure/persistence/migrator.js';
-import { createD1BindingClient } from '../adapters/d1-binding.js';
+import { SqliteApiKeyStore } from '../../../../service/mcp/src/infrastructure/auth/sqlite-api-key-store.js';
+import { openD1Db } from '../../../../service/mcp/src/infrastructure/persistence/d1-db.js';
+import { runMigrations } from '../../../../service/mcp/src/infrastructure/persistence/migrator.js';
+import { createD1BindingClient } from '../../adapters/d1-binding.js';
 
 // The adapter under test wraps the real D1 binding inside workerd (miniflare
 // D1 for tests, D1 itself in production) — no mocks: SQL runs on the actual

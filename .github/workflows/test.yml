@@ -201,12 +201,17 @@ jobs:
           cache: npm
           cache-dependency-path: |
             platform/cloudflare/package-lock.json
+            service/api/package-lock.json
             service/mcp/package-lock.json
             service/registry/package-lock.json
 
       - name: Install registry core dependencies
         run: npm ci
         working-directory: service/registry
+
+      - name: Install API dependencies
+        run: npm ci
+        working-directory: service/api
 
       - name: Install MCP dependencies
         run: npm ci
