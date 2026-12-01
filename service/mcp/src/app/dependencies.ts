@@ -30,6 +30,7 @@ export type AppDependencies = ReturnType<typeof buildAppDependencies>;
 export function buildAppDependencies(env: Env) {
   const dbProvider = createDbProvider(env.DATABASE_URL, {
     sslRootCertPath: env.DATABASE_SSL_ROOT_CERT,
+    ...(env.D1_API_TOKEN ? { d1_api_token: env.D1_API_TOKEN } : {}),
   });
 
   const baseLogger = buildLogger();
