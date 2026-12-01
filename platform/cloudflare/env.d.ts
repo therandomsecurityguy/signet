@@ -126,6 +126,13 @@ declare module 'cloudflare:workers' {
   }
 }
 
+// Cron-trigger controller (the members the api scheduled handler could use).
+interface ScheduledController {
+  scheduledTime: number;
+  cron: string;
+  noRetry(): void;
+}
+
 // Fetch handler execution context (the members the entry uses; `props`/
 // `exports` mirror Hono's compatibility fields).
 interface ExecutionContext {

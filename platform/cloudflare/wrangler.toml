@@ -56,6 +56,11 @@ API_KEY_PEPPER = "poc-local-pepper"
 # Workers (no filesystem, no native addons, no TCP). Aliased to shims that
 # load cleanly and fail with an explicit message if ever used — the k8s lane
 # (service/mcp) keeps the real packages. See shims/*.js and vitest.config.ts.
+# Workers Logs: structured JSON from the service logger + runtime events.
+[observability]
+enabled = true
+redact_query_string = true
+
 [alias]
 "@opentelemetry/api" = "./shims/opentelemetry-api.js"
 "readable-stream" = "./shims/readable-stream.js"

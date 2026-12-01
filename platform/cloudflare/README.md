@@ -6,10 +6,12 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 7 — sidecar containers added.** The released sidecar
-> images (tessera-sidecar, SHACL-AF runtime) run as Cloudflare Containers
-> behind a thin transport Worker, so the Workers lane no longer leaves them
-> out. mcp and api boot under workerd against real Cloudflare
+> Status: **slice 8 — track feature-complete.** The released sidecar images
+> run as Cloudflare Containers behind a thin transport Worker, the api Worker
+> runs the scheduled re-validation cron **in-process** (same create→execute
+> flow as the k8s CronJob, no API key or loopback call), and all three
+> Workers enable structured Workers Logs. mcp and api boot under workerd
+> against real Cloudflare
 > bindings: D1 carries the registry graph and the SQL stores (API keys,
 > audit), **R2 carries the artifact CAS** (same content-addressing and
 > read-time digest verification as the fs/s3 stores), **rate limiting runs on
@@ -88,6 +90,10 @@ own wrangler config, and covers three layers:
   stripping, header (auth) passthrough, singleton instance names, and 404s
   that never touch a container. Live container behavior needs Docker and is
   exercised by `wrangler dev`/deploy, not CI.
+- `tests/api/revalidation-cron.spec.ts` — the scheduled runner against real
+  bindings: creates + executes a re-validation job over the D1-backed graph
+  and the recorded evidence (author, scope, limit, completed status) is
+  read back from D1.
 
 ## How the shared code runs here
 
@@ -167,6 +173,31 @@ Wire the planes at the deployers' discretion:
 - Local: `wrangler dev` on the sidecars config needs Docker (and pulls the
   images); the CI job builds both images on every change to validate the
   container config, while the routing tests run without Docker.
+
+## Scheduled re-validation (cron)
+
+`wrangler.api.toml` carries the trigger (`[triggers].crons`, chart-default
+schedule) and the api Worker's `scheduled` handler runs the same
+create→execute flow the k8s CronJob drives over HTTP — but **in-process**
+against the same `RevalidationUseCase`, so there is no API key to seed and no
+loopback request:
+
+- scope/limit come from `REVALIDATION_SCOPE` / `REVALIDATION_LIMIT` (chart
+  defaults: `due` / `25`).
+- Non-destructive by design: re-validation records fresh validation runs and
+  never changes lifecycle status. The failure mode is the platform's: a
+  failed run rejects the scheduled invocation (recorded, retried per cron
+  semantics) instead of a swallowed log line.
+- Disable by removing the `[triggers]` block on a deployment.
+
+## Observability
+
+All three Workers enable `[observability]` (Workers Logs) with
+`redact_query_string = true` — the services log structured JSON (pino +
+audit log publisher), and container lifecycle events surface for the
+sidecars Worker. The services' own `/metrics` Prometheus endpoint still
+exists per Worker; long-term sinks (Logpush, tail workers, and scraping
+strategy) are deployment choices, documented here rather than baked in.
 
 ## Deliberate boundaries (current)
 

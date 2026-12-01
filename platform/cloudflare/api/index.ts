@@ -1,3 +1,4 @@
+import type { AppDependencies } from '../../../service/api/src/app/dependencies.js';
 import { buildAppDependencies } from '../../../service/api/src/app/dependencies.js';
 import { buildApp } from '../../../service/api/src/app/server.js';
 import { loadEnv } from '../../../service/api/src/infrastructure/config/env.js';
@@ -25,12 +26,14 @@ type Bindings = {
 } & Record<string, unknown>;
 
 // One composition per isolate; migrations apply once through the D1 batch
-// path. A failed init is not cached, so the next request retries.
+// path. Failed inits are not cached, so the next request (or cron run)
+// retries.
+let depsPromise: Promise<AppDependencies> | undefined;
 let appPromise: Promise<ReturnType<typeof buildApp>> | undefined;
 
-function getApp(env: Bindings): Promise<ReturnType<typeof buildApp>> {
-  if (!appPromise) {
-    appPromise = (async () => {
+function getDeps(env: Bindings): Promise<AppDependencies> {
+  if (!depsPromise) {
+    depsPromise = (async () => {
       const parsed = loadEnv(env as unknown as NodeJS.ProcessEnv);
       const d1 = createD1BindingClient(env.DB);
       const artifacts = new R2CasArtifactStore(env.BUCKET, {
@@ -43,13 +46,56 @@ function getApp(env: Bindings): Promise<ReturnType<typeof buildApp>> {
         rate_limit_store: rateLimit,
       });
       await deps.ready();
-      return buildApp(deps);
+      return deps;
     })().catch((error: unknown) => {
+      depsPromise = undefined;
+      throw error;
+    });
+  }
+  return depsPromise;
+}
+
+function getApp(env: Bindings): Promise<ReturnType<typeof buildApp>> {
+  if (!appPromise) {
+    appPromise = getDeps(env).then(buildApp).catch((error: unknown) => {
       appPromise = undefined;
       throw error;
     });
   }
   return appPromise;
+}
+
+export type RevalidationRunResult = {
+  job_id: string;
+  created: boolean;
+  status: string;
+};
+
+// Scheduled re-validation (the k8s lane runs the same create→execute flow
+// from a CronJob over HTTP; on Workers the handler drives the use case
+// in-process, so no API key or loopback request is involved). Non-destructive
+// by design: re-validation records fresh validation runs and never changes
+// lifecycle status. Trigger + parameters come from wrangler
+// (`[triggers].crons`, REVALIDATION_SCOPE / REVALIDATION_LIMIT).
+export async function runScheduledRevalidation(env: Bindings): Promise<RevalidationRunResult> {
+  const deps = await getDeps(env);
+  const scope = typeof env.REVALIDATION_SCOPE === 'string' && env.REVALIDATION_SCOPE ? env.REVALIDATION_SCOPE : 'due';
+  const limitValue = Number(env.REVALIDATION_LIMIT);
+  const limit = Number.isFinite(limitValue) && limitValue > 0 ? limitValue : 25;
+  const jobId = `revalidate-cron-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+
+  const { created } = await deps.revalidation.createJob({
+    job_id: jobId,
+    author: 'revalidation-cron',
+    scope: scope as 'due' | 'approaching' | 'all',
+    limit,
+  });
+  const summary = await deps.revalidation.executeJob({ job_id: jobId, author: 'revalidation-cron' });
+  return {
+    job_id: jobId,
+    created,
+    status: typeof summary.properties['status'] === 'string' ? summary.properties['status'] : 'unknown',
+  };
 }
 
 export default {
@@ -62,5 +108,16 @@ export default {
       return Response.json({ error: { code: 'INIT_FAILED', message } }, { status: 500 });
     }
     return app.fetch(request, env, ctx);
+  },
+
+  async scheduled(_controller: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
+    // No catch: a failed run rejects the scheduled invocation, which the
+    // platform records (and retries per cron semantics) instead of losing the
+    // failure in a log line.
+    ctx.waitUntil(
+      runScheduledRevalidation(env).then((result) => {
+        console.log(JSON.stringify({ event: 'revalidation_cron', ...result }));
+      }),
+    );
   },
 };

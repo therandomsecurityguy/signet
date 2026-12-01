@@ -36,6 +36,11 @@ class_name = "ShaclRuntime"
 tag = "v1"
 new_sqlite_classes = ["TesseraSidecar", "ShaclRuntime"]
 
+# Workers Logs: structured JSON + container lifecycle/events.
+[observability]
+enabled = true
+redact_query_string = true
+
 [vars]
 NODE_ENV = "development"
 LOG_LEVEL = "info"
