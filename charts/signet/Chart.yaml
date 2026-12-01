@@ -4,5 +4,5 @@ description: >-
   Signet — graph-first semantic governance registry for agents and skills (api,
   mcp, webapp, tessera-sidecar, fuseki).
 type: application
-version: 0.1.111
-appVersion: 0.1.111
+version: 0.1.112
+appVersion: 0.1.112
