@@ -6,8 +6,10 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 6 — both planes on Workers with the storage and limiter
-> lanes done.** mcp and api boot under workerd against real Cloudflare
+> Status: **slice 7 — sidecar containers added.** The released sidecar
+> images (tessera-sidecar, SHACL-AF runtime) run as Cloudflare Containers
+> behind a thin transport Worker, so the Workers lane no longer leaves them
+> out. mcp and api boot under workerd against real Cloudflare
 > bindings: D1 carries the registry graph and the SQL stores (API keys,
 > audit), **R2 carries the artifact CAS** (same content-addressing and
 > read-time digest verification as the fs/s3 stores), **rate limiting runs on
@@ -28,12 +30,16 @@ platform/cloudflare/
     r2-artifacts.ts    #   BUCKET binding → ArtifactStore (content-addressed CAS)
     rate-limit-do.ts   #   RATE_LIMITER namespace → RateLimitStore (Durable Object)
   shims/               # Node-only packages made loadable-but-inert (see below)
+  sidecars/index.ts    # transport Worker for the containerized sidecars
+  sidecars/containers.ts # Container classes (tessera-sidecar, shacl-runtime)
   tests/               # vitest, running inside workerd via @cloudflare/vitest-plugin
     mcp/               #   mcp entry e2e + module-graph guard
     api/               #   api entry e2e + module-graph guard
-    adapters/          #   D1/R2 adapter suites (run under the mcp project)
+    sidecars/          #   routing contract (container stubs; live needs Docker)
+    adapters/          #   D1/R2/DO adapter suites (run under the mcp project)
   wrangler.toml        # bindings + vars for BOTH `wrangler deploy` and the tests
   wrangler.api.toml    #   same, for the api Worker (shared resource names)
+  wrangler.sidecars.toml # container apps + DO bindings for the sidecars Worker
   vitest.config.ts     # one project per Worker, same wrangler configs as deploy
   env.d.ts             # curated Workers typings (D1, R2, env, cloudflare:workers)
 ```
@@ -78,6 +84,10 @@ own wrangler config, and covers three layers:
 - `tests/{mcp,api}/*-module-graph.spec.ts` — regression guards: both
   Workers' shared module graphs (composition root, HTTP app, registry core)
   stay loadable under workerd.
+- `tests/sidecars/routing.spec.ts` — the transport contract: prefix
+  stripping, header (auth) passthrough, singleton instance names, and 404s
+  that never touch a container. Live container behavior needs Docker and is
+  exercised by `wrangler dev`/deploy, not CI.
 
 ## How the shared code runs here
 
@@ -124,6 +134,40 @@ for this lane or an explicit failure — never silent. Workerd compatibility is
 verified by `tests/worker-module-graph.spec.ts`; add a shim only when a real
 package cannot load, and document it here.
 
+## Sidecar containers
+
+The two stateful sidecars from the k8s lane run as Cloudflare Containers
+behind one transport Worker (`sidecars/index.ts`, `wrangler.sidecars.toml`),
+built from the **same released Dockerfiles**:
+
+- `service/tessera-sidecar` (port 3400) — native transparency log, checkpoint
+  notes, reconciliation endpoint. Its tree state lives in **R2 through R2's
+  S3 API** (`TESSERA_SIDECAR_BUCKET`, `TESSERA_SIDECAR_AWS_ENDPOINT=https://<account>.r2.cloudflarestorage.com`,
+  `TESSERA_SIDECAR_REGION=auto`, `TESSERA_SIDECAR_FORCE_PATH_STYLE=true`,
+  plus `TESSERA_SIDECAR_AWS_ACCESS_KEY_ID/SECRET` as secrets), so the
+  container is stateless and interchangeable.
+- `service/shacl-runtime` (port 3300) — pyshacl SHACL-AF execution.
+
+Routing: `/tessera/*` and `/shacl/*` proxy to one named instance per sidecar
+(prefix stripped, `Authorization` forwarded — the sidecars keep their own
+tokens, this Worker is transport, not identity). Container configuration
+arrives through the Worker's vars/secrets; only string vars with allowlisted
+prefixes (`TESSERA_`/`S3_`/`AWS_`, `SHACL_`) are passed in.
+
+Wire the planes at the deployers' discretion:
+
+- api/mcp: `TESSERA_SIDECAR_URL=https://<sidecars-worker>/tessera` +
+  `TESSERA_SIDECAR_AUTH_TOKEN`, `SHACL_RUNTIME_URL=https://<sidecars-worker>/shacl`
+  + `SHACL_RUNTIME_TOKEN` (both Worker envs), and the log trust keys
+  (`TESSERA_LOG_PUBLIC_KEY` or the spec note verifier) as on the k8s lane.
+- Deploy: `wrangler deploy --config wrangler.sidecars.toml` builds and pushes
+  both images to the account's managed registry (or `wrangler containers
+  build` / `push` standalone); images are linux/amd64. `instance_type = "dev"`
+  is POC sizing — pick a real size before dependents point at it.
+- Local: `wrangler dev` on the sidecars config needs Docker (and pulls the
+  images); the CI job builds both images on every change to validate the
+  container config, while the routing tests run without Docker.
+
 ## Deliberate boundaries (current)
 
 - **No TCP.** Kafka, DuckDB/MotherDuck, Postgres, Redis, and the native
@@ -148,10 +192,12 @@ package cannot load, and document it here.
 
 ## Deploying
 
-One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`) and
-`wrangler deploy --config wrangler.api.toml` for api (or `wrangler versions
-upload` for staged rollouts) from a pinned commit; both bind the same D1
-database and R2 bucket — one Signet instance, two surfaces. `env.DB` must
+One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`),
+`wrangler deploy --config wrangler.api.toml` for api, and `wrangler deploy
+--config wrangler.sidecars.toml` for the sidecars (or `wrangler versions
+upload` for staged rollouts) from a pinned commit; mcp and api bind the same
+D1 database and R2 bucket — one Signet instance, two surfaces — and the
+sidecars Worker runs the two released sidecar images. `env.DB` must
 point at the Signet D1 database for the environment. The release workflow does not build this target yet — deploys
 are independent (see the hosting plan's "parallelism mechanics"). When
 deploying to production: `wrangler secret put` for every secret-shaped var

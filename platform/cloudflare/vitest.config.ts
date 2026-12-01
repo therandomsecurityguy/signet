@@ -44,6 +44,15 @@ export default defineConfig({
           testTimeout: 120_000,
         },
       },
+      {
+        plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.sidecars.toml' } })],
+        resolve: { alias },
+        test: {
+          name: 'sidecars',
+          include: ['tests/sidecars/**/*.spec.ts'],
+          testTimeout: 120_000,
+        },
+      },
     ],
   },
 });
