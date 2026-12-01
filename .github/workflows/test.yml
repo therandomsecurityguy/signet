@@ -233,6 +233,33 @@ jobs:
         run: npm run deploy:dry-run
         working-directory: platform/cloudflare
 
+  # The sidecar containers Worker is validated separately: its dry-run builds
+  # the released sidecar Dockerfiles (tessera-sidecar, shacl-runtime), which
+  # is the only CI check of the container config's build contexts and the
+  # class/binding wiring. GitHub runners ship Docker; the job needs no
+  # service installs (the sidecars entry imports only @cloudflare/containers).
+  cloudflare-containers:
+    name: platform/cloudflare (sidecar containers build + dry-run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/cloudflare/package-lock.json
+
+      - name: Install Cloudflare target dependencies
+        run: npm ci
+        working-directory: platform/cloudflare
+
+      - name: Build sidecar images + dry-run deploy
+        run: npm run deploy:dry-run:containers
+        working-directory: platform/cloudflare
+
   # The human-facing webapp previously had no CI coverage. It is a canonical
   # boundary and the registry's browser surface, so it gets the same gate as
   # the other services: typecheck, lint, tests, and a production-build boot

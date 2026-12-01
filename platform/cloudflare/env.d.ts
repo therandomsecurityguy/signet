@@ -73,11 +73,23 @@ interface DurableObjectNamespaceLike {
   get(id: unknown): DurableObjectStubLike;
 }
 
+// Container bindings (sidecars Worker): `getByName` returns a stub the
+// @cloudflare/containers class answers on (fetch proxies into the container).
+interface ContainerStubLike {
+  fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+}
+
+interface ContainerBindingLike {
+  getByName(name: string): ContainerStubLike;
+}
+
 declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
     BUCKET: R2BucketLike;
     RATE_LIMITER: DurableObjectNamespaceLike;
+    TESSERA_SIDECAR: ContainerBindingLike;
+    SHACL_RUNTIME: ContainerBindingLike;
     NODE_ENV: string;
     SERVICE_NAME: string;
     LOG_LEVEL: string;
@@ -100,6 +112,18 @@ declare module 'cloudflare:workers' {
       fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
     };
   };
+  // Base classes for Durable Objects / entrypoints. Only what this package
+  // extends is declared (@cloudflare/containers extends DurableObject).
+  export class DurableObject<Env = Cloudflare.Env> {
+    ctx: unknown;
+    env: Env;
+    constructor(ctx: unknown, env: Env);
+  }
+  export class WorkerEntrypoint<Env = Cloudflare.Env> {
+    ctx: unknown;
+    env: Env;
+    constructor(ctx: unknown, env: Env);
+  }
 }
 
 // Fetch handler execution context (the members the entry uses; `props`/

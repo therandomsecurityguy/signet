@@ -17,6 +17,7 @@
   "include": [
     "adapters/**/*.ts",
     "mcp/**/*.ts",
+    "sidecars/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
     "env.d.ts",

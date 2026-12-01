@@ -1,0 +1,53 @@
+# Cloudflare-native Signet — sidecar containers (tessera-sidecar + SHACL-AF).
+#
+# The container apps build from this repo's Dockerfiles (build context: repo
+# root, as the release pipeline does); `wrangler deploy` builds and pushes
+# them to the account's managed registry, and `wrangler containers build` /
+# `wrangler containers push` do it standalone. Images are linux/amd64;
+# local `wrangler dev` / vitest with live containers requires Docker.
+name = "signet-sidecars-poc"
+main = "sidecars/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[containers]]
+class_name = "TesseraSidecar"
+image = "../../service/tessera-sidecar/Dockerfile"
+image_build_context = "../../"
+instance_type = "dev"
+max_instances = 1
+
+[[containers]]
+class_name = "ShaclRuntime"
+image = "../../service/shacl-runtime/infra/Dockerfile"
+image_build_context = "../../"
+instance_type = "dev"
+max_instances = 1
+
+[[durable_objects.bindings]]
+name = "TESSERA_SIDECAR"
+class_name = "TesseraSidecar"
+
+[[durable_objects.bindings]]
+name = "SHACL_RUNTIME"
+class_name = "ShaclRuntime"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TesseraSidecar", "ShaclRuntime"]
+
+[vars]
+NODE_ENV = "development"
+LOG_LEVEL = "info"
+# Container-process configuration: only string vars with allowlisted prefixes
+# reach the containers (TESSERA_/S3_/AWS_ for the sidecar, SHACL_ for the
+# runtime — see sidecars/containers.ts). Secrets (auth tokens, the R2 S3 API
+# access keys, log signing keys) are set with
+# `wrangler secret put <NAME> --config wrangler.sidecars.toml`, never here.
+# The sidecar's tree state lives on R2 through its S3 API; set:
+#   TESSERA_SIDECAR_BUCKET, TESSERA_SIDECAR_REGION=auto,
+#   TESSERA_SIDECAR_AWS_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com,
+#   TESSERA_SIDECAR_FORCE_PATH_STYLE=true, plus TESSERA_SIDECAR_AWS_* keys.
+TESSERA_SIDECAR_BUCKET = "signet-poc-tessera"
+TESSERA_SIDECAR_REGION = "auto"
+TESSERA_SIDECAR_FORCE_PATH_STYLE = "true"
