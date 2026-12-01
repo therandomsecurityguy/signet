@@ -57,8 +57,12 @@ spec:
               value: {{ .Values.runtimeNodeEnv }}
             - name: API_ORIGIN
               value: http://{{ include "signet.fullname" . }}-api:{{ .Values.api.port }}
+            {{- if .Values.fuseki.enabled }}
+            # Display-only (the /fuseki-queries page links to the Fuseki UI);
+            # omitted on the D1 graph lane, where no Fuseki is deployed.
             - name: FUSEKI_URL
               value: http://{{ include "signet.fullname" . }}-fuseki:3030
+            {{- end }}
             - name: API_DOCS_URL
               value: {{ .Values.webapp.apiDocsUrl | default (printf "https://signet-api.example.com/v1/docs") | quote }}
             - name: MCP_URL

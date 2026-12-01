@@ -68,6 +68,90 @@ for env in dev staging prod; do
   fi
 done
 
+echo "== D1 lane rendering =="
+
+render_defaults=(
+  --set image.registry=example.com
+  --set auth.oktaIssuer=https://example.okta.com
+  --set artifacts.s3.bucket=example-bucket
+  --set serviceAccount.roleArn=arn:aws:iam::000000000000:role/example
+)
+render_chart() { helm template signet "$root/charts/signet" "${render_defaults[@]}" "$@"; }
+
+check_count() {
+  local desc="$1" haystack="$2" pattern="$3" min="$4" n
+  n="$(printf '%s\n' "$haystack" | grep -Ec "$pattern" || true)"
+  if [ "$n" -ge "$min" ]; then ok "$desc"; else bad "$desc (found $n, want >= $min)"; fi
+}
+check_absent() {
+  local desc="$1" haystack="$2" pattern="$3"
+  if printf '%s\n' "$haystack" | grep -qE "$pattern"; then bad "$desc"; else ok "$desc"; fi
+}
+
+# 1. Graph on D1: both services switch backend and get the credentials; no
+#    SPARQL env may leak into the render.
+if d1_render="$(render_chart --set fuseki.enabled=false --set registryGraph.backend=d1 \
+    --set d1.accountId=example-account-id --set d1.databaseId=example-database-id \
+    --set secrets.d1ApiToken=d1-render-token 2>&1)"; then
+  ok "chart renders with registryGraph.backend=d1"
+  check_count "D1 graph lane: backend switches in api and mcp" "$d1_render" '^[[:space:]]*value: d1$' 2
+  check_count "D1 graph lane: D1_ACCOUNT_ID in api and mcp" "$d1_render" 'name: D1_ACCOUNT_ID' 2
+  check_count "D1 graph lane: D1_DATABASE_ID in api and mcp" "$d1_render" 'name: D1_DATABASE_ID' 2
+  check_count "D1 graph lane: D1_API_TOKEN secretKeyRef in api and mcp" "$d1_render" 'key: d1-api-token' 2
+  check_absent "D1 graph lane: no REGISTRY_SPARQL_* envs" "$d1_render" 'REGISTRY_SPARQL_'
+else
+  bad "chart failed to render with registryGraph.backend=d1"
+fi
+
+# 2. Fail closed when the D1 lane is active without its credentials.
+if render_chart --set fuseki.enabled=false --set registryGraph.backend=d1 \
+    --set d1.databaseId=example-database-id --set secrets.d1ApiToken=d1-render-token \
+    >/dev/null 2>&1; then
+  bad "D1 graph lane renders without d1.accountId (must fail closed)"
+else
+  ok "D1 graph lane fails closed without d1.accountId"
+fi
+if render_chart --set fuseki.enabled=false --set registryGraph.backend=d1 \
+    --set d1.accountId=example-account-id --set d1.databaseId=example-database-id \
+    >/dev/null 2>&1; then
+  bad "D1 lane renders without secrets.d1ApiToken (must fail closed)"
+else
+  ok "D1 lane fails closed without secrets.d1ApiToken"
+fi
+
+# 3. SQL stores on D1 only (SPARQL graph stays): token injected, graph envs
+#    unchanged.
+if sql_render="$(render_chart --set d1.enabled=true --set secrets.d1ApiToken=d1-render-token 2>&1)"; then
+  ok "chart renders with d1.enabled (SQL stores lane)"
+  check_count "D1 SQL lane: D1_API_TOKEN secretKeyRef in api and mcp" "$sql_render" 'key: d1-api-token' 2
+  check_count "D1 SQL lane: SPARQL graph envs unchanged" "$sql_render" 'REGISTRY_SPARQL_QUERY_URL' 2
+else
+  bad "chart failed to render with d1.enabled"
+fi
+
+# 4. ESO maps the token only when the lane is active (a missing remote key
+#    then fails the sync loudly instead of silently downgrading).
+if eso_render="$(render_chart --set secrets.create=false --set secrets.external.enabled=true \
+    --set registryGraph.backend=d1 --set d1.accountId=example-account-id \
+    --set d1.databaseId=example-database-id 2>&1)"; then
+  ok "chart renders the ESO lane with the D1 graph backend"
+  check_count "ESO maps d1-api-token when the lane is active" "$eso_render" 'secretKey: d1-api-token' 1
+else
+  bad "chart failed to render the ESO lane with the D1 graph backend"
+fi
+if eso_off="$(render_chart --set secrets.create=false --set secrets.external.enabled=true 2>&1)"; then
+  check_absent "ESO leaves d1-api-token unmapped while the lane is off" "$eso_off" 'secretKey: d1-api-token'
+else
+  bad "chart failed to render the ESO lane without the D1 backend"
+fi
+
+# 5. Defaults stay SPARQL-only: no D1 envs when the lane is off.
+if default_render="$(render_chart 2>&1)"; then
+  check_absent "no D1 envs in the default render" "$default_render" 'D1_API_TOKEN|D1_ACCOUNT_ID|D1_DATABASE_ID'
+else
+  bad "chart failed to render with defaults"
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo
   echo "deployment module validation failed"

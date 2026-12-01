@@ -199,6 +199,24 @@ fuseki:
     size: 10Gi
     storageClass: ""
 
+# Registry graph backend lane. `sparql` (default) uses the bundled Fuseki;
+# `d1` uses Cloudflare D1 (SQLite) — the Cloudflare-native / self-hosted
+# lane that needs no Fuseki or Java. The D1 lane requires d1.accountId /
+# d1.databaseId below and the operator-seeded D1 API token (SECRETS.md);
+# set fuseki.enabled=false when the graph runs on D1.
+registryGraph:
+  backend: sparql   # sparql | d1
+
+# Cloudflare D1 lane (SQL stores and/or graph). `enabled: true` injects the
+# operator-seeded D1 API token (secrets.d1ApiToken / ESO) — required when
+# `secrets.databaseUrl` uses d1://<account_id>/<database_id>; the graph lane
+# additionally uses accountId/databaseId below. Never put the token in
+# values — it is seeded like every other operator secret.
+d1:
+  enabled: false
+  accountId: ""
+  databaseId: ""
+
 # Auth / identity.
 auth:
   mode: okta        # api_key | okta | dual
@@ -240,6 +258,10 @@ secrets:
   databaseUrl: ""
   fusekiAdminPassword: ""
   redisUrl: ""
+  # Cloudflare D1 API token (secret; token needs D1 Read/D1 Write). Required
+  # when the D1 lane is active (d1.enabled or registryGraph.backend=d1);
+  # prefer supplying via ESO on managed deployments.
+  d1ApiToken: ""
   # Peppers the self-serve API-key hash (HMAC-SHA256). Required in production.
   apiKeyPepper: ""
   # Transparency-log signer key. Byte-identical across the migration cutover —
