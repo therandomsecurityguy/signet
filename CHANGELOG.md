@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.113](https://github.com/therandomsecurityguy/signet/compare/v0.1.112...v0.1.113) (2026-12-01)
+
+
+### Features
+
+* **chart:** wire the Cloudflare D1 lane (graph backend + SQL stores + token) ([59faea5](https://github.com/therandomsecurityguy/signet/commit/59faea577bca324506898e0d814ab6b07fe6712f))
+* **chart:** wire the Cloudflare D1 lane (graph backend + SQL stores + token) ([e878158](https://github.com/therandomsecurityguy/signet/commit/e8781585055a70ef8cfa12855d78323fa75da589))
+* **cloudflare:** api Workers entry — management plane on D1 + R2 ([f756f99](https://github.com/therandomsecurityguy/signet/commit/f756f9952fd78ef2f90b7d52f4cb0652918acb20))
+* **cloudflare:** api Workers entry — management plane on D1 + R2 ([dc13b1b](https://github.com/therandomsecurityguy/signet/commit/dc13b1babfc6442ce20cc442ac4de1a115008574))
+* **cloudflare:** mcp Workers POC + platform/cloudflare scaffold (D1 bindings) ([066e024](https://github.com/therandomsecurityguy/signet/commit/066e024c05293826f159a6878a7a34231d5c1f0b))
+* **cloudflare:** R2 artifact CAS for the Workers lane ([a128f88](https://github.com/therandomsecurityguy/signet/commit/a128f88ad17d2d734709836dbecc933a6053956d))
+* **cloudflare:** R2 artifact CAS for the Workers lane ([7f87f63](https://github.com/therandomsecurityguy/signet/commit/7f87f63f7edec8336b7c1084efc3ae3b0a5a17b2))
+* **cloudflare:** Workers POC for the mcp read plane + platform/cloudflare scaffold ([9f8a9cb](https://github.com/therandomsecurityguy/signet/commit/9f8a9cb566791525ed5abbcf095bb939fac39774))
+
 ## [0.1.112](https://github.com/therandomsecurityguy/signet/compare/v0.1.111...v0.1.112) (2026-12-01)
 
 
