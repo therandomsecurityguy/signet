@@ -36,6 +36,12 @@ class_name = "RateLimiterDO"
 tag = "v1"
 new_sqlite_classes = ["RateLimiterDO"]
 
+# Scheduled re-validation (mirrors the k8s CronJob; chart default schedule).
+# Non-destructive: records fresh validation runs, never changes lifecycle
+# status. Remove this block to disable the trigger on a deployment.
+[triggers]
+crons = ["23 4 * * *"]
+
 [vars]
 NODE_ENV = "development"
 SERVICE_NAME = "signet-api-poc"
@@ -51,6 +57,15 @@ OKTA_MODE = "mock"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /
 # environment vars) — production requires an explicit allowlist and pepper.
 API_KEY_PEPPER = "poc-local-pepper"
+# Re-validation scope/limit for the cron run (chart defaults: due / 25).
+REVALIDATION_SCOPE = "due"
+REVALIDATION_LIMIT = "25"
+
+# Workers Logs: structured JSON from the service logger + runtime events.
+# Query strings are redacted (auth-adjacent material never lands in logs).
+[observability]
+enabled = true
+redact_query_string = true
 
 # Node-only packages reachable from the shared service code but unusable on
 # Workers (no filesystem, no native addons, no TCP). Aliased to shims that
