@@ -24,6 +24,9 @@ it('serves the management plane on Workers backed by D1 and R2', async () => {
   //    migrations through the D1 batch path.
   const health = await api('/healthz');
   expect(health.status).toBe(200);
+  // Rate limiting runs through the Durable Object limiter on this Worker too.
+  expect(Number(health.headers.get('x-ratelimit-limit'))).toBe(100);
+  expect(Number(health.headers.get('x-ratelimit-remaining'))).toBeGreaterThan(0);
 
   // 2. Public reads are open (writeAuth protects writes only) and read D1.
   const empty = await api('/v1/skills');

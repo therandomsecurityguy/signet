@@ -2,7 +2,13 @@ import { buildAppDependencies } from '../../../service/api/src/app/dependencies.
 import { buildApp } from '../../../service/api/src/app/server.js';
 import { loadEnv } from '../../../service/api/src/infrastructure/config/env.js';
 import { createD1BindingClient } from '../adapters/d1-binding.js';
+import { DurableObjectRateLimitStore } from '../adapters/rate-limit-do.js';
 import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
+
+// The DO class must be exported from the Worker entry for the runtime to
+// register it (wrangler `[[migrations]]`/`durable_objects` reference the
+// class name).
+export { RateLimiterDO } from '../adapters/rate-limit-do.js';
 
 // Cloudflare-native api Worker (management plane).
 //
@@ -15,6 +21,7 @@ import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
 type Bindings = {
   DB: D1Database;
   BUCKET: R2BucketLike;
+  RATE_LIMITER: DurableObjectNamespaceLike;
 } & Record<string, unknown>;
 
 // One composition per isolate; migrations apply once through the D1 batch
@@ -29,7 +36,12 @@ function getApp(env: Bindings): Promise<ReturnType<typeof buildApp>> {
       const artifacts = new R2CasArtifactStore(env.BUCKET, {
         integrity_mode: parsed.REGISTRY_ARTIFACT_INTEGRITY_MODE,
       });
-      const deps = buildAppDependencies(parsed, { d1_client: d1, artifact_store: artifacts });
+      const rateLimit = new DurableObjectRateLimitStore(env.RATE_LIMITER);
+      const deps = buildAppDependencies(parsed, {
+        d1_client: d1,
+        artifact_store: artifacts,
+        rate_limit_store: rateLimit,
+      });
       await deps.ready();
       return buildApp(deps);
     })().catch((error: unknown) => {

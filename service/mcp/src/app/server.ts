@@ -55,7 +55,7 @@ export function buildApp(deps: AppDependencies) {
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowHeaders: ['Content-Type', 'Authorization', 'X-Agent-Client'],
   }));
-  app.use('*', buildRateLimitMiddleware(deps.env));
+  app.use('*', buildRateLimitMiddleware(deps.env, deps.rateLimitStore));
 
   app.use('*', async (c, next) => {
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) {

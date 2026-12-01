@@ -12,7 +12,13 @@ import {
   type RateLimitStore,
 } from './rate-limit-store.js';
 
-function buildStore(env: Env): RateLimitStore {
+function buildStore(env: Env, override?: RateLimitStore): RateLimitStore {
+  if (override) {
+    // Injected store (e.g. the Cloudflare Durable Object limiter): same
+    // degrade-safely posture as the Redis lane — a primary outage falls back
+    // to per-instance memory limits instead of bypassing the limit.
+    return new ResilientRateLimitStore(override, new MemoryRateLimitStore());
+  }
   if (env.REDIS_URL) {
     // Redis-backed global limiter with an in-memory fallback so a Redis outage
     // degrades to per-instance limiting instead of bypassing the limit.
@@ -50,12 +56,20 @@ function clientIp(c: Context<AppEnv>): string {
   return 'unknown';
 }
 
-export function buildRateLimitMiddleware(env: Env): MiddlewareHandler<AppEnv> {
+/**
+ * `storeOverride` lets a runtime inject its own primary limiter (the
+ * Cloudflare Workers target passes a Durable Object-backed store); the
+ * in-memory store stays the fallback either way.
+ */
+export function buildRateLimitMiddleware(
+  env: Env,
+  storeOverride?: RateLimitStore,
+): MiddlewareHandler<AppEnv> {
   if (!env.RATE_LIMIT_ENABLED) {
     return async (_c, next) => await next();
   }
 
-  const store = buildStore(env);
+  const store = buildStore(env, storeOverride);
   const limit = env.RATE_LIMIT_REQUESTS;
   const windowMs = env.RATE_LIMIT_WINDOW_MS;
   const failureLimit = env.AUTH_FAILURE_LIMIT ?? 20;

@@ -51,10 +51,33 @@ interface R2BucketLike {
   get(key: string): Promise<R2ObjectBodyLike | null>;
 }
 
+// Durable Object surface used by adapters/rate-limit-do.ts (subset, mirroring
+// the notes above).
+interface DurableObjectStorageLike {
+  get<T>(key: string): Promise<T | undefined>;
+  put<T>(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<boolean>;
+  setAlarm(scheduledTime: number): Promise<void>;
+}
+
+interface DurableObjectStateLike {
+  storage: DurableObjectStorageLike;
+}
+
+interface DurableObjectStubLike {
+  fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+}
+
+interface DurableObjectNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): DurableObjectStubLike;
+}
+
 declare namespace Cloudflare {
   interface Env {
     DB: D1Database;
     BUCKET: R2BucketLike;
+    RATE_LIMITER: DurableObjectNamespaceLike;
     NODE_ENV: string;
     SERVICE_NAME: string;
     LOG_LEVEL: string;

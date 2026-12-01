@@ -25,6 +25,17 @@ database_id = "00000000-0000-0000-0000-000000000000"
 binding = "BUCKET"
 bucket_name = "signet-poc-artifacts"
 
+# Rate limiting (RATE_LIMIT_ENABLED defaults to on): a Durable Object per
+# rate-limit key, fixed window in DO storage; strictly ordered per key across
+# Worker isolates. The class is exported from the Worker entry.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiterDO"]
+
 [vars]
 NODE_ENV = "development"
 SERVICE_NAME = "signet-api-poc"
