@@ -5,6 +5,7 @@ import { SqliteApiKeyStore } from '../../../service/mcp/src/infrastructure/auth/
 import { openD1Db } from '../../../service/mcp/src/infrastructure/persistence/d1-db.js';
 import { D1GraphStore } from '../../../service/registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
 import { createD1BindingClient } from '../adapters/d1-binding.js';
+import { R2CasArtifactStore } from '../adapters/r2-artifacts.js';
 
 // End-to-end through the real Worker entry (mcp/index.ts) inside workerd:
 // `exports.default` is the service binding to the deployment under test, so
@@ -69,4 +70,45 @@ it('serves the registry read plane on Workers backed by D1', async () => {
   // `tags` comes from the node properties, so this proves the JSON property
   // round-trip through D1, not just row presence.
   expect(seeded).toMatchObject({ skill_key: 'cf-poc', tags: ['cloudflare'] });
+
+  // 6. Artifact CAS on R2: the entry injects the R2-backed store; the read
+  //    plane fetches the bytes and re-verifies the content address (the
+  //    response's digest_verified comes from the store's re-hash, not a
+  //    stored flag).
+  const cas = new R2CasArtifactStore(env.BUCKET);
+  const artifact = await cas.put({
+    bytes: new TextEncoder().encode('{"envelope":"cf-poc"}'),
+    media_type: 'application/json',
+  });
+  const artifactRes = await worker('/v1/tools/registry.get_artifact:execute', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ sha256: artifact.sha256 }),
+  });
+  expect(artifactRes.status).toBe(200);
+  const artifactBody = (await artifactRes.json()) as {
+    result: { sha256: string; content: string; digest_verified: boolean } | null;
+    error: unknown;
+  };
+  expect(artifactBody.error).toBeNull();
+  expect(artifactBody.result).toMatchObject({
+    sha256: artifact.sha256,
+    content: '{"envelope":"cf-poc"}',
+    digest_verified: true,
+  });
+
+  // Unknown addresses surface the tool contract's error envelope (result
+  // null + code), not an internal error — same shape the k8s mcp returns.
+  const missing = await worker('/v1/tools/registry.get_artifact:execute', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ sha256: '0'.repeat(64) }),
+  });
+  expect(missing.status).toBe(200);
+  const missingBody = (await missing.json()) as {
+    result: unknown;
+    error: { code: string } | null;
+  };
+  expect(missingBody.result).toBeNull();
+  expect(missingBody.error?.code).toBe('REGISTRY_ARTIFACT_NOT_FOUND');
 });

@@ -6,12 +6,15 @@ the registry semantics live in `service/registry` and the mcp read plane in
 `service/mcp`; this package only supplies the runtime surface (Workers entry,
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
-> Status: **slice 3 — mcp read plane POC.** The mcp Worker boots under workerd
-> against a real D1 binding: migrations apply through D1 batch, API keys and
-> audit run on D1, the registry graph runs on D1, and the authenticated tool
-> surface (`/v1/tools`, `/mcp`) answers from it. The api entry, R2 artifact
-> storage, Durable-Object rate limiting, Cron close-out, and Containers for
-> the sidecars are the following slices.
+> Status: **slice 4 — mcp read plane on Workers.** The mcp Worker boots under
+> workerd against real Cloudflare bindings: D1 carries the registry graph and
+> the SQL stores (API keys, audit), **R2 carries the artifact CAS** (same
+> content-addressing and read-time digest verification as the fs/s3 stores),
+> migrations apply through D1 batch, and the authenticated tool surface
+> (`/v1/tools`, `/mcp`) answers from them — including
+> `registry.get_artifact` with `digest_verified` from a live re-hash. The api
+> entry, Durable-Object rate limiting, Cron close-out, and Containers for the
+> sidecars are the following slices.
 
 ## Layout
 
@@ -20,6 +23,7 @@ platform/cloudflare/
   mcp/index.ts         # Workers entry for the read plane (Hono fetch handler)
   adapters/            # Cloudflare-side port implementations
     d1-binding.ts      #   DB binding → D1ClientLike (graph + SQL stores)
+    r2-artifacts.ts    #   BUCKET binding → ArtifactStore (content-addressed CAS)
   shims/               # Node-only packages made loadable-but-inert (see below)
   tests/               # vitest, running inside workerd via @cloudflare/vitest-plugin
   wrangler.toml        # bindings + vars for BOTH `wrangler deploy` and the tests
@@ -45,10 +49,16 @@ npm run deploy:dry-run   # what `wrangler deploy` would upload
 - `tests/d1-binding.spec.ts` — the binding adapter against real D1 SQL:
   round-trips, **transactional batch** (a failing statement rolls the batch
   back), the service migrator's batch path, and an API-key store round-trip.
+- `tests/r2-artifacts.spec.ts` — the CAS adapter against the real R2
+  binding: round-trip + content address, `[prefix/]ab/<sha256>` layout,
+  null for unknown/malformed addresses, and tamper handling (warn reports
+  `digest_verified: false`, enforce refuses the read).
 - `tests/mcp-worker.spec.ts` — end-to-end through the real entry
   (`exports.default` service binding): boot + migrations, D1-backed API-key
-  auth, authenticated tool listing, D1 graph seed, and
-  `registry.list_skills` returning the seeded skill over HTTP.
+  auth, authenticated tool listing, D1 graph seed, `registry.list_skills`
+  returning the seeded skill over HTTP, and `registry.get_artifact` serving
+  bytes put through the R2 store with `digest_verified: true` from a live
+  re-hash (unknown addresses follow the tool's error envelope).
 - `tests/worker-module-graph.spec.ts` — regression guard: the whole shared
   module graph (composition root, HTTP app, registry core) stays loadable
   under workerd.
@@ -103,10 +113,13 @@ package cannot load, and document it here.
 - **No TCP.** Kafka, DuckDB/MotherDuck, Postgres, Redis, and the native
   SQLite driver cannot run on Workers; the tools that need them stay
   container-side. The shims fail explicitly.
-- **Artifact bytes.** `REGISTRY_ARTIFACT_BACKEND=fs` is a placeholder on this
-  lane (workerd has no filesystem): graph-backed reads work today
-  (`registry.search`, `registry.list_*`); artifact-backed tools
-  (`registry.get_artifact`, verification) need the R2 adapter — next slice.
+- **Artifact bytes.** The CAS lives on R2 through the injected store —
+  identical semantics to the fs/s3 stores (shared content-addressing and
+  digest-verification helpers, not reimplemented). One boundary: R2 exposes
+  no per-object Object Lock retention to bindings (bucket locks are
+  bucket-level and account-editable), so `getRetention` is omitted and
+  per-artifact WORM reporting on this lane is a bucket-administration
+  concern, not a read path.
 - **SHACL.** CPU-heavy SHACL/SHACL-AF execution stays the containerized
   `shacl-runtime`; policies route to it over HTTP (`SHACL_RUNTIME_URL`).
 - **Transparency.** The Tessera sidecar is a Go binary on ephemeral-friendly

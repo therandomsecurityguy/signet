@@ -18,6 +18,13 @@ binding = "DB"
 database_name = "signet-mcp-poc"
 database_id = "00000000-0000-0000-0000-000000000000"
 
+# Artifact CAS bytes (publication envelopes, reports, attestations). The
+# binding backs the injected R2CasArtifactStore; reads always re-hash the
+# bytes they serve (REGISTRY_ARTIFACT_INTEGRITY_MODE below).
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "signet-mcp-poc-artifacts"
+
 [vars]
 NODE_ENV = "development"
 SERVICE_NAME = "signet-mcp-poc"
@@ -26,9 +33,8 @@ REGISTRY_GRAPH_BACKEND = "d1"
 # The DB binding carries the real account/database; the URL segments are
 # nominal (the injected binding client replaces the REST lane).
 DATABASE_URL = "d1://binding/local"
-REGISTRY_ARTIFACT_BACKEND = "fs"
+# Whether CAS reads fail (`enforce`) or report (`warn`) on a digest mismatch.
 REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
-REGISTRY_OBJECTS_DIR = "/tmp/objects"
 AUTH_MODE = "api_key"
 OKTA_MODE = "mock"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /

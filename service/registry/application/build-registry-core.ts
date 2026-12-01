@@ -26,6 +26,12 @@ export type RegistryCoreConfig = {
    * Required when graph_backend=d1.
    */
   d1_client?: D1ClientLike;
+  /**
+   * Injected CAS store — a runtime adapter implementing the port (e.g. the
+   * Cloudflare R2 store in platform/cloudflare). Takes precedence over
+   * `artifact_backend`; the adapter owns its integrity mode.
+   */
+  artifact_store?: ArtifactStore;
   artifact_backend?: 'fs' | 's3';
   objects_dir?: string;
   // Whether CAS reads recompute the object digest. `warn` (default) reports
@@ -222,6 +228,9 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
 }
 
 function buildArtifactStore(cfg: RegistryCoreConfig): ArtifactStore {
+  if (cfg.artifact_store) {
+    return cfg.artifact_store;
+  }
   if (cfg.artifact_backend === 's3') {
     if (!cfg.s3_bucket) {
       throw new Error('s3_bucket is required when artifact_backend=s3');
