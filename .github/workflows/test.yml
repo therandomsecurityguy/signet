@@ -233,6 +233,12 @@ jobs:
         run: npm run deploy:dry-run
         working-directory: platform/cloudflare
 
+      # Same entrypoint the release job runs (repo-root CWD, relative outdir):
+      # guards the packaging/path handling that a relative outdir once broke.
+      # Docker-free — the sidecars bundle uses --containers-rollout none.
+      - name: Release bundle smoke (release entrypoint, relative outdir)
+        run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0-ci dist/ci-bundles
+
   # The sidecar containers Worker is validated separately: its dry-run builds
   # the released sidecar Dockerfiles (tessera-sidecar, shacl-runtime), which
   # is the only CI check of the container config's build contexts and the

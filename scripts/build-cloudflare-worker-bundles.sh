@@ -17,6 +17,12 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tag="${1:-}"
 outdir="${2:-$root/dist/cloudflare}"
+# Wrangler runs from platform/cloudflare (it resolves configs/entrypoints
+# there), so a relative outdir would otherwise resolve inside that directory
+# while the packaging checks run from the caller's CWD. Absolutize once.
+if [[ "$outdir" != /* ]]; then
+  outdir="$PWD/$outdir"
+fi
 
 if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "usage: $0 <vX.Y.Z> [outdir]" >&2
@@ -35,9 +41,17 @@ build_worker() {
   local out="$outdir/$name"
   rm -rf "$out"
   mkdir -p "$out"
-  ( cd "$root/platform/cloudflare" && npx wrangler deploy --dry-run --config "$config" --outdir "$out" "$@" >/dev/null )
+  # Keep the build output for diagnosis; the bundle itself must appear in
+  # $out or the release job must fail with the captured wrangler output.
+  ( cd "$root/platform/cloudflare" && npx wrangler deploy --dry-run --config "$config" --outdir "$out" "$@" ) > "$out/build.log" 2>&1 || {
+    echo "wrangler failed for $name ($config):" >&2
+    cat "$out/build.log" >&2
+    exit 1
+  }
   if [[ ! -f "$out/index.js" ]]; then
-    echo "bundle build produced no index.js for $name" >&2
+    echo "bundle build produced no index.js for $name ($config); outdir contents and build log follow:" >&2
+    ls -la "$out" >&2 || true
+    cat "$out/build.log" >&2
     exit 1
   fi
   # wrangler stamps the map's sourceRoot with the build directory; normalize
@@ -92,6 +106,7 @@ EOF
   # Deterministic archive: fixed timestamps (touch works everywhere — BSD
   # tar has no --mtime), fixed ownership, and name-sorted entries on GNU tar
   # (the release runner) — the same tag rebuilds byte-identical tarballs.
+  # build.log stays out of the archive.
   touch -t 197001010000.00 "$dir/index.js" "$dir/index.js.map" "$dir/DEPLOY.md"
   local tar_flags=( --owner=0 --group=0 --numeric-owner )
   if tar --version 2>/dev/null | grep -q GNU; then
