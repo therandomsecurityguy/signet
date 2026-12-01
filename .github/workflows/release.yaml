@@ -512,5 +512,5 @@ jobs:
           gh release upload "$tag" \
             dist/cloudflare/signet-*-worker-*.tar.gz \
             dist/cloudflare/signet-*-worker-*.tar.gz.sigstore.json \
-            dist/cloudflare/sbom/cloudflare-*-bundle.spdx.json \
+            dist/cloudflare/sbom/cloudflare-*.spdx.json \
             dist/cloudflare/cloudflare-bundles-SHA256SUMS
