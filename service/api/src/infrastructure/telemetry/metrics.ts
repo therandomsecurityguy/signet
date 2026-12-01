@@ -2,7 +2,23 @@ import { collectDefaultMetrics, Counter, Histogram, Registry } from 'prom-client
 
 export const registry = new Registry();
 
-collectDefaultMetrics({ register: registry });
+// Default process metrics (CPU, memory, event loop, fds) are Node-only
+// instrumentation: workerd implements only part of `process`, and
+// collectDefaultMetrics probes `process.cpuUsage()` eagerly at registration
+// (it throws there). Probe the exact capability and keep the service's own
+// metrics registered either way — the Cloudflare-native lane scrapes those.
+const hasNodeProcessMetrics = (() => {
+  try {
+    process.cpuUsage();
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+if (hasNodeProcessMetrics) {
+  collectDefaultMetrics({ register: registry });
+}
 
 export const httpRequestsTotal = new Counter({
   name: 'http_requests_total',

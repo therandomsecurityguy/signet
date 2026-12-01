@@ -1,0 +1,19 @@
+{
+  "name": "@signet-registry/cloudflare",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cloudflare-native Signet target: Workers entries and Cloudflare adapters (D1, R2, ...) over the same canonical core.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "deploy:dry-run": "wrangler deploy --dry-run --outdir dist/worker"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  }
+}

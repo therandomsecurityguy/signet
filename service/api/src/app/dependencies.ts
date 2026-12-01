@@ -8,6 +8,7 @@ import { SqliteApiKeyStore } from '../infrastructure/auth/sqlite-api-key-store.j
 import { buildLogger } from '../infrastructure/logging/pino.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
+import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import { buildTimeAwareCore } from '../../../registry/application/time-aware/build-time-aware-core.js';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { Env } from '../infrastructure/config/env.js';
@@ -57,10 +58,28 @@ import { TimeAwareRegistryUseCase } from '../application/usecases/time-aware-reg
 
 export type AppDependencies = ReturnType<typeof buildAppDependencies>;
 
-export function buildAppDependencies(env: Env) {
+/**
+ * Runtime overrides for the composition root. The Cloudflare Workers target
+ * (platform/cloudflare) injects its DB-binding D1 client here; the Node
+ * services pass nothing and keep the REST lane.
+ */
+export type AppDependencyOverrides = {
+  /**
+   * Injected D1 client — backs both the SQL provider and the D1 graph store,
+   * replacing the REST lane (no D1_ACCOUNT_ID / D1_DATABASE_ID / D1_API_TOKEN
+   * needed). See platform/cloudflare/adapters/d1-binding.ts.
+   */
+  d1_client?: D1ClientLike;
+};
+
+export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides = {}) {
   const dbProvider = createDbProvider(env.DATABASE_URL, {
     sslRootCertPath: env.DATABASE_SSL_ROOT_CERT,
-    ...(env.D1_API_TOKEN ? { d1_api_token: env.D1_API_TOKEN } : {}),
+    ...(overrides.d1_client
+      ? { d1_client: overrides.d1_client }
+      : env.D1_API_TOKEN
+        ? { d1_api_token: env.D1_API_TOKEN }
+        : {}),
   });
   const baseLogger = buildLogger();
   // Rekor trust is all-or-nothing and only meaningful with the keyless trust
@@ -79,7 +98,8 @@ export function buildAppDependencies(env: Env) {
   }
   const d1Client =
     env.REGISTRY_GRAPH_BACKEND === 'd1'
-      ? (() => {
+      ? (overrides.d1_client ??
+        (() => {
           if (!env.D1_ACCOUNT_ID || !env.D1_DATABASE_ID || !env.D1_API_TOKEN) {
             throw new Error(
               'D1_ACCOUNT_ID, D1_DATABASE_ID, and D1_API_TOKEN are required when REGISTRY_GRAPH_BACKEND=d1',
@@ -90,7 +110,7 @@ export function buildAppDependencies(env: Env) {
             database_id: env.D1_DATABASE_ID,
             api_token: env.D1_API_TOKEN,
           });
-        })()
+        })())
       : undefined;
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,

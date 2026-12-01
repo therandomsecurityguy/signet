@@ -21,6 +21,10 @@ Read these first:
   - canonical AI-facing read plane
 - `service/webapp/knowledge-manager`
   - human-facing browser surface over `service/api`
+- `platform/cloudflare`
+  - Cloudflare-native runtime target (Workers entries + D1 adapters) hosting
+    the same services over the canonical core by path — additive, not a fork,
+    and not a new canonical boundary; see `platform/cloudflare/README.md`
 
 ## Deployment boundaries
 
