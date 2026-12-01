@@ -470,16 +470,16 @@ jobs:
         shell: bash
         run: bash scripts/build-cloudflare-worker-bundles.sh "$RELEASE_TAG" dist/cloudflare
 
-      # SPDX inventory per bundle from its source context (the bundles embed
-      # the shared core, so mcp/api scoped to their services + the registry).
-      - name: Generate bundle SBOMs
+      # SPDX inventory of the bundle source tree (syft takes a single
+      # target: one SBOM covers all three bundles — they embed the shared
+      # core, so a per-bundle split would duplicate this same inventory).
+      # node_modules are excluded: cataloging works from the lockfiles.
+      - name: Generate bundle SBOM
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist/cloudflare/sbom
-          syft dir:platform/cloudflare dir:service/mcp dir:service/registry --output spdx-json > dist/cloudflare/sbom/cloudflare-mcp-bundle.spdx.json
-          syft dir:platform/cloudflare dir:service/api dir:service/registry --output spdx-json > dist/cloudflare/sbom/cloudflare-api-bundle.spdx.json
-          syft dir:platform/cloudflare --output spdx-json > dist/cloudflare/sbom/cloudflare-sidecars-bundle.spdx.json
+          syft dir:. --exclude './**/node_modules/**' --exclude './dist/**' --output spdx-json > dist/cloudflare/sbom/cloudflare-worker-bundles.spdx.json
 
       - name: Sign bundles (keyless)
         shell: bash

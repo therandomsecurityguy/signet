@@ -39,7 +39,7 @@ else
   gh release download "$tag" \
     --pattern "signet-*-worker-$tag.tar.gz" \
     --pattern "signet-*-worker-$tag.tar.gz.sigstore.json" \
-    --pattern "cloudflare-*-bundle.spdx.json" \
+    --pattern "cloudflare-*.spdx.json" \
     --pattern "cloudflare-bundles-SHA256SUMS" \
     --dir "$workdir" --clobber
 fi
