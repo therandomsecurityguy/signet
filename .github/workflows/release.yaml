@@ -352,3 +352,141 @@ jobs:
           # delete first.
           gh release upload "$tag" dist/sbom/*.spdx.json --clobber
           gh release upload "$tag" release-manifest.json SHA256SUMS release-manifest.sigstore.json
+
+  # Cloudflare-native Worker bundles: built at the tag and attached as release
+  # assets — tarball + keyless blob signature + SPDX SBOM + checksums +
+  # GitHub build-provenance attestation — the same publish-artifacts-only,
+  # no-cloud-account model as the images and chart. Deployers verify with
+  # scripts/verify-cloudflare-bundles.sh and upload with their own Cloudflare
+  # credentials (`wrangler versions upload --no-bundle`); bindings/vars/routes
+  # stay theirs. Runs in parallel with `publish` so it can be re-run on its
+  # own (e.g. to attach a bundle missing from a partial release) — re-running
+  # `publish` for an existing tag intentionally fails on the chart-exists
+  # guard.
+  cloudflare-bundles:
+    name: cloudflare (worker bundles + signatures)
+    needs: [release-please]
+    if: >-
+      always() && !cancelled() &&
+      (needs.release-please.outputs.release_created == 'true'
+       || github.event_name == 'workflow_dispatch' && inputs.version != '' && inputs.dry_run != true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || needs.release-please.outputs.tag_name }}
+    steps:
+      - name: Validate version input
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version input '${RELEASE_TAG}': expected a tag like v0.1.2" >&2
+            exit 1
+          fi
+
+      - name: Checkout release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            platform/cloudflare/package-lock.json
+            service/api/package-lock.json
+            service/mcp/package-lock.json
+            service/registry/package-lock.json
+
+      # The bundles resolve shared code through these installs (no root
+      # workspace) — same set the platform/cloudflare CI job installs.
+      - name: Install registry core dependencies
+        run: npm ci
+        working-directory: service/registry
+
+      - name: Install API dependencies
+        run: npm ci
+        working-directory: service/api
+
+      - name: Install MCP dependencies
+        run: npm ci
+        working-directory: service/mcp
+
+      - name: Install Cloudflare target dependencies
+        run: npm ci
+        working-directory: platform/cloudflare
+
+      # Pinned release binaries with SHA256 verification (same pins as the
+      # publish job).
+      - name: Install release signing tools (cosign, syft; SHA256-verified)
+        shell: bash
+        run: |
+          set -euo pipefail
+          COSIGN_VERSION="v3.1.3"
+          COSIGN_SHA256="4629c757b7618056f8ddd7e2625ae9fdd94c0372a65049520bc7d9df9efc7f71"
+          curl -sSfL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64" -o /tmp/cosign
+          echo "${COSIGN_SHA256}  /tmp/cosign" | sha256sum -c -
+          install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          SYFT_VERSION="v1.54.1"
+          SYFT_SHA256="c069905b391cc4c20a5ba65ad5c10be2a7ba074f8ea6ad203e24d14e303dad47"
+          curl -sSfL "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_amd64.tar.gz" -o /tmp/syft.tar.gz
+          echo "${SYFT_SHA256}  /tmp/syft.tar.gz" | sha256sum -c -
+          tar -xz -C /usr/local/bin -f /tmp/syft.tar.gz syft
+          cosign version
+          syft version
+
+      - name: Build worker bundles (mcp, api, sidecars)
+        shell: bash
+        run: bash scripts/build-cloudflare-worker-bundles.sh "$RELEASE_TAG" dist/cloudflare
+
+      # SPDX inventory per bundle from its source context (the bundles embed
+      # the shared core, so mcp/api scoped to their services + the registry).
+      - name: Generate bundle SBOMs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/cloudflare/sbom
+          syft dir:platform/cloudflare dir:service/mcp dir:service/registry --output spdx-json > dist/cloudflare/sbom/cloudflare-mcp-bundle.spdx.json
+          syft dir:platform/cloudflare dir:service/api dir:service/registry --output spdx-json > dist/cloudflare/sbom/cloudflare-api-bundle.spdx.json
+          syft dir:platform/cloudflare --output spdx-json > dist/cloudflare/sbom/cloudflare-sidecars-bundle.spdx.json
+
+      - name: Sign bundles (keyless)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tarball in dist/cloudflare/signet-*-worker-*.tar.gz; do
+            cosign sign-blob --yes --bundle "${tarball}.sigstore.json" "$tarball"
+          done
+
+      - name: Attest bundle provenance (GitHub attestations)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/cloudflare/signet-*-worker-*.tar.gz
+
+      - name: Upload bundles, signatures, SBOMs, checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          # Flat asset names (gh flattens paths); checksums resolved against
+          # the downloaded/flat layout that scripts/verify-cloudflare-bundles.sh
+          # uses.
+          ( cd dist/cloudflare && sha256sum signet-*-worker-*.tar.gz signet-*-worker-*.tar.gz.sigstore.json sbom/*.spdx.json | sed 's|  sbom/|  |' > cloudflare-bundles-SHA256SUMS )
+          cat dist/cloudflare/cloudflare-bundles-SHA256SUMS
+          # Never clobber: a signed bundle for an existing tag must not be
+          # silently replaced — an existing asset fails the job and requires
+          # an explicit operator delete first (same rule as the manifest).
+          gh release upload "$tag" \
+            dist/cloudflare/signet-*-worker-*.tar.gz \
+            dist/cloudflare/signet-*-worker-*.tar.gz.sigstore.json \
+            dist/cloudflare/sbom/cloudflare-*-bundle.spdx.json \
+            dist/cloudflare/cloudflare-bundles-SHA256SUMS
