@@ -53,6 +53,7 @@ LOG_LEVEL = "info"
 #   TESSERA_SIDECAR_BUCKET, TESSERA_SIDECAR_REGION=auto,
 #   TESSERA_SIDECAR_AWS_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com,
 #   TESSERA_SIDECAR_FORCE_PATH_STYLE=true, plus TESSERA_SIDECAR_AWS_* keys.
+TESSERA_LOG_ORIGIN = "signet.randomsecurity.dev"
 TESSERA_SIDECAR_BUCKET = "signet-tessera"
 TESSERA_SIDECAR_REGION = "auto"
 TESSERA_SIDECAR_FORCE_PATH_STYLE = "true"
