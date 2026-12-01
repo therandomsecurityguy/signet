@@ -237,7 +237,7 @@ jobs:
       # guards the packaging/path handling that a relative outdir once broke.
       # Docker-free — the sidecars bundle uses --containers-rollout none.
       - name: Release bundle smoke (release entrypoint, relative outdir)
-        run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0-ci dist/ci-bundles
+        run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0 dist/ci-bundles
 
   # The sidecar containers Worker is validated separately: its dry-run builds
   # the released sidecar Dockerfiles (tessera-sidecar, shacl-runtime), which
