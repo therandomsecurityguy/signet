@@ -79,8 +79,9 @@ jobs:
 
       # Runtime dependencies only (the dev toolchain must not block unrelated
       # work) at moderate and up. npm audit reads the lockfile directly, so no
-      # install step is needed. Python (shacl-runtime) is gated by pip-audit
-      # in test.yml and the Go runtime by govulncheck.
+      # install step is needed. Waivers live in
+      # security/npm-audit-allowlist.json (GHSA + packages + expiry + reason;
+      # expired entries fail the gate). Python (shacl-runtime) is gated by
+      # pip-audit in test.yml and the Go runtime by govulncheck.
       - name: Audit runtime dependencies
-        working-directory: ${{ matrix.workspace }}
-        run: npm audit --omit=dev --audit-level=moderate
+        run: bash scripts/npm-audit-gate.sh "${{ matrix.workspace }}"

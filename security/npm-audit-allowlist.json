@@ -1,0 +1,11 @@
+{
+  "$comment": "Explicit, reviewable exceptions to the runtime dependency audit gate (scripts/npm-audit-gate.sh). Every entry must name the GHSA, the affected package(s), an expiry date, and why no semver-compatible fix is adoptable. The gate fails closed: an expired entry (or any advisory without an entry) blocks CI, forcing a re-review instead of silent acceptance.",
+  "allow": [
+    {
+      "ghsa": "GHSA-25mm-r35j-6hgm",
+      "packages": ["tar"],
+      "expires": "2027-03-01",
+      "reason": "Install-time-only dependency: tar is pulled by sqlite3 (prebuild-install/node-gyp) and never runs in service code. The patched release (tar 8.0.0) removes the callback/stream API that prebuild-install and node-gyp still call, so no semver-compatible fix exists today (upstream ranges: sqlite3 ^7.5.10, node-gyp ^7.5.7). Re-evaluate when either adopts tar 8, or if tar backports the fix to 7.x (see docs/supply-chain-model.md)."
+    }
+  ]
+}
