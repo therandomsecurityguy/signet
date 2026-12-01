@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.115](https://github.com/therandomsecurityguy/signet/compare/v0.1.114...v0.1.115) (2026-12-01)
+
+
+### Features
+
+* **release:** attach signed Cloudflare Worker bundles to releases ([2fc6905](https://github.com/therandomsecurityguy/signet/commit/2fc6905c945fc9e351ca92465c835dff864050ee))
+* **release:** attach signed Cloudflare Worker bundles to releases ([c0d3f88](https://github.com/therandomsecurityguy/signet/commit/c0d3f8814ecb3524f53d7bb6079bc7309e5ad584))
+
 ## [0.1.114](https://github.com/therandomsecurityguy/signet/compare/v0.1.113...v0.1.114) (2026-12-01)
 
 
