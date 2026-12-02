@@ -35,6 +35,11 @@ const EnvSchema = z.object({
   OKTA_AUDIENCE: z.string().optional(),
   OKTA_REQUIRED_SCOPES: z.string().optional(), // space-separated
   OKTA_GROUPS_CLAIM: z.string().default('groups'),
+  // Cloudflare Access identity at the origin (the edge-authenticated human):
+  // requests through Access carry a signed assertion the services verify.
+  // Both must be set together (team domain + the app's audience tag).
+  ACCESS_TEAM_DOMAIN: z.string().optional(),
+  ACCESS_AUD: z.string().optional(),
   AUTHZ_RULES_JSON: z.string().optional(),
 
   // Registry (graph + CAS)

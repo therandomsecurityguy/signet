@@ -7,7 +7,7 @@ export type AuthAuditEvent = {
   client_name: string;
   principal_type: 'unknown';
   principal_id: 'unknown';
-  auth_method: 'api_key' | 'okta_access_token';
+  auth_method: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   path: string;
   policy_effect: 'deny';
   policy_reason: string;
