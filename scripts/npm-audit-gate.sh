@@ -3,7 +3,8 @@
 #
 # Runs `npm audit --omit=dev` against one workspace and fails on every
 # moderate-or-higher advisory EXCEPT those listed in
-# security/npm-audit-allowlist.json (GHSA id + package(s) + expiry + reason).
+# security/npm-audit-allowlist.json (GHSA id(s) + package(s) + expiry + reason;
+# a grouped entry lists every advisory in its `ghsas` array explicitly).
 # An expired entry fails the gate, so waivers cannot rot silently.
 #
 # Usage:
@@ -74,14 +75,17 @@ for pkg, vuln in (audit.get("vulnerabilities") or {}).items():
             print(f"FAIL {workspace}: {pkg} ({severity}) has an advisory without a GHSA url: {via.get('title')}")
             failing += 1
             continue
-        match = next(
-            (
-                e
-                for e in allowlist
-                if (e.get("ghsa") or "").lower() == ghsa.lower() and pkg in e.get("packages", [])
-            ),
-            None,
-        )
+        def entry_covers(e):
+            if pkg not in e.get("packages", []):
+                return False
+            # Grouped form: {"packages": [...], "ghsas": [id, ...]} — every
+            # advisory must still be listed explicitly (anything unlisted
+            # fails, so new advisories always surface for review).
+            if "ghsas" in e:
+                return ghsa.lower() in {(g or "").lower() for g in e.get("ghsas", [])}
+            return (e.get("ghsa") or "").lower() == ghsa.lower()
+
+        match = next((e for e in allowlist if entry_covers(e)), None)
         title = (via.get("title") or "")[:70]
         if match is None:
             print(f"FAIL {workspace}: {pkg} {severity} — {ghsa} {title} (not allowlisted)")
