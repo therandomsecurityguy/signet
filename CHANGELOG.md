@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.1.116](https://github.com/therandomsecurityguy/signet/compare/v0.1.115...v0.1.116) (2026-12-02)
+
+
+### Features
+
+* **auth:** Cloudflare Access identity at the origin (browser humans) ([249fbbc](https://github.com/therandomsecurityguy/signet/commit/249fbbc5c7bd5d0fd49395533da4a0f17658c1bf))
+* **auth:** Cloudflare Access identity at the origin (browser humans) ([e7bb42b](https://github.com/therandomsecurityguy/signet/commit/e7bb42b755a3a780aec02de9dae6952e354f3014))
+* **release:** bundles_only dispatch to backfill CF bundles safely ([b0b14e0](https://github.com/therandomsecurityguy/signet/commit/b0b14e0c395719e675cfa6481e94ebaf53321ae6))
+* **release:** bundles_only dispatch to backfill CF bundles safely ([2a04e83](https://github.com/therandomsecurityguy/signet/commit/2a04e8323cdf9a50d440337d5916e35c53f784a6))
+* **security:** runtime-audit gate with expiry-checked waivers ([393cb0d](https://github.com/therandomsecurityguy/signet/commit/393cb0d228d26107525b9b93253d7ea203eceac7))
+* **security:** runtime-audit gate with expiry-checked waivers (tar advisory) ([61c2d10](https://github.com/therandomsecurityguy/signet/commit/61c2d102079f3a3ace099d5008c4b660d94795d0))
+
+
+### Bug Fixes
+
+* **auth:** wrap the global fetch in the Access verifier (workerd Illegal invocation) ([1c2d03d](https://github.com/therandomsecurityguy/signet/commit/1c2d03db2f82ea3012904b962ca8d2f5a982f6a6))
+* **auth:** wrap the global fetch in the Access verifier (workerd Illegal invocation) ([a43f76e](https://github.com/therandomsecurityguy/signet/commit/a43f76e520b044be8b7c16b062562c12de6f22b1))
+* **cloudflare:** bundle script resolves relative outdirs (first release-job failure) ([5d2bb55](https://github.com/therandomsecurityguy/signet/commit/5d2bb55590699b60cfd9e14d5340442b8330aa3b))
+* **cloudflare:** bundle script resolves relative outdirs before wrangler's cd ([e4ed2ca](https://github.com/therandomsecurityguy/signet/commit/e4ed2cac7697a4a34cfd5b1f60b0bca7deb21a2f))
+* **release:** build bundles with main's builder, tag's sources ([7deb263](https://github.com/therandomsecurityguy/signet/commit/7deb263e8bce6e70ef4969b3461191f7691cd56e))
+* **release:** build bundles with main's builder, tag's sources ([6c4d810](https://github.com/therandomsecurityguy/signet/commit/6c4d810cb753cb319c24a594518b570c61486e8c))
+* **release:** single syft scan for the bundle SBOM ([b3e9077](https://github.com/therandomsecurityguy/signet/commit/b3e90775f366c090ae371af954222c05a8ff0136))
+* **release:** single syft scan for the bundle SBOM ([432f40d](https://github.com/therandomsecurityguy/signet/commit/432f40d7aad8346e7a79f4cb17c40d4ff2b40d48))
+* **release:** upload glob follows the single-SBOM name ([cf9256a](https://github.com/therandomsecurityguy/signet/commit/cf9256a90b31a462e0dea16b0ae565a24483faa0))
+* **release:** upload glob follows the single-SBOM name ([991f114](https://github.com/therandomsecurityguy/signet/commit/991f11441247b9fa078b169cefc41f815aef314b))
+* **security:** grouped audit waiver for the node-tar advisory family ([85f9a4c](https://github.com/therandomsecurityguy/signet/commit/85f9a4c7fbfef43066be4c61b43e9ce61bb80b33))
+* **security:** grouped audit waiver for the node-tar advisory family (18 GHSAs) ([a174487](https://github.com/therandomsecurityguy/signet/commit/a174487f7f5018baf09f3db9234cf901c9d91dfb))
+* **shacl-runtime:** image must ship engine.py and worker.py ([790b5d5](https://github.com/therandomsecurityguy/signet/commit/790b5d5752ff0882892c107f194a7c415db139b2))
+* **shacl-runtime:** image must ship engine.py and worker.py ([d01824c](https://github.com/therandomsecurityguy/signet/commit/d01824c94a149047f000f1e2d3c9a0d583090d92))
+
 ## [0.1.115](https://github.com/therandomsecurityguy/signet/compare/v0.1.114...v0.1.115) (2026-12-01)
 
 
