@@ -5,13 +5,29 @@ import { loadEnv } from './config/env.js';
 import { logger } from './logging/pino.js';
 import { HttpRegistryApiClient } from './clients/registry-api.js';
 import { HttpSemanticTurkeyClient } from './clients/semantic-turkey.js';
-import { SqliteOperatorSessionStore } from './session-store.js';
+import { D1OperatorSessionStore, SqliteOperatorSessionStore } from './session-store.js';
 
 const env = loadEnv();
-const sessionStore = await SqliteOperatorSessionStore.create({
-  databaseUrl: env.DATABASE_URL,
-  ttlMinutes: env.SESSION_TTL_MINUTES,
-});
+// Session persistence lane: SQLite on disk (dev / k8s with a volume) or
+// Cloudflare D1 over the REST API (container deployments — the container
+// disk is ephemeral, sessions must not ride on it).
+const sessionStore = env.DATABASE_URL.startsWith('d1://')
+  ? await D1OperatorSessionStore.create({
+      databaseUrl: env.DATABASE_URL,
+      apiToken: requireD1Token(env.D1_API_TOKEN),
+      ttlMinutes: env.SESSION_TTL_MINUTES,
+    })
+  : await SqliteOperatorSessionStore.create({
+      databaseUrl: env.DATABASE_URL,
+      ttlMinutes: env.SESSION_TTL_MINUTES,
+    });
+
+function requireD1Token(token: string | undefined): string {
+  if (!token) {
+    throw new Error('D1_API_TOKEN is required when DATABASE_URL uses d1://');
+  }
+  return token;
+}
 
 const app = buildApp({
   env,

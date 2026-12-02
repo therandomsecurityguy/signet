@@ -14,6 +14,10 @@ const EnvSchema = z.object({
   API_DOCS_URL: z.string().optional(),
   MCP_URL: z.string().optional(),
   DATABASE_URL: z.string().default('file:./var/knowledge-manager.db'),
+  // Cloudflare D1 session lane (container deployments): token with D1
+  // Read/Write on the session database. Required when DATABASE_URL uses
+  // d1://<account_id>/<database_id>.
+  D1_API_TOKEN: z.string().optional(),
   AUTH_MODE: z.enum(['api_key', 'okta', 'dual']).default('api_key'),
   OKTA_MODE: z.enum(['mock', 'real']).default('mock'),
   // Mock auth is dev/test-only; any other environment (staging, prod, unset)

@@ -191,6 +191,9 @@ Important values:
 - `API_ORIGIN=http://api:3100`
 - `VOCBENCH_UI_URL=http://vocbench:1979/vocbench3`
 - `DATABASE_URL=file:/workspace/data/webapp/knowledge-manager.db`
+  - `d1://<account_id>/<database_id>` moves the webapp's session table to
+    Cloudflare D1 through the REST API (`D1_API_TOKEN` required) — the
+    container lane, where the local disk is ephemeral.
 - `AUTH_MODE=api_key|okta|dual`
 - `OKTA_MODE=mock|real`
 - `OKTA_REDIRECT_URI=http://localhost:3200/session/callback`
