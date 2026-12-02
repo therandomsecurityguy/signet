@@ -194,7 +194,14 @@ Important values:
   - `d1://<account_id>/<database_id>` moves the webapp's session table to
     Cloudflare D1 through the REST API (`D1_API_TOKEN` required) — the
     container lane, where the local disk is ephemeral.
-- `AUTH_MODE=api_key|okta|dual`
+- `AUTH_MODE=api_key|okta|dual|access`
+  - `access` is the Cloudflare Access lane: the webapp verifies the edge
+    `Cf-Access-Jwt-Assertion` (`ACCESS_TEAM_DOMAIN` + `ACCESS_AUD`), binds the
+    session to the verified email, and gates admin routes on
+    `WEBAPP_ADMIN_EMAILS` (unset fails closed). `REGISTRY_API_TOKEN` is the
+    server key sessions act through; the optional
+    `ACCESS_SERVICE_TOKEN_ID`/`_SECRET` pair carries webapp → `service/api`
+    calls through Access.
 - `OKTA_MODE=mock|real`
 - `OKTA_REDIRECT_URI=http://localhost:3200/session/callback`
 - `OKTA_SCOPES=openid profile email`

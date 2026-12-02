@@ -644,7 +644,17 @@ export interface RegistryApiClient {
 }
 
 export class HttpRegistryApiClient implements RegistryApiClient {
-  constructor(private readonly deps: { apiOrigin: string; fetchFn?: typeof fetch }) {}
+  constructor(
+    private readonly deps: {
+      apiOrigin: string;
+      fetchFn?: typeof fetch;
+      /**
+       * Extra headers attached to every request — the Cloudflare Access
+       * service-token pair when the registry API itself sits behind Access.
+       */
+      accessServiceHeaders?: Record<string, string>;
+    },
+  ) {}
 
   async health(): Promise<{ ok: boolean }> {
     return await this.fetchJson('/healthz');
@@ -841,6 +851,9 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     }
     if (apiToken) {
       headers.set('authorization', `Bearer ${apiToken}`);
+    }
+    for (const [key, value] of Object.entries(this.deps.accessServiceHeaders ?? {})) {
+      headers.set(key, value);
     }
 
     const res = await (this.deps.fetchFn ?? fetch)(new URL(path, this.deps.apiOrigin), {

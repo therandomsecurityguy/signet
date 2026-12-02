@@ -54,14 +54,14 @@ WHERE id = ?
 type SessionRow = {
   id: string;
   api_token: string;
-  principal_type: 'api_key' | 'okta_user';
+  principal_type: 'api_key' | 'okta_user' | 'access_user';
   principal_id: string;
   principal_email: string | null;
   principal_display_name: string | null;
   groups: string | null;
   scopes: string | null;
   csrf_token: string | null;
-  auth_method: 'api_key' | 'okta_access_token';
+  auth_method: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   created_at: string;
   expires_at: string;
 };
@@ -86,7 +86,7 @@ function sessionFromRow(row: SessionRow): OperatorSession {
 export type OperatorSession = {
   id: string;
   apiToken: string;
-  principalType: 'api_key' | 'okta_user';
+  principalType: 'api_key' | 'okta_user' | 'access_user';
   principalId: string;
   principalEmail?: string;
   principalDisplayName?: string;
@@ -95,7 +95,7 @@ export type OperatorSession = {
   // Per-session CSRF token, rendered as a hidden form field and verified on
   // every state-changing request.
   csrfToken: string;
-  authMethod: 'api_key' | 'okta_access_token';
+  authMethod: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   createdAt: string;
   expiresAt: string;
 };
@@ -103,13 +103,13 @@ export type OperatorSession = {
 export interface OperatorSessionStore {
   create(input: {
     apiToken: string;
-    principalType: 'api_key' | 'okta_user';
+    principalType: 'api_key' | 'okta_user' | 'access_user';
     principalId: string;
     principalEmail?: string;
     principalDisplayName?: string;
     groups: string[];
     scopes?: string[];
-    authMethod: 'api_key' | 'okta_access_token';
+    authMethod: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   }): Promise<OperatorSession>;
   get(sessionId: string): Promise<OperatorSession | null>;
   delete(sessionId: string): Promise<void>;
@@ -122,13 +122,13 @@ export class InMemoryOperatorSessionStore implements OperatorSessionStore {
 
   create(input: {
     apiToken: string;
-    principalType: 'api_key' | 'okta_user';
+    principalType: 'api_key' | 'okta_user' | 'access_user';
     principalId: string;
     principalEmail?: string;
     principalDisplayName?: string;
     groups: string[];
     scopes?: string[];
-    authMethod: 'api_key' | 'okta_access_token';
+    authMethod: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   }): Promise<OperatorSession> {
     this.pruneExpired();
 
@@ -205,13 +205,13 @@ export class SqliteOperatorSessionStore implements OperatorSessionStore {
 
   async create(input: {
     apiToken: string;
-    principalType: 'api_key' | 'okta_user';
+    principalType: 'api_key' | 'okta_user' | 'access_user';
     principalId: string;
     principalEmail?: string;
     principalDisplayName?: string;
     groups: string[];
     scopes?: string[];
-    authMethod: 'api_key' | 'okta_access_token';
+    authMethod: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   }): Promise<OperatorSession> {
     await this.deleteExpired();
 
@@ -316,13 +316,13 @@ export class D1OperatorSessionStore implements OperatorSessionStore {
 
   async create(input: {
     apiToken: string;
-    principalType: 'api_key' | 'okta_user';
+    principalType: 'api_key' | 'okta_user' | 'access_user';
     principalId: string;
     principalEmail?: string;
     principalDisplayName?: string;
     groups: string[];
     scopes?: string[];
-    authMethod: 'api_key' | 'okta_access_token';
+    authMethod: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
   }): Promise<OperatorSession> {
     await this.deleteExpired();
 
