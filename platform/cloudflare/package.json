@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "deploy:dry-run": "wrangler deploy --dry-run --outdir dist/worker-mcp && wrangler deploy --dry-run --config wrangler.api.toml --outdir dist/worker-api",
-    "deploy:dry-run:containers": "wrangler deploy --dry-run --config wrangler.sidecars.toml --outdir dist/worker-sidecars"
+    "deploy:dry-run:containers": "wrangler deploy --dry-run --config wrangler.sidecars.toml --outdir dist/worker-sidecars",
+    "deploy:dry-run:webapp": "wrangler deploy --dry-run --config wrangler.webapp.toml --outdir dist/worker-webapp"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",

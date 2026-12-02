@@ -1,0 +1,52 @@
+# Cloudflare-native Signet — webapp Container (knowledge-manager).
+#
+# Placeholder template: deployments override the vars for their environment
+# (custom domain + Cloudflare Access, production auth posture, the D1 session
+# lane) — environment-specific values live outside this repo's main branch.
+# The container builds from the repo-root context with the same Dockerfile
+# the k8s lane ships; `wrangler deploy` builds and pushes the image to the
+# account's managed registry.
+name = "signet-webapp-poc"
+main = "webapp/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[containers]]
+class_name = "WebappContainer"
+image = "../../service/webapp/knowledge-manager/Dockerfile"
+image_build_context = "../../"
+# Node + Hono + native sqlite3 module (unused on the D1 lane but loaded);
+# basic gives headroom over lite for a real operator session.
+instance_type = "basic"
+max_instances = 1
+
+[[durable_objects.bindings]]
+name = "WEBAPP"
+class_name = "WebappContainer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WebappContainer"]
+
+# Workers Logs: structured JSON from the webapp logger + container lifecycle.
+# Query strings are redacted (session-adjacent material never lands in logs).
+[observability]
+enabled = true
+redact_query_string = true
+
+[vars]
+NODE_ENV = "development"
+LOG_LEVEL = "info"
+API_ORIGIN = "http://localhost:3100"
+AUTH_MODE = "api_key"
+OKTA_MODE = "mock"
+# Dev default: SQLite on disk. Deployments use the D1 REST lane
+# (DATABASE_URL=d1://<account>/<database> + D1_API_TOKEN) so the container
+# disk stays ephemeral.
+DATABASE_URL = "file:./var/knowledge-manager.db"
+# Deployments behind Cloudflare Access additionally set (AUTH_MODE=access):
+# ACCESS_TEAM_DOMAIN, ACCESS_AUD, REGISTRY_API_TOKEN (the server key sessions
+# act through), the ACCESS_SERVICE_TOKEN_ID/ACCESS_SERVICE_TOKEN_SECRET pair
+# (carries webapp → service/api through Access), and WEBAPP_ADMIN_EMAILS.
+# Secrets are set with `wrangler secret put <NAME> --config
+# wrangler.webapp.toml`, never here.

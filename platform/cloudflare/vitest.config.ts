@@ -53,6 +53,15 @@ export default defineConfig({
           testTimeout: 120_000,
         },
       },
+      {
+        plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.webapp.toml' } })],
+        resolve: { alias },
+        test: {
+          name: 'webapp',
+          include: ['tests/webapp/**/*.spec.ts'],
+          testTimeout: 120_000,
+        },
+      },
     ],
   },
 });
