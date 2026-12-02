@@ -70,7 +70,9 @@ export class AccessJwtVerifier {
   private keysFetchedAt = 0;
 
   constructor(private readonly options: AccessJwtVerifierOptions) {
-    this.fetchFn = options.fetch_fn ?? fetch;
+    // Wrap the global fetch instead of storing it detached: workerd (unlike
+    // Node) rejects a detached native fetch with "Illegal invocation".
+    this.fetchFn = options.fetch_fn ?? ((input, init) => fetch(input, init));
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
     this.jwksTtlMs = options.jwks_ttl_ms ?? 5 * 60_000;
     this.leeway = options.leeway_seconds ?? 60;
@@ -96,8 +98,13 @@ export class AccessJwtVerifier {
       if (stale) {
         try {
           await this.fetchKeys();
-        } catch {
-          return { ok: false, reason: 'jwks_fetch_failed' };
+        } catch (error) {
+          // Diagnostic detail rides in the reason (audit-visible); the gate
+          // itself stays fail-closed either way.
+          return {
+            ok: false,
+            reason: `jwks_fetch_failed:${error instanceof Error ? error.message : String(error)}`,
+          };
         }
         key = this.keys.get(kid);
       }
@@ -141,7 +148,8 @@ export class AccessJwtVerifier {
     const url = `https://${this.options.team_domain}/cdn-cgi/access/certs`;
     const response = await this.fetchFn(url);
     if (!response.ok) {
-      throw new Error(`Access JWKS fetch failed with HTTP ${response.status}`);
+      const detail = await response.text().catch(() => '');
+      throw new Error(`HTTP ${response.status} ${detail.slice(0, 120)}`);
     }
     const body = (await response.json()) as { keys?: JwkKey[] };
     const next = new Map<string, CryptoKey>();

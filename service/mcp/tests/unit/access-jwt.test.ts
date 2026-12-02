@@ -1,5 +1,5 @@
 import { createSign, generateKeyPairSync, type webcrypto } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AccessJwtVerifier } from '../../src/infrastructure/auth/access-jwt-verifier.js';
 
@@ -79,7 +79,29 @@ describe('AccessJwtVerifier', () => {
       aud: AUD,
       fetch_fn: (async () => new Response('nope', { status: 502 })) as typeof fetch,
     });
-    await expect(failing.verify(makeToken(baseClaims()))).resolves.toEqual({ ok: false, reason: 'jwks_fetch_failed' });
+    const result = await failing.verify(makeToken(baseClaims()));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/^jwks_fetch_failed:HTTP 502/);
+  });
+
+  it('invokes the global fetch with a proper receiver (workerd Illegal invocation guard)', async () => {
+    const seen: string[] = [];
+    const strictFetch = function (this: unknown, url: string) {
+      // workerd rejects a detached native fetch; the old stored-detached
+      // call arrived here with `this` bound to the verifier instance.
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      seen.push(url);
+      return Promise.resolve(new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }));
+    };
+    vi.stubGlobal('fetch', strictFetch as unknown as typeof fetch);
+    try {
+      const plain = new AccessJwtVerifier({ team_domain: TEAM, aud: AUD });
+      const result = await plain.verify(makeToken(baseClaims()));
+      expect(result.ok).toBe(true);
+      expect(seen[0]).toContain('/cdn-cgi/access/certs');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('requires a subject', async () => {
