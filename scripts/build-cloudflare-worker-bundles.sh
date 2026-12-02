@@ -73,10 +73,12 @@ build_worker() {
 echo "== building worker bundles for $tag =="
 build_worker mcp wrangler.toml
 build_worker api wrangler.api.toml
-# The sidecars Worker bundles without building or touching containers: the
-# image lifecycle is its own deployment concern (the images ship as signed
-# release artifacts separately).
+# The container Workers bundle without building or touching containers: the
+# image lifecycle is their own deployment concern — `wrangler deploy` builds
+# and pushes the images at deploy time (the sidecar images additionally ship
+# as signed release artifacts).
 build_worker sidecars wrangler.sidecars.toml --containers-rollout none
+build_worker webapp wrangler.webapp.toml --containers-rollout none
 
 package_worker() {
   local name="$1"
@@ -86,6 +88,7 @@ package_worker() {
   case "$name" in
     mcp|api) bindings_note="DB (D1), BUCKET (R2), RATE_LIMITER (Durable Object) + the service vars/secrets";;
     sidecars) bindings_note="TESSERA_SIDECAR and SHACL_RUNTIME container bindings + migrations";;
+    webapp) bindings_note="WEBAPP container binding + migrations (the container image is built by wrangler deploy at the deployment)";;
     *) bindings_note="see the release's wrangler config for this Worker";;
   esac
   ## DEPLOY.md keeps the bundle self-describing for operators deploying from
@@ -120,6 +123,7 @@ echo "== packaging =="
 package_worker mcp
 package_worker api
 package_worker sidecars
+package_worker webapp
 
 echo "== checksums =="
 ( cd "$outdir" && sha256sum signet-*-worker-"$tag".tar.gz > cloudflare-bundles-SHA256SUMS && cat cloudflare-bundles-SHA256SUMS )

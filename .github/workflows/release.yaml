@@ -466,12 +466,12 @@ jobs:
           git checkout FETCH_HEAD -- scripts/build-cloudflare-worker-bundles.sh
           echo "builder refreshed from main: $(git log -1 --format=%h FETCH_HEAD -- scripts/build-cloudflare-worker-bundles.sh)"
 
-      - name: Build worker bundles (mcp, api, sidecars)
+      - name: Build worker bundles (mcp, api, sidecars, webapp)
         shell: bash
         run: bash scripts/build-cloudflare-worker-bundles.sh "$RELEASE_TAG" dist/cloudflare
 
       # SPDX inventory of the bundle source tree (syft takes a single
-      # target: one SBOM covers all three bundles — they embed the shared
+      # target: one SBOM covers all four bundles — they embed the shared
       # core, so a per-bundle split would duplicate this same inventory).
       # node_modules are excluded: cataloging works from the lockfiles.
       - name: Generate bundle SBOM

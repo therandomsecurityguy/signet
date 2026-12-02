@@ -235,7 +235,7 @@ jobs:
 
       # Same entrypoint the release job runs (repo-root CWD, relative outdir):
       # guards the packaging/path handling that a relative outdir once broke.
-      # Docker-free — the sidecars bundle uses --containers-rollout none.
+      # Docker-free — the container Workers' bundles use --containers-rollout none.
       - name: Release bundle smoke (release entrypoint, relative outdir)
         run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0 dist/ci-bundles
 
