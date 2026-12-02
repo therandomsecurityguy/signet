@@ -20,7 +20,12 @@ RUN cd service/webapp/knowledge-manager && npm ci
 # Copy source. The webapp does not import the registry core directly.
 COPY service/webapp/knowledge-manager service/webapp/knowledge-manager
 
-RUN cd service/webapp/knowledge-manager && npm run build
+# Build with the full tree (tsc lives in devDependencies), then prune the
+# dev dependencies so the runtime image carries only the production tree.
+# Everything the running server reads from node_modules — picocss and
+# cytoscape client assets included — is declared in `dependencies`, so the
+# prune cannot remove a module the app actually uses.
+RUN cd service/webapp/knowledge-manager && npm run build && npm prune --omit=dev
 
 
 FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
