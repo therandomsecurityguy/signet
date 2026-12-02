@@ -1,7 +1,9 @@
 # Signet on Cloudflare — first deployment
 
 From-zero setup for the Cloudflare-native target (`platform/cloudflare/`):
-three Workers over one Signet instance. This runbook covers account setup,
+four Workers over one Signet instance — the mcp read plane, the api
+management plane, the sidecars, and the knowledge-manager webapp (a
+Container behind Cloudflare Access). This runbook covers account setup,
 resources, secrets, first deploy, smoke tests, and the hardening path; the
 target's boundaries and test story live in `platform/cloudflare/README.md`.
 
@@ -14,6 +16,8 @@ target's boundaries and test story live in `platform/cloudflare/README.md`.
 | R2 bucket (tessera state) | `signet-poc-tessera` | sidecar tree state via R2's S3 API |
 | Durable Object namespace `RATE_LIMITER` | per Worker | rate limiting |
 | Container apps `TesseraSidecar`, `ShaclRuntime` | sidecars Worker | transparency + SHACL-AF |
+| Container app `WebappContainer` | webapp Worker | knowledge-manager browser surface |
+| Cloudflare Access apps (mcp/api/webapp) | Zero Trust | human login + machine service tokens |
 | Cron trigger | api Worker | scheduled re-validation |
 
 ## Prerequisites
@@ -33,7 +37,7 @@ target's boundaries and test story live in `platform/cloudflare/README.md`.
   ```
 
 - `npx wrangler login` (from `platform/cloudflare/`).
-- Docker running — only needed for the sidecars Worker's image build.
+- Docker running — needed for the sidecars and webapp image builds.
 - Decide names: the committed configs use `signet-*-poc`; Worker names are
   global per account and are the deployment identity — rename before the
   first deploy if you want different ones (all three configs + the bucket
@@ -65,7 +69,9 @@ bucket-level and account-editable — the target's README states that boundary.
 ## Step 2 — wire names/ids into the configs
 
 Edit `wrangler.toml` **and** `wrangler.api.toml` (plus
-`wrangler.sidecars.toml` for the state bucket):
+`wrangler.sidecars.toml` for the state bucket and `wrangler.webapp.toml`
+for the webapp — `API_ORIGIN`, `AUTH_MODE=access`, `ACCESS_TEAM_DOMAIN`,
+`ACCESS_AUD`, `DATABASE_URL=d1://…`, `WEBAPP_ADMIN_EMAILS`):
 
 - `database_name` / `database_id` → your D1 database (the committed
   `database_id` is a placeholder; `wrangler d1 create` prints the real one).
@@ -101,6 +107,17 @@ npx wrangler secret put TESSERA_SIDECAR_AWS_ACCESS_KEY_ID --config wrangler.side
 npx wrangler secret put TESSERA_SIDECAR_AWS_SECRET_ACCESS_KEY --config wrangler.sidecars.toml
 ```
 
+Webapp Worker (`AUTH_MODE=access`; the service token is created in Zero
+Trust → Access → Service Auth and must also be allowed on the api app's
+machine policy, or webapp → api calls fail closed at sign-in):
+
+```bash
+npx wrangler secret put D1_API_TOKEN --config wrangler.webapp.toml            # D1 Read+Write for the session lane
+npx wrangler secret put REGISTRY_API_TOKEN --config wrangler.webapp.toml      # dedicated agk_ key sessions act through
+npx wrangler secret put ACCESS_SERVICE_TOKEN_ID --config wrangler.webapp.toml
+npx wrangler secret put ACCESS_SERVICE_TOKEN_SECRET --config wrangler.webapp.toml
+```
+
 Set the non-secret companion vars in `wrangler.sidecars.toml`:
 `TESSERA_LOG_ORIGIN`, `TESSERA_SIDECAR_AWS_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com`
 (region/path-style are already set for R2).
@@ -121,6 +138,7 @@ TESSERA_LOG_NOTE_VERIFIER = <verifier printed above>   (var)
 npx wrangler deploy --config wrangler.toml           # mcp (read plane)
 npx wrangler deploy --config wrangler.api.toml       # api (management plane)
 npx wrangler deploy --config wrangler.sidecars.toml  # sidecars (builds + pushes images; Docker)
+npx wrangler deploy --config wrangler.webapp.toml    # webapp (builds + pushes its image; Docker)
 ```
 
 Migrations apply automatically on the first request through the D1 batch
@@ -134,6 +152,11 @@ curl -sf https://<mcp-worker>.<subdomain>.workers.dev/healthz
 curl -sf https://<api-worker>.<subdomain>.workers.dev/healthz
 curl -sf https://<sidecars-worker>.<subdomain>.workers.dev/healthz
 ```
+
+The webapp is Access-fronted, so its smoke is the browser round-trip: load
+the custom domain, sign in through Access, confirm the "Continue as …" panel
+opens an operator session (the row lands in the D1 `webapp_sessions` table),
+and navigation stays fast after the first container cold start.
 
 Mint the first API key **against the deployed D1** from your laptop — the
 services' key script supports the D1 REST lane (`d1://` URL + a Cloudflare
@@ -168,6 +191,18 @@ reads. The api's `GET /v1/skills` is public by design.)
 - **Access + custom domains**: front api/mcp with Cloudflare Access and
   custom hostnames before sharing broadly; the sidecars Worker is
   token-protected but should still stay internal.
+- **Webapp sessions & cold starts**: sessions live in D1 (`webapp_sessions`,
+  TTL via `SESSION_TTL_MINUTES`), so container restarts and image swaps never
+  log operators out; the instance sleeps after 30m idle
+  (`webapp/containers.ts`). Keeping it warm around the clock is a one-hook
+  change (`onActivityExpired`) — idle cost is memory + disk while running;
+  CPU bills only when active.
+- **Webapp credential rotation**: rotate the `agk_` key with the
+  create-api-key script against D1, the D1 token in the Cloudflare dashboard,
+  and the Access service token in Zero Trust (re-allow the new token on the
+  api app's machine policy). Two allowlists: the Access app's email policy
+  controls who can sign in; `WEBAPP_ADMIN_EMAILS` controls admin-only routes
+  (unset = nobody is an admin).
 - **Observability**: Workers Logs are enabled (query strings redacted);
   add dashboards/alerts on error rate, and keep an eye on D1 rows-read.
 - **Rate limits**: defaults are 100 requests / 60s per credential (Durable
@@ -195,3 +230,9 @@ reads. The api's `GET /v1/skills` is public by design.)
   `SHACL_`).
 - The committed `database_id`/bucket names are placeholders for the test
   lane; the deploy lane in an account needs real ones (Step 1–2).
+- The webapp's container env only receives allowlisted var prefixes — a new
+  variable must be added to the list in `webapp/containers.ts` before it
+  reaches the app.
+- An Access service token that is not listed on the api app's machine policy
+  makes the webapp's own sign-in fail: the login validates the server key
+  live before opening a session.

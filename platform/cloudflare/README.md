@@ -37,14 +37,18 @@ platform/cloudflare/
   shims/               # Node-only packages made loadable-but-inert (see below)
   sidecars/index.ts    # transport Worker for the containerized sidecars
   sidecars/containers.ts # Container classes (tessera-sidecar, shacl-runtime)
+  webapp/index.ts      # transport Worker for the knowledge-manager Container
+  webapp/containers.ts # WebappContainer (port 3200, sleeps after 30m idle)
   tests/               # vitest, running inside workerd via @cloudflare/vitest-plugin
     mcp/               #   mcp entry e2e + module-graph guard
     api/               #   api entry e2e + module-graph guard
     sidecars/          #   routing contract (container stubs; live needs Docker)
+    webapp/            #   transport contract (same container-stub approach)
     adapters/          #   D1/R2/DO adapter suites (run under the mcp project)
   wrangler.toml        # bindings + vars for BOTH `wrangler deploy` and the tests
   wrangler.api.toml    #   same, for the api Worker (shared resource names)
   wrangler.sidecars.toml # container apps + DO bindings for the sidecars Worker
+  wrangler.webapp.toml # container app + DO binding for the webapp Worker
   vitest.config.ts     # one project per Worker, same wrangler configs as deploy
   env.d.ts             # curated Workers typings (D1, R2, env, cloudflare:workers)
 ```
@@ -93,6 +97,10 @@ own wrangler config, and covers three layers:
   stripping, header (auth) passthrough, singleton instance names, and 404s
   that never touch a container. Live container behavior needs Docker and is
   exercised by `wrangler dev`/deploy, not CI.
+- `tests/webapp/routing.spec.ts` — the webapp transport contract: every
+  request (path, query, headers — the Access assertion included) is
+  forwarded unchanged to the singleton container instance. Runs under the
+  containers project (workerd, stubbed container stub).
 - `tests/api/revalidation-cron.spec.ts` — the scheduled runner against real
   bindings: creates + executes a re-validation job over the D1-backed graph
   and the recorded evidence (author, scope, limit, completed status) is
@@ -177,6 +185,38 @@ Wire the planes at the deployers' discretion:
   images); the CI job builds both images on every change to validate the
   container config, while the routing tests run without Docker.
 
+## Webapp container
+
+The human-facing knowledge-manager runs as a Cloudflare Container behind a
+thin transport Worker (`webapp/index.ts`, `wrangler.webapp.toml`), built from
+the same `service/webapp/knowledge-manager/Dockerfile` (repo-root context) as
+the k8s lane:
+
+- **Stateless by design**: sessions live in **D1** through the `d1://` REST
+  lane (`DATABASE_URL` + `D1_API_TOKEN`), so the container disk stays
+  ephemeral, the single instance is interchangeable, and restarts/image
+  swaps never log operators out. `sleepAfter = 30m` scales to zero between
+  visits; keeping an instance warm around the clock is an available
+  trade-off (idle cost is memory + disk while running, CPU bills only when
+  active).
+- **Identity**: the custom domain is Cloudflare Access-fronted (Google
+  login) and the webapp verifies the edge assertion itself
+  (`AUTH_MODE=access`); admin-only routes gate on `WEBAPP_ADMIN_EMAILS`
+  (unset fails closed). Outbound calls to the Access-fronted api carry the
+  dedicated `CF-Access-Client-Id/Secret` service-token pair; sessions act
+  through a dedicated `agk_` key (`REGISTRY_API_TOKEN`).
+- **Env surface**: container configuration arrives through allowlisted
+  prefixes (`API_`, `ACCESS_`, `REGISTRY_API_TOKEN`, `WEBAPP_ADMIN_EMAILS`,
+  `DATABASE_URL`, `D1_API_TOKEN`, `SESSION_`, `OKTA_`, `HOST`, `PORT`,
+  `LOG_LEVEL`, `NODE_ENV`) — see `webapp/containers.ts`.
+- **Image**: the runtime stage prunes dev dependencies
+  (`npm prune --omit=dev`) — ~115 MiB distribution versus ~183 MiB with the
+  build tree. `wrangler deploy --config wrangler.webapp.toml` builds and
+  pushes it (Docker required); the release's webapp Worker bundle is
+  Docker-free and carries code only.
+- Local: the routing spec runs under workerd without Docker; `wrangler dev`
+  on the webapp config needs Docker and pulls the image.
+
 ## Scheduled re-validation (cron)
 
 `wrangler.api.toml` carries the trigger (`[triggers].crons`, chart-default
@@ -230,21 +270,23 @@ For account setup from zero (resources, secrets, smoke tests, hardening),
 follow **`docs/runbooks/cloudflare-deploy.md`**. In short:
 
 One deployment per Worker: `wrangler deploy` for mcp (`wrangler.toml`),
-`wrangler deploy --config wrangler.api.toml` for api, and `wrangler deploy
---config wrangler.sidecars.toml` for the sidecars (or `wrangler versions
+`wrangler deploy --config wrangler.api.toml` for api, `wrangler deploy
+--config wrangler.sidecars.toml` for the sidecars, and `wrangler deploy
+--config wrangler.webapp.toml` for the webapp (or `wrangler versions
 upload` for staged rollouts); mcp and api bind the same D1 database and R2
-bucket — one Signet instance, two surfaces — and the sidecars Worker runs the
-two released sidecar images. `env.DB` must point at the Signet D1 database
-for the environment.
+bucket — one Signet instance, two surfaces — the sidecars Worker runs the
+two released sidecar images, and the webapp Worker runs the knowledge-manager
+Container (its image is built and pushed by `wrangler deploy`). `env.DB` must
+point at the Signet D1 database for the environment.
 
 ### Deploying from a release (recommended)
 
-The release workflow builds all three Worker bundles at the tag and attaches
+The release workflow builds all four Worker bundles at the tag and attaches
 them to the GitHub release — **publish artifacts here, deploy with your own
 credentials** (no Cloudflare account in this repo's CI), the same model as
 the images and chart:
 
-- Assets per release: `signet-{mcp,api,sidecars}-worker-vX.Y.Z.tar.gz`
+- Assets per release: `signet-{mcp,api,sidecars,webapp}-worker-vX.Y.Z.tar.gz`
   (`index.js` + source map + `DEPLOY.md`), each with a keyless cosign
   `.sigstore.json` signature bundle, a per-bundle SPDX SBOM
   (`cloudflare-*-bundle.spdx.json`), and `cloudflare-bundles-SHA256SUMS`.
