@@ -23,10 +23,12 @@
         "GHSA-ffhw-4r4q-5cwv",
         "GHSA-7c32-79xj-j3jp",
         "GHSA-72fp-85cc-g945",
-        "GHSA-ph3c-p786-j4rp"
+        "GHSA-ph3c-p786-j4rp",
+        "GHSA-xm6h-2993-3ch9",
+        "GHSA-9hmx-4f52-v64x"
       ],
       "expires": "2027-03-01",
-      "reason": "Install-time-only dependency: tar is pulled by sqlite3 (prebuild-install/node-gyp) and never runs in service code. All listed advisories are extraction-symlink hardening fixed only in tar 8.x, whose callback/stream API rewrite prebuild-install and node-gyp cannot consume (upstream ranges: sqlite3 ^7.5.10, node-gyp ^7.5.7; no 7.x backport exists). Re-evaluate when either adopts tar 8 or a 7.x backport lands (see docs/supply-chain-model.md)."
+      "reason": "Install-time-only dependency: tar is pulled by sqlite3 (prebuild-install/node-gyp) and never runs in service code. All listed advisories are extraction-hardening flaws (symlink escapes, memory/CPU amplification) fixed only in tar 8.x, whose callback/stream API rewrite prebuild-install and node-gyp cannot consume (upstream ranges: sqlite3 ^7.5.10, node-gyp ^7.5.7; no 7.x backport exists). Re-evaluate when either adopts tar 8 or a 7.x backport lands (see docs/supply-chain-model.md)."
     }
   ]
 }
