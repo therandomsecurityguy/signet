@@ -28,5 +28,20 @@ export type AnonymousPrincipal = {
   authMethod: 'none';
 };
 
-export type Principal = ApiKeyPrincipal | OktaUserPrincipal | AnonymousPrincipal;
+export type AccessUserPrincipal = {
+  type: 'access_user';
+  id: string;
+  email?: string;
+  displayName?: string;
+  scopes: string[];
+  groups: string[];
+  claims: Record<string, unknown>;
+  authMethod: 'cloudflare_access_jwt';
+};
+
+export type Principal =
+  | ApiKeyPrincipal
+  | OktaUserPrincipal
+  | AccessUserPrincipal
+  | AnonymousPrincipal;
 

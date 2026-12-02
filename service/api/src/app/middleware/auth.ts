@@ -8,6 +8,7 @@ import type { Env } from '../../infrastructure/config/env.js';
 import type { AppEnv } from '../server.js';
 import { apiKeyAuth } from './auth-api-key.js';
 import { oktaAuth } from './auth-okta.js';
+import { accessAuth, accessEnabled } from './auth-access.js';
 
 export function buildWriteAuthMiddleware(input: {
   env: Env;
@@ -112,6 +113,10 @@ function dualAuth(input: {
     const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
     if (token.startsWith('agk_')) {
       return await apiKeyAuth({ apiKeys: input.apiKeys, audit: input.audit })(c, next);
+    }
+    // Browser users arrive through Cloudflare Access with no bearer token.
+    if (!token && c.req.header('Cf-Access-Jwt-Assertion') && accessEnabled(input.env)) {
+      return await accessAuth({ env: input.env, audit: input.audit })(c, next);
     }
     return await oktaAuth(buildOktaAuthInput(input))(c, next);
   };

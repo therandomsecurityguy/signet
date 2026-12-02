@@ -6,6 +6,7 @@ import type { AuditPublisher } from '../../application/ports/audit-publisher.js'
 import type { AppEnv } from '../server.js';
 import { apiKeyAuth } from './auth-api-key.js';
 import { oktaAuth } from './auth-okta.js';
+import { accessAuth, accessEnabled } from './auth-access.js';
 
 export function buildAuthMiddleware(input: {
   env: Env;
@@ -20,12 +21,16 @@ export function buildAuthMiddleware(input: {
     return oktaAuth({ env: input.env, audit: input.audit });
   }
 
-  // dual: treat tokens starting with agk_ as API keys, otherwise Okta tokens
+  // dual: API keys (agk_), then Cloudflare Access assertions for browser
+  // users arriving through Access (no bearer token), then Okta bearer tokens.
   return async (c, next) => {
     const header = c.req.header('Authorization');
     const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
     if (token.startsWith('agk_')) {
       return await apiKeyAuth({ apiKeys: input.apiKeys, audit: input.audit })(c, next);
+    }
+    if (!token && c.req.header('Cf-Access-Jwt-Assertion') && accessEnabled(input.env)) {
+      return await accessAuth({ env: input.env, audit: input.audit })(c, next);
     }
     return await oktaAuth({ env: input.env, audit: input.audit })(c, next);
   };

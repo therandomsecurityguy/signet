@@ -71,6 +71,11 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
   if (Boolean(env.KEYLESS_REKOR_PUBLIC_KEY) !== Boolean(env.KEYLESS_REKOR_LOG_ID)) {
     throw new Error('KEYLESS_REKOR_PUBLIC_KEY and KEYLESS_REKOR_LOG_ID must be configured together.');
   }
+  // Access identity is all-or-nothing: half-configured trust would verify
+  // against the wrong issuer/audience (or silently never authenticate).
+  if (Boolean(env.ACCESS_TEAM_DOMAIN) !== Boolean(env.ACCESS_AUD)) {
+    throw new Error('ACCESS_TEAM_DOMAIN and ACCESS_AUD must be configured together.');
+  }
   if (
     (env.KEYLESS_REKOR_PUBLIC_KEY || env.KEYLESS_REKOR_LOG_ID) &&
     !(env.KEYLESS_TRUSTED_ROOTS && env.KEYLESS_ALLOWED_ISSUERS && env.KEYLESS_ALLOWED_SUBJECTS)

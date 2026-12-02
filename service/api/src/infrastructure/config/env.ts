@@ -25,6 +25,11 @@ const EnvSchema = z.object({
   OKTA_REQUIRED_SCOPES: z.string().optional(),
   OKTA_GROUPS_CLAIM: z.string().default('groups'),
   OKTA_ADMIN_GROUPS: z.string().optional(),
+  // Cloudflare Access identity at the origin (the edge-authenticated human):
+  // requests through Access carry a signed assertion the services verify.
+  // Both must be set together (team domain + the app's audience tag).
+  ACCESS_TEAM_DOMAIN: z.string().optional(),
+  ACCESS_AUD: z.string().optional(),
   // Self-serve API keys. The pepper is the salt for the scrypt-based key hash
   // so a database leak alone cannot verify guesses; it is required in
   // production.
