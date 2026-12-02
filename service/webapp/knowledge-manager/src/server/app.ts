@@ -7,6 +7,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { Hono, type Context } from 'hono';
 
 import { APP_CSS } from './assets.js';
+import { AccessJwtVerifier } from './auth/access-jwt-verifier.js';
 import type { Env } from './config/env.js';
 import {
   RegistryApiError,
@@ -98,11 +99,16 @@ export type KnowledgeManagerDeps = {
   registryApi: RegistryApiClient;
   semanticTurkey: SemanticTurkeyClient;
   sessionStore: OperatorSessionStore;
+  /** Test seam for the Access identity path (normally built from env). */
+  accessVerifier?: AccessJwtVerifier;
   fetchFn?: typeof fetch;
 };
 
 export function buildApp(deps: KnowledgeManagerDeps) {
   const app = new Hono();
+  // One verifier per app: the JWKS cache and rotation handling live on the
+  // instance (a per-request verifier would re-fetch the key set every time).
+  const accessVerifier = deps.accessVerifier ?? buildAccessVerifier(deps);
 
   app.use('*', async (c, next) => {
     for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
@@ -163,6 +169,30 @@ export function buildApp(deps: KnowledgeManagerDeps) {
   app.post('/session/login', async (c) => {
     const values = await readFormValues(c);
     const returnTo = normalizeReturnTo(values.return_to);
+    if (deps.env.AUTH_MODE === 'access') {
+      const verified = await verifyAccessAssertion(
+        accessVerifier,
+        c.req.header('cf-access-jwt-assertion'),
+      );
+      if (!verified.ok) {
+        return c.redirect(
+          withSessionMessage(returnTo, { sessionError: `Access sign-in failed (${verified.reason}).` }),
+          303,
+        );
+      }
+      try {
+        const session = await createAccessSession(deps, verified.email);
+        setOperatorSessionCookie(c, deps.env, session);
+        return c.redirect(
+          withSessionMessage(returnTo, { sessionFlash: `Access session connected as ${verified.email}.` }),
+          303,
+        );
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        return c.redirect(withSessionMessage(returnTo, { sessionError: mapped.message }), 303);
+      }
+    }
+
     if (deps.env.AUTH_MODE === 'api_key') {
       const apiToken = (values.api_token ?? '').trim();
       if (!apiToken) {
@@ -316,9 +346,20 @@ codeVerifier,
   app.get('/login', async (c) => {
     const session = await readOperatorSession(c, deps);
     const returnTo = normalizeReturnTo(c.req.query('return_to'));
+    const accessIdentity =
+      deps.env.AUTH_MODE === 'access'
+        ? await verifyAccessAssertion(accessVerifier, c.req.header('cf-access-jwt-assertion'))
+        : null;
     return c.html(
       renderLoginPage({
         page: buildPageChrome(deps.env, '/login', { return_to: returnTo }, session),
+        ...(accessIdentity
+          ? {
+              accessIdentity: accessIdentity.ok
+                ? { email: accessIdentity.email }
+                : { reason: accessIdentity.reason },
+            }
+          : {}),
       }),
     );
   });
@@ -1424,6 +1465,67 @@ async function createOperatorSession(deps: KnowledgeManagerDeps, apiToken: strin
   });
 }
 
+function buildAccessVerifier(deps: KnowledgeManagerDeps): AccessJwtVerifier | null {
+  const teamDomain = deps.env.ACCESS_TEAM_DOMAIN;
+  const aud = deps.env.ACCESS_AUD;
+  if (!teamDomain || !aud) {
+    // Fail closed: missing configuration yields a visible login error, never
+    // an unverified session.
+    return null;
+  }
+  return new AccessJwtVerifier({
+    team_domain: teamDomain,
+    aud,
+    ...(deps.fetchFn ? { fetch_fn: deps.fetchFn } : {}),
+  });
+}
+
+type AccessIdentityCheck = { ok: true; email: string } | { ok: false; reason: string };
+
+async function verifyAccessAssertion(
+  verifier: AccessJwtVerifier | null,
+  assertion: string | undefined,
+): Promise<AccessIdentityCheck> {
+  if (!assertion) {
+    return { ok: false, reason: 'missing_assertion' };
+  }
+  if (!verifier) {
+    return { ok: false, reason: 'not_configured' };
+  }
+  const result = await verifier.verify(assertion);
+  if (!result.ok) {
+    return { ok: false, reason: result.reason };
+  }
+  const email = typeof result.claims.email === 'string' ? result.claims.email.trim() : '';
+  if (!email) {
+    return { ok: false, reason: 'missing_email' };
+  }
+  return { ok: true, email };
+}
+
+async function createAccessSession(deps: KnowledgeManagerDeps, email: string) {
+  const apiToken = deps.env.REGISTRY_API_TOKEN;
+  if (!apiToken) {
+    throw new RegistryApiError(
+      'REGISTRY_API_TOKEN is not configured for AUTH_MODE=access.',
+      500,
+      'REGISTRY_TOKEN_NOT_CONFIGURED',
+    );
+  }
+  // Validate the server key live before binding a session to it: a revoked or
+  // mistyped token fails the login instead of failing every later page.
+  const sessionInfo = await deps.registryApi.getSession(apiToken);
+  return deps.sessionStore.create({
+    apiToken,
+    principalType: 'access_user',
+    principalId: email,
+    principalEmail: email,
+    groups: [],
+    scopes: sessionInfo.principal.scopes ?? [],
+    authMethod: 'cloudflare_access_jwt',
+  });
+}
+
 function isAdminSession(session: OperatorSession | null, env: Env): boolean {
   if (!session) {
     return false;
@@ -1433,6 +1535,19 @@ function isAdminSession(session: OperatorSession | null, env: Env): boolean {
     // capability; the registry API still enforces the precise per-area scope
     // on every write, so this is the UI-side least-privilege gate.
     return sessionHasWriteScope(session.scopes);
+  }
+  if (session.principalType === 'access_user') {
+    // Access-admitted humans are operators for normal routes; admin-only
+    // routes additionally require the email allowlist. Fail closed when the
+    // allowlist is unset or the session carries no email.
+    const admins = (env.WEBAPP_ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean);
+    if (admins.length === 0 || !session.principalEmail) {
+      return false;
+    }
+    return admins.includes(session.principalEmail.toLowerCase());
   }
   const adminGroups = env.OKTA_ADMIN_GROUPS.split(/\s*,\s*/).filter(Boolean);
   return adminGroups.some((group) => session.groups.includes(group));

@@ -365,13 +365,13 @@ export type PageChromeInput = {
   session: {
     authenticated: boolean;
     returnTo: string;
-    authMode: 'api_key' | 'okta' | 'dual';
+    authMode: 'api_key' | 'okta' | 'dual' | 'access';
     oktaMode: 'mock' | 'real';
     expiresAt?: string;
     flash?: string;
     error?: string;
     principalLabel?: string;
-    authMethod?: 'api_key' | 'okta_access_token';
+    authMethod?: 'api_key' | 'okta_access_token' | 'cloudflare_access_jwt';
     csrfToken?: string;
   };
 };
@@ -2344,7 +2344,10 @@ function renderBanner(input: PageChromeInput['session']) {
   return `<section class="panel">${flash}${error}</section>`;
 }
 
-export function renderLoginPage(input: { page?: PageChromeInput }) {
+export function renderLoginPage(input: {
+  page?: PageChromeInput;
+  accessIdentity?: { email?: string; reason?: string };
+}) {
   const session = input.page?.session;
   return renderPage(
     'Sign in',
@@ -2352,7 +2355,7 @@ export function renderLoginPage(input: { page?: PageChromeInput }) {
       <div class="auth-shell">
         <div class="auth-card">
           <span class="auth-logo" aria-hidden="true">${SEAL_SVG}</span>
-          ${session ? renderUnauthenticatedSessionPanel(session) : '<p>Sign in is not configured.</p>'}
+          ${session ? renderUnauthenticatedSessionPanel(session, input.accessIdentity) : '<p>Sign in is not configured.</p>'}
         </div>
       </div>
     `,
@@ -2360,7 +2363,28 @@ export function renderLoginPage(input: { page?: PageChromeInput }) {
   );
 }
 
-function renderUnauthenticatedSessionPanel(input: PageChromeInput['session']) {
+function renderUnauthenticatedSessionPanel(
+  input: PageChromeInput['session'],
+  accessIdentity?: { email?: string; reason?: string },
+) {
+  if (input.authMode === 'access') {
+    const email = accessIdentity?.email;
+    if (email) {
+      return `
+      <h2>Sign in to Signet</h2>
+      <p class="auth-hint">Cloudflare Access verified your Google identity at the edge. Continue to open an operator session as <strong>${escapeHtml(email)}</strong>.</p>
+      <form method="post" action="/session/login">
+        <input type="hidden" name="return_to" value="${escapeHtml(input.returnTo)}" />
+        <button type="submit">Continue as ${escapeHtml(email)}</button>
+      </form>
+    `;
+    }
+    return `
+      <h2>Sign in to Signet</h2>
+      <p class="auth-hint">Cloudflare Access did not provide a verifiable identity${accessIdentity?.reason ? ` (${escapeHtml(accessIdentity.reason)})` : ''}. Sign in through Cloudflare Access and reload this page.</p>
+    `;
+  }
+
   if (input.authMode === 'api_key') {
     return `
       <h2>Sign in to Signet</h2>

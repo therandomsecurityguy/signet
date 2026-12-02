@@ -31,7 +31,19 @@ function requireD1Token(token: string | undefined): string {
 
 const app = buildApp({
   env,
-  registryApi: new HttpRegistryApiClient({ apiOrigin: env.API_ORIGIN }),
+  registryApi: new HttpRegistryApiClient({
+    apiOrigin: env.API_ORIGIN,
+    // The registry API is Access-fronted in production; the dedicated
+    // service token carries the webapp through the edge as a machine.
+    ...(env.ACCESS_SERVICE_TOKEN_ID && env.ACCESS_SERVICE_TOKEN_SECRET
+      ? {
+          accessServiceHeaders: {
+            'CF-Access-Client-Id': env.ACCESS_SERVICE_TOKEN_ID,
+            'CF-Access-Client-Secret': env.ACCESS_SERVICE_TOKEN_SECRET,
+          },
+        }
+      : {}),
+  }),
   semanticTurkey: new HttpSemanticTurkeyClient({
     ...(env.SEMANTIC_TURKEY_BASE_URL ? { baseUrl: env.SEMANTIC_TURKEY_BASE_URL } : {}),
     ...(env.SEMANTIC_TURKEY_EMAIL ? { email: env.SEMANTIC_TURKEY_EMAIL } : {}),

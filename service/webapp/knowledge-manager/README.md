@@ -47,6 +47,7 @@ Then open the webapp, start a management session once with that bearer token, an
 For internal-beta-like auth alignment:
 - set the webapp auth env to mirror `service/api`
 - preferred operator path is `AUTH_MODE=dual` or `AUTH_MODE=okta`
+- behind Cloudflare Access (the Cloudflare-native deployment), `AUTH_MODE=access` verifies the edge `Cf-Access-Jwt-Assertion` and binds the session to the Google-verified email; admin-only routes then gate on the `WEBAPP_ADMIN_EMAILS` allowlist (unset fails closed)
 - in `OKTA_MODE=mock`, the webapp can start a mock Okta-backed session without manual token paste
 - in `OKTA_MODE=real`, the webapp uses an Okta authorization-code + PKCE browser flow and then validates the access token through `service/api`
 
@@ -61,13 +62,16 @@ Most important values:
 - `API_ORIGIN=http://localhost:3100` for direct local service use
 - `VOCBENCH_UI_URL=http://localhost:1979/vocbench3`
 - `DATABASE_URL=file:./var/knowledge-manager.db` for direct local service use
-- `AUTH_MODE=api_key|okta|dual`
+- `AUTH_MODE=api_key|okta|dual|access`
 - `OKTA_MODE=mock|real`
 - `OKTA_REDIRECT_URI=http://localhost:3200/session/callback`
 - `OKTA_SCOPES=openid profile email`
 - `SESSION_COOKIE_NAME=knowledge_manager_session`
 - `SESSION_TTL_MINUTES=480`
 - optional `OKTA_ISSUER`, `OKTA_CLIENT_ID` for real Okta login
+- optional `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `REGISTRY_API_TOKEN` for `AUTH_MODE=access` (required in production)
+- optional `ACCESS_SERVICE_TOKEN_ID` / `ACCESS_SERVICE_TOKEN_SECRET` to reach an Access-fronted `service/api`
+- optional `WEBAPP_ADMIN_EMAILS` (comma-separated; unset means nobody is an admin)
 - optional `SEMANTIC_TURKEY_BASE_URL`, `SEMANTIC_TURKEY_EMAIL`, `SEMANTIC_TURKEY_PASSWORD`
 
 ### What it uses
