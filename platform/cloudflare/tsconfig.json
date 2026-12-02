@@ -18,6 +18,7 @@
     "adapters/**/*.ts",
     "mcp/**/*.ts",
     "sidecars/**/*.ts",
+    "webapp/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
     "env.d.ts",

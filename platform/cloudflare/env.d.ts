@@ -90,6 +90,7 @@ declare namespace Cloudflare {
     RATE_LIMITER: DurableObjectNamespaceLike;
     TESSERA_SIDECAR: ContainerBindingLike;
     SHACL_RUNTIME: ContainerBindingLike;
+    WEBAPP: ContainerBindingLike;
     NODE_ENV: string;
     SERVICE_NAME: string;
     LOG_LEVEL: string;
