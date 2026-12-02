@@ -239,11 +239,13 @@ jobs:
       - name: Release bundle smoke (release entrypoint, relative outdir)
         run: bash scripts/build-cloudflare-worker-bundles.sh v0.0.0 dist/ci-bundles
 
-  # The sidecar containers Worker is validated separately: its dry-run builds
-  # the released sidecar Dockerfiles (tessera-sidecar, shacl-runtime), which
-  # is the only CI check of the container config's build contexts and the
-  # class/binding wiring. GitHub runners ship Docker; the job needs no
-  # service installs (the sidecars entry imports only @cloudflare/containers).
+  # The container components are validated separately: the dry-runs build the
+  # released Dockerfiles (tessera-sidecar, shacl-runtime, the webapp), which
+  # is the CI check of the container configs' build contexts and the
+  # class/binding wiring. The webapp image build is multi-minute (npm ci +
+  # native sqlite3 compile), so it runs here rather than in a vitest pool
+  # start. GitHub runners ship Docker; the job needs no service installs (the
+  # entries import only @cloudflare/containers and the webapp sources).
   cloudflare-containers:
     name: platform/cloudflare (sidecar containers build + dry-run)
     runs-on: ubuntu-latest
@@ -264,6 +266,10 @@ jobs:
 
       - name: Build sidecar images + dry-run deploy
         run: npm run deploy:dry-run:containers
+        working-directory: platform/cloudflare
+
+      - name: Build webapp image + dry-run deploy
+        run: npm run deploy:dry-run:webapp
         working-directory: platform/cloudflare
 
       # The dry-run builds images but never RUNS them; import the SHACL

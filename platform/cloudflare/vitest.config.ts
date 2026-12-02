@@ -48,17 +48,14 @@ export default defineConfig({
         plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.sidecars.toml' } })],
         resolve: { alias },
         test: {
-          name: 'sidecars',
-          include: ['tests/sidecars/**/*.spec.ts'],
-          testTimeout: 120_000,
-        },
-      },
-      {
-        plugins: [cloudflareTest({ wrangler: { configPath: './wrangler.webapp.toml' } })],
-        resolve: { alias },
-        test: {
-          name: 'webapp',
-          include: ['tests/webapp/**/*.spec.ts'],
+          // The container workers share this project: sidecar routing and the
+          // webapp transport both run under workerd against stubbed container
+          // stubs. The webapp spec deliberately does NOT boot
+          // wrangler.webapp.toml here — that config's container image build
+          // (npm ci + native compile) is multi-minute and belongs in the
+          // containers CI job, not in a vitest pool-start budget.
+          name: 'containers',
+          include: ['tests/sidecars/**/*.spec.ts', 'tests/webapp/**/*.spec.ts'],
           testTimeout: 120_000,
         },
       },
