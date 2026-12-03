@@ -188,6 +188,14 @@ reads. The api's `GET /v1/skills` is public by design.)
   `OKTA_MODE=real` + `OKTA_*`, `CORS_ALLOWED_ORIGINS`; redeploy. Verify the
   production guards locally first (`helm`-free: `npm run deploy:dry-run` and
   a `wrangler dev` boot).
+- **Zone transport hardening**: on the zone, enable Always Use HTTPS, HSTS
+  (`max-age=31536000; includeSubDomains`), and a minimum TLS version of 1.2
+  (plus automatic HTTPS rewrites). These are zone toggles — they gate the
+  first visit to every auth surface; Worker/Access settings do not cover
+  them.
+- **Artifact integrity**: `REGISTRY_ARTIFACT_INTEGRITY_MODE=warn` reports CAS
+  digest drift; production registries should set `enforce` so mismatched
+  bytes are refused instead of served with a marker.
 - **Access + custom domains**: front api/mcp with Cloudflare Access and
   custom hostnames before sharing broadly; the sidecars Worker is
   token-protected but should still stay internal.
@@ -212,6 +220,10 @@ reads. The api's `GET /v1/skills` is public by design.)
   `npx wrangler versions upload --no-bundle --config wrangler.<env>.toml`
   and promote with `wrangler versions deploy` (gradual rollout — the same
   safety move as a chart bump).
+- **Deploy credentials**: run `wrangler deploy` with a Workers-scoped API
+  token (Workers Scripts + Containers write, routes, zone read) rather than
+  an account-admin token; keep the D1 token and registry keys as separate
+  least-privilege credentials, vaulted and rotated outside the configs.
 - **Rollback**: `npx wrangler versions list` / `npx wrangler rollback`.
 - **D1 backups**: Time Travel (30 days) covers point-in-time restore;
   artifacts on R2 persist independently.
