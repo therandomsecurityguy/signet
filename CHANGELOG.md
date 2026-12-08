@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.117](https://github.com/therandomsecurityguy/signet/compare/v0.1.116...v0.1.117) (2026-12-08)
+
+
+### Features
+
+* **cloudflare:** webapp Container entry + placeholder config ([99aa0d1](https://github.com/therandomsecurityguy/signet/commit/99aa0d1798480bdff537b611ff958debe73806af))
+* **cloudflare:** webapp Container entry + placeholder config ([d46e935](https://github.com/therandomsecurityguy/signet/commit/d46e935e3af1dc7378795ddfdcbc15ca82235e07))
+* **cloudflare:** webapp release bundle + ops docs (W4) ([0ce510a](https://github.com/therandomsecurityguy/signet/commit/0ce510a6c968b558851bb9a168cc8589b1abbffe))
+* **cloudflare:** webapp release bundle + ops docs (W4) ([225725f](https://github.com/therandomsecurityguy/signet/commit/225725f59d719b8749c4cb7486b9e8fb94df9350))
+* **webapp:** Access identity path — Cloudflare Access as the operator identity ([3aa5876](https://github.com/therandomsecurityguy/signet/commit/3aa58766a89b85adc7694b94730618469da74b7c))
+* **webapp:** Access identity path — Cloudflare Access as the operator identity ([a739e0a](https://github.com/therandomsecurityguy/signet/commit/a739e0ad42ee5aa4b82c7125327640413e8d15ba))
+* **webapp:** D1 session lane — sessions survive ephemeral container disks ([6f18733](https://github.com/therandomsecurityguy/signet/commit/6f18733c1a7a9bf701bfec614fee8ed7da7e8946))
+* **webapp:** D1 session lane — sessions survive ephemeral container disks ([cc36062](https://github.com/therandomsecurityguy/signet/commit/cc36062906d6e7abb10bc558695306f7a3cb4836))
+
+
+### Bug Fixes
+
+* **cloudflare:** run the webapp transport spec under the container project ([52200bf](https://github.com/therandomsecurityguy/signet/commit/52200bf4e4cc974832c6b7705cdf8310bcfb3430))
+* **deps:** patch the adoptable tar advisory — hold tar at ^7.5.24 ([f56c41b](https://github.com/therandomsecurityguy/signet/commit/f56c41b2ec425f581a7f36eff3d4f4d9ad051593))
+* **deps:** patch the adoptable tar advisory — hold tar at ^7.5.24 ([99c3cbc](https://github.com/therandomsecurityguy/signet/commit/99c3cbcc0896c2d050d12cc4a8dee2f007a1f48f))
+* **security:** extend the tar-family audit waiver for advisory wave 3 ([0f32da5](https://github.com/therandomsecurityguy/signet/commit/0f32da573ec5f387ff2983a12e04c5171be984b1))
+* **security:** extend the tar-family audit waiver for advisory wave 3 ([6e94c08](https://github.com/therandomsecurityguy/signet/commit/6e94c08f71563b5a97b2f978efdc91645f526159))
+* **security:** extend the tar-family audit waiver for the new advisory wave ([72229fd](https://github.com/therandomsecurityguy/signet/commit/72229fd6d825485d0599d417b1ed03bfa3a3844a))
+* **security:** extend the tar-family audit waiver for the new advisory wave ([e78e074](https://github.com/therandomsecurityguy/signet/commit/e78e0744e03c70f291ff0d115ce10d919b23baab))
+
 ## [0.1.116](https://github.com/therandomsecurityguy/signet/compare/v0.1.115...v0.1.116) (2026-12-02)
 
 
