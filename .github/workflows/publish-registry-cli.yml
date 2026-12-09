@@ -68,13 +68,10 @@ jobs:
         run: npm install -g npm@12.2.1
 
       # Auth is OIDC (npmjs.com trusted publisher for this workflow file);
-      # there is no NPM_TOKEN. Provenance is explicitly DISABLED: npm rejects
-      # attestations from source repos with "internal" visibility (E422,
-      # "Only public source repositories are supported when publishing with
-      # provenance"), and trusted publishing defaults provenance to ON. When
-      # this repository becomes public, drop these env/flags to re-enable it.
+      # there is no NPM_TOKEN. The source repository is PUBLIC, so npm
+      # provenance is enabled (trusted publishing defaults it to ON): each
+      # publish carries a sigstore build-provenance attestation verifiable
+      # with scripts/verify-npm-provenance.sh.
       - name: Publish to npm
-        run: npm publish --access public
+        run: npm publish --access public --provenance
         working-directory: client/registry-cli
-        env:
-          NPM_CONFIG_PROVENANCE: 'false'

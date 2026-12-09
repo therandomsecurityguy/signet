@@ -21,9 +21,11 @@ for pkg in "${packages[@]}"; do
   attestations="$(npm view "${pkg}@${version}" dist.attestations --json 2>/dev/null || true)"
   if [[ -z "$attestations" || "$attestations" == "null" || "$attestations" == "undefined" ]]; then
     echo "  no dist.attestations on the registry" >&2
-    echo "  while the source repository is internal this is expected: npm rejects" >&2
-    echo "  provenance from non-public repos (E422), so the workflows publish with" >&2
-    echo "  NPM_CONFIG_PROVENANCE=false — see docs/runbooks/npm-release.md" >&2
+    echo "  versions published while the source repository was internal (up to" >&2
+    echo "  sdk 0.1.26 / operator 0.1.13) carry no provenance — npm rejected it" >&2
+    echo "  (E422). Newer versions must carry attestations; if one is missing," >&2
+    echo "  the publish workflow's --provenance flag or repo visibility regressed." >&2
+    echo "  See docs/runbooks/npm-release.md" >&2
     exit 1
   fi
   node -e '
