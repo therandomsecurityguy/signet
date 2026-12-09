@@ -35,7 +35,9 @@ What you get:
 
 - `verify_envelope_signatures` — canonical-JSON digest recomputation, per
   signature digest match, and crypto over the canonical bytes (ed25519,
-  ed448, rsa-sha256, ecdsa p-256/p-384) against keys you trust.
+  ed448, rsa-sha256, ecdsa p-256/p-384, and **ml-dsa-65** — FIPS 204
+  post-quantum) against keys you trust. Key type binds strictly to the
+  algorithm label; encodings are canonical `base64:`/`hex:` only.
 - `verify_provenance_signature` — the registry's `valid` / `stale` /
   `invalid` verdict logic for provenance exports.
 - `verify_rfc6962_inclusion_proof` + `rfc6962_leaf_hash` — transparency-log
