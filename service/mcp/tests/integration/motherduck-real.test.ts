@@ -128,16 +128,25 @@ describe('MotherDuck connector (real path on a local DuckDB engine)', () => {
     });
   });
 
-  it('keeps the interrupt error from masking the timeout DomainError', async () => {
-    const rig = await localRig();
-    const error = await rig
-      .connector()
-      .executeQuery(
-        { sql: 'select count(*) from range(100000000000) t(a), range(100) u(b)', timeout_ms: 1 },
-        ctx,
-      )
-      .catch((err: unknown) => err);
-    expect(error).toBeInstanceOf(DomainError);
-    expect((error as DomainError).code).toBe('CONNECTOR_TIMEOUT');
-  });
+  it(
+    'keeps the interrupt error from masking the timeout DomainError',
+    async () => {
+      const rig = await localRig();
+      const error = await rig
+        .connector()
+        .executeQuery(
+          { sql: 'select count(*) from range(100000000000) t(a), range(100) u(b)', timeout_ms: 1 },
+          ctx,
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(DomainError);
+      expect((error as DomainError).code).toBe('CONNECTOR_TIMEOUT');
+    },
+    // The interrupt path races a real DuckDB engine teardown; under CI load
+    // the default 5s vitest timeout fired before the DomainError surfaced
+    // (flaked on three unrelated Dependabot PRs and again locally). The
+    // connector's own timeout_ms still governs the behavior under test —
+    // this only widens the test harness's patience.
+    30_000,
+  );
 });
