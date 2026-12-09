@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.13](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.12...registry-cli-v0.1.13) (2026-12-09)
+
+
+### Features
+
+* **security:** ML-DSA-65 (FIPS 204) PQC signatures across all four verifiers ([343d696](https://github.com/therandomsecurityguy/signet/commit/343d696131c46e66247861ad23ba93288f511464))
+* **security:** operator ML-DSA-65 signing + PQC posture docs ([20d156f](https://github.com/therandomsecurityguy/signet/commit/20d156f5f8a8c3bf693e157deafce99e8a6cb14d))
+* **security:** PQC-native publication signatures (ML-DSA-65) + require_pqc_signature gate ([d3ae137](https://github.com/therandomsecurityguy/signet/commit/d3ae13756f176dfa23ad2c58f6e9cc245cf2368a))
+* **security:** shared verification conformance corpus across all four verifiers ([ebd003f](https://github.com/therandomsecurityguy/signet/commit/ebd003f60ed0723c01fa457902dc885a1b586708))
+* **security:** shared verification conformance corpus across all four verifiers ([f93ed08](https://github.com/therandomsecurityguy/signet/commit/f93ed0855924bbfcf72e0bad842f858a4a33f7f5))
+
 ## [0.1.12](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.11...registry-cli-v0.1.12) (2026-11-30)
 
 
