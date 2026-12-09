@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence, Union
 
@@ -34,11 +35,26 @@ def _rfc6962_node_hash(left: bytes, right: bytes) -> bytes:
     return hashlib.sha256(b"\x01" + left + right).digest()
 
 
+_HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
+_BASE64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+
+
 def _parse_signature_bytes(signature: str) -> bytes:
+    # Strict encoding, frozen by the shared verification conformance corpus
+    # (security/verification-vectors/): bytes.fromhex tolerates internal
+    # whitespace and base64.b64decode tolerates trailing garbage; the
+    # TypeScript clients historically tolerated even more (hex truncation,
+    # unpadded base64). Canonical encodings only, everywhere.
     if signature.startswith("base64:"):
-        return base64.b64decode(signature[len("base64:") :])
+        payload = signature[len("base64:") :]
+        if not payload or len(payload) % 4 != 0 or not _BASE64_RE.match(payload):
+            raise ValueError("Signature base64 payload is not canonical padded base64.")
+        return base64.b64decode(payload)
     if signature.startswith("hex:"):
-        return bytes.fromhex(signature[len("hex:") :])
+        payload = signature[len("hex:") :]
+        if not payload or len(payload) % 2 != 0 or not _HEX_RE.match(payload):
+            raise ValueError("Signature hex payload is not even-length hexadecimal.")
+        return bytes.fromhex(payload)
     raise ValueError("Signature must use a supported encoding prefix such as base64: or hex:.")
 
 
@@ -46,6 +62,13 @@ def _normalize_pem(public_key_pem: str) -> bytes:
     if "BEGIN" in public_key_pem:
         return public_key_pem.encode("utf-8")
     return base64.b64decode(public_key_pem)
+
+
+def _ec_curve_matches(key: object, curve_name: str) -> bool:
+    """True when the key is an EC public key on the named curve."""
+    if not isinstance(key, ec.EllipticCurvePublicKey):
+        return False
+    return key.curve.name == curve_name
 
 
 def verify_detached_signature(
@@ -65,8 +88,17 @@ def verify_detached_signature(
         key = serialization.load_pem_public_key(_normalize_pem(public_key_pem))
         signature_bytes = _parse_signature_bytes(signature)
         data = message.encode("utf-8") if isinstance(message, str) else message
-        if algorithm in ("ed25519", "ed448"):
-            if not isinstance(key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
+        # Strict key/algorithm binding (same corpus): the key type — and
+        # for EC, the curve — must match the algorithm label. An Ed448 key
+        # under the ed25519 label or a P-384 key under ecdsa-p256-sha256
+        # must fail closed, exactly like the TypeScript clients.
+        if algorithm == "ed25519":
+            if not isinstance(key, ed25519.Ed25519PublicKey):
+                return False
+            key.verify(signature_bytes, data)
+            return True
+        if algorithm == "ed448":
+            if not isinstance(key, ed448.Ed448PublicKey):
                 return False
             key.verify(signature_bytes, data)
             return True
@@ -76,12 +108,12 @@ def verify_detached_signature(
             key.verify(signature_bytes, data, padding.PKCS1v15(), hashes.SHA256())
             return True
         if algorithm in ("ecdsa-p256-sha256", "ecdsa-sha256"):
-            if not isinstance(key, ec.EllipticCurvePublicKey):
+            if not _ec_curve_matches(key, "secp256r1"):
                 return False
             key.verify(signature_bytes, data, ec.ECDSA(hashes.SHA256()))
             return True
         if algorithm in ("ecdsa-p384-sha384", "ecdsa-sha384"):
-            if not isinstance(key, ec.EllipticCurvePublicKey):
+            if not _ec_curve_matches(key, "secp384r1"):
                 return False
             key.verify(signature_bytes, data, ec.ECDSA(hashes.SHA384()))
             return True

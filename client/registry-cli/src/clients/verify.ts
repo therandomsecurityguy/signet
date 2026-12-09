@@ -1,17 +1,57 @@
-import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
+import { createHash, createPublicKey, verify as verifySignature, type KeyObject } from 'node:crypto';
 
 export function sha256Hex(input: string | Uint8Array): string {
   return createHash('sha256').update(input).digest('hex');
 }
 
+// Strict encoding + key/algorithm binding, mirrored from
+// client/registry-sdk/src/verify-strict.ts and frozen by the shared
+// conformance corpus (security/verification-vectors/). Node's hex/base64
+// parsers tolerate garbage and its crypto.verify accepts mismatched
+// key types under an algorithm label; the Python SDK rejects both, and
+// the corpus makes the strict semantics normative for every client.
+const HEX_RE = /^[0-9a-fA-F]+$/;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
 function parseSignatureBytes(signature: string): Buffer {
   if (signature.startsWith('base64:')) {
-    return Buffer.from(signature.slice('base64:'.length), 'base64');
+    const payload = signature.slice('base64:'.length);
+    if (payload.length === 0 || payload.length % 4 !== 0 || !BASE64_RE.test(payload)) {
+      throw new Error('Signature base64 payload is not canonical padded base64.');
+    }
+    return Buffer.from(payload, 'base64');
   }
   if (signature.startsWith('hex:')) {
-    return Buffer.from(signature.slice('hex:'.length), 'hex');
+    const payload = signature.slice('hex:'.length);
+    if (payload.length === 0 || payload.length % 2 !== 0 || !HEX_RE.test(payload)) {
+      throw new Error('Signature hex payload is not even-length hexadecimal.');
+    }
+    return Buffer.from(payload, 'hex');
   }
   throw new Error('Signature must use a supported encoding prefix such as base64: or hex:.');
+}
+
+function keyMatchesAlgorithm(key: KeyObject, algorithm: string): boolean {
+  switch (algorithm) {
+    case 'ed25519':
+      return key.asymmetricKeyType === 'ed25519';
+    case 'ed448':
+      return key.asymmetricKeyType === 'ed448';
+    case 'rsa-sha256':
+      return key.asymmetricKeyType === 'rsa';
+    case 'ecdsa-p256-sha256':
+    case 'ecdsa-sha256':
+      return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+    case 'ecdsa-p384-sha384':
+    case 'ecdsa-sha384':
+      return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp384r1';
+    default:
+      return false;
+  }
+}
+
+function normalizePem(pem: string): string {
+  return pem.includes('BEGIN') ? pem : Buffer.from(pem, 'base64').toString('utf8');
 }
 
 /**
@@ -39,7 +79,8 @@ export function verifyDetachedSignature(input: {  algorithm: string;
   signature: string;
 }): boolean {
   try {
-    const key = createPublicKey(input.publicKeyPem);
+    const key = createPublicKey(normalizePem(input.publicKeyPem));
+    if (!keyMatchesAlgorithm(key, input.algorithm)) return false;
     const signatureBytes = parseSignatureBytes(input.signature);
     const message = typeof input.message === 'string' ? Buffer.from(input.message, 'utf8') : input.message;
     switch (input.algorithm) {
@@ -125,6 +166,7 @@ export function verifyProvenanceSignature(input: {
 
 export type EnvelopeVerdict = {
   canonical_json_sha256_matches: boolean;
+  canonical_rdf_sha256_matches: boolean | undefined;
   signatures: DetachedSignatureVerdict[];
   all_signatures_valid: boolean;
 };
@@ -147,6 +189,11 @@ export function verifyEnvelopeSignatures(input: {
 }): EnvelopeVerdict {
   const canonical_json_sha256_matches =
     sha256Hex(Buffer.from(input.envelope.canonical_json, 'utf8')) === input.envelope.canonical_json_sha256;
+
+  const canonical_rdf_sha256_matches =
+    input.envelope.canonical_rdf_sha256 !== undefined && input.canonicalRdfBytes !== undefined
+      ? sha256Hex(input.canonicalRdfBytes) === input.envelope.canonical_rdf_sha256
+      : undefined;
 
   const signatures: DetachedSignatureVerdict[] = input.envelope.detached_signatures.map((signature) => {
     const signedPayload = signature.signed_payload ?? 'canonical_json';
@@ -178,6 +225,7 @@ export function verifyEnvelopeSignatures(input: {
 
   return {
     canonical_json_sha256_matches,
+    canonical_rdf_sha256_matches,
     signatures,
     all_signatures_valid: signatures.every((signature) => signature.signature_valid),
   };

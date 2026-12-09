@@ -5,14 +5,31 @@ title = "Signet repository secret scanning"
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = """
-The restore-drill runbook used the local Fuseki compose default (`admin:admin`)
-in historical commits: it is a documented throwaway credential for a scratch
-container, not a secret. The allowlist is scoped to that literal password (and
-that file only), so a real secret added there would still fail scanning.
-"""
-targetRules = ["curl-auth-user"]
-paths = ['''docs/runbooks/restore-drill\.md''']
-regexTarget = "match"
-regexes = ['''admin:admin''']
+# NOTE: gitleaks 8.24.x (the CI action's pinned version) silently ignores
+# path-scoped `[[allowlists]]` entries combined with `targetRules`, and a
+# global allowlist that carries `paths` skips the WHOLE file. gitleaks
+# >= 8.25 deprecates the singular global `[allowlist]` form and refuses to
+# mix it with `[[allowlists]]`. The form below — global allowlist, rule +
+# secret-regex scoped, NO paths — is honored identically by both versions
+# and never skips a whole file.
+#
+# Each regex matches ONLY the exact known false-positive secret material,
+# so any other secret (even in the same files) still fails scanning:
+#
+# 1. private-key: the verification conformance corpus generator
+#    (security/verification-vectors/gen_vectors.py) embeds one fixed
+#    RSA-2048 TEST key so vector regeneration is byte-stable. The key is
+#    throwaway test material, clearly labeled in the file, never used by
+#    any service. The regex is that exact key's leading base64 block.
+#
+# 2. curl-auth-user: the restore-drill runbook used the local Fuseki
+#    compose default (`admin:admin`) in historical commits — a documented
+#    throwaway credential for a scratch container, not a secret.
+[allowlist]
+description = "Exact-material false-positive exceptions; see the comments above."
+targetRules = ["private-key", "curl-auth-user"]
+regexTarget = "secret"
+regexes = [
+  '''MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDi50ROAU48UADM''',
+  '''admin:admin''',
+]

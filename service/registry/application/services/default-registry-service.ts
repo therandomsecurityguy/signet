@@ -12366,12 +12366,34 @@ function assertPublicKeyUsable(publicKeyPem: string) {
   createPublicKey(normalizePem(publicKeyPem));
 }
 
+// Strict encoding parsing, frozen by the shared verification conformance
+// corpus (security/verification-vectors/): Node's hex parser silently
+// truncates at invalid characters and both parsers tolerate trailing
+// garbage; the Python SDK rejects those, so the strict semantics are
+// normative for every verifier.
+const SIGNATURE_HEX_RE = /^[0-9a-fA-F]+$/;
+const SIGNATURE_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
 function parseSignatureBytes(signature: string) {
   if (signature.startsWith('base64:')) {
-    return Buffer.from(signature.slice('base64:'.length), 'base64');
+    const payload = signature.slice('base64:'.length);
+    if (payload.length === 0 || payload.length % 4 !== 0 || !SIGNATURE_BASE64_RE.test(payload)) {
+      throw new RegistryCoreError(
+        'DETACHED_SIGNATURE_FORMAT_INVALID',
+        'Detached signature base64 payload is not canonical padded base64.',
+      );
+    }
+    return Buffer.from(payload, 'base64');
   }
   if (signature.startsWith('hex:')) {
-    return Buffer.from(signature.slice('hex:'.length), 'hex');
+    const payload = signature.slice('hex:'.length);
+    if (payload.length === 0 || payload.length % 2 !== 0 || !SIGNATURE_HEX_RE.test(payload)) {
+      throw new RegistryCoreError(
+        'DETACHED_SIGNATURE_FORMAT_INVALID',
+        'Detached signature hex payload is not even-length hexadecimal.',
+      );
+    }
+    return Buffer.from(payload, 'hex');
   }
   throw new RegistryCoreError(
     'DETACHED_SIGNATURE_FORMAT_INVALID',
@@ -12379,7 +12401,32 @@ function parseSignatureBytes(signature: string) {
   );
 }
 
-function verifyDetachedSignatureBytes(input: {
+// Strict key/algorithm binding (same corpus): Node's crypto.verify accepts
+// an Ed448 key under the ed25519 label or a P-384 key under p256; the
+// Python SDK rejects those. Every verifier must bind key type to the label.
+function keyMatchesAlgorithm(key: ReturnType<typeof createPublicKey>, algorithm: string): boolean {
+  switch (algorithm) {
+    case 'ed25519':
+      return key.asymmetricKeyType === 'ed25519';
+    case 'ed448':
+      return key.asymmetricKeyType === 'ed448';
+    case 'rsa-sha256':
+      return key.asymmetricKeyType === 'rsa';
+    case 'ecdsa-p256-sha256':
+    case 'ecdsa-sha256':
+      return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'prime256v1';
+    case 'ecdsa-p384-sha384':
+    case 'ecdsa-sha384':
+      return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp384r1';
+    default:
+      return false;
+  }
+}
+
+// Exported for the shared verification conformance corpus runner
+// (service/api/tests/unit/verification-vectors.test.ts): the registry core
+// must produce the same verdicts as the TS SDK, operator CLI, and Python SDK.
+export function verifyDetachedSignatureBytes(input: {
   algorithm: string;
   public_key_pem: string;
   message: string;
@@ -12387,6 +12434,7 @@ function verifyDetachedSignatureBytes(input: {
 }) {
   try {
     const key = createPublicKey(normalizePem(input.public_key_pem));
+    if (!keyMatchesAlgorithm(key, input.algorithm)) return false;
     const signatureBytes = parseSignatureBytes(input.signature);
     const message = Buffer.from(input.message, 'utf8');
     switch (input.algorithm) {
@@ -12475,7 +12523,8 @@ function rfc6962NodeHash(left: Uint8Array, right: Uint8Array) {
   return createHash('sha256').update(Buffer.concat([Buffer.from([0x01]), Buffer.from(left), Buffer.from(right)])).digest();
 }
 
-function verifyRfc6962InclusionProof(input: {
+// Exported for the shared verification conformance corpus runner.
+export function verifyRfc6962InclusionProof(input: {
   leaf_hash: Uint8Array;
   leaf_index: number;
   tree_size: number;

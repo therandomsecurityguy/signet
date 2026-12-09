@@ -1,5 +1,7 @@
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 
+import { keyMatchesAlgorithm, parseSignatureBytesStrict } from './verify-strict.js';
+
 export type DetachedSignatureCheck = {
   key_ref: string;
   algorithm: string;
@@ -32,16 +34,6 @@ export function sha256Hex(input: string | Uint8Array): string {
   return createHash('sha256').update(input).digest('hex');
 }
 
-function parseSignatureBytes(signature: string): Buffer {
-  if (signature.startsWith('base64:')) {
-    return Buffer.from(signature.slice('base64:'.length), 'base64');
-  }
-  if (signature.startsWith('hex:')) {
-    return Buffer.from(signature.slice('hex:'.length), 'hex');
-  }
-  throw new Error('Signature must use a supported encoding prefix such as base64: or hex:.');
-}
-
 function normalizePem(pem: string): string {
   return pem.includes('BEGIN') ? pem : Buffer.from(pem, 'base64').toString('utf8');
 }
@@ -60,7 +52,12 @@ export function verifyDetachedSignature(input: {
 }): boolean {
   try {
     const key = createPublicKey(normalizePem(input.publicKeyPem));
-    const signatureBytes = parseSignatureBytes(input.signature);
+    // Strict key/algorithm binding: Node's crypto.verify would accept an
+    // Ed448 key under the ed25519 label (or P-384 under p256); the Python
+    // SDK rejects those, and the conformance corpus freezes the strict
+    // semantics (security/verification-vectors/).
+    if (!keyMatchesAlgorithm(key, input.algorithm)) return false;
+    const signatureBytes = parseSignatureBytesStrict(input.signature);
     const message = typeof input.message === 'string' ? Buffer.from(input.message, 'utf8') : input.message;
     switch (input.algorithm) {
       case 'ed25519':
