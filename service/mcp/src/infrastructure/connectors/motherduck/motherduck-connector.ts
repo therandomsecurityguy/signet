@@ -85,14 +85,26 @@ export class MotherDuckConnector {
 
     return await this.withConnection(async (connection) => {
       let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        // Cancel the running statement; the awaited run rejects below.
+      let interruptReassert: ReturnType<typeof setInterval> | undefined;
+      const cancel = () => {
         try {
           connection.interrupt();
         } catch {
-          // The query already finished between the timer firing and this call.
+          // The query already finished or the connection closed; nothing
+          // left to cancel.
         }
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        // Cancel the running statement; the awaited run rejects below.
+        // DuckDB's interrupt is a one-shot flag consumed by the next
+        // execution step: if the statement has not registered yet (async
+        // setup delayed past the timer under load), a single interrupt can
+        // be consumed before execution starts and the query then runs
+        // unbounded. Re-assert on a short interval until the run settles so
+        // the interrupt cannot be lost to that race.
+        cancel();
+        interruptReassert = setInterval(cancel, 25);
       }, timeoutMs);
       try {
         const reader = await connection.runAndReadAll(input.sql);
@@ -118,6 +130,7 @@ export class MotherDuckConnector {
         throw err;
       } finally {
         clearTimeout(timer);
+        if (interruptReassert !== undefined) clearInterval(interruptReassert);
       }
     });
   }
