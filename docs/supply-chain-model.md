@@ -163,6 +163,9 @@ consumer:
 
 ## Post-quantum posture
 
+Decision record: `docs/pqc-native-design.md` (alternatives considered,
+runtime floor rationale, gate semantics, implementation order).
+
 Signet's publication signatures are **PQC-native**: ML-DSA-65 (FIPS 204,
 CNSA 2.0-aligned) is a first-class detached-signature algorithm in the
 registry core and all three client verifiers, frozen by the shared
