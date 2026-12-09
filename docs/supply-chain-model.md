@@ -115,6 +115,15 @@ consumer:
   digests, detached signatures (ed25519/ed448, rsa-sha256, ecdsa
   p-256/p-384), provenance verdicts, RFC 6962 inclusion proofs, and a
   small read client with local artifact re-hashing.
+- **Shared conformance corpus** (`security/verification-vectors/`): the
+  registry core, the TS SDK, the operator CLI, and the Python SDK all run
+  the same content-addressed vector set in their own CI jobs, asserting the
+  full verdict tuple (not just a boolean). Strict signature encodings and
+  key-type/algorithm binding are normative everywhere; a mutation harness
+  (`mutation_check.py`) proves each check is independently caught by exactly
+  its intended vectors. Keyless (Fulcio/Rekor) bundle verification is
+  server-only — no client reimplements it — and its negatives live in the
+  core's own suite; see `MAPPING.md` for the honest coverage accounting.
 - `registry-operator verify publication (--skill|--agent) --version <n>
   [--strict]` reproduces the verdict in the CLI,
   `registry-operator verify provenance (--skill|--agent) --version <n>

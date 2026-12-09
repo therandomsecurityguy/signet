@@ -447,6 +447,14 @@ jobs:
         run: python -m pytest tests -q
         working-directory: client/registry-sdk-py
 
+      # The shared verification conformance corpus runs in every verifier's
+      # own test suite (service/api, registry-sdk, registry-cli, and the
+      # pytest run above). This step additionally proves the corpus itself
+      # is discriminating: each disabled check must be caught by exactly its
+      # intended vector classes (security/verification-vectors/MUTATION_HARNESS.md).
+      - name: Verification corpus mutation harness
+        run: python security/verification-vectors/mutation_check.py
+
       - name: Vulnerability audit
         run: python -m pip_audit -r client/registry-sdk-py/requirements-dev.txt
 
