@@ -64,16 +64,43 @@ in the same change:
    `bytes.fromhex` tolerates internal whitespace; both base64 parsers
    tolerate trailing garbage; Node tolerates missing padding.)
 2. **Key/algorithm binding.** The key type — and for EC, the curve — must
-   match the algorithm label. An Ed448 key under `ed25519`, or a P-384 key
-   under `ecdsa-p256-sha256`, fails closed. (Node's `crypto.verify` accepted
-   both; the Python SDK's original isinstance check was too loose — it
-   accepted either EdDSA type under either label and any EC curve under
-   either ECDSA label.)
+   match the algorithm label. An Ed448 key under `ed25519`, a P-384 key
+   under `ecdsa-p256-sha256`, or an ML-DSA-65 key under `ed25519` (or an
+   Ed25519 key under `ml-dsa-65`) fails closed. (Node's `crypto.verify`
+   accepted the classical mismatches, and its null-digest verify accepts
+   an ML-DSA key under the ed25519 label; the Python SDK's original
+   isinstance check was too loose — it accepted either EdDSA type under
+   either label and any EC curve under either ECDSA label.)
 3. **Vacuous-unsigned envelopes.** `all_signatures_valid` over zero
    signatures is `true` (documented; consumers must check signature count).
 4. **Provenance freshness.** A cryptographically valid signature over an
    older export is `stale`, never `invalid`; without a current export
    digest, freshness cannot be assessed and the verdict is `valid`.
+   Freshness classification is algorithm-independent (ML-DSA vectors
+   freeze this).
+
+## PQC (ML-DSA-65) coverage
+
+`ml-dsa-65` (FIPS 204) is a first-class detached-signature algorithm in all
+four implementations. The corpus covers: positives (base64/hex/base64-of-PEM
+key), tampered message, wrong key, encoding strictness (hex garbage suffix,
+base64 garbage suffix), cross-boundary key binding (ML-DSA key under
+`ed25519`, Ed25519 key under `ml-dsa-65`), the unimplemented `ml-dsa-44`
+label failing closed, PQC-only and hybrid (Ed25519 + ML-DSA-65) envelopes,
+a hybrid envelope whose PQC component fails (never masked by the classical
+success), and PQC provenance verdicts (valid/stale/wrong-key).
+
+Runtime floor: Node >= 24 (OpenSSL >= 3.5) for the TS implementations;
+`cryptography >= 50` for Python (already the pinned floor). On older Node
+runtimes `createPublicKey` rejects ML-DSA SPKI and verification fails
+closed — never a silent acceptance. Cross-runtime interop is
+fixture-verified: the committed signature constants were produced by
+Python (`cryptography`) and are verified by Node (OpenSSL 4.1) in the
+TS runners, over identical bytes with empty context (pure ML-DSA).
+
+ML-DSA signing is hedged/randomized in both runtimes, so the generator
+uses seed-derived public keys (`from_seed_bytes`) and committed signature
+constants (the RSA-PSS pattern) to keep regeneration byte-stable.
 
 ## Regeneration
 

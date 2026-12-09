@@ -58,6 +58,12 @@ building it (both fixed in the same change that introduced the corpus):
 | `inclusion_proof` | `verifyRfc6962InclusionProof` / `verify_rfc6962_inclusion_proof` | SDK, CLI-equivalent via core, Python |
 | `provenance_signature` | `verifyProvenanceSignature` / `verify_provenance_signature` | SDK, CLI, Python |
 
+Algorithms covered: Ed25519, Ed448, RSA (PKCS#1 v1.5-SHA256), ECDSA
+P-256/P-384, and **ML-DSA-65 (FIPS 204, PQC)** — including hybrid
+(classical + PQC) envelopes and cross-boundary key-binding negatives.
+ML-DSA requires Node >= 24 / OpenSSL >= 3.5 (TS) and `cryptography >= 50`
+(Python); see `MAPPING.md`.
+
 Keys are generated once by `gen_vectors.py` with fixed seeds where the
 algorithm allows it (Ed25519/Ed448 from fixed 32/57-byte seeds; RSA and EC
 keys embedded as fixed PEM test material). All private keys in the

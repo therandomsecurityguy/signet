@@ -16,7 +16,7 @@
     "directory": "client/registry-cli"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "bin": {
     "registry-operator": "dist/main.js"

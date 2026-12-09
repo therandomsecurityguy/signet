@@ -27,19 +27,19 @@ regression in any of them.
 
 | mutation (disabled check) | caught by exactly |
 | --- | --- |
-| `skip_hex_strict` (Node-style hex truncation/garbage tolerance) | `detached-hex-garbage-suffix`, `detached-hex-trailing-nibble`, `envelope-hex-garbage-suffix`, `provenance-hex-garbage-suffix` |
+| `skip_hex_strict` (Node-style hex truncation/garbage tolerance) | `detached-hex-garbage-suffix`, `detached-hex-trailing-nibble`, `detached-mldsa65-hex-garbage-suffix`, `envelope-hex-garbage-suffix`, `provenance-hex-garbage-suffix` |
 | `skip_hex_whitespace_strict` (Python-style internal-whitespace tolerance) | `detached-hex-internal-whitespace` |
-| `skip_base64_strict` (garbage suffix / missing padding tolerance) | `detached-base64-garbage-suffix`, `detached-base64-unpadded` |
-| `skip_key_binding` (key type/curve not bound to algorithm label) | `detached-ed448-key-under-ed25519-label`, `detached-p384-key-under-p256-label` |
+| `skip_base64_strict` (garbage suffix / missing padding tolerance) | `detached-base64-garbage-suffix`, `detached-base64-unpadded`, `detached-mldsa65-base64-garbage-suffix` |
+| `skip_key_binding` (key type/curve not bound to algorithm label) | `detached-ed448-key-under-ed25519-label`, `detached-p384-key-under-p256-label`, `detached-mldsa65-key-under-ed25519-label`, `detached-ed25519-key-under-mldsa65-label` |
 | `skip_envelope_recompute` (declared digest trusted, not recomputed) | `envelope-tampered-canonical-json` |
 | `skip_signature_digest_gate` (signature's bound digest not checked) | `envelope-wrong-envelope-digest` |
 | `skip_provenance_digest_gate` (provenance digest not checked) | `provenance-tampered-bytes` |
-| `skip_crypto` (signature crypto never runs) | `detached-tampered-message`, `detached-wrong-key`, `detached-rsa-pss-under-pkcs1-label`, `envelope-tampered-canonical-json`, `envelope-mixed-valid-and-invalid`, `envelope-rdf-tampered-bytes` |
-| `skip_key_resolution` (resolver never returns None) | `envelope-unresolvable-key`, `provenance-unresolvable-key` |
+| `skip_crypto` (signature crypto never runs) | `detached-tampered-message`, `detached-wrong-key`, `detached-rsa-pss-under-pkcs1-label`, `detached-mldsa65-tampered-message`, `detached-mldsa65-wrong-key`, `envelope-tampered-canonical-json`, `envelope-mixed-valid-and-invalid`, `envelope-rdf-tampered-bytes`, `envelope-hybrid-pqc-component-invalid`, `provenance-mldsa65-wrong-key` |
+| `skip_key_resolution` (resolver never returns None) | `envelope-unresolvable-key`, `provenance-unresolvable-key`, `envelope-hybrid-classical-and-pqc` |
 | `skip_proof_bounds` (index/size bounds not checked) | `inclusion-index-out-of-range`, `inclusion-negative-index`, `inclusion-zero-tree-size` |
 | `skip_proof_fold` (audit-path fold never runs) | `inclusion-swapped-proof-order`, `inclusion-tampered-proof-node`, `inclusion-wrong-root`, `inclusion-single-leaf-wrong-root`, `inclusion-truncated-proof`, `inclusion-extended-proof` |
-| `any_instead_of_every` (aggregation bug) | `envelope-mixed-valid-and-invalid`, `envelope-unsigned-vacuous` |
-| `skip_stale_classification` (freshness never assessed) | `provenance-stale-grown-trail` |
+| `any_instead_of_every` (aggregation bug) | `envelope-mixed-valid-and-invalid`, `envelope-hybrid-pqc-component-invalid`, `envelope-unsigned-vacuous` |
+| `skip_stale_classification` (freshness never assessed) | `provenance-stale-grown-trail`, `provenance-mldsa65-stale` |
 
 ## Design notes
 

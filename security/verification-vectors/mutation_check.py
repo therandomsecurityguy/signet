@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, mldsa, padding, rsa
 
 CORPUS = json.loads(
     (Path(__file__).resolve().parent / "vectors.json").read_text(encoding="utf-8")
@@ -124,6 +124,7 @@ class ReferenceVerifier:
                 "ed25519", "ed448", "rsa-sha256",
                 "ecdsa-p256-sha256", "ecdsa-sha256",
                 "ecdsa-p384-sha384", "ecdsa-sha384",
+                "ml-dsa-65",
             ):
                 return False  # algorithm allowlist — independent of key binding
             if not self.skip_key_binding:
@@ -135,12 +136,35 @@ class ReferenceVerifier:
                     "ecdsa-sha256": isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1),
                     "ecdsa-p384-sha384": isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP384R1),
                     "ecdsa-sha384": isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP384R1),
+                    "ml-dsa-65": isinstance(key, mldsa.MLDSA65PublicKey),
                 }.get(alg, False)
                 if not ok:
                     return False
             if self.skip_crypto:
                 return True
+            if alg == "ml-dsa-65":
+                # Node-style leniency model (mirror of the ed25519 branch):
+                # with binding disabled, a no-pre-hash classical key under
+                # the ml-dsa-65 label verifies.
+                if self.skip_key_binding:
+                    if isinstance(key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
+                        key.verify(sig, data)
+                        return True
+                if not isinstance(key, mldsa.MLDSA65PublicKey):
+                    return False
+                key.verify(sig, data)
+                return True
             if alg in ("ed25519", "ed448"):
+                # Node-style leniency model: crypto.verify(null, ...) accepts
+                # ANY no-pre-hash key (Ed25519/Ed448/ML-DSA) under either
+                # label. With key binding disabled, an ML-DSA key under the
+                # ed25519 label verifies — exactly the divergence the corpus
+                # freezes. (Real Python isinstance would reject; this branch
+                # models the lenient runtime the binding check protects against.)
+                if self.skip_key_binding:
+                    if isinstance(key, mldsa.MLDSA65PublicKey):
+                        key.verify(sig, data)
+                        return True
                 if not isinstance(key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
                     return False
                 key.verify(sig, data)
@@ -295,6 +319,7 @@ MUTATIONS: dict[str, list[str]] = {
     "skip_hex_strict": [
         "detached-hex-garbage-suffix",
         "detached-hex-trailing-nibble",
+        "detached-mldsa65-hex-garbage-suffix",
         "envelope-hex-garbage-suffix",
         "provenance-hex-garbage-suffix",
     ],
@@ -307,10 +332,13 @@ MUTATIONS: dict[str, list[str]] = {
     "skip_base64_strict": [
         "detached-base64-garbage-suffix",
         "detached-base64-unpadded",
+        "detached-mldsa65-base64-garbage-suffix",
     ],
     "skip_key_binding": [
         "detached-ed448-key-under-ed25519-label",
         "detached-p384-key-under-p256-label",
+        "detached-mldsa65-key-under-ed25519-label",
+        "detached-ed25519-key-under-mldsa65-label",
     ],
     "skip_envelope_recompute": [
         "envelope-tampered-canonical-json",
@@ -328,13 +356,21 @@ MUTATIONS: dict[str, list[str]] = {
         "detached-tampered-message",
         "detached-wrong-key",
         "detached-rsa-pss-under-pkcs1-label",
+        "detached-mldsa65-tampered-message",
+        "detached-mldsa65-wrong-key",
         "envelope-tampered-canonical-json",
         "envelope-mixed-valid-and-invalid",
         "envelope-rdf-tampered-bytes",
+        "envelope-hybrid-pqc-component-invalid",
+        "provenance-mldsa65-wrong-key",
     ],
     "skip_key_resolution": [
         "envelope-unresolvable-key",
         "provenance-unresolvable-key",
+        # The hybrid envelope has two distinct key_refs; a resolver that
+        # always returns the FIRST trusted key mis-resolves the PQC
+        # component (Ed25519 key under ml-dsa-65 -> binding fails).
+        "envelope-hybrid-classical-and-pqc",
     ],
     "skip_proof_bounds": [
         "inclusion-index-out-of-range",
@@ -351,10 +387,12 @@ MUTATIONS: dict[str, list[str]] = {
     ],
     "any_instead_of_every": [
         "envelope-mixed-valid-and-invalid",
+        "envelope-hybrid-pqc-component-invalid",
         "envelope-unsigned-vacuous",
     ],
     "skip_stale_classification": [
         "provenance-stale-grown-trail",
+        "provenance-mldsa65-stale",
     ],
 }
 

@@ -62,6 +62,8 @@ export function verifyDetachedSignature(input: {
     switch (input.algorithm) {
       case 'ed25519':
       case 'ed448':
+      case 'ml-dsa-65':
+        // Pure EdDSA / ML-DSA: no pre-hash (empty context).
         return verifySignature(null, message, key, signatureBytes);
       case 'rsa-sha256':
       case 'ecdsa-p256-sha256':
