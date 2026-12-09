@@ -59,6 +59,13 @@ export function keyMatchesAlgorithm(key: KeyObject, algorithm: string): boolean 
     case 'ecdsa-p384-sha384':
     case 'ecdsa-sha384':
       return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp384r1';
+    case 'ml-dsa-65':
+      // FIPS 204 ML-DSA-65 (PQC). Requires Node >= 24 / OpenSSL >= 3.5;
+      // on older runtimes createPublicKey rejects the SPKI and verification
+      // fails closed. Binding is strict across the classical/PQC boundary:
+      // Node's null-digest verify would otherwise accept an ML-DSA key
+      // under the ed25519 label.
+      return key.asymmetricKeyType === 'ml-dsa-65';
     default:
       return false;
   }

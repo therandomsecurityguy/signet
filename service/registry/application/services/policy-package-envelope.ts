@@ -28,6 +28,7 @@ export type PolicyGateFields = {
   require_trusted_publisher?: boolean;
   require_build_provenance?: boolean;
   require_sbom?: boolean;
+  require_pqc_signature?: boolean;
 };
 
 export const POLICY_GATE_FIELDS = [
@@ -37,6 +38,7 @@ export const POLICY_GATE_FIELDS = [
   'require_trusted_publisher',
   'require_build_provenance',
   'require_sbom',
+  'require_pqc_signature',
 ] as const satisfies ReadonlyArray<keyof PolicyGateFields>;
 
 export type ParsedPolicyPackageEnvelope = {

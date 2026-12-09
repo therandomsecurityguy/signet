@@ -13,6 +13,7 @@ export const GateHintSchema = z.object({
     'require_trusted_publisher',
     'require_build_provenance',
     'require_sbom',
+    'require_pqc_signature',
   ]),
   operation: z.enum(['publish', 'certify']),
   /** The bound policy configures this gate. */

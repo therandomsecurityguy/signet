@@ -262,7 +262,7 @@ describe('registry-operator bootstrap test command', () => {
           {
             pack: { pack_id: 'signing-pack-test', version: '0.1.0', tags: ['integration'] },
             defaults: { skill: { author: 'registry-operator', artifact_media_type: 'text/markdown' } },
-            signing: { enabled: true, owner: 'registry-operator' },
+            signing: { enabled: true, owner: 'registry-operator', algorithm: 'ed25519' },
             skills: [
               {
                 item_id: 'skill_signed',
@@ -300,6 +300,127 @@ describe('registry-operator bootstrap test command', () => {
       // Re-seeding is idempotent: the same demo key does not sign twice.
       await runCli(['seed', 'bootstrap', '--manifest', manifestPath, '--api-token', apiToken]);
       const afterRes = await api.request('/v1/skills/skill%3Aintegration-signed/versions/1/publication-envelope');
+      const after = (await afterRes.json()) as { detached_signatures: unknown[] };
+      expect(after.detached_signatures).toHaveLength(1);
+    } finally {
+      restoreEnvVar('API_ORIGIN', previousEnv.API_ORIGIN);
+      restoreEnvVar('MCP_ORIGIN', previousEnv.MCP_ORIGIN);
+      restoreEnvVar('WEBAPP_ORIGIN', previousEnv.WEBAPP_ORIGIN);
+      restoreEnvVar('REPO_ROOT', previousEnv.REPO_ROOT);
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('seeds ML-DSA-65 (PQC) signatures by default and reports pqc_verified', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'registry-operator-pqc-signing-'));
+    const previousEnv = {
+      API_ORIGIN: process.env.API_ORIGIN,
+      MCP_ORIGIN: process.env.MCP_ORIGIN,
+      WEBAPP_ORIGIN: process.env.WEBAPP_ORIGIN,
+      REPO_ROOT: process.env.REPO_ROOT,
+    };
+
+    try {
+      const graphStateFile = path.join(tmp, 'graph', 'registry-state.json');
+      const objectsDir = path.join(tmp, 'objects');
+      const apiEnv = loadApiEnv({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        AUTH_MODE: 'api_key',
+        DATABASE_URL: `file:${path.join(tmp, 'api.db')}`,
+        REGISTRY_GRAPH_BACKEND: 'json_file',
+        REGISTRY_GRAPH_STATE_FILE: graphStateFile,
+        REGISTRY_OBJECTS_DIR: objectsDir,
+        TIME_AWARE_GRAPH_BACKEND: 'memory',
+        TIME_AWARE_OBJECTS_DIR: path.join(tmp, 'time-aware-objects'),
+      });
+      const apiDeps = buildApiDependencies(apiEnv);
+      await apiDeps.ready();
+      const api = buildApiApp(apiDeps);
+      const apiServer = await startServer(api.fetch as unknown as FetchHandler);
+      const { token: apiToken } = await apiDeps.apiKeys.create({ owner_label: 'PQC Signing API' });
+
+      const manifestPath = path.join(tmp, 'pqc-signing.manifest.json');
+      await mkdir(path.join(tmp, 'skills'), { recursive: true });
+      await writeFile(path.join(tmp, 'skills', 'pqc-example.md'), '# PQC Signing Skill\n');
+      await writeFile(
+        manifestPath,
+        JSON.stringify(
+          {
+            pack: { pack_id: 'pqc-signing-pack-test', version: '0.1.0', tags: ['integration'] },
+            defaults: { skill: { author: 'registry-operator', artifact_media_type: 'text/markdown' } },
+            // No algorithm field: the default is ml-dsa-65.
+            signing: { enabled: true, owner: 'registry-operator' },
+            skills: [
+              {
+                item_id: 'skill_pqc_signed',
+                skill_key: 'skill:integration-pqc-signed',
+                artifact_path: 'skills/pqc-example.md',
+              },
+            ],
+            agents: [],
+          },
+          null,
+          2,
+        ),
+      );
+
+      process.env.API_ORIGIN = apiServer.baseUrl;
+      process.env.MCP_ORIGIN = apiServer.baseUrl;
+      process.env.REPO_ROOT = tmp;
+
+      await runCli(['seed', 'bootstrap', '--manifest', manifestPath, '--api-token', apiToken]);
+
+      const envelopeRes = await api.request(
+        '/v1/skills/skill%3Aintegration-pqc-signed/versions/1/publication-envelope',
+      );
+      expect(envelopeRes.status).toBe(200);
+      const envelope = (await envelopeRes.json()) as {
+        detached_signatures: Array<{ key_ref: string; signer: string; algorithm: string }>;
+      };
+      expect(envelope.detached_signatures).toHaveLength(1);
+      expect(envelope.detached_signatures[0]).toMatchObject({
+        key_ref: 'demo://signet/demo-pqc-signing-key',
+        signer: 'registry-operator',
+        algorithm: 'ml-dsa-65',
+      });
+
+      // Strict verification passes and reports PQC coverage.
+      const output: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        output.push(args.map(String).join(' '));
+      });
+      try {
+        await runCli([
+          'verify',
+          'publication',
+          '--skill',
+          'skill:integration-pqc-signed',
+          '--version',
+          '1',
+          '--strict',
+        ]);
+      } finally {
+        logSpy.mockRestore();
+      }
+      const printed = JSON.parse(output.join('\n')) as {
+        verdict: string;
+        valid_signatures: number;
+        pqc_signatures: number;
+        pqc_verified: boolean;
+      };
+      expect(printed).toMatchObject({
+        verdict: 'verified',
+        valid_signatures: 1,
+        pqc_signatures: 1,
+        pqc_verified: true,
+      });
+
+      // Re-seeding is idempotent: the same PQC demo key does not sign twice.
+      await runCli(['seed', 'bootstrap', '--manifest', manifestPath, '--api-token', apiToken]);
+      const afterRes = await api.request(
+        '/v1/skills/skill%3Aintegration-pqc-signed/versions/1/publication-envelope',
+      );
       const after = (await afterRes.json()) as { detached_signatures: unknown[] };
       expect(after.detached_signatures).toHaveLength(1);
     } finally {

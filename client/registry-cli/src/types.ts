@@ -116,14 +116,16 @@ export const BootstrapManifestSchema = z.object({
     })
     .optional(),
   profiles: z.record(z.string(), BootstrapProfileSchema).optional(),
-  // When enabled, published skills are signed with an ephemeral ed25519 demo
-  // key (persisted under data/registry-operator/, never committed), registered
+  // When enabled, published skills are signed with an ephemeral demo key
+  // (persisted under data/registry-operator/, never committed), registered
   // as a trusted key owned by `owner`, and the detached signature is attached
-  // to the frozen envelope after publish.
+  // to the frozen envelope after publish. `algorithm` selects the signing
+  // algorithm: ml-dsa-65 (FIPS 204, PQC — the default) or ed25519.
   signing: z
     .object({
       enabled: z.boolean().default(false),
       owner: z.string().min(1).default('registry-operator'),
+      algorithm: z.enum(['ml-dsa-65', 'ed25519']).default('ml-dsa-65'),
     })
     .optional(),
   skills: z.array(SkillSeedSpecSchema).default([]),

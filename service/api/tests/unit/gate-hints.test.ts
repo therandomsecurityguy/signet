@@ -183,6 +183,7 @@ describe('publication gate hints', () => {
       ['require_trusted_publisher', 'certify'],
       ['require_build_provenance', 'certify'],
       ['require_sbom', 'certify'],
+      ['require_pqc_signature', 'certify'],
     ] as const) {
       const entry = hint(draftHints, gate, operation);
       expect(entry.applicable).toBe(false);

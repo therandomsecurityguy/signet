@@ -23,7 +23,11 @@ Its first job is local-first bootstrap:
 - `registry-operator auth create-api-key`
 - `registry-operator seed skill`
 - `registry-operator seed agent`
-- `registry-operator seed bootstrap`
+- `registry-operator seed bootstrap` — with `signing.enabled` in the
+  manifest, published skills are signed with a persisted demo key. The
+  default signing algorithm is **ml-dsa-65** (FIPS 204 post-quantum); set
+  `signing.algorithm: "ed25519"` for a classical-only demo. Each algorithm
+  uses its own key file + trusted key_ref under `data/registry-operator/`.
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — re-hashes every fetched artifact locally
@@ -31,9 +35,11 @@ Its first job is local-first bootstrap:
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
   — server verdicts plus client-side checks (canonical digest recomputation,
   detached-signature verification against trusted keys fetched from the
-  registry). `--strict` additionally requires the server verdict, at least one
-  valid signature, and a matching frozen-envelope artifact; the command exits
-  non-zero when the publication does not verify.
+  registry). Reports `pqc_signatures` / `pqc_verified` (verified trusted-key
+  ML-DSA-65 coverage; keyless signatures never count). `--strict` additionally
+  requires the server verdict, at least one valid signature, and a matching
+  frozen-envelope artifact; the command exits non-zero when the publication
+  does not verify.
 - `registry-operator verify artifact (--sha256 <hex> | --artifact-urn <urn>)`
   — downloads the bytes from `GET /v1/artifacts/{sha256}` and re-hashes them,
   including the `Content-Digest` header when present; exits non-zero on

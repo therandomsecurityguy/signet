@@ -122,10 +122,14 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
 
 - `verifyEnvelopeSignatures` recomputes the canonical JSON digest from the
   served bytes and checks every detached signature (digest match + Ed25519 /
-  RSA / ECDSA verification) against your trusted keys. Canonical-RDF
-  signatures additionally need `canonicalRdfBytes`.
+  Ed448 / RSA / ECDSA / **ML-DSA-65** verification) against your trusted keys.
+  Canonical-RDF signatures additionally need `canonicalRdfBytes`.
 - `verifyDetachedSignature` verifies a single `base64:`/`hex:` signature over
-  arbitrary bytes.
+  arbitrary bytes. Algorithms: `ed25519`, `ed448`, `rsa-sha256`,
+  `ecdsa-p256-sha256`/`ecdsa-sha256`, `ecdsa-p384-sha384`/`ecdsa-sha384`, and
+  `ml-dsa-65` (FIPS 204 post-quantum; requires Node >= 24 / OpenSSL >= 3.5).
+  Key type binds strictly to the algorithm label; encodings must be canonical
+  (even-length hex, padded base64, no whitespace or garbage).
 - `fetchArtifact` re-hashes the downloaded bytes and compares them with the
   requested digest and the `Content-Digest` header.
 - `rfc6962LeafHash` + `verifyRfc6962InclusionProof` verify transparency-log

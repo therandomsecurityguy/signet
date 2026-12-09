@@ -16,7 +16,7 @@
     "directory": "client/registry-sdk"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

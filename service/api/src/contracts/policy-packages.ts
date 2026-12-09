@@ -9,6 +9,7 @@ const CreateGateFieldsSchema = {
   require_trusted_publisher: z.boolean().optional(),
   require_build_provenance: z.boolean().optional(),
   require_sbom: z.boolean().optional(),
+  require_pqc_signature: z.boolean().optional(),
 };
 
 export const CreatePolicyPackageInputSchema = z

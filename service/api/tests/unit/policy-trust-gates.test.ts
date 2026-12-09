@@ -88,15 +88,24 @@ async function skillArtifactSha(app: TestAppLike, skillKey: string): Promise<str
   return sha;
 }
 
-async function registerTrustedKey(app: TestAppLike, token: string, keyRef: string, owner: string) {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+async function registerTrustedKey(
+  app: TestAppLike,
+  token: string,
+  keyRef: string,
+  owner: string,
+  algorithm: 'ed25519' | 'ml-dsa-65' = 'ed25519',
+) {
+  // Narrowed branches: @types/node has separate generateKeyPairSync
+  // overloads per key family (a union argument widens the return type).
+  const { publicKey, privateKey } =
+    algorithm === 'ml-dsa-65' ? generateKeyPairSync('ml-dsa-65') : generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const created = await app.request('/v1/public-keys', {
     method: 'POST',
     headers: authHeaders(token),
     body: JSON.stringify({
       key_ref: keyRef,
-      algorithm: 'ed25519',
+      algorithm,
       public_key_pem: publicKeyPem,
       owner,
       trust_scope: 'skill-publication',
@@ -157,6 +166,7 @@ async function attachDetachedSignature(
   skillKey: string,
   keyRef: string,
   privateKey: KeyObject,
+  algorithm: 'ed25519' | 'ml-dsa-65' = 'ed25519',
 ) {
   const envelope = await app.request(
     `/v1/skills/${encodeURIComponent(skillKey)}/versions/1/publication-envelope`,
@@ -167,7 +177,7 @@ async function attachDetachedSignature(
   return await app.request(`/v1/skills/${encodeURIComponent(skillKey)}/versions/1/signatures`, {
     method: 'POST',
     headers: authHeaders(token),
-    body: JSON.stringify({ signer: 'pablo', key_ref: keyRef, algorithm: 'ed25519', signature }),
+    body: JSON.stringify({ signer: 'pablo', key_ref: keyRef, algorithm, signature }),
   });
 }
 
@@ -286,5 +296,117 @@ describe('policy-driven publication trust gates', () => {
     );
     expect(accepted.status).toBe(200);
     expect((await skillAction(app, token, 'skill:gate-publisher', 'certify')).status).toBe(200);
+  });
+
+  it('require_pqc_signature blocks certification until a verified ML-DSA-65 signature is attached', async () => {
+    const { app, token } = await buildTestApp();
+    await createPolicy(app, token, 'trust-pqc/v1', { shapes: SHAPES, require_pqc_signature: true });
+    await createDraft(app, token, 'skill:gate-pqc', 'trust-pqc/v1');
+    expect((await skillAction(app, token, 'skill:gate-pqc', 'publish')).status).toBe(200);
+
+    const blocked = await skillAction(app, token, 'skill:gate-pqc', 'certify');
+    expect(blocked.status).toBe(409);
+    await expect(blocked.json()).resolves.toMatchObject({
+      error: { code: 'SKILL_VERSION_PQC_SIGNATURE_REQUIRED' },
+    });
+
+    // A verified CLASSICAL signature does not satisfy the PQC gate.
+    const classical = await registerTrustedKey(app, token, 'kms://build/classical-key', 'pablo');
+    expect(
+      (await attachDetachedSignature(app, token, 'skill:gate-pqc', 'kms://build/classical-key', classical.privateKey))
+        .status,
+    ).toBe(200);
+    const stillBlocked = await skillAction(app, token, 'skill:gate-pqc', 'certify');
+    expect(stillBlocked.status).toBe(409);
+    await expect(stillBlocked.json()).resolves.toMatchObject({
+      error: { code: 'SKILL_VERSION_PQC_SIGNATURE_REQUIRED' },
+    });
+
+    // A verified ML-DSA-65 signature satisfies it.
+    const pqc = await registerTrustedKey(app, token, 'kms://build/pqc-key', 'pablo', 'ml-dsa-65');
+    expect(
+      (
+        await attachDetachedSignature(
+          app,
+          token,
+          'skill:gate-pqc',
+          'kms://build/pqc-key',
+          pqc.privateKey,
+          'ml-dsa-65',
+        )
+      ).status,
+    ).toBe(200);
+    expect((await skillAction(app, token, 'skill:gate-pqc', 'certify')).status).toBe(200);
+  });
+
+  it('require_pqc_signature composes with require_signature (hybrid publication)', async () => {
+    const { app, token } = await buildTestApp();
+    await createPolicy(app, token, 'trust-pqc-composed/v1', {
+      shapes: SHAPES,
+      require_signature: true,
+      require_pqc_signature: true,
+    });
+    await createDraft(app, token, 'skill:gate-pqc-composed', 'trust-pqc-composed/v1');
+    expect((await skillAction(app, token, 'skill:gate-pqc-composed', 'publish')).status).toBe(200);
+
+    // PQC-only satisfies both gates (a verified ML-DSA signature IS a
+    // verified signature).
+    const pqc = await registerTrustedKey(app, token, 'kms://build/pqc-only-key', 'pablo', 'ml-dsa-65');
+    expect(
+      (
+        await attachDetachedSignature(
+          app,
+          token,
+          'skill:gate-pqc-composed',
+          'kms://build/pqc-only-key',
+          pqc.privateKey,
+          'ml-dsa-65',
+        )
+      ).status,
+    ).toBe(200);
+    expect((await skillAction(app, token, 'skill:gate-pqc-composed', 'certify')).status).toBe(200);
+  });
+
+  it('require_pqc_signature gate hints predict the rejection and agree after PQC signing', async () => {
+    const { app, token } = await buildTestApp();
+    await createPolicy(app, token, 'trust-pqc-hints/v1', { shapes: SHAPES, require_pqc_signature: true });
+    await createDraft(app, token, 'skill:gate-pqc-hints', 'trust-pqc-hints/v1');
+    expect((await skillAction(app, token, 'skill:gate-pqc-hints', 'publish')).status).toBe(200);
+
+    const hintsBefore = await app.request('/v1/skills/skill:gate-pqc-hints/versions/1/gate-hints');
+    expect(hintsBefore.status).toBe(200);
+    const before = (await hintsBefore.json()) as {
+      would_certify: boolean;
+      gates: Array<{ gate: string; applicable: boolean; satisfied: boolean; reason: string }>;
+    };
+    expect(before.would_certify).toBe(false);
+    const pqcHint = before.gates.find((g) => g.gate === 'require_pqc_signature');
+    expect(pqcHint).toMatchObject({ applicable: true, satisfied: false });
+    expect(pqcHint?.reason).toContain('ml-dsa-65');
+
+    const pqc = await registerTrustedKey(app, token, 'kms://build/pqc-hint-key', 'pablo', 'ml-dsa-65');
+    expect(
+      (
+        await attachDetachedSignature(
+          app,
+          token,
+          'skill:gate-pqc-hints',
+          'kms://build/pqc-hint-key',
+          pqc.privateKey,
+          'ml-dsa-65',
+        )
+      ).status,
+    ).toBe(200);
+
+    const hintsAfter = await app.request('/v1/skills/skill:gate-pqc-hints/versions/1/gate-hints');
+    const after = (await hintsAfter.json()) as {
+      would_certify: boolean;
+      gates: Array<{ gate: string; satisfied: boolean; reason: string }>;
+    };
+    expect(after.would_certify).toBe(true);
+    const satisfiedHint = after.gates.find((g) => g.gate === 'require_pqc_signature');
+    expect(satisfiedHint?.satisfied).toBe(true);
+    expect(satisfiedHint?.reason).toContain('1 verified post-quantum');
+    expect((await skillAction(app, token, 'skill:gate-pqc-hints', 'certify')).status).toBe(200);
   });
 });

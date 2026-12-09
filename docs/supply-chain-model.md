@@ -28,10 +28,15 @@ The model covers four control points, in the order content moves through them:
   evidence is stored (`sg:attestedBy`).
 - **Policy trust gates** bind at publication time: `require_validation` blocks
   publish for drafts; `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, and `require_sbom` bind at certification against
-  the frozen envelope and the evidence attached after publish. When a policy
-  requires a trusted publisher, signatures are only accepted from a trusted
-  key whose owner matches the publication's publisher.
+  `require_build_provenance`, `require_sbom`, and `require_pqc_signature` bind
+  at certification against the frozen envelope and the evidence attached
+  after publish. When a policy requires a trusted publisher, signatures are
+  only accepted from a trusted key whose owner matches the publication's
+  publisher. `require_pqc_signature` demands at least one verified
+  trusted-key signature using a post-quantum algorithm (ML-DSA-65, FIPS 204);
+  keyless/Fulcio signatures do not satisfy it until the sigstore ecosystem
+  migrates. The recommended secure default for new deployments is the
+  `pqc-required.ttl` policy template.
 - **Keyless (sigstore) signatures**: signatures may carry a sigstore bundle
   whose certificate chains to a configured trust policy (trusted roots,
   allowed OIDC issuers, allowed subject patterns). The registry verifies the
@@ -113,8 +118,8 @@ consumer:
   (`client/registry-sdk-py`, `pip install signet-registry`) mirrors the
   same verdict semantics for the Python-heavy agent ecosystem: envelope
   digests, detached signatures (ed25519/ed448, rsa-sha256, ecdsa
-  p-256/p-384), provenance verdicts, RFC 6962 inclusion proofs, and a
-  small read client with local artifact re-hashing.
+  p-256/p-384, ml-dsa-65), provenance verdicts, RFC 6962 inclusion proofs,
+  and a small read client with local artifact re-hashing.
 - **Shared conformance corpus** (`security/verification-vectors/`): the
   registry core, the TS SDK, the operator CLI, and the Python SDK all run
   the same content-addressed vector set in their own CI jobs, asserting the
@@ -155,6 +160,46 @@ consumer:
   with its own RDFC-1.0 canonical digest + artifact, and are signable by
   trusted keys over that canonical RDF (`GET|POST .../report-signatures`),
   so validation evidence is portable, standard, and verifiable RDF.
+
+## Post-quantum posture
+
+Signet's publication signatures are **PQC-native**: ML-DSA-65 (FIPS 204,
+CNSA 2.0-aligned) is a first-class detached-signature algorithm in the
+registry core and all three client verifiers, frozen by the shared
+conformance corpus (positives, encoding strictness, cross-boundary
+key-binding negatives, hybrid envelopes, PQC provenance verdicts). The
+`require_pqc_signature` certification gate demands at least one verified
+trusted-key ML-DSA-65 signature; the recommended secure default for new
+deployments is the `pqc-required.ttl` policy template. Hybrid signing
+(classical + ML-DSA detached signatures over the same envelope) is a policy
+choice, not a wire format — the existing multi-signature machinery handles
+it unchanged.
+
+Honest boundaries:
+
+- **Hashes stay SHA-256.** Grover's algorithm gives only a quadratic
+  speedup; SHA-256 retains ~128-bit post-quantum resistance and is
+  PQC-acceptable. Replacing it would break content addressing, RFC 6962,
+  and every digest-pinned artifact for no security gain.
+- **Transparency/Rekor/Fulcio stay classical until upstream migrates.**
+  Tessera signed notes are Ed25519 (C2SP spec), Rekor SETs are ECDSA, Fulcio
+  leaf certs are ECDSA P-256, and cosign release signatures are keyless
+  ECDSA. Keyless signatures therefore do NOT satisfy `require_pqc_signature`.
+  The log's pre-Q-day witnessed anchoring + witness quorum is the forgery
+  defense for these surfaces: a post-Q-day forgery cannot obtain an
+  inclusion proof in a pre-Q-day witnessed checkpoint.
+- **No application-layer payload encryption exists to make PQC.** CAS
+  stores plaintext bytes; transport PQC (X25519MLKEM768 hybrid key
+  exchange) is a TLS-terminator concern (proxies, RDS, Cloudflare), not
+  registry code. ML-KEM would matter only if encrypted artifact transport
+  is added later.
+- **Runtime floor:** Node >= 24 (OpenSSL >= 3.5 ships ML-DSA natively) for
+  the TS implementations; `cryptography >= 50` for Python. On older Node
+  runtimes ML-DSA keys fail to parse and verification fails closed — never
+  a silent acceptance. Cross-runtime interop is fixture-verified (Node
+  verifies Python-produced ML-DSA signatures over identical bytes).
+- **Size impact:** ML-DSA-65 public keys are ~1.9 KB and signatures ~3.3 KB
+  (vs 32/64 bytes for Ed25519); envelopes and CAS artifacts grow accordingly.
 
 ## Operate
 

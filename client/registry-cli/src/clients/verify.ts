@@ -45,6 +45,11 @@ function keyMatchesAlgorithm(key: KeyObject, algorithm: string): boolean {
     case 'ecdsa-p384-sha384':
     case 'ecdsa-sha384':
       return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp384r1';
+    case 'ml-dsa-65':
+      // FIPS 204 ML-DSA-65 (PQC); Node >= 24 / OpenSSL >= 3.5. Strict
+      // binding across the classical/PQC boundary (see verify-strict.ts
+      // in the SDK for the full rationale).
+      return key.asymmetricKeyType === 'ml-dsa-65';
     default:
       return false;
   }
@@ -86,6 +91,8 @@ export function verifyDetachedSignature(input: {  algorithm: string;
     switch (input.algorithm) {
       case 'ed25519':
       case 'ed448':
+      case 'ml-dsa-65':
+        // Pure EdDSA / ML-DSA: no pre-hash (empty context).
         return verifySignature(null, message, key, signatureBytes);
       case 'rsa-sha256':
       case 'ecdsa-p256-sha256':

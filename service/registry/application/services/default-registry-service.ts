@@ -241,6 +241,7 @@ export class DefaultRegistryService implements RegistryService {
       require_trusted_publisher: input.require_trusted_publisher,
       require_build_provenance: input.require_build_provenance,
       require_sbom: input.require_sbom,
+      require_pqc_signature: input.require_pqc_signature,
     };
     const gateProvided = Object.values(gateInputs).some((value) => value !== undefined);
     if (gateProvided && input.shapes_format !== 'shacl-turtle') {
@@ -6470,7 +6471,10 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
-    const needsSignatures = gates.require_signature === true || gates.require_trusted_publisher === true;
+    const needsSignatures =
+      gates.require_signature === true ||
+      gates.require_trusted_publisher === true ||
+      gates.require_pqc_signature === true;
     if (!needsSignatures) return;
     const validChecks = (input.verification?.signature_checks ?? []).filter(
       (check) =>
@@ -6484,6 +6488,23 @@ export class DefaultRegistryService implements RegistryService {
         `${input.errorCodePrefix}_SIGNATURE_REQUIRED`,
         `Policy ${policyVersion} requires at least one verified detached signature before certify.`,
       );
+    }
+    if (gates.require_pqc_signature === true) {
+      // PQC gate: at least one verified TRUSTED-KEY signature with a
+      // post-quantum algorithm. Keyless signatures never satisfy it —
+      // Fulcio certificates are ECDSA until the sigstore ecosystem
+      // migrates (documented boundary, not a silent waiver).
+      const hasPqc = validChecks.some(
+        (check) =>
+          check.signature_kind === 'trusted_key' &&
+          PQC_SIGNATURE_ALGORITHMS.has(check.signature_algorithm),
+      );
+      if (!hasPqc) {
+        throw new RegistryCoreError(
+          `${input.errorCodePrefix}_PQC_SIGNATURE_REQUIRED`,
+          `Policy ${policyVersion} requires at least one verified post-quantum (ml-dsa-65) detached signature before certify.`,
+        );
+      }
     }
     if (gates.require_trusted_publisher === true) {
       const publisher = stringOrUndefined(input.properties['publisher']);
@@ -9288,7 +9309,8 @@ export class DefaultRegistryService implements RegistryService {
       gates.require_signature === true ||
       gates.require_trusted_publisher === true ||
       gates.require_build_provenance === true ||
-      gates.require_sbom === true;
+      gates.require_sbom === true ||
+      gates.require_pqc_signature === true;
     const verification = needsEvidence ? await this.getPublicationVerification({ publication_urn: node.urn }) : null;
     const attestations = verification?.attestations ?? [];
     const validChecks = (verification?.signature_checks ?? []).filter(
@@ -9305,6 +9327,18 @@ export class DefaultRegistryService implements RegistryService {
         validChecks.length > 0
           ? `${validChecks.length} verified qualified signature(s)`
           : `no verified qualified detached signature; policy ${policyVersion} requires one before certify`,
+    });
+
+    const pqcChecks = validChecks.filter(
+      (check) =>
+        check.signature_kind === 'trusted_key' && PQC_SIGNATURE_ALGORITHMS.has(check.signature_algorithm),
+    );
+    pushGate('require_pqc_signature', 'certify', gates.require_pqc_signature === true, {
+      satisfied: pqcChecks.length > 0,
+      reason:
+        pqcChecks.length > 0
+          ? `${pqcChecks.length} verified post-quantum (ml-dsa-65) signature(s)`
+          : `no verified post-quantum (ml-dsa-65) detached signature; policy ${policyVersion} requires one before certify (keyless signatures do not satisfy this gate)`,
     });
 
     const publisher = stringOrUndefined(properties['publisher']);
@@ -12026,6 +12060,10 @@ const SBOM_PREDICATE_TYPES: ReadonlySet<string> = new Set([
   'https://spdx.dev/document',
   'https://cyclonedx.org/bom',
 ]);
+// Post-quantum signature algorithms accepted by the require_pqc_signature
+// certification gate. ML-DSA-65 (FIPS 204) is the first; sibling parameter
+// sets join only when implemented + corpus-covered in every verifier.
+const PQC_SIGNATURE_ALGORITHMS: ReadonlySet<string> = new Set(['ml-dsa-65']);
 
 function omitProperties(properties: Record<string, unknown>, keys: ReadonlySet<string>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -12418,6 +12456,11 @@ function keyMatchesAlgorithm(key: ReturnType<typeof createPublicKey>, algorithm:
     case 'ecdsa-p384-sha384':
     case 'ecdsa-sha384':
       return key.asymmetricKeyType === 'ec' && key.asymmetricKeyDetails?.namedCurve === 'secp384r1';
+    case 'ml-dsa-65':
+      // FIPS 204 ML-DSA-65 (PQC); Node >= 24 / OpenSSL >= 3.5. Strict
+      // binding across the classical/PQC boundary: Node's null-digest
+      // verify would otherwise accept an ML-DSA key under ed25519.
+      return key.asymmetricKeyType === 'ml-dsa-65';
     default:
       return false;
   }
@@ -12440,6 +12483,8 @@ export function verifyDetachedSignatureBytes(input: {
     switch (input.algorithm) {
       case 'ed25519':
       case 'ed448':
+      case 'ml-dsa-65':
+        // Pure EdDSA / ML-DSA: no pre-hash (empty context).
         return verifySignature(null, message, key, signatureBytes);
       case 'rsa-sha256':
       case 'ecdsa-p256-sha256':

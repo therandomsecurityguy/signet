@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence, Union
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, mldsa, padding, rsa
 
 BytesLike = Union[str, bytes]
 
@@ -99,6 +99,13 @@ def verify_detached_signature(
             return True
         if algorithm == "ed448":
             if not isinstance(key, ed448.Ed448PublicKey):
+                return False
+            key.verify(signature_bytes, data)
+            return True
+        if algorithm == "ml-dsa-65":
+            # FIPS 204 ML-DSA-65 (PQC), pure mode with empty context —
+            # interoperable with Node >= 24 / OpenSSL >= 3.5 sign(null, ...).
+            if not isinstance(key, mldsa.MLDSA65PublicKey):
                 return False
             key.verify(signature_bytes, data)
             return True

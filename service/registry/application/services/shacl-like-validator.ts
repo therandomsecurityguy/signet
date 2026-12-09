@@ -78,6 +78,7 @@ export type ShapeDocument = {
   require_trusted_publisher?: boolean;
   require_build_provenance?: boolean;
   require_sbom?: boolean;
+  require_pqc_signature?: boolean;
 };
 
 export type ValidationViolation = {
@@ -127,6 +128,7 @@ export function parseShapeDocument(raw: unknown): ShapeDocument {
     'require_trusted_publisher',
     'require_build_provenance',
     'require_sbom',
+    'require_pqc_signature',
   ] as const;
   const parsedGates: Partial<Record<(typeof booleanGates)[number], boolean>> = {};
   for (const gate of booleanGates) {

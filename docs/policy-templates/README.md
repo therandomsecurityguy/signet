@@ -11,6 +11,12 @@ register it — no policy has to start from a blank file.
 | `human-review-required.ttl` | gate policy | `require_human_review: true` |
 | `sbom-required.ttl` | gate policy | `require_sbom: true` |
 | `trusted-publisher.ttl` | gate policy | `require_trusted_publisher: true` |
+| `pqc-required.ttl` | gate policy | `require_pqc_signature: true` |
+
+**Recommended secure default for new deployments:** bind `pqc-required.ttl`
+(or compose it with `require_signature`) so certification demands a verified
+ML-DSA-65 (FIPS 204) detached signature. Keyless/Fulcio signatures do not
+satisfy it until the sigstore ecosystem migrates to PQC.
 
 ## Registering
 

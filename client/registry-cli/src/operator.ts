@@ -74,7 +74,7 @@ export type ResolveBootstrapOptions = {
 export type ResolvedBootstrapManifest = {
   pack?: BootstrapManifest['pack'];
   profile?: string;
-  signing?: { enabled: boolean; owner: string };
+  signing?: { enabled: boolean; owner: string; algorithm: 'ml-dsa-65' | 'ed25519' };
   skills: SkillSeedPlan[];
   agents: AgentCreatePlan[];
 };
@@ -767,6 +767,14 @@ async function runVerifyPublication(env: Env, args: Record<string, string | bool
   const allSignaturesValid = combinedSignatures.every((signature) => signature.signature_valid);
   const serverStatus = String(serverVerification['verification_status'] ?? 'unknown');
   const validSignatures = combinedSignatures.filter((signature) => signature.signature_valid).length;
+  // PQC coverage: at least one verified trusted-key ML-DSA-65 signature.
+  // Keyless signatures never count (Fulcio is ECDSA until upstream migrates).
+  const pqcSignatures = combinedSignatures.filter(
+    (signature) =>
+      signature.signature_valid &&
+      signature.signature_kind === 'trusted_key' &&
+      signature.algorithm === 'ml-dsa-65',
+  ).length;
   const frozenPresent = serverVerification['publication_envelope_artifact_present'] === true;
   const strictFailures: string[] = [];
   if (strict) {
@@ -799,6 +807,8 @@ async function runVerifyPublication(env: Env, args: Record<string, string | bool
           signatures: combinedSignatures,
         },
         valid_signatures: validSignatures,
+        pqc_signatures: pqcSignatures,
+        pqc_verified: pqcSignatures > 0,
         strict_failures: strictFailures,
         verdict: verified ? 'verified' : 'unverified',
       },
@@ -1736,7 +1746,7 @@ async function runBootstrapTest(env: Env, args: Record<string, string | boolean 
 async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstrapManifest, apiToken: string) {
   const api = new HttpRegistryOperatorApiClient({ apiOrigin: env.API_ORIGIN, extraHeaders: cfAccessHeaders(env) });
   const signer = manifest.signing?.enabled
-    ? await prepareDemoSigner(env, api, apiToken, manifest.signing.owner)
+    ? await prepareDemoSigner(env, api, apiToken, manifest.signing.owner, manifest.signing.algorithm)
     : undefined;
 
   for (const skill of manifest.skills) {
@@ -1797,24 +1807,44 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
 }
 
 const DEMO_SIGNING_KEY_REF = 'demo://signet/demo-signing-key';
+const DEMO_PQC_SIGNING_KEY_REF = 'demo://signet/demo-pqc-signing-key';
 
-type DemoSigner = { keyRef: string; owner: string; privateKey: KeyObject };
+type DemoSigner = {
+  keyRef: string;
+  owner: string;
+  privateKey: KeyObject;
+  algorithm: 'ml-dsa-65' | 'ed25519';
+};
 
 // Demo signing keys are generated on first use and persisted under
 // data/registry-operator/ (never committed), so re-seeding keeps the same
-// trusted key instead of accumulating fresh ones.
+// trusted key instead of accumulating fresh ones. The default algorithm is
+// ML-DSA-65 (FIPS 204, PQC); ed25519 remains available for classical-only
+// demos. Each algorithm has its own key file + key_ref so switching the
+// manifest algorithm never reuses a mismatched key.
 async function prepareDemoSigner(
   env: Env,
   api: HttpRegistryOperatorApiClient,
   apiToken: string,
   owner: string,
+  algorithm: 'ml-dsa-65' | 'ed25519' = 'ml-dsa-65',
 ): Promise<DemoSigner> {
-  const signingKeyPath = path.join(env.REPO_ROOT, RUN_ARTIFACTS_RELATIVE_DIR, 'demo-signing-key.pem');
+  const keyFileName = algorithm === 'ml-dsa-65' ? 'demo-pqc-signing-key.pem' : 'demo-signing-key.pem';
+  const keyRef = algorithm === 'ml-dsa-65' ? DEMO_PQC_SIGNING_KEY_REF : DEMO_SIGNING_KEY_REF;
+  const signingKeyPath = path.join(env.REPO_ROOT, RUN_ARTIFACTS_RELATIVE_DIR, keyFileName);
   let privateKey: KeyObject;
   try {
     privateKey = createPrivateKey(await readFile(signingKeyPath, 'utf8'));
-  } catch {
-    const pair = generateKeyPairSync('ed25519');
+    if (privateKey.asymmetricKeyType !== algorithm) {
+      throw new Error(
+        `Demo signing key at ${signingKeyPath} is ${privateKey.asymmetricKeyType}, expected ${algorithm}. Remove the file to regenerate.`,
+      );
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Demo signing key at')) throw err;
+    // Narrowed branches: @types/node has separate generateKeyPairSync
+    // overloads per key family.
+    const pair = algorithm === 'ml-dsa-65' ? generateKeyPairSync('ml-dsa-65') : generateKeyPairSync('ed25519');
     privateKey = pair.privateKey;
     await mkdir(path.dirname(signingKeyPath), { recursive: true });
     await writeFile(signingKeyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), {
@@ -1825,8 +1855,8 @@ async function prepareDemoSigner(
   try {
     await api.createTrustedPublicKey(
       {
-        key_ref: DEMO_SIGNING_KEY_REF,
-        algorithm: 'ed25519',
+        key_ref: keyRef,
+        algorithm,
         public_key_pem: publicKeyPem,
         owner,
       },
@@ -1836,7 +1866,7 @@ async function prepareDemoSigner(
     // Already registered by a previous seed run.
     if (!(err instanceof RegistryOperatorApiError) || err.status !== 409) throw err;
   }
-  return { keyRef: DEMO_SIGNING_KEY_REF, owner, privateKey };
+  return { keyRef, owner, privateKey, algorithm };
 }
 
 // Single-request sign-then-publish: prepare pins the exact envelope publish
@@ -1886,7 +1916,7 @@ async function signAndPublishSeededSkill(
       author: input.author,
       ...(input.note ? { note: input.note } : {}),
       prepared_publication_urn: preparedPublicationUrn,
-      signatures: [{ signer: signer.owner, key_ref: signer.keyRef, algorithm: 'ed25519', signature }],
+      signatures: [{ signer: signer.owner, key_ref: signer.keyRef, algorithm: signer.algorithm, signature }],
     },
     apiToken,
   );
@@ -1913,7 +1943,7 @@ async function signSeededSkill(
   await api.createSkillDetachedSignature(
     input.skill_key,
     input.version,
-    { signer: signer.owner, key_ref: signer.keyRef, algorithm: 'ed25519', signature },
+    { signer: signer.owner, key_ref: signer.keyRef, algorithm: signer.algorithm, signature },
     apiToken,
   );
 }

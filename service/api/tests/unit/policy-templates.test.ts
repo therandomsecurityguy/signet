@@ -36,6 +36,7 @@ const GATES_BY_TEMPLATE: Record<string, Record<string, boolean>> = {
   'human-review-required.ttl': { require_human_review: true },
   'sbom-required.ttl': { require_sbom: true },
   'trusted-publisher.ttl': { require_trusted_publisher: true },
+  'pqc-required.ttl': { require_pqc_signature: true },
 };
 
 async function seedSkill(app: TestApp, token: string, skillKey: string, description?: string) {
