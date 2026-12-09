@@ -238,12 +238,12 @@ Honest boundaries:
   RFC 6962 proofs and signed-note checkpoints with its own S3 layout, not
   tessera binary tiles; checkpoint gossip to external monitors and witness
   policy enforcement remain proposed next.
-- npm trusted publishing for the SDK/CLI: the publish workflows now
-  authenticate via OIDC (no `NPM_TOKEN`); the first publish of each package
-  is still manual on npmjs.com (trusted publishers require the package to
-  exist). Build-provenance attestations are currently disabled because npm
-  rejects sigstore bundles from `internal`-visibility source repos (E422);
-  they can be re-enabled if this repository becomes public. Staged
-  publishing (`npm stage publish` + maintainer approval) is the next
-  tightening. See `docs/runbooks/npm-release.md` and
+- npm trusted publishing hardening: the publish workflows authenticate via
+  OIDC (no `NPM_TOKEN`) and, now that the source repository is public,
+  publish with `--provenance` (sigstore build-provenance attestations;
+  `scripts/verify-npm-provenance.sh` is the release gate). Versions
+  published while the repo was internal (up to sdk 0.1.26 / operator
+  0.1.13) carry registry signatures but no provenance — expected, not
+  retro-addable. Staged publishing (`npm stage publish` + maintainer
+  approval) is the next tightening. See `docs/runbooks/npm-release.md` and
   `scripts/configure-npm-trusted-publishing.sh`.

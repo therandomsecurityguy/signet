@@ -11,15 +11,16 @@ it for a one-time publish credential. There is no `NPM_TOKEN`, no long-lived
 credential to leak. Reference:
 <https://docs.npmjs.com/trusted-publishers>.
 
-**Provenance is currently disabled** and the workflows set
-`NPM_CONFIG_PROVENANCE=false` explicitly (trusted publishing otherwise
-defaults it to on). Reason: npm rejects sigstore bundles from source repos
-that are not public — `E422 … Only public source repositories are
-supported when publishing with provenance`. Publishes are still
-OIDC-authenticated and registry-signed; they just carry no build-provenance
-attestation. Once the source repository is public, remove the env flag and
-the `--provenance` handling in both workflows to re-enable it (and then
-`scripts/verify-npm-provenance.sh` becomes the release gate again).
+**Provenance is enabled**: the source repository is public, so both
+workflows publish with `--provenance` (trusted publishing defaults it to
+on). Every published version carries a sigstore build-provenance
+attestation; `scripts/verify-npm-provenance.sh <version>` is the release
+gate — run it before referencing a version in docs or relying on it.
+(History: while the repository was internal, npm rejected provenance with
+`E422 … Only public source repositories are supported`, so publishes ran
+with `NPM_CONFIG_PROVENANCE=false`. Versions published in that window —
+everything up to sdk 0.1.26 / operator 0.1.13 — carry registry signatures
+but no provenance attestation; that is expected and cannot be retro-added.)
 
 Publish workflows: `.github/workflows/publish-registry-sdk.yml` and
 `.github/workflows/publish-registry-cli.yml`, triggered by
@@ -127,9 +128,10 @@ version (re-running a `workflow_dispatch` without a bump fails safely).
   npmjs.com does not match exactly (case-sensitive, includes `.yml`), or the
   workflow job lost `id-token: write`.
 - `E422 … Unsupported GitHub Actions source repository visibility`: npm
-  refuses provenance from non-public source repos. Keep
-  `NPM_CONFIG_PROVENANCE=false` while this repository is internal; remove it
-  only once the repository is public.
+  refuses provenance from non-public source repos. The repository is public
+  now; if this ever recurs (e.g. a fork or a visibility change), the publish
+  fails safely — restore public visibility or temporarily set
+  `NPM_CONFIG_PROVENANCE=false` (and note the missing attestation).
 - `E404 … PUT https://registry.npmjs.org/@signet-registry%2f<name>` during an
   OIDC publish: the package's trusted-publisher configuration is missing,
   mismatched, or expired — a fresh configuration expires if its first OIDC
