@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.118](https://github.com/therandomsecurityguy/signet/compare/v0.1.117...v0.1.118) (2026-12-09)
+
+
+### Features
+
+* **security:** ML-DSA-65 (FIPS 204) PQC signatures across all four verifiers ([343d696](https://github.com/therandomsecurityguy/signet/commit/343d696131c46e66247861ad23ba93288f511464))
+* **security:** operator ML-DSA-65 signing + PQC posture docs ([20d156f](https://github.com/therandomsecurityguy/signet/commit/20d156f5f8a8c3bf693e157deafce99e8a6cb14d))
+* **security:** PQC-native publication signatures (ML-DSA-65) + require_pqc_signature gate ([d3ae137](https://github.com/therandomsecurityguy/signet/commit/d3ae13756f176dfa23ad2c58f6e9cc245cf2368a))
+* **security:** require_pqc_signature certification gate (ML-DSA-65) ([703516f](https://github.com/therandomsecurityguy/signet/commit/703516f44a0a7efa231e39e6b965fe3e68318abf))
+* **security:** shared verification conformance corpus across all four verifiers ([ebd003f](https://github.com/therandomsecurityguy/signet/commit/ebd003f60ed0723c01fa457902dc885a1b586708))
+* **security:** shared verification conformance corpus across all four verifiers ([f93ed08](https://github.com/therandomsecurityguy/signet/commit/f93ed0855924bbfcf72e0bad842f858a4a33f7f5))
+
+
+### Bug Fixes
+
+* **tests:** narrow generateKeyPairSync overloads in the PQC gate test ([e1b7d6b](https://github.com/therandomsecurityguy/signet/commit/e1b7d6b25860fb51dfe212d175b2c5a5f9a1cb9e))
+
 ## [0.1.117](https://github.com/therandomsecurityguy/signet/compare/v0.1.116...v0.1.117) (2026-12-08)
 
 
