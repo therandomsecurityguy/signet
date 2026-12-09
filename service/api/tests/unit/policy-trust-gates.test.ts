@@ -95,7 +95,10 @@ async function registerTrustedKey(
   owner: string,
   algorithm: 'ed25519' | 'ml-dsa-65' = 'ed25519',
 ) {
-  const { publicKey, privateKey } = generateKeyPairSync(algorithm);
+  // Narrowed branches: @types/node has separate generateKeyPairSync
+  // overloads per key family (a union argument widens the return type).
+  const { publicKey, privateKey } =
+    algorithm === 'ml-dsa-65' ? generateKeyPairSync('ml-dsa-65') : generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const created = await app.request('/v1/public-keys', {
     method: 'POST',
