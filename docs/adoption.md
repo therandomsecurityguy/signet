@@ -214,7 +214,8 @@ Verify before you load, in this order:
    and SBOMs; `registry.get_provenance` for the certification/evidence chain.
    Policies can require these at certification
    (`require_signature`, `require_trusted_publisher`, `require_build_provenance`,
-   `require_sbom`).
+   `require_sbom`, `require_pqc_signature` — the last demands a verified
+   ML-DSA-65 post-quantum signature; see `docs/policy-templates/pqc-required.ttl`).
 5. **Load bytes that hash** — `registry.get_artifact` (MCP) or
    `GET /v1/artifacts/{sha256}`; both surface digest verdicts, and the SDK's
    `fetchArtifact` re-hashes locally (`digest_verified: false` means do not

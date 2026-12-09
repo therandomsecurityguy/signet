@@ -28,10 +28,15 @@ The model covers four control points, in the order content moves through them:
   evidence is stored (`sg:attestedBy`).
 - **Policy trust gates** bind at publication time: `require_validation` blocks
   publish for drafts; `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, and `require_sbom` bind at certification against
-  the frozen envelope and the evidence attached after publish. When a policy
-  requires a trusted publisher, signatures are only accepted from a trusted
-  key whose owner matches the publication's publisher.
+  `require_build_provenance`, `require_sbom`, and `require_pqc_signature` bind
+  at certification against the frozen envelope and the evidence attached
+  after publish. When a policy requires a trusted publisher, signatures are
+  only accepted from a trusted key whose owner matches the publication's
+  publisher. `require_pqc_signature` demands at least one verified
+  trusted-key signature using a post-quantum algorithm (ML-DSA-65, FIPS 204);
+  keyless/Fulcio signatures do not satisfy it until the sigstore ecosystem
+  migrates. The recommended secure default for new deployments is the
+  `pqc-required.ttl` policy template.
 - **Keyless (sigstore) signatures**: signatures may carry a sigstore bundle
   whose certificate chains to a configured trust policy (trusted roots,
   allowed OIDC issuers, allowed subject patterns). The registry verifies the

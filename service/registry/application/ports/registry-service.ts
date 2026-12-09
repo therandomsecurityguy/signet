@@ -1400,6 +1400,12 @@ export type CreatePolicyPackageInput = {
   require_trusted_publisher?: boolean;
   require_build_provenance?: boolean;
   require_sbom?: boolean;
+  /**
+   * Certification gate: at least one verified detached signature must use a
+   * post-quantum algorithm (currently ml-dsa-65). Keyless signatures do not
+   * satisfy it (Fulcio certs are ECDSA until upstream migrates).
+   */
+  require_pqc_signature?: boolean;
 };
 
 // Policy simulation (build plan 3.3b): dry-run a registered policy package
@@ -1449,7 +1455,8 @@ export type RegistryGateHint = {
     | 'require_signature'
     | 'require_trusted_publisher'
     | 'require_build_provenance'
-    | 'require_sbom';
+    | 'require_sbom'
+    | 'require_pqc_signature';
   operation: 'publish' | 'certify';
   /** The bound policy configures this gate. */
   applicable: boolean;

@@ -3479,7 +3479,8 @@
                               "require_signature",
                               "require_trusted_publisher",
                               "require_build_provenance",
-                              "require_sbom"
+                              "require_sbom",
+                              "require_pqc_signature"
                             ]
                           },
                           "operation": {
@@ -8963,6 +8964,9 @@
                     "type": "boolean"
                   },
                   "require_sbom": {
+                    "type": "boolean"
+                  },
+                  "require_pqc_signature": {
                     "type": "boolean"
                   }
                 },
@@ -18794,7 +18798,8 @@
                               "require_signature",
                               "require_trusted_publisher",
                               "require_build_provenance",
-                              "require_sbom"
+                              "require_sbom",
+                              "require_pqc_signature"
                             ]
                           },
                           "operation": {

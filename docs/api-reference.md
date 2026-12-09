@@ -306,7 +306,7 @@ Policy dry-run and publish-time hints:
   non-throwing, read-only mirror of the policy-driven gate enforcement: for
   each gate the bound policy configures (`require_human_review`,
   `require_validation`, `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`) it reports `applicable`,
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`) it reports `applicable`,
   `satisfied`, and a human-readable `reason`, plus `would_publish` /
   `would_certify`. Gates the policy does not configure are normalized to
   `applicable: false, satisfied: true`; nothing is recorded.
@@ -350,8 +350,8 @@ Policy packages come in two authoring formats, selected with
 - **Legacy JSON shape documents** (omit `shapes_format`): the historical
   format. Lifecycle gates (`require_human_review`, `require_validation`,
   `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`) live inside the shapes
-  document.
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`) live
+  inside the shapes document.
 - **Authored W3C SHACL Turtle** (`shapes_format: "shacl-turtle"`, `shapes`
   is a Turtle string): shapes target entity types with `sh:targetClass`
   over `urn:sg:entity-type:` IRIs and use simple `urn:sg:property:` /

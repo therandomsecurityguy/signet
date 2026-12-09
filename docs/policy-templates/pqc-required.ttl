@@ -1,0 +1,36 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+# Template: pqc-required
+#
+# A gate policy: certifying a version is blocked unless a verified
+# post-quantum (ML-DSA-65, FIPS 204) detached signature from a trusted key
+# is attached to the publication. Keyless (Fulcio) signatures do NOT
+# satisfy this gate — Fulcio certificates are ECDSA until the sigstore
+# ecosystem migrates.
+#
+# Recommended secure default for new deployments: register this policy and
+# bind it to your versions. A hybrid publication (classical + ML-DSA-65
+# detached signatures over the same envelope) satisfies both this gate and
+# require_signature.
+#
+# The shapes slot is required for every authored policy; this starts with a
+# no-op shape — replace or extend it with real constraints as the policy
+# grows.
+#
+# Register with:
+#   POST /v1/policy-packages
+#   {
+#     "policy_version": "policy/pqc-required/v1",
+#     "author": "<you>",
+#     "shapes_format": "shacl-turtle",
+#     "shapes": "<contents of this file>",
+#     "require_pqc_signature": true
+#   }
+
+<urn:policy:pqc-placeholder> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:property [
+        sh:path <urn:sg:property:pqc_placeholder> ;
+        sh:minCount 0 ;
+        sh:message "placeholder_shape_never_fires" ;
+    ] .

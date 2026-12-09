@@ -21,6 +21,7 @@ export class PolicyPackageUseCase {
         ? { require_build_provenance: input.require_build_provenance }
         : {}),
       ...(input.require_sbom !== undefined ? { require_sbom: input.require_sbom } : {}),
+      ...(input.require_pqc_signature !== undefined ? { require_pqc_signature: input.require_pqc_signature } : {}),
     });
   }
 
