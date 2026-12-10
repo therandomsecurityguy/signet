@@ -12,7 +12,9 @@ It is intentionally thin:
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`
 - create new skill drafts through the lifecycle management-plane API
-- operate skill lifecycle transitions from the browser: validate, publish, promote, deprecate, certify
+- operate skill lifecycle transitions from the browser: validate, publish, promote, deprecate, certify, revalidate, recertify
+- work the human-review queue (`/reviews`) and the recertification queue
+  (`/recertification`) from the browser
 - keep a minimal server-side management session so operators do not need to paste a bearer token into every form
 - align browser session acquisition to the same `api_key` / `okta` / `dual` auth direction used by `service/api`
 - expose a minimal Semantic Turkey / VocBench companion integration path
@@ -123,7 +125,8 @@ Current lightweight graph UI:
 ### Current routes
 - `GET /healthz`
 - `GET /readyz`
-- `GET /`
+- `GET /` (dashboard: counts, work queues, API health, endpoints)
+- `GET /login`
 - `POST /session/login`
 - `GET /session/callback`
 - `POST /session/logout`
@@ -131,10 +134,12 @@ Current lightweight graph UI:
 - `GET /agents/new`
 - `POST /agents/new`
 - `GET /agents/:agentKey`
+- `POST /agents/:agentKey/tags`
 - `GET /skills`
 - `GET /skills/new`
 - `POST /skills/new`
 - `GET /skills/:skillKey`
+- `POST /skills/:skillKey/tags`
 - `GET /graph`
 - `POST /skills/:skillKey/drafts`
 - `POST /skills/:skillKey/versions/:version/validate`
@@ -142,7 +147,14 @@ Current lightweight graph UI:
 - `POST /skills/:skillKey/versions/:version/promote`
 - `POST /skills/:skillKey/versions/:version/deprecate`
 - `POST /skills/:skillKey/versions/:version/certify`
+- `POST /skills/:skillKey/versions/:version/revalidate`
+- `POST /skills/:skillKey/versions/:version/recertify`
+- `GET /reviews` (pending human-review queue)
+- `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
+- `GET /recertification` (due/approaching queue)
+- `POST /recertification/:entityType/:key/versions/:version/:action`
 - `GET /ontology-projects`
+- `POST /ontology-projects/terms/:term/review` (de facto promotion)
 - `GET /activity`
 - `GET /activity/:taskUrn`
 - `GET /policy-playground`

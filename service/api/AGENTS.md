@@ -3,19 +3,23 @@ Programmatic HTTP API for registry operations.
 Use this service for:
 - CICD and GitHub Actions integrations
 - scanners and CLIs
-- future CRUD-style entity operations over the registry
+- CRUD-style entity operations over the registry (implemented)
 
 Do not turn this service into:
 - an MCP transport
 - a Tool API for warehouse access
 - the home of graph/CAS persistence internals
 
-Current bootstrap scope:
-- health endpoints
-- service boundary descriptor at `GET /v1`
+Current scope:
+- health endpoints + service boundary descriptor at `GET /v1`
 - local infra under `service/api/infra/`
-- first versioned `agents` and `skills` metadata API slices
-- first lifecycle-oriented skill management operations
+- versioned `agents` and `skills` metadata APIs with artifact attachment
+- the full lifecycle management plane for skills AND agents with parity
+  (draft/validate/publish/promote/deprecate/certify/revoke/archive,
+  revalidate/recertify, prepare-publication sign-then-publish, reviews,
+  gate hints, provenance/report signatures, attestations, advisories)
+- the generated OpenAPI 3.1 spec (`GET /v1/openapi.json`) is the
+  authoritative endpoint inventory; `docs/api-reference.md` mirrors it
 
 Current API rules worth preserving:
 - `POST /v1/agents` may link existing skills by `skill_key` or `skill_urn`

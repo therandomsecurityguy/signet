@@ -15,7 +15,8 @@ that owns Terraform state and applies them.
   — no cloud account, no static credentials, no shared reusable workflow.
 - The environment repo pins the released chart version and applies the `signet-eks`
   Terraform module (which calls `helm_release`) into the `signet` namespace.
-- Workloads: `api`, `mcp`, `webapp`, `tessera-sidecar` (Deployments) + `fuseki`
+- Workloads: `api`, `mcp`, `webapp`, `tessera-sidecar` (Deployments), optional
+  `shacl-runtime` (Deployment, `shaclRuntime.enabled`) + `fuseki`
   (StatefulSet). Backing stores: RDS Postgres, ElastiCache Redis, S3 artifacts,
   Secrets Manager — all provisioned by the `signet-data` module.
   - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the

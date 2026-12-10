@@ -195,10 +195,10 @@ The endpoint can internally query the registry core / graph store and return:
 - breadcrumb/rooted graph navigation
 
 ### Phase 4. Advanced graph UX
-- search
-- expand neighbors
-- graph filters
-- export selected subgraph
+- search (remaining)
+- expand neighbors (delivered — double-click a node to expand)
+- graph filters (delivered — node/edge-type and demo filters)
+- export selected subgraph (remaining)
 
 ## What not to do first
 

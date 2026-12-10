@@ -19,7 +19,9 @@ client = RegistryClient("http://localhost:3100")
 envelope = requests.get(f"{api}/v1/skills/skill:foo/versions/1/publication-envelope").json()
 
 # 2. Reproduce the registry's verification verdict locally.
-pems = {"demo://signet/demo-signing-key": open("demo-signing-key.pem").read()}
+# The operator's default demo signing key is ML-DSA-65 (PQC); a manifest
+# with signing.algorithm="ed25519" uses demo-signing-key.pem instead.
+pems = {"demo://signet/demo-pqc-signing-key": open("demo-pqc-signing-key.pem").read()}
 verdict = verify_envelope_signatures(
     envelope=envelope,
     resolve_public_key=lambda key_ref: pems.get(key_ref),

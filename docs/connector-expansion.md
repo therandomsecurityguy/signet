@@ -23,10 +23,12 @@ read plane into an operations plane.
 ## 1. The model today
 
 An approved source is one implementation of the `WarehouseConnector` port
-(`service/mcp/src/application/ports/warehouse-connector.ts`) with three
-verbs — `executeQuery`, `listTables`, `describeTable` — routed per
-`data_source` (`snowflake` | `athena` | `motherduck`). Every call passes the
-same governance stack, which is the part that must not change:
+(`service/mcp/src/application/ports/warehouse-connector.ts`) with four
+verbs — `executeQuery`, `listTables`, `describeTable`, `peek` (bounded
+stream sampling, gated per source) — routed per `data_source`
+(`snowflake` | `athena` | `motherduck` | `pinot` | `kafka` | `kinesis`).
+Every call passes the same governance stack, which is the part that must
+not change:
 
 - **Authz first**: `AUTHZ_RULES_JSON` group entitlements, fail-closed, with
   per-source object patterns (`databases` / `schemas` / `tables`).
@@ -62,21 +64,22 @@ type ConnectorCapabilities = {
   query: boolean;          // data.query
   list_tables: boolean;    // data.list_tables
   describe_table: boolean; // data.describe_table
+  peek: boolean;           // data.peek (stream-class, gated by <SOURCE>_PEEK_ENABLED)
 };
 ```
 
 - The router consults capabilities **before** dispatch; a verb that a source
   does not support fails with an explicit domain error
-  (`QUERY_NOT_SUPPORTED_FOR_SOURCE` proposed) — never a silent empty result.
-- `DataSourceSchema` widens to `pinot | kafka | kinesis` (proposed); the
+  (`QUERY_NOT_SUPPORTED_FOR_SOURCE`) — never a silent empty result.
+- `DataSourceSchema` includes `pinot | kafka | kinesis` (delivered); the
   **tool names stay unchanged** so an agent asks `data.list_tables` with
   `data_source: 'kafka'` and gets topics — one mental model, per killer
   app D.
 - Config follows the established shape: `<SOURCE>_MODE` (`mock`/`real`),
   env-driven real mode, `GET /v1/data-sources` readiness row with
-  `missing_config` names. Proposed keys:
-  - Pinot: `PINOT_CONTROLLER_URL`, `PINOT_BROKER_QUERY_URL` (or single
-    `PINOT_QUERY_URL`), optional `PINOT_TENANT`.
+  `missing_config` names. Shipped keys:
+  - Pinot: `PINOT_CONTROLLER_URL`, `PINOT_BROKER_URL`, optional
+    `PINOT_AUTH_TOKEN`.
   - Kafka: `KAFKA_BOOTSTRAP_SERVERS`; SASL/SCRAM material stays deployment
     secrets (never registry metadata); optional `KAFKA_SCHEMA_REGISTRY_URL`
     for schema reads.

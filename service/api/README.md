@@ -116,7 +116,9 @@ Authorization: Bearer <token>
 ```
 
 ### What this service owns
-- future CRUD-style registry operations
+- CRUD-style registry operations and the full skills/agents lifecycle
+  (draft → validate → publish → certify → deprecate/revoke/archive, with
+  revalidate/recertify and sign-then-publish)
 - machine-oriented endpoints over registry entities and workflows
 - programmatic integration surface outside MCP harness use cases
 
@@ -132,6 +134,17 @@ Authorization: Bearer <token>
   - domain model, graph metadata, artifact storage, and ingestion seams
 
 ### Endpoints today
+
+The authoritative, complete inventory is the generated OpenAPI spec
+(`GET /v1/openapi.json`, Swagger UI at `/v1/docs`) and `docs/api-reference.md`.
+The list below is the original bootstrap surface, kept for orientation; it
+is not exhaustive — artifact bytes/retention, attestations, prepare-publication,
+gate-hints, provenance/report signatures, revalidate/recertify, recertification
+queue + revalidation jobs, events (+SSE), advisories, search, usage-signals,
+api-keys, tasks, tags, policy simulate, de-facto analysis, governance-log
+transparency-comparison, transparency reconcile/witness-coverage/gossip, and
+graph/subgraph are all implemented and documented in the reference.
+
 - `GET /healthz`
 - `GET /readyz`
 - `GET /v1`
@@ -475,8 +488,13 @@ Optional SPARQL lane (inspection and live validation):
 - `REGISTRY_SPARQL_USERNAME=admin`
 - `REGISTRY_SPARQL_PASSWORD=admin`
 
-Optional advisory LLM validator seam:
-- `LLM_VALIDATOR_URL=<model endpoint>` (falls back to the heuristic validator)
+Optional advisory LLM validator seam (falls back to the heuristic validator
+on any failure; the layer never blocks validation):
+- `LLM_VALIDATOR_PROVIDER=http|openai-compatible` (default `http`)
+- `LLM_VALIDATOR_URL=<model endpoint>`
+- `LLM_VALIDATOR_MODEL=<model id>` (openai-compatible)
+- `LLM_VALIDATOR_API_KEY=<key>` (openai-compatible)
+- `LLM_VALIDATOR_JSON_MODE=true|false` (request JSON-object responses)
 
 Optional S3 artifact seam:
 - `REGISTRY_ARTIFACT_BACKEND=s3`
@@ -489,7 +507,19 @@ Optional S3 artifact seam:
 
 Optional real append-intent bridge to the sidecar:
 - `TESSERA_SIDECAR_URL=http://tessera-sidecar:3400`
+- `TESSERA_SIDECAR_AUTH_TOKEN=<shared token>` — required when the sidecar
+  enforces auth (it fails closed without it; omitting this yields 401s on
+  publish/certify staging)
 - `TRANSPARENCY_APPEND_LOG_ID=registry-governance-dev`
+
+Reconciliation against the native companion log additionally needs the
+log's trusted verification key (mutually exclusive):
+- `TESSERA_LOG_PUBLIC_KEY=<legacy PEM>` or
+- `TESSERA_LOG_NOTE_VERIFIER=<name>+<hash8hex>+<base64>` (spec note verifier)
+
+Optional SHACL-AF runtime sidecar (AF policies fail closed without it):
+- `SHACL_RUNTIME_URL=http://shacl-runtime:3500`
+- `SHACL_RUNTIME_TOKEN=<shared token>`
 
 When these are set, publish/certify flows can stage real publication/governance append intents through the sidecar and preserve the returned S3 reference in the registry evidence model.
 When the sidecar is connected to the optional `tessera-runtime`, the publication verification model can also surface:

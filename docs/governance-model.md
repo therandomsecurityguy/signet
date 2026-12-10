@@ -384,7 +384,7 @@ Operational rule:
   `live_envelope_matches_frozen_artifact`; post-publish evidence changes the
   live derivation, and the drift is explicit instead of invalidating signatures
 - clients can now validate artifact-backed inclusion-proof payloads against the envelope digest and signature artifact linkage
-- later, clients should be able to verify Trillian/Tessera inclusion proofs cryptographically, not only structurally
+- clients verify transparency inclusion proofs cryptographically: `POST /v1/transparency-logs/reconcile` re-derives leaf hashes and validates RFC 6962 inclusion proofs against the signed checkpoint, and the SDK/CLI/Python verifiers ship `verifyRfc6962InclusionProof` for local replay
 
 ## WORM audit and transparency
 
@@ -635,7 +635,9 @@ Current storage model:
 - artifact bytes live in the content-addressed object store
 
 Current local default:
-- metadata: Fuseki-backed `sparql`
+- metadata: persistent local `json_file` graph state (the API default);
+  Fuseki-backed `sparql` is the optional inspection/live-validation backend
+  and the chart-deployment default
 - bytes: filesystem CAS
 
 ### Trust signals are visible
@@ -657,19 +659,20 @@ Examples:
 ## Not implemented yet, but intentionally planned
 
 These are target-state capabilities, not current claims:
-- full normative registry ontology encoded as first-class RDF/OWL vocabulary (current ontology packages use a JSON document format)
+- full OWL expressivity beyond the projected authored-Turtle subset (authored `owl-turtle` ontology packages with RDFC-1.0 canonical projection are implemented; unions/intersections/restrictions/imports are refused at registration)
 - runtime observation feeds for de facto vocabulary demand (corpus mining is implemented via `GET /v1/de-facto-terms/analysis`)
 - SHACL node expressions and `sh:js` (refused at registration; no execution semantics implemented); AF execution intentionally stays out-of-process — the in-process engine question is settled in `docs/shacl-af-in-process-design.md` (an inference stage, function/component dispatch, parity evidence, and resource-budget parity would all be required, and the sidecar already provides the guarantees)
-- richer PROV-O coverage (JSON-LD export, canonical RDF signatures over provenance graphs)
 - richer trust-root policy modeling beyond the current trusted public-key registry objects
 - cryptographic trust-chain and key-rotation policy enforcement
-- full signed-note / checkpoint ecosystem compatibility where needed across transparency backends (waxing-style witness cosignatures are verified against attached witnesses with distinct-witness quorum counting, and the native sidecar serves the C2SP tlog-tiles read API — checkpoint, hash tiles, entry bundles — fixture-verified against transparency-dev's layout packages)
 - richer checkpoint-chain and historical consistency analysis beyond the currently registered checkpoint lineage
 - automated gossip transport between witnesses (exchange is API-recorded and verified — attached witnesses, source checkpoint evidence, verified relay chains — but not scheduled/dialed by the registry)
 - stronger split-view forensics and checkpoint-source provenance over a broader observation network
-- transparency-log inclusion-proof validation against Trillian/Tessera, beyond the current trusted-log plus checkpoint-signature and Merkle-proof verification model
-- full WORM/transparency integration with Trillian/Tessera (the internal Merkle log covers generation and replay; external reconciliation remains)
 - ontology-version-aware certification and recertification policies
+
+Implemented since this list was first written (kept here as a record, not as gaps):
+- richer PROV-O coverage: JSON-LD export (`?format=jsonld`) and canonical-RDF detached signatures over provenance graphs (`POST .../provenance/signatures`)
+- transparency-log inclusion-proof validation against the companion log (`POST /v1/transparency-logs/reconcile`, per-intent CAS evidence) and the internal-log cross-check (`GET /v1/governance-log/transparency-comparison`)
+- signed-note / checkpoint ecosystem compatibility: spec note verification, waxing-style witness cosignatures with distinct-witness quorum and key-independence enforcement, and the C2SP tlog-tiles read API (fixture-verified against transparency-dev's layout packages)
 
 ## Boundaries by service
 

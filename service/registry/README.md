@@ -36,10 +36,12 @@ For local development, `service/api` and `service/mcp` should point at the same 
 Graph backends:
 - in-memory graph store
 - SPARQL/Jena-Fuseki graph store
-- JSON-file graph store
+- JSON-file graph store (the API local default)
+- D1 graph store (Cloudflare-native lane: Workers binding or REST)
 
 Artifact storage:
-- filesystem CAS under `data/registry/objects/`
+- filesystem CAS under `data/registry/objects/` (local default)
+- S3/R2 CAS with per-artifact WORM (Object Lock) reporting
 
 ### Local operator path
 This area is usually exercised through the public planes, not run directly.

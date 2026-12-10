@@ -62,6 +62,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getSkillPublicationEnvelope(skillKey, version)`
 - `getSkillVerification(skillKey, version)`
 - `getSkillProvenance(skillKey, version)`
+- `getSkillGateHints(skillKey, version)` — read-only publish/certify gate mirror
 
 ### Agents
 - `listAgents({ harness_name?, limit?, offset? })`
@@ -71,6 +72,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getAgentPublicationEnvelope(agentKey, version)`
 - `getAgentVerification(agentKey, version)`
 - `getAgentProvenance(agentKey, version)`
+- `getAgentGateHints(agentKey, version)` — read-only publish/certify gate mirror
 
 ### Trust / transparency
 - `listPublicKeys()`
@@ -81,6 +83,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getTransparencyLogTimeline(logId)`
 - `getGovernanceLog()`
 - `getGraphSubgraph({ root_urn, depth? })`
+- `listTasks({ limit?, offset?, operation?, skill_key?, agent_key? })` / `getTask(taskUrn)` — lifecycle task lineage
 - `fetchArtifact({ sha256 | artifact_urn })` — bytes re-hashed locally
 
 ## Client-side verification (verify before load)
@@ -130,6 +133,9 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `ml-dsa-65` (FIPS 204 post-quantum; requires Node >= 24 / OpenSSL >= 3.5).
   Key type binds strictly to the algorithm label; encodings must be canonical
   (even-length hex, padded base64, no whitespace or garbage).
+- `verifyProvenanceSignature` classifies a detached provenance signature as
+  `valid` / `stale` / `invalid` against the canonical export bytes and the
+  current export digest (fetch the signed artifact at `provenance_sha256`).
 - `fetchArtifact` re-hashes the downloaded bytes and compares them with the
   requested digest and the `Content-Digest` header.
 - `rfc6962LeafHash` + `verifyRfc6962InclusionProof` verify transparency-log

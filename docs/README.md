@@ -23,8 +23,8 @@ These docs are the human-readable overview layer for **Signet**.
 - MCP data access (golden path): `mcp-data-access.md`
 - process skills (the content pipeline): `process-skills.md`
 - intent-driven workflows (the "SDK v3" killer app spec): `intent-driven-workflows.md`
-- connector expansion (Pinot / Kafka / Kinesis direction): `connector-expansion.md`
-- bounded message sampling design proposal (not implemented): `data-peek-design.md`
+- connector expansion (Pinot / Kafka / Kinesis — delivered): `connector-expansion.md`
+- bounded message sampling (`data.peek`, delivered slices 1–3; design record): `data-peek-design.md`
 - beta trustability (readiness battery, certification recipe, safe-to-use surfaces): `beta-trustability.md`
 - beta v1 scope and readiness: `beta-v1-readiness.md`
 

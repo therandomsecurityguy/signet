@@ -217,6 +217,16 @@ Honest boundaries:
   A CI gate in the environment repo should run the same check on every PR
   touching a signet unit, and the runbook makes it a stop before manual
   applies.
+- **Runtime dependency audit gate**: `scripts/npm-audit-gate.sh <workspace>`
+  runs `npm audit --omit=dev` at moderate-and-up for every service/client
+  workspace in CI and fails closed on any advisory not explicitly waived.
+  Waivers live in `security/npm-audit-allowlist.json` — each entry names the
+  package(s), every waived GHSA, an expiry date, and why no adoptable fix
+  exists; expired entries fail the gate so waivers cannot rot silently. The
+  current tar-family waiver covers install-time-only extraction-hardening
+  advisories fixed only in tar 8.x (whose API rewrite prebuild-install /
+  node-gyp cannot consume); it expires 2027-03-01 and is re-reviewed when
+  upstream adopts tar 8 or a 7.x backport lands.
 - **Threat-intel advisories**: `POST /v1/advisories` accepts signed advisory
   documents (signature over the JCS-canonical bytes, verified against trusted
   keys), maps them to publications by exact artifact digest first and

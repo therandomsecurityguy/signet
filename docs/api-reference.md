@@ -101,6 +101,10 @@ const verification = await client.getSkillVerification('skill:example', 1);
 | POST | `/v1/agents/{agentKey}/versions/{version}/revoke` | Revoke version |
 | POST | `/v1/agents/{agentKey}/versions/{version}/archive` | Archive version |
 | POST | `/v1/agents/{agentKey}/versions/{version}/review` | Human review decision |
+| POST | `/v1/agents/{agentKey}/versions/{version}/revalidate` | Re-run validation on a published/certified version |
+| POST | `/v1/agents/{agentKey}/versions/{version}/recertify` | Re-certify with fresh evidence (optional new expiry) |
+| POST | `/v1/agents/{agentKey}/versions/{version}/prepare-publication` | Pin the candidate frozen envelope for sign-then-publish |
+| PUT | `/v1/agents/{agentKey}/tags` | Replace the agent's curated discovery tags |
 
 ### Skills
 | Method | Path | Description |
@@ -128,6 +132,10 @@ const verification = await client.getSkillVerification('skill:example', 1);
 | POST | `/v1/skills/{skillKey}/versions/{version}/revoke` | Revoke version |
 | POST | `/v1/skills/{skillKey}/versions/{version}/archive` | Archive version |
 | POST | `/v1/skills/{skillKey}/versions/{version}/review` | Human review decision |
+| POST | `/v1/skills/{skillKey}/versions/{version}/revalidate` | Re-run validation on a published/certified version |
+| POST | `/v1/skills/{skillKey}/versions/{version}/recertify` | Re-certify with fresh evidence (optional new expiry) |
+| POST | `/v1/skills/{skillKey}/versions/{version}/prepare-publication` | Pin the candidate frozen envelope for sign-then-publish |
+| PUT | `/v1/skills/{skillKey}/tags` | Replace the skill's curated discovery tags |
 
 ### Trust / transparency
 | Method | Path | Description |
@@ -516,6 +524,33 @@ verification payload (`attestations`,
 `409` `ATTESTATION_TRUSTED_KEY_NOT_FOUND`, `ATTESTATION_SIGNATURE_INVALID`,
 `ATTESTATION_PAYLOAD_INVALID`, `ATTESTATION_PREDICATE_TYPE_REQUIRED`,
 `ATTESTATION_SUBJECT_MISMATCH`, `ATTESTATION_CONFLICT`.
+
+### Advisories (threat intel)
+| Method | Path | Description |
+|---|---|---|
+| POST | `/v1/advisories` | Ingest a signed advisory; `report` (default) lists affected publications, `enforce` auto-revokes revocable matches |
+| GET | `/v1/advisories` | List advisory records |
+| GET | `/v1/advisories/{advisoryId}` | Get one advisory record |
+
+### Events / audit / usage
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/events` | Governance event feed (filterable) |
+| GET | `/v1/events/stream` | Server-sent events stream of governance events |
+| GET | `/v1/usage-signals` | Read-only usage signals (counts/timestamps, never identities) |
+| GET | `/v1/api-keys` | List API keys (admin) |
+| POST | `/v1/api-keys` | Mint an API key (admin) |
+| DELETE | `/v1/api-keys/{keyId}` | Revoke an API key (admin) |
+| POST | `/v1/api-keys/{keyId}/rotate` | Rotate an API key (admin) |
+
+### Recertification / revalidation
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
+| GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
+| POST | `/v1/revalidation-jobs` | Create a revalidation job |
+| GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
+| POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a revalidation job |
 
 ### Discovery
 | Method | Path | Description |

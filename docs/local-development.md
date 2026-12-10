@@ -80,7 +80,8 @@ Important values:
 - `OKTA_MODE`
 - `DATABASE_URL`
 - `REGISTRY_OBJECTS_DIR`
-- connector mode flags (`SNOWFLAKE_MODE`, `ATHENA_MODE`, `MOTHERDUCK_MODE`)
+- connector mode flags (`SNOWFLAKE_MODE`, `ATHENA_MODE`, `MOTHERDUCK_MODE`,
+  `PINOT_MODE`, `KAFKA_MODE`, `KINESIS_MODE`)
 
 #### API service env
 Files:
