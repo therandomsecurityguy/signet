@@ -7,12 +7,13 @@ the registry semantics live in `service/registry` and the mcp read plane in
 bindings, aliases) for them. The k8s chart/release flow is untouched.
 
 > Status: **track complete — release-wired.** The release workflow now also
-> builds + signs all three Worker bundles and attaches them to GitHub
+> builds + signs all four Worker bundles (mcp, api, sidecars, webapp) and
+> attaches them to GitHub
 > releases (verify with `scripts/verify-cloudflare-bundles.sh`). The released
 > sidecar images
 > run as Cloudflare Containers behind a thin transport Worker, the api Worker
 > runs the scheduled re-validation cron **in-process** (same create→execute
-> flow as the k8s CronJob, no API key or loopback call), and all three
+> flow as the k8s CronJob, no API key or loopback call), and all four
 > Workers enable structured Workers Logs. mcp and api boot under workerd
 > against real Cloudflare
 > bindings: D1 carries the registry graph and the SQL stores (API keys,
@@ -22,7 +23,6 @@ bindings, aliases) for them. The k8s chart/release flow is untouched.
 > windows), migrations apply through D1 batch, and the production surfaces
 > answer from them — mcp's `/v1/tools` + `/mcp` and the api's OpenAPI routes
 > (public reads, D1-backed write auth, fail-closed `/v1/artifacts/{sha256}`).
-> Cron close-out and Containers for the sidecars are the following slices.
 
 ## Layout
 
@@ -59,6 +59,7 @@ platform/cloudflare/
 # once: the shared core resolves through these installs (no root workspace)
 (cd ../../service/registry && npm ci)
 (cd ../../service/mcp && npm ci)
+(cd ../../service/api && npm ci)   # the api Worker entry imports service/api
 npm install          # this package
 
 npm run typecheck    # tsc over this package + the shared core it imports
@@ -66,17 +67,18 @@ npm test             # vitest: workerd runtime, real (miniflare) D1 binding
 npm run deploy:dry-run   # what `wrangler deploy` would upload
 ```
 
-`npm test` runs one vitest project per Worker (mcp + api), each against its
-own wrangler config, and covers three layers:
+`npm test` runs three vitest projects — `mcp` (including the adapter
+suites), `api`, and `containers` (sidecars + webapp transport contracts) —
+each against its own wrangler config, covering:
 
-- `tests/d1-binding.spec.ts` — the binding adapter against real D1 SQL:
+- `tests/adapters/d1-binding.spec.ts` — the binding adapter against real D1 SQL:
   round-trips, **transactional batch** (a failing statement rolls the batch
   back), the service migrator's batch path, and an API-key store round-trip.
-- `tests/r2-artifacts.spec.ts` — the CAS adapter against the real R2
+- `tests/adapters/r2-artifacts.spec.ts` — the CAS adapter against the real R2
   binding: round-trip + content address, `[prefix/]ab/<sha256>` layout,
   null for unknown/malformed addresses, and tamper handling (warn reports
   `digest_verified: false`, enforce refuses the read).
-- `tests/rate-limit-do.spec.ts` — the Durable Object limiter: fixed window
+- `tests/adapters/rate-limit-do.spec.ts` — the Durable Object limiter: fixed window
   with a stable reset, per-key isolation, **strict per-key ordering under
   concurrent increments** (counts are exactly 1..10), and window expiry.
 - `tests/mcp/mcp-worker.spec.ts` — end-to-end through the real entry
@@ -148,7 +150,8 @@ loadable and **fail loudly on use** — the k8s lane keeps the real packages:
 Rules for these files: plain JS (they are loaded by the runtime's CJS/ESM
 shim without a TypeScript transform), small, and either behaviorally exact
 for this lane or an explicit failure — never silent. Workerd compatibility is
-verified by `tests/worker-module-graph.spec.ts`; add a shim only when a real
+verified by `tests/mcp/worker-module-graph.spec.ts` and
+`tests/api/api-module-graph.spec.ts`; add a shim only when a real
 package cannot load, and document it here.
 
 ## Sidecar containers
@@ -235,7 +238,7 @@ loopback request:
 
 ## Observability
 
-All three Workers enable `[observability]` (Workers Logs) with
+All four Workers enable `[observability]` (Workers Logs) with
 `redact_query_string = true` — the services log structured JSON (pino +
 audit log publisher), and container lifecycle events surface for the
 sidecars Worker. The services' own `/metrics` Prometheus endpoint still
@@ -260,9 +263,11 @@ strategy) are deployment choices, documented here rather than baked in.
   class, so mcp and api enforce independent buckets; sharing one limiter
   across both planes means binding one Worker's DO class from the other via
   `script_name` — a deployment-coupling choice left out of the POC.
-- **Transparency.** The Tessera sidecar is a Go binary on ephemeral-friendly
-  infrastructure (Containers slice); append intents are no-ops without it,
-  exactly as on the Node services.
+- **Transparency.** The Tessera sidecar is a Node/TypeScript service (the
+  single-writer native RFC 6962 log) running as a Container; the separate Go
+  `service/tessera-runtime` is the experimental Tessera appender companion.
+  Append intents are no-ops without the sidecar, exactly as on the Node
+  services.
 
 ## Deploying
 

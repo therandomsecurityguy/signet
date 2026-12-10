@@ -215,7 +215,7 @@ reads. The api's `GET /v1/skills` is public by design.)
   add dashboards/alerts on error rate, and keep an eye on D1 rows-read.
 - **Rate limits**: defaults are 100 requests / 60s per credential (Durable
   Object limiter); tune with `RATE_LIMIT_*` / `AUTH_FAILURE_*` vars.
-- **Deploys from releases** (once the release wiring is in): download the
+- **Deploys from releases**: download the
   signed bundles, `scripts/verify-cloudflare-bundles.sh <tag>`, then
   `npx wrangler versions upload --no-bundle --config wrangler.<env>.toml`
   and promote with `wrangler versions deploy` (gradual rollout — the same

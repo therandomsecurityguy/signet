@@ -266,9 +266,17 @@ Implemented now:
 - expose a host port only for local dev and tests
 - point it at a shared S3 bucket/prefix layout
 
+Implemented since:
+- the sidecar runs a native RFC 6962 log (S3-backed tree state, signed-note
+  checkpoints, inclusion proofs, tlog-tiles read API), and a real Go Tessera
+  runtime companion exists (`service/tessera-runtime`, compose profile +
+  Terraform seam)
+- the transparency companion stays separated from the `registry-graph`
+  Fuseki container
+
 Still intentionally next:
-- replace or complement the sidecar seam with a real Tessera personality/runtime
-- keep it separated from the current `registry-graph` Fuseki container
+- productization choices: keep Tessera as a tool/companion process or promote
+  it into a more formal local service profile with clearer operator commands
 
 Conceptually:
 - `registry-graph`
@@ -278,11 +286,11 @@ Conceptually:
 
 ### Recommended next implementation steps
 
-1. Provision the shared S3 bucket/prefix layout.
-2. Move the registry artifact backend to S3 where desired.
-3. Use the optional `tessera-sidecar` profile to validate bucket wiring and append-intent staging.
-4. Append a narrow class of registry governance-event digests into the sidecar seam first.
-5. Add a real Tessera personality/runtime only after the S3-backed integration contract is stable.
+1. Provision the shared S3 bucket/prefix layout. (done — Terraform module)
+2. Move the registry artifact backend to S3 where desired. (done — S3 CAS lane)
+3. Use the optional `tessera-sidecar` profile to validate bucket wiring and append-intent staging. (done)
+4. Append a narrow class of registry governance-event digests into the sidecar seam first. (done — all lifecycle operations stage intents)
+5. Add a real Tessera personality/runtime once the S3-backed integration contract is stable. (done — `service/tessera-runtime` + the sidecar's native log)
 
 ### Guidance for future agents
 

@@ -40,7 +40,8 @@ Current operator value:
 - inspect agent and skill details
 - register agents and skills
 - create skill drafts through the management-plane lifecycle API
-- validate, publish, promote, deprecate, and certify skill versions from the browser
+- validate, publish, promote, deprecate, certify, revalidate, and recertify skill versions from the browser
+- work the human-review and recertification queues from the browser
 - authenticate once to the webapp management session instead of re-pasting a bearer token per action
 - prefer Okta-style browser session acquisition in `okta` or `dual` mode, while keeping API-key mode as the local fallback
 - keep ontology work as a separate companion path

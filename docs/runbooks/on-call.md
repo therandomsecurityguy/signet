@@ -33,8 +33,10 @@ What to do when a Signet alert fires or the service looks unhealthy.
 - **Fuseki unavailable** — the api/mcp `readyz` will flap. Check the `fuseki`
   StatefulSet pod and its PVC. Confirm NetworkPolicies still allow api/mcp/
   tessera-sidecar egress to Fuseki.
-- **Artifact load failures** — S3 credentials or bucket. Verify the `s3-*` keys in
-  the `signet` Secret, the artifact IAM user policy, and the bucket.
+- **Artifact load failures** — S3 access or bucket. Access is IRSA via the
+  release ServiceAccount (no static keys in the Secret): verify the IRSA role
+  annotation, the role's bucket policy, and the bucket itself
+  (`charts/signet/SECRETS.md`).
 - **ESO not syncing** — check the SecretStore (`kubectl -n signet get secretstore
   signet-secretsmanager`), the ServiceAccount IRSA annotation, and the
   `signet-data` ESO role.

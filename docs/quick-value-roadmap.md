@@ -52,10 +52,10 @@ The MCP/tool plane already has the base for a practical data-access story:
 - `data.list_tables`
 - `data.describe_table`
 
-Current connector direction:
-- MotherDuck
-- Snowflake
-- Athena
+Implemented connectors (six sources):
+- MotherDuck, Snowflake, Athena (query engines)
+- Pinot, Kafka, Kinesis (delivered in WS43 — query/list/describe plus
+  bounded `data.peek` sampling on the stream sources)
 
 Human value:
 - the foundation exists for “ask questions over approved data sources through trusted tools”
@@ -127,16 +127,16 @@ Story:
 What makes it valuable:
 - moves the registry from catalog to execution-enablement layer
 
-### Killer app D. Cross-source access layer beyond the first three connectors
+### Killer app D. Cross-source access layer beyond the first three connectors (delivered)
 
-Current likely expansion targets:
+Delivered expansion (WS43):
 - Pinot
 - Kafka
 - Kinesis
 
 What makes it valuable:
-- the same discovery/trust surface can front more than only warehouse-style systems
-- helps unify structured data access and streaming/process access under one internal mental model
+- the same discovery/trust surface fronts more than only warehouse-style systems
+- unifies structured data access and streaming/process access under one internal mental model
 
 ## Skill happy path
 

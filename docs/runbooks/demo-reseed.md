@@ -120,6 +120,7 @@ process.stdout.write("revoked\n", () => process.exit(0));
 
 ## Notes
 
-- The webapp home dashboard shows the agent/skill counts (currently 2 / 10).
+- The webapp home dashboard shows the agent/skill counts (3 / 15 for this
+  pack), plus pending-review and recertification-due tiles.
 - `POST /v1/compile/skill` on the demo markdown returns the frontmatter-derived
   capability claims and constraints (useful for the compiler walkthrough).

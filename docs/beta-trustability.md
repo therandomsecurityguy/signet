@@ -39,7 +39,9 @@ beta metric targets); **FAIL** means the deployment is not safely operable
 and exits non-zero. Run it after every deploy, before a beta demo, and in the
 environment repo's pipeline.
 
-Verified against the local demo:
+Verified against the local demo (transcript from a past run — the tool
+count and data-source rows grow as the surface grows; re-run
+`scripts/beta-readiness.sh` for the current state):
 
 ```text
 == beta readiness: api http://127.0.0.1:3100, mcp http://127.0.0.1:3000
@@ -56,6 +58,9 @@ ok    data sources ready (snowflake:mock athena:mock motherduck:mock)
 ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
+
+(Current surface: 13 tools including `data.peek`, and six data-source
+readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
 versions are published rather than certified) — the battery reports state, it

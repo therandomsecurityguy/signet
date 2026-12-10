@@ -7,7 +7,9 @@ This document explains the intended roles of the services under `service/` in **
 - `service/registry`
 - `service/api`
 - `service/webapp`
-- `service/shacl-runtime` (optional companion)
+- `service/shacl-runtime` (optional companion — SHACL-AF execution)
+- `service/tessera-sidecar` (optional companion — transparency append staging + native RFC 6962 log + tlog-tiles read API)
+- `service/tessera-runtime` (optional companion — Go Tessera appender, experimental)
 
 ### Runtime targets
 - `platform/cloudflare`
@@ -61,10 +63,11 @@ Current responsibilities:
 - entity/relation specifications
 - shared registry semantics and application logic direction
 - in-memory graph store
-- persistent local JSON graph store
-- filesystem CAS artifact store
-- ingest logic and URN conventions
+- persistent local JSON graph store (the API local default)
 - SPARQL/Jena-backed graph persistence seam
+- D1 graph store (Cloudflare-native lane, binding or REST)
+- filesystem CAS artifact store (local default) and S3/R2 CAS with WORM reporting
+- ingest logic and URN conventions
 
 Important boundaries:
 - this area is not the main user-facing HTTP runtime
@@ -124,9 +127,9 @@ Current responsibilities:
 - enforce auth on write routes and persist audit/auth state for those writes
 
 Planned responsibilities:
-- deterministic management and lifecycle operations over registry content
-- programmatic workflows outside MCP harness use cases
-- future integration surface for non-agent system clients
+- broader non-agent system-client integration surfaces (the deterministic
+  management/lifecycle operations and CI/CD workflows are implemented —
+  see Current responsibilities above and `docs/api-reference.md`)
 
 Important boundaries:
 - this API is distinct from `service/mcp`

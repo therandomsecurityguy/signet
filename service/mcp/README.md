@@ -2,7 +2,8 @@
 
 This package is the **Agent Data Access Gateway**:
 - **Canonical Tool API** (source of truth)
-- **MCP adapter** (thin; added in a later phase)
+- **MCP adapter** (thin; implemented — Streamable HTTP at `/mcp` with
+  black-box coverage)
 
 Registry note:
 - `service/mcp` is the canonical AI-facing plane
@@ -56,11 +57,13 @@ To stay unblocked while wiring end-to-end seams, warehouse connections and Okta 
 - `ALL /mcp` (Streamable HTTP transport)
 - `GET /v1/tools`
 - `POST /v1/tools/{toolName}:execute`
+- `GET /v1/data-sources` (per-source readiness: mode + missing-config names)
 
 ### Tools
 - `data.query`
 - `data.list_tables`
 - `data.describe_table`
+- `data.peek` (bounded stream sampling; off by default, gated per source)
 
 Registry (graph + CAS, mock-first):
 - `registry.list_agents`
@@ -69,6 +72,8 @@ Registry (graph + CAS, mock-first):
 - `registry.get_skill`
 - `registry.get_artifact`
 - `registry.get_provenance`
+- `registry.verify_publication`
+- `registry.get_attestations`
 - `registry.search`
 
 Current registry behavior:

@@ -63,8 +63,13 @@ New policy gate `require_pqc_signature` (certification-time, alongside
   `ml-dsa-65`** (verified = digest match + crypto + trusted key, same
   semantics as `require_signature`).
 - Explicit rejection code: `PQC_SIGNATURE_REQUIRED`.
-- **Enabled in the default policy package** for new deployments (greenfield:
-  secure default on day one). Operators may disable it explicitly.
+- **Recommended default via the `pqc-required.ttl` policy template.**
+  Gates apply only from a registered, bound policy package — an unbound
+  deployment has no gates (permissive), so "secure by default" means
+  registering and binding the template, not a built-in always-on gate.
+  (The original plan said "enabled in the default policy package"; no
+  such default package exists in code — corrected to match the shipped
+  opt-in posture.)
 - `require_signature` semantics are unchanged (any verified trusted-key
   signature satisfies it). The two gates compose: with both on, a
   publication needs a verified signature AND at least one of them PQC.
@@ -91,8 +96,9 @@ Each step ships with its tests and updates the docs in the same change.
    stay green; new vectors go green in the same step.
 3. **Gate**: `require_pqc_signature` in the policy package schema + the
    certification gate evaluation + `PQC_SIGNATURE_REQUIRED` rejection code +
-   default policy package update. Tests: gate on/off, PQC-only,
-   classical-only, hybrid (both), keyless-only (must fail the PQC gate).
+   the `pqc-required.ttl` template (recommended default; registration-tested).
+   Tests: gate on/off, PQC-only, classical-only, hybrid (both), keyless-only
+   (must fail the PQC gate).
 4. **Operator CLI**: ML-DSA-65 key generation + detached signing
    (`sign` path), `verify publication` surfaces the PQC component. Tests
    over the sign→publish→certify→verify round trip with the gate on.

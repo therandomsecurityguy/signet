@@ -126,8 +126,10 @@ Canonicalization and signatures:
   verification
 - policy-driven trust gates: `require_validation` at publish and
   `require_signature` / `require_trusted_publisher` / `require_build_provenance`
-  / `require_sbom` at certification, evaluated against verified signatures and
-  DSSE attestations
+  / `require_sbom` / `require_pqc_signature` at certification, evaluated
+  against verified signatures and DSSE attestations (the PQC gate demands a
+  verified trusted-key ML-DSA-65 signature; keyless signatures do not
+  satisfy it)
 - verify-then-load consumer contract: SDK verification helpers
   (`verifyEnvelopeSignatures`, `verifyDetachedSignature`,
   `verifyRfc6962InclusionProof`, `fetchArtifact` with local re-hashing in
@@ -160,7 +162,7 @@ Validation (five layers):
   (`POST /v1/policy-packages`) in legacy JSON and authored SHACL Turtle
   formats; a **template library** of common starting points
   (description-required, human-review-required, sbom-required,
-  trusted-publisher) lives in `docs/policy-templates/` and is
+  trusted-publisher, pqc-required) lives in `docs/policy-templates/` and is
   registration-tested on every build
 - W3C SHACL Core execution (`rdf-validate-shacl`, in-process) over
   derived RDF with focus-scoped targeting and RE2-backed pattern
@@ -182,7 +184,8 @@ Validation (five layers):
   is a non-throwing, read-only mirror of the policy-driven gate enforcement —
   each configured gate (`require_human_review`, `require_validation`,
   `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`) reports `applicable`,
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`)
+  reports `applicable`,
   `satisfied`, and a human-readable `reason`, plus `would_publish` /
   `would_certify`, so consumers can ask "which gate would reject this, and
   why" before attempting; unconfigured gates are normalized out of the
@@ -366,8 +369,12 @@ Storage and operations:
 - time-aware object slice: commits, refs, tags, workspaces, manifests,
   retention roots
 - durable, non-destructive GC job execution seam
-- GitHub Actions CI for service/api, service/mcp, shacl-runtime, and
-  tessera-sidecar
+- GitHub Actions CI for service/api, service/mcp (both cognitive-layer
+  lanes), service/shacl-runtime, service/tessera-sidecar,
+  service/tessera-runtime (Go), client/registry-sdk, client/registry-cli,
+  client/registry-sdk-py, the webapp, and both Cloudflare lanes — the SDK,
+  CLI, and Python jobs each run the shared verification conformance corpus
+  (`security/verification-vectors/`), plus an OpenAPI/SDK type-sync gate
 
 Proposed next (not implemented yet):
 - SHACL node expressions and `sh:js` (refused at registration; no
@@ -446,6 +453,7 @@ The current team-facing proof story has four lanes:
 1. inspect the committed real sample shape
 2. seed that sample through the real operator path and print reports
 3. run happy-path and unhappy-path verification tests
+4. run realistic sample-graph integration proofs
 
 #### 1. Inspect the committed real sample
 
@@ -588,7 +596,7 @@ For a fresh local registry bootstrap, the intended operator sequence is:
 Important bootstrap rule:
 - skills must be seeded before agents that reference them
 - lifecycle-aware bootstrap should use the skill lifecycle endpoints, not only `POST /v1/skills`
-- the future home for this workflow is `client/registry-cli`
+- this workflow lives in `client/registry-cli` (`seed bootstrap` with dependency-aware planning and profiles)
 
 ### High-level architecture (intended)
 - **Domains**: registry entities and relationships (graph-first metadata model).
@@ -599,10 +607,10 @@ Important bootstrap rule:
   - Web UI for browsing/operating the registry
   - current thin launchpad under `service/webapp/knowledge-manager`
 - **Data/Storage**:
-  - Graph database for registry metadata and relationships (planned / evolving)
-  - Content-addressable artifact store for agent/skill source files (planned / evolving)
+  - Graph database for registry metadata and relationships (implemented: JSON-file default, SPARQL/Fuseki, D1)
+  - Content-addressable artifact store for agent/skill source files (implemented: filesystem, S3/R2, with WORM reporting)
 - **Processes**:
-  - Validation/certification and other operational processes (planned / evolving)
+  - Validation/certification and other operational processes (implemented: SHACL validation, certification state machine, policy gates, provenance)
 
 ### Agent Data Access Gateway (this repo area)
 Under `service/mcp/` we are building the **Agent Data Access Gateway** as specified in the spec pack at `service/mcp/AGENTS/`.
@@ -657,7 +665,7 @@ Current implementation status (incremental):
 Signet is designed to be available to every agent workflow. The current surfaces:
 - **OpenAPI 3.1 spec + Swagger UI** — `GET /v1/openapi.json` and `GET /v1/docs` on `service/api`. See `docs/api-reference.md`.
 - **Typed read-first SDK** — `@signet-registry/sdk` under `client/registry-sdk`, generated from the spec. See `client/registry-sdk/README.md`.
-- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, and `registry.get_attestations`) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
+- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, and `registry.get_attestations`) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
 - **Cognitive layer** — opt-in token-context estimation + summarization in `service/mcp` (see `service/mcp/README.md`).
 - **Operator CLI** — `@signet-registry/operator` under `client/registry-cli`, packaged for CLI-first agents (see `client/registry-cli/README.md`).
 - **Onboarding skill** — a distributable `signet-registry` skill teaching the discover → inspect → load → trust → use flow (see `skills/` and `.cursor/skills/signet-registry/`).
@@ -702,7 +710,7 @@ Signet is designed to be available to every agent workflow. The current surfaces
 - Process skills (the content pipeline, with the verified operational walkthrough): `docs/process-skills.md`
 - Intent-driven workflows (the "SDK v3" killer app: end-to-end story, interaction map, trust checkpoints): `docs/intent-driven-workflows.md`
 - Connector expansion (Pinot / Kafka / Kinesis: contract direction, read-only vs operational boundaries): `docs/connector-expansion.md`
-- Bounded message sampling design proposal (`data.peek`; nothing implemented, not scheduled): `docs/data-peek-design.md`
+- Bounded message sampling (`data.peek`, delivered slices 1–3; design record): `docs/data-peek-design.md`
 - Beta trustability package (readiness battery `scripts/beta-readiness.sh`, certification recipe, safe-to-use read surfaces): `docs/beta-trustability.md`
 - beta-v1 readiness and scope: `docs/beta-v1-readiness.md`
 - docs index: `docs/README.md`

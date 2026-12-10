@@ -142,7 +142,9 @@ Current runtime graph backends:
   deterministically by URN (D1 offers no insertion order).
 
 Current documented local default:
-- Fuseki-backed `sparql`
+- persistent local `json_file` graph state (the API default); Fuseki-backed
+  `sparql` is the optional inspection/live-validation backend and the
+  chart-deployment default
 
 Capabilities:
 - upsert node
@@ -229,10 +231,11 @@ Implemented now already includes:
 - advisory LLM validation (heuristic default + HTTP seam) with scorecard evidence artifacts, and a human review workflow with policy-driven gating and a pending-review queue
 
 The remaining gaps are things like:
-- richer SHACL engine coverage beyond Core constraint components (SHACL-SPARQL / SHACL-AF)
-- richer PROV-O coverage (JSON-LD export, canonical RDF signatures)
-- deeper external Trillian/Tessera interoperability and native backend integration
+- SHACL node expressions and `sh:js` (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar)
+- automated witness gossip transport and a broader external monitor network (attestations, cosignatures, quorum, and relay-chain verification are implemented)
 - larger realistic sample-graph fixtures and persistent-backend validation packs
+
+(Shipped since this list was first written: PROV-O JSON-LD export + canonical-RDF provenance signatures; the native RFC 6962 companion log with tlog-tiles read API and registry-side reconciliation.)
 
 ### Skill ingest conventions
 - `AGENTS.md` under skill roots is treated as guidance, not as a skill entity definition
@@ -266,9 +269,10 @@ flowchart LR
 - `registry.get_skill`
 - `registry.get_artifact`
 
-These tools currently read through adapters backed by:
-- `InMemoryGraphStore`
-- `FsCasArtifactStore`
+These tools read through the shared registry adapters; the configured
+backend lanes are the graph stores above (`json_file` local default,
+`memory`, `sparql`, `d1`) and the CAS lanes (filesystem local default,
+S3/R2) — see the backend sections above and `docs/artifact-storage.md`.
 
 ### How API writes into the registry today
 `service/api` now supports narrow `agents` and `skills` metadata slices with optional attached artifact content.
@@ -288,7 +292,9 @@ Current behavior:
   - creates `SKILL --sg:implementedBy--> ARTIFACT`
 
 ### Lifecycle management-plane model today
-The first lifecycle slice is currently implemented for skills.
+The lifecycle slice is implemented for skills **and agents with full parity**
+(draft/validate/publish/promote/deprecate/certify/revoke/archive, linked-skill
+dependency validation, and active-version resolution).
 
 Core ideas:
 - `SKILL` is the logical root
@@ -438,8 +444,9 @@ Current verification behavior:
 - configured witness quorum is checked in the transparency-log verification view
 - externally observed checkpoints can now be ingested as first-class observations
 - same-size/different-root observations are surfaced as disagreement evidence
-- minimal signed-note checkpoint input is accepted and normalized into the internal checkpoint model while preserving raw note bytes
-- deeper Trillian/Tessera backend compatibility and ecosystem-specific proof/witness validation are still intentionally next
+- minimal signed-note checkpoint input is accepted and normalized into the internal checkpoint model while preserving raw note bytes; both key-identity conventions are verified (legacy SPKI-hint and the transparency-dev spec note format), fail-closed on mismatch
+- waxing-style witness cosignatures are verified against attached witnesses with distinct-witness quorum counting and key-independence enforcement; the native sidecar serves the C2SP tlog-tiles read API and the registry reconciles append intents against signed checkpoints
+- still intentionally next: automated gossip transport between witnesses and a broader external monitor network
 
 ### Time-aware platform model today
 The first time-aware slice is implemented inside the canonical internal core.

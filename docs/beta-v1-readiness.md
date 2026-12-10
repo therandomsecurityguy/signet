@@ -61,19 +61,17 @@ flowchart LR
 ```
 
 ### Primary gaps before calling beta real
-- MCP registry read semantics need stronger explicit not-found/error behavior
-- MCP registry reads need stronger registry-specific authorization posture
-- registry bootstrap/ingest must be durable and repeatable for internal environments
-- AWS deployment path needs stronger release/persistence/secrets/observability posture
-- semantic-governance hardening is largely delivered (publication evidence fields, dual canonical digests and signatures, W3C SHACL policy validation, ontology validation); remaining hardening:
-  - broader beta bootstrap coverage for the new governance surfaces
-  - AWS deployment path needs stronger release/persistence/secrets/observability posture
+Delivered since this list was written: explicit MCP not-found/error
+semantics, registry read gates (deny revoked by default, optionally
+unverified), durable repeatable bootstrap/ingest into the configured graph
+backend, and the release/persistence/secrets/observability posture
+(digest-pinned signed releases, IRSA, WORM reporting, alerting runbook).
 
-### MCP gap priorities
-For the narrow beta, the MCP-facing backlog should be prioritized as:
-1. durable registry bootstrap/population
-2. continued registry-specific authorization hardening
-3. artifact retrieval/reliability hardening as registry content grows
+Remaining hardening:
+- broader beta bootstrap coverage for the newest governance surfaces
+  (PQC gate template binding, recertification queues)
+- continued registry-specific authorization hardening as surfaces grow
+- artifact retrieval/reliability hardening as registry content grows
 
 ### Practical recommendation
 Treat beta v1 as:

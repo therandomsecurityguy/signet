@@ -51,6 +51,16 @@ Its first job is local-first bootstrap:
 - `registry-operator verify report-signatures (--skill <key> | --agent <key>) --version <n> [--strict]`
   — reproduces validated-report signature verdicts locally against the
   canonical report RDF.
+- `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
+  doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
+  (non-zero exit, machine-readable report); deprecated and newer-active
+  versions warn (`--strict` escalates warnings and requires `verified`)
+- `registry-operator lock (--skill <key>[@<v>] | --agent <key>[@<v>])` —
+  write/update `signet.lock` pins (upsert by key; other pins preserved)
+- `registry-operator pull <target> --out <dir>` — materialize verified
+  bytes: revocation, frozen-envelope digest, detached signatures, and every
+  artifact re-hash are checked before anything is written; outputs the
+  artifacts, the exact frozen `envelope.json`, and a `manifest.json`
 - `registry-operator verify okta-config`
 - `registry-operator verify browser-session`
 - `registry-operator sign keyless` — sign-then-publish in CI (Fulcio via
@@ -60,7 +70,9 @@ Its first job is local-first bootstrap:
 ### Install / use as a CLI
 
 The CLI is published as the npm package `@signet-registry/operator` with a
-`registry-operator` bin.
+`registry-operator` bin. **Requires Node >= 24** (OpenSSL >= 3.5): the
+default seed signing and verification use native ML-DSA-65, which older
+runtimes cannot parse — verification fails closed there, never silently.
 
 Run without installing (npx):
 
