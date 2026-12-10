@@ -365,9 +365,19 @@ codeVerifier,
   });
 
   app.get('/', async (c) => {
-    const counts = await Promise.all([
+    // Best-effort dashboard enrichment: every probe degrades to undefined
+    // (rendered as "unavailable") so a slow or partial registry never blocks
+    // the launchpad. The review/recert probes are single list calls — no
+    // per-item fan-out like the full queue pages.
+    const [agents, skills, pendingReviews, recertification, apiHealthy] = await Promise.all([
       deps.registryApi.listAgents().then((b) => b.agents.length).catch(() => undefined),
       deps.registryApi.listSkills().then((b) => b.skills.length).catch(() => undefined),
+      deps.registryApi.listPendingReviews().then((b) => b.pending.length).catch(() => undefined),
+      deps.registryApi
+        .getRecertificationQueue()
+        .then((q) => ({ due: q.due_count, approaching: q.approaching_count }))
+        .catch(() => undefined),
+      deps.registryApi.health().then((h) => h.ok).catch(() => false),
     ]);
     return c.html(
       renderHome({
@@ -375,7 +385,10 @@ codeVerifier,
         ...(deps.env.VOCBENCH_UI_URL ? { vocbenchUiUrl: deps.env.VOCBENCH_UI_URL } : {}),
         ...(deps.env.API_DOCS_URL ? { apiDocsUrl: deps.env.API_DOCS_URL } : {}),
         ...(deps.env.MCP_URL ? { mcpUrl: deps.env.MCP_URL } : {}),
-        counts: { agents: counts[0], skills: counts[1] },
+        counts: { agents, skills },
+        pendingReviews,
+        recertification,
+        apiHealthy,
         page: buildPageChrome(deps.env, c.req.path, c.req.query(), await readOperatorSession(c, deps)),
       }),
     );
