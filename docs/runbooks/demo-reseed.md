@@ -62,11 +62,15 @@ Profiles: `default` (all), `registry`, `security`, `platform`. Or seed specific
 items with `--skill-item-id <id> --agent-item-id <id>`.
 
 The demo manifest enables **signing**: the seed generates (once, under
-`data/registry-operator/demo-signing-key.pem`, gitignored) an ephemeral
-ed25519 demo key, registers it as a trusted key owned by `registry-operator`,
+`data/registry-operator/demo-pqc-signing-key.pem`, gitignored) an ephemeral
+**ML-DSA-65** (FIPS 204, post-quantum) demo key — the default signing
+algorithm — registers it as a trusted key owned by `registry-operator`,
 and attaches a real detached signature to each published skill's frozen
-envelope after publish. Re-seeding is idempotent: the same key does not sign
-twice.
+envelope after publish. Set `"signing": { "algorithm": "ed25519" }` in the
+manifest for a classical-only demo (separate key file,
+`demo-signing-key.pem`). Re-seeding is idempotent: the same key does not sign
+twice. `verify publication` reports `pqc_signatures` / `pqc_verified` for
+the PQC coverage.
 
 ## 4. Verify and clean up
 

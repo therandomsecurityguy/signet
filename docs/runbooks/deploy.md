@@ -88,7 +88,7 @@ Every release is signed and attested; verify a tag before pinning or applying
 its digests (your environment repo's PR gate should run the same check):
 
 ```bash
-scripts/verify-release-signatures.sh v0.1.53
+scripts/verify-release-signatures.sh v0.1.118
 ```
 
 (The script pulls the signed manifest from the GitHub release and verifies the

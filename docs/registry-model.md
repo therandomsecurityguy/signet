@@ -224,7 +224,7 @@ Implemented now already includes:
 - canonical RDF (RDFC-1.0) projection with semantic digests and dual (operational/semantic) detached signatures
 - frozen publication envelope artifacts with digest verification on CAS reads (warn by default, `enforce` opt-in), keeping published bytes stable while later evidence is attached and reporting live drift explicitly
 - DSSE/in-toto attestations as publication evidence: verified over DSSE PAE bytes against trusted keys, predicate types recorded (SLSA provenance, SPDX/CycloneDX SBOMs, scans), subjects bound to publication artifacts, stored in CAS and linked `sg:attestedBy`, surfaced in publication verification
-- policy-driven publication trust gates: `require_validation` at publish, and `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom` at certification against verified signatures and attestations, plus trusted-publisher binding enforced when attaching detached signatures
+- policy-driven publication trust gates: `require_validation` at publish, and `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature` at certification against verified signatures and attestations (the PQC gate demands a verified trusted-key ML-DSA-65 signature; keyless signatures do not satisfy it), plus trusted-publisher binding enforced when attaching detached signatures
 - semantic compiler ingestion (markdown frontmatter + tool manifests) and a de facto vocabulary store with human-reviewed promotion into new normative ontology versions
 - advisory LLM validation (heuristic default + HTTP seam) with scorecard evidence artifacts, and a human review workflow with policy-driven gating and a pending-review queue
 

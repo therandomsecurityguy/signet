@@ -6,7 +6,7 @@ deployment:
 
 | Option | Needs | Fidelity |
 |---|---|---|
-| 1. `scripts/demo-local.sh` (recommended) | Node >= 20 | Services on the host: SQLite, JSON-file graph, filesystem CAS |
+| 1. `scripts/demo-local.sh` (recommended) | Node >= 24 | Services on the host: SQLite, JSON-file graph, filesystem CAS |
 | 2. Docker Compose | a container runtime | Adds Fuseki (SPARQL), Tessera sidecar/runtime, MySQL, VocBench |
 | 3. Local Kubernetes (kind or OrbStack) | Docker + helm (+ kind, or OrbStack on macOS) | The real Helm chart via `charts/signet/values-local.yaml` |
 
@@ -289,7 +289,7 @@ state on the chart PVC survives updates.
 ```bash
 scripts/demo-k8s-update.sh                     # build from the working tree
 scripts/demo-k8s-update.sh --no-build          # reuse existing :dev images
-scripts/demo-k8s-update.sh --release v0.1.85   # verify + deploy released images
+scripts/demo-k8s-update.sh --release v0.1.118  # verify + deploy released images
 ```
 
 `--release` runs `scripts/verify-release-signatures.sh` first (fail-closed)

@@ -25,7 +25,7 @@ target's boundaries and test story live in `platform/cloudflare/README.md`.
 - **Cloudflare account with the Workers Paid plan** (~$5/mo): required for
   Containers; Durable Objects, D1, and R2 run within their plan allowances
   (R2 must be enabled once; Time Travel covers D1 for 30 days).
-- Node 22 + this repo at a pinned tag (`git checkout v0.1.115` or later —
+- Node 24 + this repo at a pinned tag (`git checkout v0.1.118` or later —
   releases carry signed prebuilt bundles too, see "Deploys from releases").
 - Install the packages the Workers resolve through (no root workspace):
 

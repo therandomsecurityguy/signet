@@ -25,8 +25,17 @@ WEBAPP_PORT=3200
 log() { printf '%s\n' "$*"; }
 
 need_node() {
-  command -v node >/dev/null 2>&1 || { log "node is required (>= 20)"; exit 1; }
+  command -v node >/dev/null 2>&1 || { log "node is required (>= 24)"; exit 1; }
   command -v npm >/dev/null 2>&1 || { log "npm is required"; exit 1; }
+  # The operator CLI seeds demo signatures with ML-DSA-65, which needs
+  # Node >= 24 (OpenSSL >= 3.5). Fail fast with a clear message instead of
+  # a cryptic key-generation error mid-seed.
+  local major
+  major="$(node -p 'process.versions.node.split(".")[0]')"
+  if [ "$major" -lt 24 ]; then
+    log "node >= 24 is required (found $(node --version)); the demo seeds ML-DSA-65 signatures"
+    exit 1
+  fi
 }
 
 pid_file_entry() {
