@@ -23,7 +23,8 @@ The agent references both skills so a human can discover the agent first, then l
 ### Prerequisites
 
 - Docker Desktop or a compatible local Docker runtime
-- Node.js 20+
+- Node.js 24+ (the SDK/CLI require Node >= 24 for native ML-DSA-65 PQC
+  signatures; services still declare >= 20 but CI and images run 24/26)
 - Cursor, Claude Code, or another MCP-capable client
 
 ### Step 1. Start the stack

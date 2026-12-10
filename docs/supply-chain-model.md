@@ -232,18 +232,14 @@ Honest boundaries:
 ## What is not implemented (proposed next)
 
 - TUF metadata and key-rotation policy enforcement for trust roots.
-- Keyless publication signatures (Fulcio-issued envelopes) for registry
-  publications themselves.
-- Full Trillian/Tessera tile-format interop: the native companion log uses
-  RFC 6962 proofs and signed-note checkpoints with its own S3 layout, not
-  tessera binary tiles; checkpoint gossip to external monitors and witness
-  policy enforcement remain proposed next.
-- npm trusted publishing hardening: the publish workflows authenticate via
-  OIDC (no `NPM_TOKEN`) and, now that the source repository is public,
-  publish with `--provenance` (sigstore build-provenance attestations;
-  `scripts/verify-npm-provenance.sh` is the release gate). Versions
-  published while the repo was internal (up to sdk 0.1.26 / operator
-  0.1.13) carry registry signatures but no provenance — expected, not
-  retro-addable. Staged publishing (`npm stage publish` + maintainer
-  approval) is the next tightening. See `docs/runbooks/npm-release.md` and
+- Checkpoint gossip to external monitors and first-class external witness
+  policy integration (witness attestations, cosignatures, quorum, and
+  independence enforcement are implemented; gossip beyond attached
+  witnesses is not).
+- Staged npm publishing (`npm stage publish` + maintainer approval) as the
+  next trusted-publishing tightening. OIDC auth and `--provenance`
+  attestations are implemented (the repo is public); versions published
+  while it was internal (up to sdk 0.1.26 / operator 0.1.13) carry registry
+  signatures but no provenance — expected, not retro-addable. See
+  `docs/runbooks/npm-release.md` and
   `scripts/configure-npm-trusted-publishing.sh`.

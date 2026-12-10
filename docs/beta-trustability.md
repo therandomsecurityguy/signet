@@ -16,7 +16,7 @@ surfaces that answer "is this safe to use?".
 | **You can find it** | `registry.search` (+ semantic mode), tags, `signet://index`, trust-ranked listings |
 | **You can trust the bytes** | frozen-envelope digest + detached/keyless signatures + transparency verdicts (`registry.verify_publication`, CLI, SDKs); verified-tolerant read gates |
 | **You can prove where it came from** | PROV-O provenance + canonical RDF digest, review/validation/certification evidence, DSSE attestations |
-| **Gates, not conventions** | policy packages drive publish/certify gates (`require_validation`, `require_human_review`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`) with gate hints + simulate to predict them |
+| **Gates, not conventions** | policy packages drive publish/certify gates (`require_validation`, `require_human_review`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature`) with gate hints + simulate to predict them |
 | **Bad news travels** | revocation + advisories, trust-event feed (+ SSE), `signet.lock` doctor failing closed within one CI cycle |
 
 ## 2. The readiness battery

@@ -120,9 +120,15 @@ Implemented since:
 - an internal append-only Merkle log (`urn:sg:governance-log:registry`) over those events with RFC 6962 inclusion-proof generation (`GET /v1/governance-log/proofs/:leafIndex`), log state (`GET /v1/governance-log`), and verifier replay (`GET /v1/governance-log/replay`) that recomputes the root from the event stream
 - governance-event digests staged through the sidecar for all lifecycle operations when the sidecar is configured, anchoring the internal log to the external transparency backend
 
+Implemented since (transparency hardening):
+- native RFC 6962 companion log in the sidecar (S3-backed tree state, signed-note checkpoints, per-entry inclusion proofs; `TESSERA_LOG_PRIVATE_KEY` / `TESSERA_LOG_NOTE_KEY`)
+- the C2SP tlog-tiles read API per log (`/tiles/<logId>/checkpoint` + hash tiles + entry bundles), fixture-verified against the real transparency-dev layout from Go and TypeScript tests
+- registry-side reconciliation (`POST /v1/transparency-logs/reconcile`): every recorded append intent is re-fetched, its leaf hash re-derived, its inclusion proof validated against the signed checkpoint, and per-intent outcomes stored as CAS evidence
+- witness attestations, cosignature verification (fail-closed), quorum with distinct-witness counting, key-independence enforcement, gossip provenance chains, and cross-log coverage reporting
+
 Not implemented yet:
-- no reconciliation between Tessera tiles/checkpoints and registry evidence references beyond the current append-intent verification fields
-- no first-class external Tessera witness policy integration
+- checkpoint gossip to external monitors beyond attached witnesses
+- first-class external Tessera witness policy integration
 
 ### AWS deployment shape now supported
 
