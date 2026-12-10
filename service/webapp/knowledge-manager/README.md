@@ -3,6 +3,11 @@
 This service is the first runnable human-facing surface for the repo.
 
 It is intentionally thin:
+- a home dashboard with live work-queue signals: registered agent/skill
+  counts, pending human reviews, recertification due/approaching counts
+  (attention-toned tiles when a queue needs a human), and a registry API
+  health indicator with copyable environment endpoints — every probe is
+  best-effort and degrades to "unavailable" without blocking the launchpad
 - browse registry `agents` and `skills` through `service/api`
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`

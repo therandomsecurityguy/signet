@@ -61,6 +61,93 @@ describe('knowledge-manager app', () => {
     await expect(ready.json()).resolves.toEqual({ ok: true });
   });
 
+  it('renders the home dashboard with work queues and API health', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        listAgents: async () => ({ agents: [] }),
+        listSkills: async () => ({ skills: [] }),
+        listPendingReviews: async () => ({
+          pending: [
+            {
+              publication_urn: 'urn:sg:skill-version:skill:example@v1',
+              entity_type: 'SKILL_VERSION',
+              logical_key: 'skill:example',
+              lifecycle_status: 'published',
+              review_status: 'pending',
+            },
+            {
+              publication_urn: 'urn:sg:agent-version:cursor:test@v2',
+              entity_type: 'AGENT_VERSION',
+              logical_key: 'cursor:test',
+              lifecycle_status: 'validated',
+              review_status: 'pending',
+            },
+          ],
+        }),
+        getRecertificationQueue: async () => ({ items: [], total: 3, due_count: 1, approaching_count: 2 }),
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const home = await app.request('/');
+    expect(home.status).toBe(200);
+    const html = await home.text();
+    // Work-queue tiles carry live counts and link into the queues.
+    expect(html).toContain('href="/reviews"');
+    expect(html).toContain('Pending reviews');
+    expect(html).toContain('awaiting human review');
+    expect(html).toContain('href="/recertification"');
+    expect(html).toContain('Recertification due');
+    expect(html).toContain('2 approaching expiry');
+    // Attention tone on non-empty queues.
+    expect(html).toContain('metric-attention');
+    // Environment panel: healthy API dot + endpoint.
+    expect(html).toContain('health-ok');
+    expect(html).toContain('reachable');
+    expect(html).toContain('http://api:3100');
+  });
+
+  it('degrades the home dashboard gracefully when registry probes fail', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        listAgents: async () => {
+          throw new Error('registry down');
+        },
+        listSkills: async () => {
+          throw new Error('registry down');
+        },
+        listPendingReviews: async () => {
+          throw new Error('registry down');
+        },
+        getRecertificationQueue: async () => {
+          throw new Error('registry down');
+        },
+        health: async () => {
+          throw new Error('registry down');
+        },
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const home = await app.request('/');
+    expect(home.status).toBe(200);
+    const html = await home.text();
+    expect(html).toContain('queue unavailable');
+    expect(html).toContain('health-down');
+    expect(html).toContain('unreachable');
+    // The launchpad still renders its navigation tiles.
+    expect(html).toContain('href="/graph"');
+    expect(html).toContain('href="/ontology-projects"');
+  });
+
   it('serves the Pico stylesheet and links it from pages', async () => {
     const app = buildApp({
       env,

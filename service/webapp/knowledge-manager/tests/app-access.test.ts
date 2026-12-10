@@ -69,6 +69,7 @@ function makeRegistryApi(): RegistryApiClient {
     listAgents: async () => ({ agents: [] }),
     listSkills: async () => ({ skills: [] }),
     listPendingReviews: async () => ({ pending: [] }),
+    getRecertificationQueue: async () => ({ items: [], total: 0, due_count: 0, approaching_count: 0 }),
   } as unknown as RegistryApiClient;
 }
 

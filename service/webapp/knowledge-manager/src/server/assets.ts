@@ -346,6 +346,49 @@ button:disabled, [role="button"][aria-disabled="true"] { opacity: 0.55; cursor: 
 .metric .label { color: var(--text); font-size: 0.875rem; font-weight: 550; }
 .metric small { color: var(--text-3); font-size: 0.78rem; }
 
+/* Attention tones: work queues that need a human (reviews, recertification).
+   The tint stays subtle — the number and hint carry the signal. */
+.metric-attention .metric-icon { background: var(--amber-soft); color: var(--amber); }
+.metric-attention .value { color: var(--amber); }
+.metric-attention { border-color: rgba(251, 191, 36, 0.28); }
+.metric-warn .metric-icon { background: var(--blue-soft); color: var(--blue); }
+.metric-warn .value { color: var(--blue); }
+@media (prefers-color-scheme: light) {
+  .metric-attention { border-color: rgba(181, 71, 8, 0.3); }
+}
+
+/* Home environment panel */
+.home-endpoints { display: flex; flex-direction: column; gap: 0.15rem; }
+.home-endpoints h2 { margin: 0 0 0.5rem; }
+.endpoint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+.endpoint-row:first-of-type { border-top: 0; }
+.endpoint-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 9.5rem;
+  color: var(--text-2);
+  font-weight: 550;
+}
+.endpoint-value { min-width: 0; overflow-wrap: anywhere; }
+.endpoint-status { margin-left: auto; font-size: 0.78rem; }
+.health-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.health-ok { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.health-down { background: var(--red); box-shadow: 0 0 0 3px var(--red-soft); }
+
 /* Hero (detail pages) */
 .detail-hero {
   display: flex;

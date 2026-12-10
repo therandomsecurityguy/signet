@@ -397,6 +397,8 @@ const ICONS = {
   graph: icon('<circle cx="6" cy="6.5" r="2.5"/><circle cx="18" cy="6.5" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 7.9l2.5 7.3M15.8 7.9l-2.5 7.3M8.5 6.5h7"/>'),
   ontology: icon('<path d="M5 5h10.5A2.5 2.5 0 0 1 18 7.5V19a2 2 0 0 0-2-2H5z"/><path d="M5 5v12"/>'),
   fuseki: icon('<ellipse cx="12" cy="6" rx="6.5" ry="2.8"/><path d="M5.5 6v6c0 1.5 2.9 2.8 6.5 2.8s6.5-1.3 6.5-2.8V6"/><path d="M5.5 12v6c0 1.5 2.9 2.8 6.5 2.8s6.5-1.3 6.5-2.8v-6"/>'),
+  reviews: icon('<path d="M9 5.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5a2 2 0 0 0-2-2h-2"/><rect x="9" y="3.5" width="6" height="4" rx="1.2"/><path d="M9 13l2 2 4-4.5"/>'),
+  recert: icon('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/><path d="M12 8.5V12l2.5 1.5"/>'),
 } as const;
 
 function copyButton(value: string): string {
@@ -413,6 +415,10 @@ export function renderHome(input: {
   apiDocsUrl?: string;
   mcpUrl?: string;
   counts?: { agents?: number | undefined; skills?: number | undefined };
+  /** Best-effort enrichment; undefined = unavailable (rendered as "—"). */
+  pendingReviews?: number | undefined;
+  recertification?: { due: number; approaching: number } | undefined;
+  apiHealthy?: boolean | undefined;
   page?: PageChromeInput;
 }) {
   const tile = (options: {
@@ -421,8 +427,9 @@ export function renderHome(input: {
     value?: number | undefined;
     label: string;
     hint: string;
+    tone?: 'attention' | 'warn' | undefined;
   }) => `
-    <a class="metric" href="${options.href}">
+    <a class="metric${options.tone ? ` metric-${options.tone}` : ''}" href="${options.href}">
       <div class="metric-top">
         <span class="metric-icon">${options.icon}</span>
         ${
@@ -434,6 +441,16 @@ export function renderHome(input: {
       <span class="label">${escapeHtml(options.label)}</span>
       <small>${escapeHtml(options.hint)}</small>
     </a>`;
+  const pending = input.pendingReviews;
+  const recert = input.recertification;
+  const healthDot =
+    input.apiHealthy === true
+      ? '<span class="health-dot health-ok" role="img" aria-label="Registry API reachable"></span>'
+      : input.apiHealthy === false
+        ? '<span class="health-dot health-down" role="img" aria-label="Registry API unreachable"></span>'
+        : '';
+  const healthLabel =
+    input.apiHealthy === true ? 'reachable' : input.apiHealthy === false ? 'unreachable' : 'status unknown';
   return renderPage(
     'Knowledge Manager',
     `
@@ -441,6 +458,32 @@ export function renderHome(input: {
       <div class="dashboard">
         ${tile({ href: '/agents', icon: ICONS.agents, value: input.counts?.agents, label: 'Agents', hint: 'registered' })}
         ${tile({ href: '/skills', icon: ICONS.skills, value: input.counts?.skills, label: 'Skills', hint: 'registered' })}
+        ${tile({
+          href: '/reviews',
+          icon: ICONS.reviews,
+          value: pending,
+          label: 'Pending reviews',
+          hint: pending === undefined ? 'queue unavailable' : pending === 0 ? 'queue clear' : 'awaiting human review',
+          tone: typeof pending === 'number' && pending > 0 ? 'attention' : undefined,
+        })}
+        ${tile({
+          href: '/recertification',
+          icon: ICONS.recert,
+          value: recert?.due,
+          label: 'Recertification due',
+          hint:
+            recert === undefined
+              ? 'queue unavailable'
+              : recert.approaching > 0
+                ? `${recert.approaching} approaching expiry`
+                : 'nothing approaching expiry',
+          tone:
+            recert !== undefined && recert.due > 0
+              ? 'attention'
+              : recert !== undefined && recert.approaching > 0
+                ? 'warn'
+                : undefined,
+        })}
         ${tile({ href: '/graph', icon: ICONS.graph, label: 'Graph', hint: 'explore links' })}
         ${tile({ href: '/ontology-projects', icon: ICONS.ontology, label: 'Ontology projects', hint: 'VocBench' })}
         ${tile({ href: '/fuseki-queries', icon: ICONS.fuseki, label: 'Fuseki queries', hint: 'SPARQL shortcuts' })}
@@ -451,8 +494,30 @@ export function renderHome(input: {
         ${input.apiDocsUrl ? `<a role="button" class="outline" href="${escapeHtml(input.apiDocsUrl)}">API docs</a>` : ''}
         ${input.mcpUrl ? `<a role="button" class="outline" href="${escapeHtml(input.mcpUrl)}">MCP endpoint</a>` : ''}
       </div>
-      <p><strong>Registry API:</strong> <code>${escapeHtml(input.apiOrigin)}</code> ${copyButton(input.apiOrigin)}</p>
-      ${input.vocbenchUiUrl ? `<p><strong>VocBench UI:</strong> <a href="${escapeHtml(input.vocbenchUiUrl)}">${escapeHtml(input.vocbenchUiUrl)}</a></p>` : '<p class="muted">Ontology authoring (VocBench / Semantic Turkey) is not enabled in this environment.</p>'}
+      <section class="panel home-endpoints" aria-label="Environment endpoints">
+        <h2>Environment</h2>
+        <div class="endpoint-row">
+          <span class="endpoint-label">${healthDot}Registry API</span>
+          <span class="endpoint-value"><code>${escapeHtml(input.apiOrigin)}</code> ${copyButton(input.apiOrigin)}</span>
+          <span class="endpoint-status muted">${escapeHtml(healthLabel)}</span>
+        </div>
+        <div class="endpoint-row">
+          <span class="endpoint-label">VocBench UI</span>
+          <span class="endpoint-value">${
+            input.vocbenchUiUrl
+              ? `<a href="${escapeHtml(input.vocbenchUiUrl)}">${escapeHtml(input.vocbenchUiUrl)}</a>`
+              : '<span class="muted">not enabled in this environment</span>'
+          }</span>
+        </div>
+        ${
+          input.mcpUrl
+            ? `<div class="endpoint-row">
+          <span class="endpoint-label">MCP endpoint</span>
+          <span class="endpoint-value"><code>${escapeHtml(input.mcpUrl)}</code> ${copyButton(input.mcpUrl)}</span>
+        </div>`
+            : ''
+        }
+      </section>
     `,
     input.page,
   );

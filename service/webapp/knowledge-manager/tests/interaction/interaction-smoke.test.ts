@@ -450,7 +450,18 @@ maybeDescribe('knowledge-manager interaction smoke (headless chromium)', { timeo
   it('renders the home dashboard with the dark design system applied', async () => {
     await page.goto(`${origin}/`);
     expect(await page.title()).toContain('Knowledge Manager');
-    expect(await page.locator('.dashboard .metric').count()).toBe(5);
+    expect(await page.locator('.dashboard .metric').count()).toBe(7);
+
+    // Work-queue tiles: the fixture has one pending review, so that tile
+    // carries the attention tone and links into the review queue.
+    const reviewTile = page.locator('.dashboard .metric', { hasText: 'Pending reviews' });
+    expect(await reviewTile.getAttribute('href')).toBe('/reviews');
+    expect(await reviewTile.locator('.value').textContent()).toBe('1');
+    expect(await reviewTile.evaluate((el) => el.classList.contains('metric-attention'))).toBe(true);
+
+    // Environment panel: API health dot + copyable endpoint.
+    expect(await page.locator('.home-endpoints .health-ok').count()).toBe(1);
+    expect(await page.locator('.home-endpoints').textContent()).toContain('http://api:3100');
 
     const colorScheme = await page.evaluate(
       () => getComputedStyle(document.documentElement).colorScheme,
