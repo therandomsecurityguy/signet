@@ -92,7 +92,7 @@ describe('dialGossipPeers', () => {
 
   it('skips submission when the tree size is not newer than last observed', async () => {
     let submitted = 0;
-    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+    const fetchImpl = (async (input: string | URL) => {
       if (String(input).endsWith('/checkpoint')) return new Response(signedNote('peer.example', 5), { status: 200 });
       submitted += 1;
       return new Response('{}', { status: 200 });
