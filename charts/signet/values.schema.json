@@ -717,6 +717,28 @@
           "type": "string"
         }
       }
+    },
+    "witnessGossip": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "peers": {
+          "type": "string",
+          "description": "Comma-separated <logId>=<tilesBaseUrl>[#token] peer entries."
+        },
+        "observerId": {
+          "type": "string"
+        },
+        "apiTokenSecretKey": {
+          "type": "string"
+        }
+      }
     }
   },
   "$defs": {

@@ -242,10 +242,12 @@ Honest boundaries:
 ## What is not implemented (proposed next)
 
 - TUF metadata and key-rotation policy enforcement for trust roots.
-- Checkpoint gossip to external monitors and first-class external witness
-  policy integration (witness attestations, cosignatures, quorum, and
-  independence enforcement are implemented; gossip beyond attached
-  witnesses is not).
+- First-class external witness policy integration (witness attestations,
+  cosignatures, quorum, and independence enforcement are implemented).
+  Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer
+  fetches configured peer logs' tlog-tiles checkpoints and submits them as
+  peer observations (registry verifies fail-closed); a broader scheduled
+  monitor network beyond configured peers remains proposed.
 - Staged npm publishing (`npm stage publish` + maintainer approval) as the
   next trusted-publishing tightening. OIDC auth and `--provenance`
   attestations are implemented (the repo is public); versions published
