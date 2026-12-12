@@ -246,10 +246,13 @@ Honest boundaries:
   policy integration (witness attestations, cosignatures, quorum, and
   independence enforcement are implemented; gossip beyond attached
   witnesses is not).
-- Staged npm publishing (`npm stage publish` + maintainer approval) as the
-  next trusted-publishing tightening. OIDC auth and `--provenance`
-  attestations are implemented (the repo is public); versions published
-  while it was internal (up to sdk 0.1.26 / operator 0.1.13) carry registry
-  signatures but no provenance — expected, not retro-addable. See
-  `docs/runbooks/npm-release.md` and
+- ~~Staged npm publishing~~ **implemented**: the publish workflows stage by
+  default (`npm stage publish --access public --provenance`); the OIDC trust
+  token is stage-only, and a maintainer's 2FA approval (`npm stage approve`)
+  is what makes a version public — a compromised CI pipeline cannot publish
+  without human proof-of-presence. `direct` remains an explicit dispatch
+  opt-out. OIDC auth and `--provenance` attestations are implemented (the
+  repo is public); versions published while it was internal (up to sdk
+  0.1.26 / operator 0.1.13) carry registry signatures but no provenance —
+  expected, not retro-addable. See `docs/runbooks/npm-release.md` and
   `scripts/configure-npm-trusted-publishing.sh`.

@@ -61,7 +61,8 @@ The first published versions are `@signet-registry/sdk@0.1.1` and
 Then configure the trusted publishers (run once, after the package exists):
 
 ```bash
-scripts/configure-npm-trusted-publishing.sh
+scripts/configure-npm-trusted-publishing.sh                # stage-only (default)
+scripts/configure-npm-trusted-publishing.sh --allow-direct # also allow direct publish
 ```
 
 or manually on npmjs.com (package -> Settings -> Trusted publishing ->
@@ -71,14 +72,46 @@ GitHub Actions):
 - Repository: `signet`
 - Workflow filename: `publish-registry-sdk.yml` / `publish-registry-cli.yml`
 - Environment name: *(blank — the workflows do not use a GitHub environment)*
-- Allowed actions: **check "Allow npm publish"** (new configurations default
-  to stage-only; under stage-only, `npm publish` does not fail — it stages
-  the version and the registry never sees it until approved, see
-  Troubleshooting)
+- Allowed actions: **"Allow npm stage publish"** (the default posture).
+  Check "Allow npm publish" only if you want the workflows' explicit
+  `direct` dispatch mode to work.
 
 A fresh configuration must complete its first OIDC publish **within 2 days**
 or it expires. After the first OIDC publish is verified, set each package's
 Publishing access to "Require two-factor authentication and disallow tokens".
+
+## Staged publishing (default posture)
+
+The publish workflows **stage by default**: tag pushes (and `workflow_dispatch`
+without `publish_mode: direct`) run `npm stage publish --access public
+--provenance`. The version lands on the registry **staged, not public** —
+consumers cannot see or install it. A maintainer's 2FA approval is what
+publishes it:
+
+```bash
+npm login                              # maintainer account, 2FA enabled
+npm stage list @signet-registry/sdk    # find the staged version + stage-id
+npm stage download <stage-id>          # inspect the EXACT tarball CI built
+npm stage approve <stage-id>           # 2FA prompt; publishes it as staged
+# or: npm stage reject <stage-id>      # discard a bad stage
+```
+
+Why: the OIDC trust token can only stage (`--allow-stage-publish`), so a
+compromised CI pipeline can upload arbitrary bytes but cannot make them
+public without a human proof-of-presence. The approval step is also the
+natural tarball-inspection point — `npm stage download` gives you the exact
+artifact to compare against a local rebuild before approving.
+
+Notes:
+- Staged versions occupy the same version index as published ones: you
+  cannot re-stage or publish a version that is already staged. Reject first.
+- Provenance attestations are attached at staging time and survive approval.
+- The workflows' job summary prints the approval commands after each stage.
+- `publish_mode: direct` on `workflow_dispatch` is the explicit opt-out;
+  it requires the trusted publisher to allow `npm publish` and skips the
+  human gate. Use it only for deliberate, reviewed direct publishes.
+- After approval, run the provenance gate:
+  `scripts/verify-npm-provenance.sh <sdk-version> <operator-version>`.
 
 ## Steady-state release (automated via release-please)
 
@@ -100,15 +133,19 @@ client release PR from sweeping in pre-automation history):
 3. The merge makes release-please create the component tags (`vX.Y.Z` root,
    `registry-sdk-vx.y.z`, `registry-cli-vx.y.z`) and GitHub releases. Those are
    App-authored (RELEASE_APP secrets), so the tag push triggers
-   `publish-registry-sdk.yml` / `publish-registry-cli.yml` — OIDC publish, no
-   manual step.
-4. Verify the registry got the exact build: rebuild + pack from the tagged
+   `publish-registry-sdk.yml` / `publish-registry-cli.yml` — OIDC **staging**.
+4. **Approve the staged versions** (maintainer, 2FA): `npm stage list <pkg>`,
+   `npm stage download <stage-id>` to inspect, `npm stage approve <stage-id>`.
+   Until approved, the version is not public.
+5. Verify the registry got the exact build: rebuild + pack from the tagged
    commit, download the published tarball
    (`npm view <pkg>@<version> dist.tarball`), and compare the
    **uncompressed** tarball content —
    `cmp <(gzip -dc published.tgz) <(gzip -dc local-pack.tgz)`. Tarball-byte
    `dist.integrity` equality is only reproducible when the packing runtimes
-   (Node/zlib) match, so compare content, not gzip bytes.
+   (Node/zlib) match, so compare content, not gzip bytes. (The staged tarball
+   from `npm stage download` is the same artifact — inspecting it before
+   approval moves this check ahead of the publish.)
 
 Fallback (release-please unavailable): bump the version in
 `client/registry-sdk/package.json` / `client/registry-cli/package.json`,
@@ -134,21 +171,25 @@ version (re-running a `workflow_dispatch` without a bump fails safely).
   fails safely — restore public visibility or temporarily set
   `NPM_CONFIG_PROVENANCE=false` (and note the missing attestation).
 - `E404 … PUT https://registry.npmjs.org/@signet-registry%2f<name>` during an
-  OIDC publish: the package's trusted-publisher configuration is missing,
+  OIDC publish/stage: the package's trusted-publisher configuration is missing,
   mismatched, or expired — a fresh configuration expires if its first OIDC
   publish does not land within 2 days (and first publishes are
   maintainer-performed, see One-time bootstrap). An expired entry cannot be
   re-armed; delete it and create a new one (workflow filename must match
-  exactly, "Allow npm publish" checked), then re-run the publish workflow on
-  the tag: `gh workflow run publish-registry-cli.yml --ref registry-cli-vX.Y.Z`.
+  exactly, "Allow npm stage publish" checked), then re-run the publish
+  workflow on the tag:
+  `gh workflow run publish-registry-cli.yml --ref registry-cli-vX.Y.Z`.
 - Publish "succeeds" (`+ <pkg>@<version>`) but `npm view <pkg>@<version>`
-  says `version not found` and the packument's `modified` time has not
-  moved: the version went to **staged publishing** because the trusted
-  publisher's Allowed actions are stage-only (plain `npm publish` stages
-  silently — it does not fail). Clear it with `npm login`, `npm stage list
-  <pkg>`, then `npm stage approve <stage-id>` to publish it as built or
-  `npm stage reject <stage-id>` to discard; then edit the configuration to
-  check "Allow npm publish" so future releases go live directly.
+  says `version not found`: **expected under the default staged posture** —
+  the version is staged until a maintainer approves it (`npm stage list
+  <pkg>`, `npm stage approve <stage-id>`). If you did NOT intend staging
+  (a `direct` dispatch), the trusted publisher's Allowed actions are
+  stage-only and plain `npm publish` staged silently; approve or reject the
+  stage, then either keep the staged posture or add "Allow npm publish" to
+  the configuration.
+- `npm stage approve` fails with a version conflict: a staged version
+  occupies the version index. Reject the existing stage
+  (`npm stage reject <stage-id>`) before re-staging the same version.
 - After a failed publish, re-running is safe via `workflow_dispatch` on the
   commit whose `package.json` holds the unpublished version — no new tag
   needed.

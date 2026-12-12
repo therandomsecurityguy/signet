@@ -17,9 +17,21 @@
 # Re-runs are safe: a package already configured for the same workflow and
 # repository is left untouched. If a different configuration exists, the
 # script stops and prints the manual replace steps (list, revoke, re-run).
+#
+# Default posture: STAGE-ONLY (--allow-stage-publish). The publish workflows
+# stage by default; a maintainer's 2FA approval publishes. Pass --allow-direct
+# to additionally permit direct npm publish (the workflows' explicit
+# `direct` dispatch mode).
 set -euo pipefail
 
 repo="therandomsecurityguy/signet"
+allow_direct=0
+for arg in "$@"; do
+  case "$arg" in
+    --allow-direct) allow_direct=1 ;;
+    *) echo "unknown argument: $arg (supported: --allow-direct)" >&2; exit 2 ;;
+  esac
+done
 
 command -v npm >/dev/null 2>&1 || { echo "missing required command: npm" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "missing required command: node" >&2; exit 1; }
@@ -66,11 +78,21 @@ for entry in "${packages[@]}"; do
     exit 1
   fi
 
-  echo "  creating trusted publisher: ${repo} / ${workflow} (allow npm publish)"
-  npm trust github "$pkg" --file "$workflow" --repo "$repo" --allow-publish --yes
+  if [[ "$allow_direct" == "1" ]]; then
+    echo "  creating trusted publisher: ${repo} / ${workflow} (allow npm publish + stage publish)"
+    npm trust github "$pkg" --file "$workflow" --repo "$repo" --allow-publish --allow-stage-publish --yes
+  else
+    echo "  creating trusted publisher: ${repo} / ${workflow} (STAGE-ONLY: maintainer 2FA approval publishes)"
+    npm trust github "$pkg" --file "$workflow" --repo "$repo" --allow-stage-publish --yes
+  fi
 done
 
 echo
 echo "Done. Verify on npmjs.com (package -> Settings -> Trusted publishing)."
 echo "A new configuration must complete its first OIDC publish within 2 days,"
 echo "or it expires and has to be recreated."
+if [[ "$allow_direct" != "1" ]]; then
+  echo
+  echo "Stage-only posture: tag pushes stage the version; approve it with:"
+  echo "  npm stage list <pkg> && npm stage approve <stage-id>   (2FA prompt)"
+fi

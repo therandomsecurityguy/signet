@@ -5,6 +5,19 @@ on:
     tags:
       - 'registry-sdk-v*'
   workflow_dispatch:
+    inputs:
+      publish_mode:
+        description: >-
+          stage (default): npm stage publish — the version lands staged and a
+          maintainer approves it with 2FA (npm stage approve). direct:
+          npm publish — immediate, requires the trusted publisher to allow
+          npm publish.
+        required: false
+        type: choice
+        options:
+          - stage
+          - direct
+        default: stage
 
 jobs:
   publish:
@@ -57,6 +70,39 @@ jobs:
       # provenance is enabled (trusted publishing defaults it to ON): each
       # publish carries a sigstore build-provenance attestation verifiable
       # with scripts/verify-npm-provenance.sh.
-      - name: Publish to npm
+      #
+      # Default posture is STAGED publishing: the OIDC token may only stage
+      # (npm trust --allow-stage-publish); a maintainer's 2FA approval
+      # (npm stage approve <id>) is what makes the version public. A
+      # compromised CI pipeline can stage arbitrary bytes but cannot publish
+      # them without a human proof-of-presence. `direct` is the explicit
+      # opt-out (workflow_dispatch input) and requires the trusted publisher
+      # to allow npm publish.
+      - name: Publish to npm (staged — maintainer approval required)
+        if: github.event_name == 'push' || inputs.publish_mode != 'direct'
+        run: npm stage publish --access public --provenance
+        working-directory: client/registry-sdk
+
+      - name: Publish to npm (direct — explicit opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_mode == 'direct'
         run: npm publish --access public --provenance
         working-directory: client/registry-sdk
+
+      - name: Staged-publish next steps
+        if: github.event_name == 'push' || inputs.publish_mode != 'direct'
+        run: |
+          {
+            echo "## Staged for maintainer approval"
+            echo ""
+            echo "The version is STAGED, not public. A maintainer must approve it with 2FA:"
+            echo ""
+            echo '```bash'
+            echo "npm login                          # maintainer, 2FA enabled"
+            echo "npm stage list @signet-registry/sdk"
+            echo "npm stage download <stage-id>      # inspect the exact tarball"
+            echo "npm stage approve <stage-id>       # publishes it (2FA prompt)"
+            echo '```'
+            echo ""
+            echo "Reject a bad stage with \`npm stage reject <stage-id>\`."
+            echo "After approval, verify provenance: \`scripts/verify-npm-provenance.sh <sdk-version> <operator-version>\`."
+          } >> "$GITHUB_STEP_SUMMARY"
