@@ -172,6 +172,21 @@ revalidation:
   limit: 25
   apiKeySecretRef: ""
 
+# External witness gossip transport: a CronJob that dials configured peer
+# logs' C2SP tlog-tiles checkpoints and submits them to the registry as
+# peer observations (the registry verifies signatures/cosignatures
+# fail-closed; the job only transports bytes). Disabled by default.
+# peers: comma-separated <logId>=<tilesBaseUrl>[#token] — keep peer tokens
+# in deployment secrets, never in committed values. apiTokenSecretKey names
+# the key in the runtime Secret holding a transparency-scoped operator API
+# key for the registry.
+witnessGossip:
+  enabled: false
+  schedule: "*/15 * * * *"
+  peers: ""
+  observerId: signet-gossip-dialer
+  apiTokenSecretKey: witness-gossip-api-key
+
 # Fuseki graph backend (registry metadata store).
 fuseki:
   enabled: true

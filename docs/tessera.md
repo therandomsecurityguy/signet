@@ -126,8 +126,15 @@ Implemented since (transparency hardening):
 - registry-side reconciliation (`POST /v1/transparency-logs/reconcile`): every recorded append intent is re-fetched, its leaf hash re-derived, its inclusion proof validated against the signed checkpoint, and per-intent outcomes stored as CAS evidence
 - witness attestations, cosignature verification (fail-closed), quorum with distinct-witness counting, key-independence enforcement, gossip provenance chains, and cross-log coverage reporting
 
+Implemented since (gossip transport):
+- external witness gossip dialer (`service/tessera-sidecar/src/gossip.ts`,
+  `gossip-main.ts` CronJob): fetches configured peer logs' C2SP tlog-tiles
+  checkpoints and submits them to the registry as peer observations; the
+  registry's fail-closed ingestion verifies signatures/cosignatures. Opt-in
+  via `TESSERA_GOSSIP_PEERS` / chart `witnessGossip.enabled`.
+
 Not implemented yet:
-- checkpoint gossip to external monitors beyond attached witnesses
+- scheduled gossip to a broader external monitor network beyond configured peers
 - first-class external Tessera witness policy integration
 
 ### AWS deployment shape now supported

@@ -21,10 +21,25 @@ returns 401 (`SIDECAR_AUTH_NOT_CONFIGURED`) until
 development. Within a cluster, the chart's network policy additionally limits
 ingress to the api/mcp pods.
 
+External witness gossip transport (implemented):
+- `gossip-main.ts` CronJob entry dials configured peer logs' C2SP tlog-tiles
+  checkpoints (`GET <tilesBaseUrl>/checkpoint`) and submits the raw signed
+  notes to the registry as peer observations
+  (`POST /v1/transparency-logs/{logId}/observations`, `observed_from_type:
+  'peer'`). The registry verifies checkpoint signatures + witness
+  cosignatures fail-closed before storing anything — the dialer only
+  transports bytes and never decides trust.
+- Env: `TESSERA_GOSSIP_PEERS` (comma-separated `<logId>=<tilesBaseUrl>[#token]`),
+  `TESSERA_GOSSIP_API_ORIGIN`, `TESSERA_GOSSIP_API_TOKEN` (transparency write
+  scope), `TESSERA_GOSSIP_OBSERVER_ID`. Without peers the job is a no-op
+  success; gossip is opt-in. Chart: `witnessGossip.enabled` +
+  `witnessGossip.peers` (CronJob `witness-gossip-cronjob.yaml`).
+- Tree-size dedup: a checkpoint not newer than the last observed size is
+  skipped (no redundant submissions).
+
 Not implemented yet:
-- witness policy enforcement
 - witness-policy enforcement (witness roles/cosignature policy are governed by the registry; the sidecar does not enforce them)
-- checkpoint gossip to external monitors
+- scheduled gossip to a broader external monitor network beyond configured peers
 
 ### Why it exists
 

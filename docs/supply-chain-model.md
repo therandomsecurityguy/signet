@@ -248,10 +248,12 @@ Honest boundaries:
   signature trust (attach-now vs verify-at-signing-time; revocation immediate
   everywhere), and the read-only trust-root-posture report. Full TUF-style
   signed metadata distribution remains proposed.
-- Checkpoint gossip to external monitors and first-class external witness
-  policy integration (witness attestations, cosignatures, quorum, and
-  independence enforcement are implemented; gossip beyond attached
-  witnesses is not).
+- First-class external witness policy integration (witness attestations,
+  cosignatures, quorum, and independence enforcement are implemented).
+  Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer
+  fetches configured peer logs' tlog-tiles checkpoints and submits them as
+  peer observations (registry verifies fail-closed); a broader scheduled
+  monitor network beyond configured peers remains proposed.
 - ~~Staged npm publishing~~ **implemented**: the publish workflows stage by
   default (`npm stage publish --access public --provenance`); the OIDC trust
   token is stage-only, and a maintainer's 2FA approval (`npm stage approve`)
