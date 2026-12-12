@@ -60,6 +60,8 @@ export const ProvenanceSignatureVerificationSchema = z.object({
   provenance_sha256: z.string(),
   artifact_present: z.boolean(),
   trusted_public_key_resolved: z.boolean(),
+  key_trusted_at_signing: z.boolean().optional(),
+  key_trust_status: z.string().optional(),
   cryptographic_verification_passed: z.boolean(),
   digest_matches_current: z.boolean(),
   /** `stale` = verified over an earlier, still-retrievable export (provenance grew since). */

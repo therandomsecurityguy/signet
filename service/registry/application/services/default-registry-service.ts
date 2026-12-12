@@ -204,6 +204,106 @@ export class DefaultRegistryService implements RegistryService {
     };
   }
 
+  // Read-only trust-root rotation posture: every PUBLIC_KEY's status, window,
+  // and chain links, plus the attention list (expiring/expired/revoked keys,
+  // superseded keys whose successor is not live). Nothing is recorded.
+  async getTrustRootPosture(input?: {
+    expiring_within_days?: number;
+  }): Promise<import('../ports/registry-service.js').RegistryTrustRootPosture> {
+    const expiringWithinDays = Math.max(1, Math.min(365, input?.expiring_within_days ?? 30));
+    const now = nowIso();
+    const nowMs = Date.parse(now);
+    const nodes = await this.deps.graph.listNodesByType('PUBLIC_KEY', {});
+    const keys: import('../ports/registry-service.js').RegistryTrustRootPostureEntry[] = [];
+    const byRef = new Map<string, (typeof nodes)[number]>();
+    for (const node of nodes) {
+      const keyRef = stringOrUndefined(node.properties['key_ref']);
+      if (keyRef) byRef.set(keyRef, node);
+    }
+    for (const node of nodes) {
+      const properties = node.properties;
+      const keyRef = stringOrUndefined(properties['key_ref']) ?? node.urn;
+      const validTo = stringOrUndefined(properties['valid_to']);
+      const validToMs = validTo ? Date.parse(validTo) : NaN;
+      const daysUntilExpiry = Number.isNaN(validToMs) ? null : Math.floor((validToMs - nowMs) / 86_400_000);
+      const rotationEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:hasRotationEvidence');
+      const rotationEvidence = (
+        await Promise.all(
+          rotationEdges.map(async (edge) => {
+            const artifactNode = await this.deps.graph.getNode(edge.to_urn);
+            if (!artifactNode || artifactNode.entity_type !== 'ARTIFACT') return null;
+            return {
+              artifact_urn: artifactNode.urn,
+              sha256: stringOrUndefined(artifactNode.properties['sha256']) ?? parseArtifactSha256(artifactNode.urn) ?? '',
+              rotated_at: stringOrUndefined(artifactNode.properties['rotated_at']) ?? '',
+            };
+          }),
+        )
+      )
+        .filter((value): value is { artifact_urn: string; sha256: string; rotated_at: string } => Boolean(value))
+        .sort((left, right) => right.rotated_at.localeCompare(left.rotated_at));
+      keys.push({
+        key_ref: keyRef,
+        key_urn: node.urn,
+        algorithm: String(properties['algorithm'] ?? 'unknown'),
+        trust_status: stringOrUndefined(properties['trust_status']) ?? 'unknown',
+        ...(stringOrUndefined(properties['owner']) ? { owner: String(properties['owner']) } : {}),
+        ...(stringOrUndefined(properties['valid_from']) ? { valid_from: String(properties['valid_from']) } : {}),
+        ...(validTo ? { valid_to: validTo } : {}),
+        days_until_expiry: daysUntilExpiry,
+        ...(stringOrUndefined(properties['supersedes_key_ref'])
+          ? { supersedes_key_ref: String(properties['supersedes_key_ref']) }
+          : {}),
+        ...(stringOrUndefined(properties['superseded_by_key_ref'])
+          ? { superseded_by_key_ref: String(properties['superseded_by_key_ref']) }
+          : {}),
+        ...(stringOrUndefined(properties['superseded_at']) ? { superseded_at: String(properties['superseded_at']) } : {}),
+        ...(stringOrUndefined(properties['revoked_at']) ? { revoked_at: String(properties['revoked_at']) } : {}),
+        rotation_evidence: rotationEvidence,
+      });
+    }
+    keys.sort((left, right) => left.key_ref.localeCompare(right.key_ref));
+    const attention: import('../ports/registry-service.js').RegistryTrustRootPosture['attention'] = [];
+    for (const key of keys) {
+      if (key.trust_status === 'revoked') {
+        attention.push({ key_ref: key.key_ref, reason: 'revoked', detail: `revoked at ${key.revoked_at ?? 'unknown'}` });
+        continue;
+      }
+      if (key.trust_status === 'superseded') {
+        const successor = key.superseded_by_key_ref ? byRef.get(key.superseded_by_key_ref) : undefined;
+        const successorLive =
+          successor &&
+          stringOrUndefined(successor.properties['trust_status']) === 'trusted' &&
+          isWithinTrustWindow(successor.properties, now);
+        if (!successorLive) {
+          attention.push({
+            key_ref: key.key_ref,
+            reason: 'superseded_without_successor',
+            detail: key.superseded_by_key_ref
+              ? `successor ${key.superseded_by_key_ref} is not a live trusted key`
+              : 'superseded with no recorded successor',
+          });
+        }
+        continue;
+      }
+      if (key.trust_status !== 'trusted') continue;
+      if (key.days_until_expiry !== null && key.days_until_expiry < 0) {
+        attention.push({
+          key_ref: key.key_ref,
+          reason: 'expired',
+          detail: `valid_to ${key.valid_to} has passed; signatures attached inside the window still verify historically`,
+        });
+      } else if (key.days_until_expiry !== null && key.days_until_expiry <= expiringWithinDays) {
+        attention.push({
+          key_ref: key.key_ref,
+          reason: 'expiring_soon',
+          detail: `expires in ${key.days_until_expiry} day(s) (${key.valid_to}); register a successor with supersedes_key_ref`,
+        });
+      }
+    }
+    return { evaluated_at: now, expiring_within_days: expiringWithinDays, keys, attention };
+  }
+
   async revokeTrustedPublicKey(input: import('../ports/registry-service.js').RevokeTrustedPublicKeyInput) {
     const existing = await this.getTrustedPublicKey({ key_ref: input.key_ref });
     if (!existing) {
@@ -674,6 +774,52 @@ export class DefaultRegistryService implements RegistryService {
     } catch {
       throw new RegistryCoreError('PUBLIC_KEY_INVALID', 'Trusted public key PEM is not usable.');
     }
+    // Rotation-policy preconditions (validated BEFORE any write so a rejected
+    // rotation never leaves a half-created key):
+    // - the declared algorithm must match the actual key material;
+    // - validity windows must be parseable and ordered;
+    // - a superseded key must exist, be a different key, and not be revoked
+    //   (revocation is a compromise signal — rotating away from a compromised
+    //   key is fine, but the chain must not silently re-trust it);
+    // - the same PEM cannot be re-registered under a new key_ref as a
+    //   "rotation" (that would multiply trust weight for one key party).
+    if (!publicKeyAlgorithmMatchesPem(input.algorithm, normalizedPem)) {
+      throw new RegistryCoreError(
+        'PUBLIC_KEY_ALGORITHM_MISMATCH',
+        `Declared algorithm ${input.algorithm} does not match the public key material.`,
+      );
+    }
+    if (input.valid_from && Number.isNaN(Date.parse(input.valid_from))) {
+      throw new RegistryCoreError('PUBLIC_KEY_WINDOW_INVALID', 'valid_from must be an ISO-8601 timestamp.');
+    }
+    if (input.valid_to && Number.isNaN(Date.parse(input.valid_to))) {
+      throw new RegistryCoreError('PUBLIC_KEY_WINDOW_INVALID', 'valid_to must be an ISO-8601 timestamp.');
+    }
+    if (input.valid_from && input.valid_to && input.valid_from >= input.valid_to) {
+      throw new RegistryCoreError('PUBLIC_KEY_WINDOW_INVALID', 'valid_from must be before valid_to.');
+    }
+    if (input.supersedes_key_ref) {
+      if (input.supersedes_key_ref === input.key_ref) {
+        throw new RegistryCoreError('PUBLIC_KEY_ROTATION_INVALID', 'A key cannot supersede itself.');
+      }
+      const previous = await this.getTrustedPublicKey({ key_ref: input.supersedes_key_ref });
+      if (!previous) {
+        throw new RegistryCoreError('PUBLIC_KEY_NOT_FOUND', 'Superseded trusted public key not found.');
+      }
+      if (stringOrUndefined(previous.public_key.properties['trust_status']) === 'revoked') {
+        throw new RegistryCoreError(
+          'PUBLIC_KEY_ROTATION_INVALID',
+          'A revoked key cannot be superseded; revocation is a compromise signal, not a rotation.',
+        );
+      }
+      const previousPem = await this.readTrustedPublicKeyMaterial(previous);
+      if (previousPem && normalizePem(previousPem.public_key_pem) === normalizedPem) {
+        throw new RegistryCoreError(
+          'PUBLIC_KEY_ROTATION_INVALID',
+          'Rotation must introduce new key material; the superseded key has the same PEM.',
+        );
+      }
+    }
     const artifact = await this.deps.cas.put({
       bytes: Buffer.from(normalizedPem, 'utf8'),
       media_type: 'application/x-pem-file',
@@ -721,6 +867,7 @@ export class DefaultRegistryService implements RegistryService {
       if (!previous) {
         throw new RegistryCoreError('PUBLIC_KEY_NOT_FOUND', 'Superseded trusted public key not found.');
       }
+      const supersededAt = nowIso();
       await this.deps.graph.upsertNode({
         urn: previous.public_key.urn,
         entity_type: 'PUBLIC_KEY',
@@ -728,14 +875,49 @@ export class DefaultRegistryService implements RegistryService {
           ...previous.public_key.properties,
           trust_status: 'superseded',
           superseded_by_key_ref: input.key_ref,
-          superseded_at: nowIso(),
-          ...(stringOrUndefined(previous.public_key.properties['valid_to']) ? {} : { valid_to: nowIso() }),
+          superseded_at: supersededAt,
+          ...(stringOrUndefined(previous.public_key.properties['valid_to']) ? {} : { valid_to: supersededAt }),
         },
       });
       await this.deps.graph.upsertEdge({
         from_urn: keyUrn,
         to_urn: previous.public_key.urn,
         predicate: 'sg:supersedesKey',
+        properties: {},
+      });
+      // Rotation evidence: an immutable CAS record of the chain hop, so the
+      // rotation history is auditable independently of the mutable key nodes.
+      const rotationContent = canonicalJsonString({
+        key_ref: input.key_ref,
+        supersedes_key_ref: input.supersedes_key_ref,
+        algorithm: input.algorithm,
+        rotated_at: supersededAt,
+        ...(input.owner ? { owner: input.owner } : {}),
+      });
+      const rotationArtifact = await this.deps.cas.put({
+        bytes: Buffer.from(rotationContent, 'utf8'),
+        media_type: 'application/json',
+        original_path: `generated/key-rotation/${sanitizePathSegment(input.key_ref)}.json`,
+      });
+      const rotationUrn = artifactUrn(rotationArtifact.sha256);
+      await this.deps.graph.upsertNode({
+        urn: rotationUrn,
+        entity_type: 'ARTIFACT',
+        properties: {
+          sha256: rotationArtifact.sha256,
+          size_bytes: rotationArtifact.size_bytes,
+          media_type: rotationArtifact.media_type,
+          original_path: rotationArtifact.original_path,
+          governance_role: 'key_rotation_evidence',
+          key_ref: input.key_ref,
+          supersedes_key_ref: input.supersedes_key_ref,
+          rotated_at: supersededAt,
+        },
+      });
+      await this.deps.graph.upsertEdge({
+        from_urn: keyUrn,
+        to_urn: rotationUrn,
+        predicate: 'sg:hasRotationEvidence',
         properties: {},
       });
     }
@@ -2067,6 +2249,7 @@ export class DefaultRegistryService implements RegistryService {
       key_ref: input.key_ref,
       algorithm: input.algorithm,
       signature: input.signature,
+      errorPrefix: 'AGENT_VERSION',
       ...(input.signed_payload ? { signed_payload: input.signed_payload } : {}),
       ...(input.transparency_log_ref ? { transparency_log_ref: input.transparency_log_ref } : {}),
       ...(input.inclusion_proof_ref ? { inclusion_proof_ref: input.inclusion_proof_ref } : {}),
@@ -3486,6 +3669,7 @@ export class DefaultRegistryService implements RegistryService {
         algorithm: signature.algorithm,
         signature: signature.signature,
         signed_payload: signedPayload,
+        errorPrefix: input.errorPrefix,
         ...(signature.transparency_log_ref ? { transparency_log_ref: signature.transparency_log_ref } : {}),
         ...(signature.inclusion_proof_ref ? { inclusion_proof_ref: signature.inclusion_proof_ref } : {}),
         ...(signature.inclusion_proof ? { inclusion_proof: signature.inclusion_proof } : {}),
@@ -3646,6 +3830,7 @@ export class DefaultRegistryService implements RegistryService {
       key_ref: input.key_ref,
       algorithm: input.algorithm,
       signature: input.signature,
+      errorPrefix: 'SKILL_VERSION',
       ...(input.signed_payload ? { signed_payload: input.signed_payload } : {}),
       ...(input.transparency_log_ref ? { transparency_log_ref: input.transparency_log_ref } : {}),
       ...(input.inclusion_proof_ref ? { inclusion_proof_ref: input.inclusion_proof_ref } : {}),
@@ -9856,7 +10041,7 @@ export class DefaultRegistryService implements RegistryService {
       } catch {
         canonicalBytes = null;
       }
-      const resolvedKey = await this.resolveTrustedPublicKeyMaterial(key_ref);
+      const resolvedKey = await this.resolveTrustedPublicKeyMaterialAtSigning(key_ref, signed_at);
       const cryptographic_verification_passed =
         canonicalBytes !== null && resolvedKey
           ? verifyDetachedSignatureBytes({
@@ -9884,6 +10069,12 @@ export class DefaultRegistryService implements RegistryService {
         report_artifact_present,
         canonical_artifact_present: canonicalBytes !== null,
         trusted_public_key_resolved: Boolean(resolvedKey),
+        ...(resolvedKey
+          ? {
+              key_trusted_at_signing: resolvedKey.key_trusted_at_signing,
+              key_trust_status: resolvedKey.key_trust_status,
+            }
+          : {}),
         cryptographic_verification_passed,
         verdict,
       });
@@ -10076,7 +10267,7 @@ export class DefaultRegistryService implements RegistryService {
       } catch {
         signedBytes = null; // integrity mismatch reads as a missing artifact
       }
-      const resolvedKey = await this.resolveTrustedPublicKeyMaterial(key_ref);
+      const resolvedKey = await this.resolveTrustedPublicKeyMaterialAtSigning(key_ref, signed_at);
       const cryptographic_verification_passed =
         signedBytes !== null && resolvedKey
           ? verifyDetachedSignatureBytes({
@@ -10102,6 +10293,12 @@ export class DefaultRegistryService implements RegistryService {
         provenance_sha256,
         artifact_present: signedBytes !== null,
         trusted_public_key_resolved: Boolean(resolvedKey),
+        ...(resolvedKey
+          ? {
+              key_trusted_at_signing: resolvedKey.key_trusted_at_signing,
+              key_trust_status: resolvedKey.key_trust_status,
+            }
+          : {}),
         cryptographic_verification_passed,
         digest_matches_current,
         verdict,
@@ -10311,7 +10508,10 @@ export class DefaultRegistryService implements RegistryService {
                 : failureStatus,
           } satisfies import('../ports/registry-service.js').RegistryDetachedSignatureVerification;
         }
-        const resolvedKey = await this.resolveTrustedPublicKeyMaterial(signature.key_ref);
+        const resolvedKey = await this.resolveTrustedPublicKeyMaterialAtSigning(
+          signature.key_ref,
+          signature.signed_at,
+        );
         const cryptographic_verification_passed =
           envelope_sha256_matches && resolvedKey && signedBytes !== undefined
             ? verifyDetachedSignatureBytes({
@@ -10330,6 +10530,12 @@ export class DefaultRegistryService implements RegistryService {
           envelope_sha256_matches,
           trusted_public_key_resolved: Boolean(resolvedKey),
           ...(resolvedKey ? { trusted_public_key_urn: resolvedKey.key_urn } : {}),
+          ...(resolvedKey
+            ? {
+                key_trusted_at_signing: resolvedKey.key_trusted_at_signing,
+                key_trust_status: resolvedKey.key_trust_status,
+              }
+            : {}),
           cryptographic_verification_passed,
           ...(signature.transparency_log_ref ? { transparency_log_ref: signature.transparency_log_ref } : {}),
           ...(signature.inclusion_proof_ref ? { inclusion_proof_ref: signature.inclusion_proof_ref } : {}),
@@ -10435,6 +10641,56 @@ export class DefaultRegistryService implements RegistryService {
     if (!trustedKey) return null;
     if (stringOrUndefined(trustedKey.public_key.properties['trust_status']) !== 'trusted') return null;
     if (!isWithinTrustWindow(trustedKey.public_key.properties, nowIso())) return null;
+    return await this.readTrustedPublicKeyMaterial(trustedKey);
+  }
+
+  // Historical resolution for RE-VERIFICATION of already-stored signatures:
+  // a signature attached while the key was trusted stays cryptographically
+  // checkable after rotation/expiry (the attach-time resolver already gated
+  // it). Revocation is the exception — a compromised key's signatures must
+  // stop verifying everywhere, immediately. Superseded keys and keys past
+  // valid_to resolve only when the signature's recorded signed_at falls
+  // inside the key's trust window; the verdict surfaces key_trusted_at_signing
+  // so consumers can distinguish historical from currently-trusted keys.
+  private async resolveTrustedPublicKeyMaterialAtSigning(
+    keyRef: string,
+    signedAt: string,
+  ): Promise<{
+    key_urn: string;
+    algorithm: string;
+    public_key_pem: string;
+    key_trusted_at_signing: boolean;
+    key_trust_status: string;
+  } | null> {
+    const trustedKey = await this.getTrustedPublicKey({ key_ref: keyRef });
+    if (!trustedKey) return null;
+    const properties = trustedKey.public_key.properties;
+    const status = stringOrUndefined(properties['trust_status']) ?? 'unknown';
+    if (status === 'revoked') return null;
+    const signedAtMs = Date.parse(signedAt);
+    if (status === 'trusted') {
+      if (!isWithinTrustWindow(properties, nowIso())) {
+        // Expired/not-yet-valid now: only the signing-time window can save it.
+        if (Number.isNaN(signedAtMs) || !isWithinTrustWindow(properties, signedAt)) return null;
+      }
+    } else if (status === 'superseded') {
+      if (Number.isNaN(signedAtMs) || !isWithinTrustWindow(properties, signedAt)) return null;
+    } else {
+      return null;
+    }
+    const material = await this.readTrustedPublicKeyMaterial(trustedKey);
+    if (!material) return null;
+    return {
+      ...material,
+      key_trusted_at_signing:
+        status === 'trusted' && isWithinTrustWindow(properties, nowIso()),
+      key_trust_status: status,
+    };
+  }
+
+  private async readTrustedPublicKeyMaterial(
+    trustedKey: import('../ports/registry-service.js').RegistryTrustedPublicKey,
+  ): Promise<{ key_urn: string; algorithm: string; public_key_pem: string } | null> {
     const artifactUrnValue = trustedKey.artifacts[0]?.artifact_urn;
     if (!artifactUrnValue) return null;
     const artifact = await this.getArtifact({ artifact_urn: artifactUrnValue });
@@ -10968,6 +11224,7 @@ export class DefaultRegistryService implements RegistryService {
       algorithm: outcome.algorithm ?? 'keyless',
       signature: signatureValue,
       signed_payload: input.signed_payload,
+      errorPrefix: input.errorPrefix,
       keyless: {
         identity: outcome.identity,
         issuer: outcome.issuer,
@@ -10989,6 +11246,7 @@ export class DefaultRegistryService implements RegistryService {
     transparency_log_ref?: string;
     inclusion_proof_ref?: string;
     inclusion_proof?: import('../ports/registry-service.js').RegistryTransparencyInclusionProofInput;
+    errorPrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
     keyless?: {
       identity: string;
       issuer: string;
@@ -10996,6 +11254,21 @@ export class DefaultRegistryService implements RegistryService {
       bundle: unknown;
     };
   }): Promise<RegistryDetachedSignatureRecord> {
+    // Attach-time trust gate: a trusted-key signature may only be attached
+    // with a key that is trusted and inside its validity window RIGHT NOW.
+    // (Keyless signatures carry their own certificate verification above.)
+    // Without this, a superseded/expired/revoked key could keep minting new
+    // "historical" signatures after rotation — the historical re-verification
+    // path must never become an attach path.
+    if (!input.keyless) {
+      const material = await this.resolveTrustedPublicKeyMaterial(input.key_ref);
+      if (!material) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_SIGNATURE_KEY_UNTRUSTED`,
+          `Signature key ${input.key_ref} does not resolve to a trusted, unexpired public key.`,
+        );
+      }
+    }
     const signed_at = nowIso();
     const signedPayload = input.signed_payload ?? 'canonical_json';
     const content = canonicalJsonString({
@@ -13113,6 +13386,18 @@ function isWithinTrustWindow(properties: Record<string, unknown>, nowIsoValue: s
   if (validFrom && nowIsoValue < validFrom) return false;
   if (validTo && nowIsoValue >= validTo) return false;
   return true;
+}
+
+// Rotation-policy precondition: the declared algorithm label must match the
+// actual key material (the same binding the verifiers enforce at check time).
+function publicKeyAlgorithmMatchesPem(algorithm: string, pem: string): boolean {
+  let key: ReturnType<typeof createPublicKey>;
+  try {
+    key = createPublicKey(pem);
+  } catch {
+    return false;
+  }
+  return keyMatchesAlgorithm(key, algorithm);
 }
 
 function numberOrUndefined(value: unknown) {

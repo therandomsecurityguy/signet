@@ -142,8 +142,31 @@ const verification = await client.getSkillVerification('skill:example', 1);
 |---|---|---|
 | GET | `/v1/public-keys` | List trusted public keys |
 | GET | `/v1/public-keys/{keyRef}` | Get trusted public key |
+| GET | `/v1/public-keys/trust-root-posture` | Rotation posture: windows, chain links, expiring/expired/revoked attention list (read-only) |
 | POST | `/v1/public-keys` | Register trusted public key |
 | POST | `/v1/public-keys/{keyRef}/revoke` | Revoke trusted public key |
+
+**Key rotation policy.** Registration validates the declared algorithm against
+the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows
+(`PUBLIC_KEY_WINDOW_INVALID`), and rotation preconditions
+(`PUBLIC_KEY_ROTATION_INVALID`): a key cannot supersede itself, a revoked key
+cannot be superseded (revocation is a compromise signal), and a rotation must
+introduce new key material. A successful rotation marks the previous key
+`superseded`, closes its `valid_to` at the rotation instant, records an
+immutable `key_rotation_evidence` CAS artifact (`sg:hasRotationEvidence`), and
+links the chain with `sg:supersedesKey`.
+
+Signature trust is two-phase: **attach** requires a key that is trusted and
+inside its window *now* (`*_SIGNATURE_KEY_UNTRUSTED` otherwise);
+**re-verification** of already-stored signatures resolves the key at its
+recorded `signed_at` — a superseded or expired key's signatures keep verifying
+when the signing time fell inside its window, surfaced as
+`key_trusted_at_signing: false` + `key_trust_status` on the signature check.
+**Revocation is immediate everywhere**: a revoked key never resolves, even
+historically. `GET /v1/public-keys/trust-root-posture?expiring_within_days=N`
+(default 30) reports every key's window, days-until-expiry, chain links, and
+rotation evidence, plus an attention list (`expiring_soon`, `expired`,
+`superseded_without_successor`, `revoked`).
 | GET | `/v1/transparency-logs` | List transparency logs |
 | GET | `/v1/transparency-logs/witness/coverage` | Cross-log witness coverage from cryptographic evidence |
 | GET | `/v1/transparency-logs/{logId}` | Get transparency log |
