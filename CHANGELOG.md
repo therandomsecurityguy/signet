@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.119](https://github.com/therandomsecurityguy/signet/compare/v0.1.118...v0.1.119) (2026-12-12)
+
+
+### Features
+
+* **ci:** enable npm build-provenance attestations ([2508696](https://github.com/therandomsecurityguy/signet/commit/25086961d4245a9e67a77d900d7cc7a844994556))
+* **ci:** enable npm build-provenance attestations (repo is public) ([6086b92](https://github.com/therandomsecurityguy/signet/commit/6086b926c627ca8fb2a20a0169f4f9376b2b399e))
+* **webapp:** polish the home dashboard — work queues, health, endpoints ([10cecda](https://github.com/therandomsecurityguy/signet/commit/10cecda90b6b27df69256004809a62a3bd4a9430))
+* **webapp:** polish the home dashboard — work queues, health, endpoints ([e5d4fd2](https://github.com/therandomsecurityguy/signet/commit/e5d4fd2e93789a58d5650b054c8ca28d3bb32b66))
+
+
+### Bug Fixes
+
+* **mcp:** re-assert DuckDB interrupt until the query settles (timeout race) ([50d668a](https://github.com/therandomsecurityguy/signet/commit/50d668a6e631f9ec7637215db624c7afaee6f813))
+* **mcp:** re-assert DuckDB interrupt until the query settles (timeout race) ([d6aecb8](https://github.com/therandomsecurityguy/signet/commit/d6aecb80c6193b2fe3e60a2906df762eb5f24b03))
+* **tessera-runtime:** bump Go toolchain + x/net for stdlib vulnerabilities ([77da1c5](https://github.com/therandomsecurityguy/signet/commit/77da1c5623a492fff4b4cc5f9d84b6d17bdd4b41))
+* **tessera-runtime:** bump Go toolchain + x/net for stdlib vulnerabilities ([e49189d](https://github.com/therandomsecurityguy/signet/commit/e49189da58480f3b54342a5eb2c56298d1e90098))
+
 ## [0.1.118](https://github.com/therandomsecurityguy/signet/compare/v0.1.117...v0.1.118) (2026-12-09)
 
 
