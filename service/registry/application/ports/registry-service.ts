@@ -834,6 +834,16 @@ export type RegistryDetachedSignatureVerification = {
   envelope_sha256_matches: boolean;
   trusted_public_key_resolved: boolean;
   trusted_public_key_urn?: string;
+  /**
+   * Key-rotation posture (trusted-key signatures only): the key is trusted
+   * and inside its validity window RIGHT NOW. False with a resolved key means
+   * the signature verifies against a superseded/expired key whose trust
+   * window covered the recorded signing time (historical verification).
+   * Revoked keys never resolve.
+   */
+  key_trusted_at_signing?: boolean;
+  /** Current trust_status of the signing key (trusted | superseded). */
+  key_trust_status?: string;
   cryptographic_verification_passed: boolean;
   keyless?: {
     identity?: string;
@@ -1152,6 +1162,9 @@ export type RegistryProvenanceSignatureVerification = {
   provenance_sha256: string;
   artifact_present: boolean;
   trusted_public_key_resolved: boolean;
+  /** Key-rotation posture; see RegistryDetachedSignatureVerification. */
+  key_trusted_at_signing?: boolean;
+  key_trust_status?: string;
   cryptographic_verification_passed: boolean;
   digest_matches_current: boolean;
   /**
@@ -1197,6 +1210,9 @@ export type RegistryReportSignatureVerification = {
   /** The canonical N-Quads artifact the signature binds is retrievable. */
   canonical_artifact_present: boolean;
   trusted_public_key_resolved: boolean;
+  /** Key-rotation posture; see RegistryDetachedSignatureVerification. */
+  key_trusted_at_signing?: boolean;
+  key_trust_status?: string;
   cryptographic_verification_passed: boolean;
   /** Reports are immutable: signatures are valid or invalid, never stale. */
   verdict: 'valid' | 'invalid';
@@ -1376,6 +1392,40 @@ export type RevokeTrustedPublicKeyInput = {
   key_ref: string;
   author: string;
   reason?: string;
+};
+
+// Trust-root rotation posture: a read-only report over the PUBLIC_KEY
+// registry — every key's trust status, validity window, rotation chain
+// links, and days until expiry — plus the keys that need operator attention
+// (expiring soon, expired, superseded without a live successor).
+export type RegistryTrustRootPostureEntry = {
+  key_ref: string;
+  key_urn: string;
+  algorithm: string;
+  trust_status: string;
+  owner?: string;
+  valid_from?: string;
+  valid_to?: string;
+  /** Days until valid_to (negative = expired); null when unbounded. */
+  days_until_expiry: number | null;
+  supersedes_key_ref?: string;
+  superseded_by_key_ref?: string;
+  superseded_at?: string;
+  revoked_at?: string;
+  /** Rotation evidence artifacts (sg:hasRotationEvidence), newest first. */
+  rotation_evidence: Array<{ artifact_urn: string; sha256: string; rotated_at: string }>;
+};
+
+export type RegistryTrustRootPosture = {
+  evaluated_at: string;
+  /** Keys whose valid_to falls within this window are flagged expiring. */
+  expiring_within_days: number;
+  keys: RegistryTrustRootPostureEntry[];
+  attention: Array<{
+    key_ref: string;
+    reason: 'expiring_soon' | 'expired' | 'superseded_without_successor' | 'revoked';
+    detail: string;
+  }>;
 };
 
 export type PolicyShapesFormat = 'legacy-json-v1' | 'shacl-turtle';
@@ -1589,6 +1639,7 @@ export interface RegistryService {
   getTrustedPublicKey(input: { key_ref: string }): Promise<RegistryTrustedPublicKey | null>;
   createTrustedPublicKey(input: CreateTrustedPublicKeyInput): Promise<CreateResult<RegistryTrustedPublicKey>>;
   revokeTrustedPublicKey(input: RevokeTrustedPublicKeyInput): Promise<RegistryTrustedPublicKey>;
+  getTrustRootPosture(input?: { expiring_within_days?: number }): Promise<RegistryTrustRootPosture>;
 
   createPolicyPackage(input: CreatePolicyPackageInput): Promise<CreateResult<RegistryPolicyPackageDetails>>;
   listPolicyPackages(): Promise<{ policy_packages: RegistryPolicyPackageDetails[] }>;

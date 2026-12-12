@@ -7,6 +7,8 @@ import { CreateTrustedPublicKeyInputSchema, CreateTrustedPublicKeyOutputSchema }
 import { GetTrustedPublicKeyInputSchema, GetTrustedPublicKeyOutputSchema } from '../../contracts/public-keys/get-public-key.js';
 import { ListTrustedPublicKeysInputSchema, ListTrustedPublicKeysOutputSchema } from '../../contracts/public-keys/list-public-keys.js';
 import { RevokeTrustedPublicKeyInputSchema, RevokeTrustedPublicKeyOutputSchema } from '../../contracts/public-keys/revoke-public-key.js';
+import { TrustRootPostureInputSchema, TrustRootPostureOutputSchema } from '../../contracts/public-keys/trust-root-posture.js';
+import type { TrustRootPostureOutput } from '../../contracts/public-keys/trust-root-posture.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
@@ -52,6 +54,16 @@ const createPublicKeyRoute = createRoute({
   },
 });
 
+const trustRootPostureRoute = createRoute({
+  method: 'get',
+  path: '/v1/public-keys/trust-root-posture',
+  request: { query: TrustRootPostureInputSchema },
+  responses: {
+    200: { content: { 'application/json': { schema: TrustRootPostureOutputSchema } }, description: 'Trust-root rotation posture (read-only)' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
+  },
+});
+
 const revokePublicKeyRoute = createRoute({
   method: 'post',
   path: '/v1/public-keys/{keyRef}/revoke',
@@ -75,9 +87,22 @@ export function registerPublicKeyRoutes(
     getPublicKey: GetPublicKeyUseCase;
     createPublicKey: CreatePublicKeyUseCase;
     revokePublicKey: RevokePublicKeyUseCase;
+    trustRootPosture: { execute(input?: { expiring_within_days?: number }): Promise<TrustRootPostureOutput> };
     audit: AuditPublisher;
   },
 ) {
+  app.openapi(trustRootPostureRoute, async (c) => {
+    const parsed = TrustRootPostureInputSchema.safeParse(c.req.query());
+    if (!parsed.success) {
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid query parameters.' } }, 400);
+    }
+    const body = await deps.trustRootPosture.execute(
+      typeof parsed.data.expiring_within_days === 'number'
+        ? { expiring_within_days: parsed.data.expiring_within_days }
+        : undefined,
+    );
+    return c.json(body, 200);
+  });
   app.openapi(listPublicKeysRoute, async (c) => {
     const parsed = ListTrustedPublicKeysInputSchema.safeParse(c.req.query());
     if (!parsed.success) {
@@ -228,10 +253,13 @@ function mapPublicKeyError(err: unknown) {
   if (err instanceof RegistryCoreError) {
     switch (err.code) {
       case 'PUBLIC_KEY_INVALID':
+      case 'PUBLIC_KEY_ALGORITHM_MISMATCH':
+      case 'PUBLIC_KEY_WINDOW_INVALID':
         return new ApiError(err.code, 400, err.message);
       case 'PUBLIC_KEY_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
       case 'PUBLIC_KEY_CREATE_CONFLICT':
+      case 'PUBLIC_KEY_ROTATION_INVALID':
         return new ApiError(err.code, 409, err.message);
       case 'PUBLIC_KEY_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);

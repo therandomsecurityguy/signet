@@ -3004,6 +3004,12 @@
                           "trusted_public_key_urn": {
                             "type": "string"
                           },
+                          "key_trusted_at_signing": {
+                            "type": "boolean"
+                          },
+                          "key_trust_status": {
+                            "type": "string"
+                          },
                           "cryptographic_verification_passed": {
                             "type": "boolean"
                           },
@@ -3852,6 +3858,12 @@
                               "trusted_public_key_resolved": {
                                 "type": "boolean"
                               },
+                              "key_trusted_at_signing": {
+                                "type": "boolean"
+                              },
+                              "key_trust_status": {
+                                "type": "string"
+                              },
                               "cryptographic_verification_passed": {
                                 "type": "boolean"
                               },
@@ -4230,6 +4242,12 @@
                           },
                           "trusted_public_key_resolved": {
                             "type": "boolean"
+                          },
+                          "key_trusted_at_signing": {
+                            "type": "boolean"
+                          },
+                          "key_trust_status": {
+                            "type": "string"
                           },
                           "cryptographic_verification_passed": {
                             "type": "boolean"
@@ -11345,6 +11363,181 @@
         }
       }
     },
+    "/v1/public-keys/trust-root-posture": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "required": false,
+            "name": "expiring_within_days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trust-root rotation posture (read-only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "evaluated_at": {
+                      "type": "string"
+                    },
+                    "expiring_within_days": {
+                      "type": "number"
+                    },
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key_ref": {
+                            "type": "string"
+                          },
+                          "key_urn": {
+                            "type": "string"
+                          },
+                          "algorithm": {
+                            "type": "string"
+                          },
+                          "trust_status": {
+                            "type": "string"
+                          },
+                          "owner": {
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "type": "string"
+                          },
+                          "valid_to": {
+                            "type": "string"
+                          },
+                          "days_until_expiry": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "supersedes_key_ref": {
+                            "type": "string"
+                          },
+                          "superseded_by_key_ref": {
+                            "type": "string"
+                          },
+                          "superseded_at": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "rotation_evidence": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "artifact_urn": {
+                                  "type": "string"
+                                },
+                                "sha256": {
+                                  "type": "string"
+                                },
+                                "rotated_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "artifact_urn",
+                                "sha256",
+                                "rotated_at"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "key_ref",
+                          "key_urn",
+                          "algorithm",
+                          "trust_status",
+                          "days_until_expiry",
+                          "rotation_evidence"
+                        ]
+                      }
+                    },
+                    "attention": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key_ref": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "expiring_soon",
+                              "expired",
+                              "superseded_without_successor",
+                              "revoked"
+                            ]
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key_ref",
+                          "reason",
+                          "detail"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "evaluated_at",
+                    "expiring_within_days",
+                    "keys",
+                    "attention"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/public-keys": {
       "get": {
         "parameters": [
@@ -18323,6 +18516,12 @@
                           "trusted_public_key_urn": {
                             "type": "string"
                           },
+                          "key_trusted_at_signing": {
+                            "type": "boolean"
+                          },
+                          "key_trust_status": {
+                            "type": "string"
+                          },
                           "cryptographic_verification_passed": {
                             "type": "boolean"
                           },
@@ -19171,6 +19370,12 @@
                               "trusted_public_key_resolved": {
                                 "type": "boolean"
                               },
+                              "key_trusted_at_signing": {
+                                "type": "boolean"
+                              },
+                              "key_trust_status": {
+                                "type": "string"
+                              },
                               "cryptographic_verification_passed": {
                                 "type": "boolean"
                               },
@@ -19549,6 +19754,12 @@
                           },
                           "trusted_public_key_resolved": {
                             "type": "boolean"
+                          },
+                          "key_trusted_at_signing": {
+                            "type": "boolean"
+                          },
+                          "key_trust_status": {
+                            "type": "string"
                           },
                           "cryptographic_verification_passed": {
                             "type": "boolean"

@@ -241,17 +241,26 @@ Honest boundaries:
 
 ## What is not implemented (proposed next)
 
-- TUF metadata and key-rotation policy enforcement for trust roots.
+- TUF metadata (signed root/targets snapshots with threshold roles) for trust
+  roots. Key-rotation POLICY is implemented: algorithm-vs-material validation,
+  window ordering, rotation preconditions (no self-supersession, no superseding
+  revoked keys, new material required), immutable rotation evidence, two-phase
+  signature trust (attach-now vs verify-at-signing-time; revocation immediate
+  everywhere), and the read-only trust-root-posture report. Full TUF-style
+  signed metadata distribution remains proposed.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer
   fetches configured peer logs' tlog-tiles checkpoints and submits them as
   peer observations (registry verifies fail-closed); a broader scheduled
   monitor network beyond configured peers remains proposed.
-- Staged npm publishing (`npm stage publish` + maintainer approval) as the
-  next trusted-publishing tightening. OIDC auth and `--provenance`
-  attestations are implemented (the repo is public); versions published
-  while it was internal (up to sdk 0.1.26 / operator 0.1.13) carry registry
-  signatures but no provenance — expected, not retro-addable. See
-  `docs/runbooks/npm-release.md` and
+- ~~Staged npm publishing~~ **implemented**: the publish workflows stage by
+  default (`npm stage publish --access public --provenance`); the OIDC trust
+  token is stage-only, and a maintainer's 2FA approval (`npm stage approve`)
+  is what makes a version public — a compromised CI pipeline cannot publish
+  without human proof-of-presence. `direct` remains an explicit dispatch
+  opt-out. OIDC auth and `--provenance` attestations are implemented (the
+  repo is public); versions published while it was internal (up to sdk
+  0.1.26 / operator 0.1.13) carry registry signatures but no provenance —
+  expected, not retro-addable. See `docs/runbooks/npm-release.md` and
   `scripts/configure-npm-trusted-publishing.sh`.
