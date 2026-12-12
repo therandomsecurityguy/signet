@@ -2,7 +2,7 @@ module github.com/therandomsecurityguy/signet/service/tessera-runtime
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.27.5
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
@@ -13,7 +13,7 @@ require (
 	github.com/go-sql-driver/mysql v1.10.2
 	github.com/transparency-dev/tessera v1.0.4
 	golang.org/x/mod v0.43.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 )
 
 require (
@@ -46,7 +46,7 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20240325151524-a685a6edb6d8 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

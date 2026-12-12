@@ -394,9 +394,11 @@ jobs:
         working-directory: service/tessera-runtime
 
       # Vulnerability scan pinned by version; the job fails on findings in
-      # called code paths (remediation: bump the flagged module).
+      # called code paths (remediation: bump the flagged module). Keep the
+      # pin current with the Go toolchain: govulncheck v1.1.4's x/tools SSA
+      # builder panics on Go 1.27 stdlib syntax (unexpected *ast.KeyValueExpr).
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
         working-directory: service/tessera-runtime
 
   shacl-runtime:
