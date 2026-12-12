@@ -4,21 +4,26 @@
 # attestation metadata, then re-verifies signatures on the installed
 # tarballs with `npm audit signatures`.
 #
+# The two packages version independently (release-please components), so
+# pass each version explicitly:
+#
 # Usage:
-#   scripts/verify-npm-provenance.sh 0.1.1
+#   scripts/verify-npm-provenance.sh <sdk-version> <operator-version>
+#   scripts/verify-npm-provenance.sh 0.1.27 0.1.14
 set -euo pipefail
 
-version="${1:-}"
-if [[ -z "$version" ]]; then
-  echo "usage: $0 <X.Y.Z>" >&2
+sdk_version="${1:-}"
+operator_version="${2:-}"
+if [[ -z "$sdk_version" || -z "$operator_version" ]]; then
+  echo "usage: $0 <sdk-version> <operator-version>" >&2
   exit 2
 fi
 
-packages=("@signet-registry/sdk" "@signet-registry/operator")
+packages=("@signet-registry/sdk@${sdk_version}" "@signet-registry/operator@${operator_version}")
 
-for pkg in "${packages[@]}"; do
-  echo "== ${pkg}@${version} =="
-  attestations="$(npm view "${pkg}@${version}" dist.attestations --json 2>/dev/null || true)"
+for spec in "${packages[@]}"; do
+  echo "== ${spec} =="
+  attestations="$(npm view "${spec}" dist.attestations --json 2>/dev/null || true)"
   if [[ -z "$attestations" || "$attestations" == "null" || "$attestations" == "undefined" ]]; then
     echo "  no dist.attestations on the registry" >&2
     echo "  versions published while the source repository was internal (up to" >&2
@@ -40,8 +45,8 @@ workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 cd "$workdir"
 npm init -y >/dev/null 2>&1
-for pkg in "${packages[@]}"; do
-  npm install --ignore-scripts --no-save "${pkg}@${version}" >/dev/null
+for spec in "${packages[@]}"; do
+  npm install --ignore-scripts --no-save "${spec}" >/dev/null
 done
 
 echo "== npm audit signatures =="

@@ -14,8 +14,9 @@ credential to leak. Reference:
 **Provenance is enabled**: the source repository is public, so both
 workflows publish with `--provenance` (trusted publishing defaults it to
 on). Every published version carries a sigstore build-provenance
-attestation; `scripts/verify-npm-provenance.sh <version>` is the release
-gate — run it before referencing a version in docs or relying on it.
+attestation; `scripts/verify-npm-provenance.sh <sdk-version> <operator-version>`
+is the release gate — run it before referencing versions in docs or relying
+on them (the two packages version independently).
 (History: while the repository was internal, npm rejected provenance with
 `E422 … Only public source repositories are supported`, so publishes ran
 with `NPM_CONFIG_PROVENANCE=false`. Versions published in that window —
