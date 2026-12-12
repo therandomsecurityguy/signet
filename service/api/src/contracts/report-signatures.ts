@@ -32,6 +32,8 @@ export const ReportSignatureVerificationSchema = z.object({
   report_artifact_present: z.boolean(),
   canonical_artifact_present: z.boolean(),
   trusted_public_key_resolved: z.boolean(),
+  key_trusted_at_signing: z.boolean().optional(),
+  key_trust_status: z.string().optional(),
   cryptographic_verification_passed: z.boolean(),
   /** Reports are immutable: signatures are valid or invalid, never stale. */
   verdict: z.enum(['valid', 'invalid']),

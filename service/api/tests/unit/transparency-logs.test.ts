@@ -1283,7 +1283,7 @@ describe('transparency log routes', () => {
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         key_ref: 'kms://registry/witness-ec',
-        algorithm: 'ecdsa',
+        algorithm: 'ecdsa-p256-sha256',
         public_key_pem: ecPublicPem,
         owner: 'witness-ops',
       }),

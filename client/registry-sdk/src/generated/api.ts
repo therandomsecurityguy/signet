@@ -1163,6 +1163,8 @@ export interface paths {
                                 envelope_sha256_matches: boolean;
                                 trusted_public_key_resolved: boolean;
                                 trusted_public_key_urn?: string;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 keyless?: {
                                     identity?: string;
@@ -1450,6 +1452,8 @@ export interface paths {
                                 provenance_sha256: string;
                                 artifact_present: boolean;
                                 trusted_public_key_resolved: boolean;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 digest_matches_current: boolean;
                                 /** @enum {string} */
@@ -1639,6 +1643,8 @@ export interface paths {
                                 report_artifact_present: boolean;
                                 canonical_artifact_present: boolean;
                                 trusted_public_key_resolved: boolean;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 /** @enum {string} */
                                 verdict: "valid" | "invalid";
@@ -4949,6 +4955,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public-keys/trust-root-posture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    expiring_within_days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Trust-root rotation posture (read-only) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            evaluated_at: string;
+                            expiring_within_days: number;
+                            keys: {
+                                key_ref: string;
+                                key_urn: string;
+                                algorithm: string;
+                                trust_status: string;
+                                owner?: string;
+                                valid_from?: string;
+                                valid_to?: string;
+                                days_until_expiry: number | null;
+                                supersedes_key_ref?: string;
+                                superseded_by_key_ref?: string;
+                                superseded_at?: string;
+                                revoked_at?: string;
+                                rotation_evidence: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    rotated_at: string;
+                                }[];
+                            }[];
+                            attention: {
+                                key_ref: string;
+                                /** @enum {string} */
+                                reason: "expiring_soon" | "expired" | "superseded_without_successor" | "revoked";
+                                detail: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public-keys": {
         parameters: {
             query?: never;
@@ -7850,6 +7935,8 @@ export interface paths {
                                 envelope_sha256_matches: boolean;
                                 trusted_public_key_resolved: boolean;
                                 trusted_public_key_urn?: string;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 keyless?: {
                                     identity?: string;
@@ -8137,6 +8224,8 @@ export interface paths {
                                 provenance_sha256: string;
                                 artifact_present: boolean;
                                 trusted_public_key_resolved: boolean;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 digest_matches_current: boolean;
                                 /** @enum {string} */
@@ -8326,6 +8415,8 @@ export interface paths {
                                 report_artifact_present: boolean;
                                 canonical_artifact_present: boolean;
                                 trusted_public_key_resolved: boolean;
+                                key_trusted_at_signing?: boolean;
+                                key_trust_status?: string;
                                 cryptographic_verification_passed: boolean;
                                 /** @enum {string} */
                                 verdict: "valid" | "invalid";

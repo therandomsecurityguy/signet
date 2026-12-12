@@ -241,7 +241,13 @@ Honest boundaries:
 
 ## What is not implemented (proposed next)
 
-- TUF metadata and key-rotation policy enforcement for trust roots.
+- TUF metadata (signed root/targets snapshots with threshold roles) for trust
+  roots. Key-rotation POLICY is implemented: algorithm-vs-material validation,
+  window ordering, rotation preconditions (no self-supersession, no superseding
+  revoked keys, new material required), immutable rotation evidence, two-phase
+  signature trust (attach-now vs verify-at-signing-time; revocation immediate
+  everywhere), and the read-only trust-root-posture report. Full TUF-style
+  signed metadata distribution remains proposed.
 - Checkpoint gossip to external monitors and first-class external witness
   policy integration (witness attestations, cosignatures, quorum, and
   independence enforcement are implemented; gossip beyond attached

@@ -224,6 +224,7 @@ export function buildApp(deps: AppDependencies) {
     getPublicKey: deps.getPublicKey,
     createPublicKey: deps.createPublicKey,
     revokePublicKey: deps.revokePublicKey,
+    trustRootPosture: deps.trustRootPosture,
     audit: deps.audit,
   });
   registerTransparencyLogRoutes(app, {

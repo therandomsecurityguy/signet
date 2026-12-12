@@ -48,6 +48,7 @@ import { ListAgentsUseCase } from '../application/usecases/list-agents.js';
 import { ListPublicKeysUseCase } from '../application/usecases/list-public-keys.js';
 import { ListTransparencyLogsUseCase } from '../application/usecases/list-transparency-logs.js';
 import { RevokePublicKeyUseCase } from '../application/usecases/revoke-public-key.js';
+import { TrustRootPostureUseCase } from '../application/usecases/trust-root-posture.js';
 import { CreateSkillUseCase } from '../application/usecases/create-skill.js';
 import { GetSkillUseCase } from '../application/usecases/get-skill.js';
 import { ListSkillsUseCase } from '../application/usecases/list-skills.js';
@@ -236,6 +237,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     getPublicKey: new GetPublicKeyUseCase(registryCore.service),
     createPublicKey: new CreatePublicKeyUseCase(registryCore.service),
     revokePublicKey: new RevokePublicKeyUseCase(registryCore.service),
+    trustRootPosture: new TrustRootPostureUseCase(registryCore.service),
     listTransparencyLogs: new ListTransparencyLogsUseCase(registryCore.service),
     getTransparencyLog: new GetTransparencyLogUseCase(registryCore.service),
     getTransparencyWitnessCoverage: new GetTransparencyWitnessCoverageUseCase(registryCore.service),

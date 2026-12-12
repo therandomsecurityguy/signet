@@ -194,6 +194,8 @@ export const PublicationVerificationSchema = z.object({
       envelope_sha256_matches: z.boolean(),
       trusted_public_key_resolved: z.boolean(),
       trusted_public_key_urn: z.string().optional(),
+      key_trusted_at_signing: z.boolean().optional(),
+      key_trust_status: z.string().optional(),
       cryptographic_verification_passed: z.boolean(),
       keyless: z
         .object({
