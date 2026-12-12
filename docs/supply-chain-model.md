@@ -21,7 +21,14 @@ The model covers four control points, in the order content moves through them:
   attestations) never mutates the published bytes.
 - Detached signatures cover canonical JSON (JCS/RFC 8785) or canonical RDF
   (RDFC-1.0) bytes; verification resolves keys through trusted `PUBLIC_KEY`
-  records with trust windows and revocation.
+  records with trust windows and revocation. Signature trust is two-phase:
+  **attach** requires a currently-trusted in-window key
+  (`*_SIGNATURE_KEY_UNTRUSTED`), while **re-verification** resolves the key
+  at the recorded signing time — superseded/expired keys verify historically
+  (`key_trusted_at_signing` / `key_trust_status` on the check), and
+  revocation stops verification everywhere immediately. Rotation policy
+  (new material required, immutable evidence, posture report) is documented
+  in `docs/api-reference.md` and `docs/runbooks/secret-rotation.md`.
 - **DSSE/in-toto attestations** (`POST /v1/attestations`) carry build
   provenance, SBOMs, and scan results. Signatures are verified over DSSE PAE
   bytes; subjects must match the publication's artifacts; only verified
@@ -89,6 +96,12 @@ The model covers four control points, in the order content moves through them:
   checkpoint signature against the trusted `TESSERA_LOG_PUBLIC_KEY`, and
   stores the per-intent outcomes as CAS evidence linked
   `sg:hasTransparencyReconciliation` (envelopes are not modified).
+- **External witness gossip transport**: the sidecar's gossip dialer
+  (`TESSERA_GOSSIP_PEERS`, chart `witnessGossip.enabled`) fetches configured
+  peer logs' C2SP tlog-tiles checkpoints and submits them as peer
+  observations. The registry's fail-closed ingestion verifies checkpoint
+  signatures + witness cosignatures before storing anything — the dialer
+  only transports bytes, with tree-size dedup.
 
 ## Resolve
 
@@ -217,6 +230,19 @@ Honest boundaries:
   A CI gate in the environment repo should run the same check on every PR
   touching a signet unit, and the runbook makes it a stop before manual
   applies.
+- **Client npm releases** are OIDC-authenticated (no `NPM_TOKEN`), carry
+  `--provenance` attestations, and are **staged by default**: CI stages the
+  version, a maintainer inspects the exact tarball (`npm stage download`)
+  and approves with 2FA (`npm stage approve`) — a compromised CI pipeline
+  cannot publish without human proof-of-presence.
+  `scripts/verify-npm-provenance.sh <sdk-version> <operator-version>` is the
+  post-approval gate. See `docs/runbooks/npm-release.md`.
+- **Trust-root rotation**: publication signing keys rotate through the
+  registry's rotation policy (new material required, old window closed,
+  immutable rotation evidence; historical signatures keep verifying,
+  revocation is immediate everywhere). Operators watch
+  `GET /v1/public-keys/trust-root-posture` for expiring keys; the recipe is
+  in `docs/runbooks/secret-rotation.md`.
 - **Runtime dependency audit gate**: `scripts/npm-audit-gate.sh <workspace>`
   runs `npm audit --omit=dev` at moderate-and-up for every service/client
   workspace in CI and fails closed on any advisory not explicitly waived.

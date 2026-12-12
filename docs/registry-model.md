@@ -93,6 +93,8 @@ Current relationships include:
   - predicate: `sg:definedBy`
 - public key supersedes public key
   - predicate: `sg:supersedesKey`
+- public key has rotation evidence artifact
+  - predicate: `sg:hasRotationEvidence`
 - transparency log uses checkpoint key
   - predicate: `sg:usesCheckpointKey`
 - transparency log trusted by witness
@@ -232,10 +234,10 @@ Implemented now already includes:
 
 The remaining gaps are things like:
 - SHACL node expressions and `sh:js` (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar)
-- automated witness gossip transport and a broader external monitor network (attestations, cosignatures, quorum, and relay-chain verification are implemented)
+- scheduled gossip to a broader external monitor network beyond configured peers (the peer checkpoint dialer is implemented — see below)
 - larger realistic sample-graph fixtures and persistent-backend validation packs
 
-(Shipped since this list was first written: PROV-O JSON-LD export + canonical-RDF provenance signatures; the native RFC 6962 companion log with tlog-tiles read API and registry-side reconciliation.)
+(Shipped since this list was first written: PROV-O JSON-LD export + canonical-RDF provenance signatures; the native RFC 6962 companion log with tlog-tiles read API and registry-side reconciliation; key-rotation policy enforcement + trust-root-posture report; external witness gossip transport — the sidecar dialer fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations, registry-verified fail-closed.)
 
 ### Skill ingest conventions
 - `AGENTS.md` under skill roots is treated as guidance, not as a skill entity definition
@@ -379,11 +381,25 @@ Current `PUBLIC_KEY` properties include fields such as:
 - optional `superseded_by_key_ref`
 - optional revocation metadata
 
-Current trust-root lifecycle semantics:
-- `trusted` keys are used for verification
-- `superseded` keys remain historically visible but are no longer used as active trust roots
-- `revoked` keys are no longer accepted for verification
-- optional `valid_from` / `valid_to` windows constrain when a key is usable as an active trust root
+Current trust-root lifecycle semantics (rotation policy enforced):
+- `trusted` keys are used for new signature attaches only while inside their
+  `valid_from` / `valid_to` window (`*_SIGNATURE_KEY_UNTRUSTED` otherwise)
+- `superseded` keys cannot attach new signatures; already-stored signatures
+  keep verifying when the recorded signing time fell inside the key's window
+  (historical resolution, surfaced as `key_trusted_at_signing: false` +
+  `key_trust_status` on signature checks)
+- `revoked` keys are never accepted — revocation stops verification
+  everywhere immediately, including historical signatures
+- rotation (`supersedes_key_ref`) requires new key material, refuses
+  self-supersession and superseding revoked keys, closes the old key's
+  `valid_to` at the rotation instant, and records an immutable
+  `key_rotation_evidence` CAS artifact (`sg:hasRotationEvidence`)
+- registration validates the declared algorithm against the key material
+  (`PUBLIC_KEY_ALGORITHM_MISMATCH`) and window ordering
+  (`PUBLIC_KEY_WINDOW_INVALID`)
+- `GET /v1/public-keys/trust-root-posture` reports every key's window,
+  days-until-expiry, chain links, and rotation evidence, plus an attention
+  list (`expiring_soon`, `expired`, `superseded_without_successor`, `revoked`)
 
 ### Transparency log trust model today
 
@@ -446,7 +462,8 @@ Current verification behavior:
 - same-size/different-root observations are surfaced as disagreement evidence
 - minimal signed-note checkpoint input is accepted and normalized into the internal checkpoint model while preserving raw note bytes; both key-identity conventions are verified (legacy SPKI-hint and the transparency-dev spec note format), fail-closed on mismatch
 - waxing-style witness cosignatures are verified against attached witnesses with distinct-witness quorum counting and key-independence enforcement; the native sidecar serves the C2SP tlog-tiles read API and the registry reconciles append intents against signed checkpoints
-- still intentionally next: automated gossip transport between witnesses and a broader external monitor network
+- external witness gossip transport: the sidecar's gossip dialer (`TESSERA_GOSSIP_PEERS`, chart `witnessGossip.enabled`) fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations — the registry's fail-closed ingestion verifies signatures/cosignatures; tree-size dedup skips stale checkpoints
+- still intentionally next: scheduled gossip to a broader external monitor network beyond configured peers
 
 ### Time-aware platform model today
 The first time-aware slice is implemented inside the canonical internal core.

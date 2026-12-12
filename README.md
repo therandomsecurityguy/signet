@@ -238,7 +238,15 @@ A recorded run of the same walkthrough — plus the browser console — is in
 
 Transparency and provenance:
 - trusted `PUBLIC_KEY`, `TRANSPARENCY_LOG`, and `TRANSPARENCY_WITNESS`
-  trust roots
+  trust roots, with a key-rotation policy: registration validates
+  algorithm-vs-material and validity windows; rotation requires new key
+  material, closes the old window, and records immutable rotation
+  evidence; signature attach requires a currently-trusted in-window key
+  while re-verification resolves keys at the recorded signing time
+  (superseded/expired keys verify historically; revocation stops
+  verification everywhere immediately);
+  `GET /v1/public-keys/trust-root-posture` reports expiring/expired/revoked
+  keys needing attention
 - transparency checkpoint registration, checkpoint history, and
   RFC 6962 consistency-proof validation
 - witness attestations, quorum checks, checkpoint observations,
@@ -249,6 +257,11 @@ Transparency and provenance:
   on signed notes are verified against attached witnesses with fail-closed
   handling and distinct-witness quorum counting; cross-log coverage
   reporting with opt-in advisory trust scoring
+- external witness gossip transport: the sidecar's gossip dialer
+  (`TESSERA_GOSSIP_PEERS`, chart `witnessGossip.enabled`) fetches configured
+  peer logs' C2SP tlog-tiles checkpoints and submits them as peer
+  observations — the registry's fail-closed ingestion verifies checkpoint
+  signatures + cosignatures; the dialer only transports bytes
 - minimal signed-note checkpoint ingestion seam that verifies the
   transparency-dev spec note format (Ed25519, name-bound key hash,
   `<name>+<hash8hex>+<base64>` verifier keys) alongside the legacy
@@ -654,7 +667,7 @@ Current implementation status (incremental):
 - `service/registry` now projects publication graphs to canonical RDF (RDFC-1.0) with semantic digests, and verifies dual (operational/semantic) detached signatures.
 - `service/registry` now tracks PROV-O provenance for all lifecycle operations, with traversal and audit-replay endpoints and the read-only `registry.get_provenance` MCP tool.
 - `service/api` now serves a generated OpenAPI 3.1 spec at `GET /v1/openapi.json` and a Swagger UI at `GET /v1/docs`, derived from the route contracts via `@hono/zod-openapi`.
-- `client/registry-sdk` now provides a typed, read-first client SDK (`@signet-registry/sdk`) generated from the OpenAPI spec, with a CI publish workflow on `registry-sdk-v*` tags.
+- `client/registry-sdk` now provides a typed, read-first client SDK (`@signet-registry/sdk`) generated from the OpenAPI spec, with a CI publish workflow on `registry-sdk-v*` tags. Publishes are OIDC-authenticated (no `NPM_TOKEN`), carry `--provenance` attestations, and are **staged by default**: a maintainer's 2FA approval (`npm stage approve`) is what makes a version public — see `docs/runbooks/npm-release.md`.
 - `service/mcp` now exposes a `registry.search` discovery tool so a fresh agent can self-orient by searching skills and agents, plus a read-only `registry.verify_publication` tool that returns envelope digest, signature, and transparency verdicts for a version.
 - `service/mcp` now includes an opt-in cognitive layer that estimates tool-result token cost and summarizes payloads that exceed a configured LLM context budget, with ephemeral summary caching.
 - the repo now includes Terraform for a locked-down shared S3 bucket seam, Aurora/Secrets Manager wiring for the Tessera AWS backend state, and optional `tessera-sidecar` / `tessera-runtime` companions for future transparency-backend experiments.

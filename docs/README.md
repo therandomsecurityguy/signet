@@ -27,6 +27,19 @@ These docs are the human-readable overview layer for **Signet**.
 - bounded message sampling (`data.peek`, delivered slices 1–3; design record): `data-peek-design.md`
 - beta trustability (readiness battery, certification recipe, safe-to-use surfaces): `beta-trustability.md`
 - beta v1 scope and readiness: `beta-v1-readiness.md`
+- supply-chain security model (publish → resolve → execute → operate, PQC posture): `supply-chain-model.md`
+- PQC-native signatures decision record: `pqc-native-design.md`
+- verification conformance corpus: `../security/verification-vectors/README.md`
+- policy template library (incl. the recommended `pqc-required` gate): `policy-templates/README.md`
+
+### Runbooks
+- deploy (two-repo rule, release verification): `runbooks/deploy.md`
+- client npm releases (staged publishing + maintainer approval): `runbooks/npm-release.md`
+- secret rotation (incl. registry signing-key rotation policy): `runbooks/secret-rotation.md`
+- keyless CI publishing: `runbooks/keyless-publishing.md`
+- Cloudflare-native deploy: `runbooks/cloudflare-deploy.md`
+- demo reseed: `runbooks/demo-reseed.md`
+- on-call / alerting / restore drill / WORM / migration / sidecar degraded mode: `runbooks/`
 
 ### Canonical architecture shortcut
 - internal core: `service/registry`

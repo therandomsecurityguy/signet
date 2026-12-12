@@ -73,6 +73,8 @@ The CLI is published as the npm package `@signet-registry/operator` with a
 `registry-operator` bin. **Requires Node >= 24** (OpenSSL >= 3.5): the
 default seed signing and verification use native ML-DSA-65, which older
 runtimes cannot parse — verification fails closed there, never silently.
+Releases are OIDC-published with `--provenance` attestations and staged for
+maintainer approval (`docs/runbooks/npm-release.md`).
 
 Run without installing (npx):
 
