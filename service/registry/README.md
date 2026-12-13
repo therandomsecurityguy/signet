@@ -8,6 +8,13 @@ It owns:
 - W3C SHACL policy validation (authored Turtle + legacy JSON shape documents), ontology validation of `capability_claims`, advisory LLM validation, and the human review workflow
 - semantic compiler ingestion and the de facto vocabulary store
 - RFC 8785 (JCS) + RDFC-1.0 canonicalization and dual detached signatures
+  (Ed25519/Ed448/RSA/ECDSA + ML-DSA-65 PQC; strict key/algorithm binding)
+- trust-root lifecycle: trusted public keys with rotation policy (algorithm
+  and window validation, supersession chains with immutable rotation
+  evidence, two-phase signature trust — attach-now vs verify-at-signing-time,
+  revocation immediate everywhere) and the trust-root-posture report
+- transparency trust: logs, witnesses (independence + distinct quorum),
+  checkpoints, observations, fail-closed gossip provenance, reconciliation
 - PROV-O provenance modeling and the internal governance Merkle log
 - time-aware platform object semantics for commits, refs, tags, workspaces, manifests, retention roots, and GC jobs
 - graph + CAS orchestration

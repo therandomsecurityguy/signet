@@ -8,7 +8,7 @@ This document explains the intended roles of the services under `service/` in **
 - `service/api`
 - `service/webapp`
 - `service/shacl-runtime` (optional companion — SHACL-AF execution)
-- `service/tessera-sidecar` (optional companion — transparency append staging + native RFC 6962 log + tlog-tiles read API)
+- `service/tessera-sidecar` (optional companion — transparency append staging + native RFC 6962 log + tlog-tiles read API + witness gossip dialer CronJob)
 - `service/tessera-runtime` (optional companion — Go Tessera appender, experimental)
 
 ### Runtime targets
@@ -112,7 +112,9 @@ Current responsibilities:
   - create and execute durable, non-destructive GC jobs (`POST /v1/time-aware/gc-jobs`, `POST /v1/time-aware/gc-jobs/:jobId/execute`)
   - create draft workspace from ref
 - expose the current trust/transparency management-plane operations:
-  - trusted public-key create/read/revoke flows
+  - trusted public-key create/read/revoke flows with rotation policy
+    (algorithm/window validation, supersession chains, rotation evidence)
+    and the read-only trust-root-posture report
   - transparency log and witness registration
   - transparency checkpoint registration with consistency-proof and witness-attestation support
   - transparency checkpoint observations and gossip events

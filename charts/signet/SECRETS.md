@@ -29,6 +29,7 @@ One Secrets Manager secret per key, under `<secret_prefix>/` (default
 | `tessera-sidecar-auth-token` | `tessera-sidecar-auth-token` | api, tessera-sidecar |
 | `shacl-runtime-token` | `shacl-runtime-token` | api, shacl-runtime |
 | `d1-api-token` | `d1-api-token` | api, mcp (D1 lane only) |
+| `witness-gossip-api-key` | `witness-gossip-api-key` | witness-gossip CronJob (only when `witnessGossip.enabled`) |
 
 S3 artifact access uses **IRSA**, not static keys: the release ServiceAccount's
 role (from the `signet-data` module) grants the artifact-bucket policy, and the
@@ -42,7 +43,14 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   by the `signet-data` module.
 - **Operator-seeded** (never in Terraform state, never in Helm values):
   `okta-client-secret`, `tessera-log-private-key`, `tessera-log-note-key`,
-  `tessera-sidecar-auth-token`, `shacl-runtime-token`, `d1-api-token`.
+  `tessera-sidecar-auth-token`, `shacl-runtime-token`, `d1-api-token`,
+  `witness-gossip-api-key` (a registry API key with transparency write scope;
+  only needed when `witnessGossip.enabled`).
+
+The `revalidation` CronJob is the exception: it reads its operator API key
+from a **separate in-namespace Secret** named by `revalidation.apiKeySecretRef`
+(key `revalidation-api-key`), not the release secret — mint it with
+`npm run create-api-key` and create that Secret directly.
 
 ## Seeding operator secrets
 

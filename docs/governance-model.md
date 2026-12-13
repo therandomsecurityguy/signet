@@ -610,7 +610,7 @@ The project already has:
 - explicit skill revocation and supersession states
 - transparency-log references and inclusion-proof references attached to trust evidence records
 - artifact-backed inclusion-proof payloads that are validated structurally against envelope and signature evidence
-- public-key revocation and supersession states that support trust-root lifecycle policy
+- public-key revocation and supersession states with an enforced rotation policy: registration validates algorithm-vs-material and window ordering; rotation requires new key material, refuses self-supersession and superseding revoked keys, closes the old window at the rotation instant, and records immutable `key_rotation_evidence` CAS artifacts; signature attach requires a currently-trusted in-window key while re-verification resolves keys at the recorded signing time (superseded/expired keys verify historically, revocation stops verification everywhere immediately); `GET /v1/public-keys/trust-root-posture` reports the attention list (expiring/expired/revoked/superseded-without-live-successor)
 - checkpoint history with consistency-proof validation for append-only log evolution
 - witness quorum checks over checkpoint attestations for first multi-party trust; witness independence is enforced per log — one key material per party (`TRANSPARENCY_WITNESS_DUPLICATE_KEY` on duplicate attachment), with distinct-witness quorum counting and the same key allowed across different logs
 - cross-log witness coverage reporting (`GET /v1/transparency-logs/witness/coverage`): per-witness checkpoints witnessed from cryptographic evidence per log, last-witnessed recency, and cross-log totals — read-only; advisory, deterministic trust scoring is opt-in (`?include_scoring=true`) with transparent components (breadth, participation, data-relative recency), weights, and evidence, and nothing in validation/quorum/gating reads it
@@ -662,10 +662,9 @@ These are target-state capabilities, not current claims:
 - full OWL expressivity beyond the projected authored-Turtle subset (authored `owl-turtle` ontology packages with RDFC-1.0 canonical projection are implemented; unions/intersections/restrictions/imports are refused at registration)
 - runtime observation feeds for de facto vocabulary demand (corpus mining is implemented via `GET /v1/de-facto-terms/analysis`)
 - SHACL node expressions and `sh:js` (refused at registration; no execution semantics implemented); AF execution intentionally stays out-of-process — the in-process engine question is settled in `docs/shacl-af-in-process-design.md` (an inference stage, function/component dispatch, parity evidence, and resource-budget parity would all be required, and the sidecar already provides the guarantees)
-- richer trust-root policy modeling beyond the current trusted public-key registry objects
-- cryptographic trust-chain and key-rotation policy enforcement
+- richer trust-root policy modeling beyond the current trusted public-key registry objects (full TUF-style signed root/targets metadata with threshold roles)
 - richer checkpoint-chain and historical consistency analysis beyond the currently registered checkpoint lineage
-- automated gossip transport between witnesses (exchange is API-recorded and verified — attached witnesses, source checkpoint evidence, verified relay chains — but not scheduled/dialed by the registry)
+- scheduled gossip to a broader external monitor network beyond configured peers
 - stronger split-view forensics and checkpoint-source provenance over a broader observation network
 - ontology-version-aware certification and recertification policies
 
@@ -673,6 +672,8 @@ Implemented since this list was first written (kept here as a record, not as gap
 - richer PROV-O coverage: JSON-LD export (`?format=jsonld`) and canonical-RDF detached signatures over provenance graphs (`POST .../provenance/signatures`)
 - transparency-log inclusion-proof validation against the companion log (`POST /v1/transparency-logs/reconcile`, per-intent CAS evidence) and the internal-log cross-check (`GET /v1/governance-log/transparency-comparison`)
 - signed-note / checkpoint ecosystem compatibility: spec note verification, waxing-style witness cosignatures with distinct-witness quorum and key-independence enforcement, and the C2SP tlog-tiles read API (fixture-verified against transparency-dev's layout packages)
+- key-rotation policy enforcement: algorithm/window validation, rotation preconditions + evidence, two-phase signature trust (attach-now vs verify-at-signing-time; revocation immediate everywhere), and the trust-root-posture report
+- external witness gossip transport: the sidecar's gossip dialer fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations (registry verifies fail-closed; opt-in via `TESSERA_GOSSIP_PEERS` / chart `witnessGossip.enabled`)
 
 ## Boundaries by service
 

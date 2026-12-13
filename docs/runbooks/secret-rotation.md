@@ -78,6 +78,32 @@ appends fail loudly (401).
 3. Verify: watchdog job logs `{"healthy":true}`; a test publish reconciles
    `verified`.
 
+## Trusted publication signing keys (registry PUBLIC_KEY rotation)
+
+Publication/provenance/report signing keys rotate through the registry's
+own rotation policy, not ESO — see `docs/api-reference.md` (Key rotation
+policy). The end-to-end sequence:
+
+1. Register the successor with `POST /v1/public-keys` and
+   `supersedes_key_ref: <old key_ref>` (new key material required; the
+   algorithm must match the PEM; a revoked key cannot be superseded).
+2. The old key becomes `superseded` with `valid_to` closed at the rotation
+   instant; an immutable `key_rotation_evidence` artifact records the hop.
+3. Signatures attached **before** rotation keep verifying (historical
+   resolution at the recorded signing time, surfaced as
+   `key_trusted_at_signing: false`); new attaches with the old key are
+   refused (`*_SIGNATURE_KEY_UNTRUSTED`).
+4. Watch `GET /v1/public-keys/trust-root-posture` — it flags keys expiring
+   within 30 days (default) so rotation happens before the window closes.
+
+**Compromise is different from rotation:** `POST /v1/public-keys/{keyRef}/revoke`
+stops verification of that key's signatures **everywhere, immediately** —
+including historical ones. Revoke first, then register a fresh key (do not
+supersede a revoked key; the registry refuses it).
+
+The Tessera checkpoint key below is a separate trust root (log signatures,
+not publication signatures) and still rotates via ESO as described.
+
 ## Okta client secret
 
 Rotate in the Okta app first, then update `<prefix>/okta-client-secret`,
@@ -92,6 +118,16 @@ fail until the new value lands.
 rotation invalidates every existing API key. Rotating requires first shipping
 dual-pepper verification (accept old + new during a migration window) plus a
 rehash path — tracked as future work in the ecosystem review.
+
+## Witness gossip API key (`witness-gossip-api-key`)
+
+Only when `witnessGossip.enabled`: the gossip CronJob submits peer
+checkpoint observations to the registry with this key (transparency write
+scope). Rotate by minting a new registry API key
+(`npm run create-api-key -- --owner-label witness-gossip`), updating
+`<prefix>/witness-gossip-api-key`, force-syncing ESO, and revoking the old
+key through `DELETE /v1/api-keys/{keyId}`. The next CronJob run picks up the
+new value (jobs read env at start; no long-running pod to restart).
 
 ## RDS / Redis / Fuseki credentials
 

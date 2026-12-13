@@ -21,11 +21,18 @@ on them (the two packages version independently).
 `E422 … Only public source repositories are supported`, so publishes ran
 with `NPM_CONFIG_PROVENANCE=false`. Versions published in that window —
 everything up to sdk 0.1.26 / operator 0.1.13 — carry registry signatures
-but no provenance attestation; that is expected and cannot be retro-added.)
+but no provenance attestation; that is expected and cannot be retro-added.
+sdk 0.1.27 / operator 0.1.14 were the first provenance-carrying releases.)
+
+**Publishing is staged by default**: tag pushes run `npm stage publish`, so
+the version lands staged and a maintainer's 2FA approval publishes it (see
+"Staged publishing" below). The end-to-end flow is: merge → tags → CI
+stages → maintainer inspects + approves → provenance gate.
 
 Publish workflows: `.github/workflows/publish-registry-sdk.yml` and
 `.github/workflows/publish-registry-cli.yml`, triggered by
-`registry-sdk-v*` / `registry-cli-v*` tags (and `workflow_dispatch`).
+`registry-sdk-v*` / `registry-cli-v*` tags (and `workflow_dispatch` with a
+`publish_mode` input: `stage` default, `direct` explicit opt-out).
 
 ## One-time bootstrap (first publish per package)
 

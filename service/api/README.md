@@ -159,7 +159,8 @@ graph/subgraph are all implemented and documented in the reference.
 - `POST /v1/agents/:agentKey/versions/:version/signatures`
 - `GET /v1/public-keys`
 - `GET /v1/public-keys/:keyRef`
-- `POST /v1/public-keys`
+- `GET /v1/public-keys/trust-root-posture` (rotation posture + attention list)
+- `POST /v1/public-keys` (rotation policy: algorithm/window validation, supersession chains, rotation evidence)
 - `POST /v1/public-keys/:keyRef/revoke`
 - `GET /v1/transparency-logs`
 - `GET /v1/transparency-logs/:logId`

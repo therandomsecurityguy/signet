@@ -5,6 +5,12 @@ Typed, **read-first** client SDK for the Signet registry API.
 It is generated from the OpenAPI 3.1 spec served by `service/api` at
 `GET /v1/openapi.json`, so the types never drift from the API contract.
 
+Requires **Node >= 24** (native ML-DSA-65 PQC verification via OpenSSL >= 3.5).
+Releases are OIDC-published with `--provenance` attestations and staged for
+maintainer approval — verify a version before relying on it:
+`scripts/verify-npm-provenance.sh <sdk-version> <operator-version>`
+(see `docs/runbooks/npm-release.md`).
+
 ## Install
 
 ```bash
