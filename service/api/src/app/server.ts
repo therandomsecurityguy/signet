@@ -5,6 +5,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { swaggerUI } from '@hono/swagger-ui';
 import { cors } from 'hono/cors';
 import { requestId } from 'hono/request-id';
+import { routePath } from 'hono/route';
 
 import type { AppDependencies } from './dependencies.js';
 import type { Principal } from '../domain/principal/principal.js';
@@ -104,7 +105,7 @@ export function buildApp(deps: AppDependencies) {
   app.use('*', async (c, next) => {
     const start = Date.now();
     await next();
-    const route = c.req.routePath ?? c.req.path;
+    const route = routePath(c, -1) || c.req.path;
     const labels = {
       method: c.req.method,
       route,
