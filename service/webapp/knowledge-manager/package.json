@@ -19,7 +19,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@picocss/pico": "^2.1.1",
-    "cytoscape": "^3.35.0",
+    "cytoscape": "^3.35.1",
     "hono": "^5.0.1",
     "pino": "^10.4.0",
     "sqlite": "^5.1.1",
