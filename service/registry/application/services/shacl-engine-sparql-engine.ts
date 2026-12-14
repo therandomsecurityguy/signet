@@ -29,7 +29,7 @@ import type { ShaclExecutionPort, ShaclValidationReport } from './shacl-executio
 const SHACL_NS = 'http://www.w3.org/ns/shacl#';
 
 /** Recorded in validation report artifacts. A test pins this to package.json. */
-export const SHACL_ENGINE_SPARQL_ENGINE_ID = 'shacl-engine@1.1.3+sparql';
+export const SHACL_ENGINE_SPARQL_ENGINE_ID = 'shacl-engine@1.1.6+sparql';
 
 let cachedAdapter: Promise<ShaclExecutionPort> | undefined;
 
