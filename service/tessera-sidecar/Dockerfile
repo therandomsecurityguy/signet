@@ -2,7 +2,7 @@
 # Production image for the Signet transparency sidecar (service/tessera-sidecar).
 # Build context is the repo root (per the platform release pipeline).
 
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS build
 
 WORKDIR /workspace
 
@@ -16,7 +16,7 @@ COPY service/tessera-sidecar service/tessera-sidecar
 RUN cd service/tessera-sidecar && npm run build
 
 
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 ENV NODE_ENV=production
 WORKDIR /workspace
