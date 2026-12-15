@@ -2105,22 +2105,16 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
     throw new Error('Missing required --version argument (positive integer).');
   }
   const target = skillKey ? `skill ${skillKey}` : `agent ${agentKey}`;
-  // The credential stays inside the client (constructor-held): the attach
-  // response we print never shares dataflow with the token.
-  const api = new HttpRegistryOperatorApiClient({
-    apiOrigin: env.API_ORIGIN,
-    extraHeaders: cfAccessHeaders(env),
-    apiToken,
-  });
+  const api = new HttpRegistryOperatorApiClient({ apiOrigin: env.API_ORIGIN, extraHeaders: cfAccessHeaders(env) });
   const prepared = skillKey
-    ? await api.prepareSkillProvenanceSignature(skillKey, version)
-    : await api.prepareAgentProvenanceSignature(agentKey as string, version);
+    ? await api.prepareSkillProvenanceSignature(skillKey, version, apiToken)
+    : await api.prepareAgentProvenanceSignature(agentKey as string, version, apiToken);
   const provenanceSha256 = prepared['provenance_sha256'];
   const preparedUrn = prepared['prepared_provenance_urn'];
   if (typeof provenanceSha256 !== 'string' || typeof preparedUrn !== 'string') {
     throw new Error(`Prepared provenance unavailable for keyless signing ${target}@v${version}.`);
   }
-  const { bytes } = await api.getArtifactBytes(provenanceSha256);
+  const { bytes } = await api.getArtifactBytes(provenanceSha256, apiToken);
   if (sha256Hex(bytes) !== provenanceSha256) {
     throw new Error('Canonical provenance artifact failed the local digest re-hash; refusing to sign.');
   }
@@ -2130,20 +2124,20 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
     ...(fulcioUrl ? { fulcioBaseURL: fulcioUrl } : {}),
     ...(rekorUrl ? { rekorBaseURL: rekorUrl } : {}),
   });
-  const attached = await api.createProvenanceSignature(
+  await api.createProvenanceSignature(
     skillKey ? { skill_key: skillKey, version } : { agent_key: agentKey as string, version },
     {
       signer: signed.identity,
       keyless_bundle: signed.bundle,
       prepared_provenance_urn: preparedUrn,
     },
+    apiToken,
   );
-  // Print only locally-derived values and constants — never API response
-  // content. The attach response is credential-associated in taint analysis
-  // (the request carried the bearer token), so echoing any of its fields
-  // reads as clear-text credential logging even when the fields themselves
-  // are public. The full record is re-verified on read: `verify provenance`.
-  void attached;
+  // Print only values derived from CLI arguments and the Fulcio exchange —
+  // never API response content. Credential-authenticated responses are
+  // sensitive in taint analysis (js/clear-text-logging), so echoing their
+  // fields reads as clear-text credential logging even when the fields are
+  // public. The stored record is re-verified on read: `verify provenance`.
   console.log(
     JSON.stringify(
       {
@@ -2151,8 +2145,6 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
         version,
         identity: signed.identity,
         issuer: signed.issuer,
-        prepared_provenance_urn: preparedUrn,
-        provenance_sha256: provenanceSha256,
         attached: true,
       },
       null,

@@ -498,7 +498,6 @@ describe('registry-operator sign keyless', () => {
         skill_key: string;
         identity: string;
         issuer: string;
-        provenance_sha256: string;
         attached: boolean;
       };
       expect(printed).toMatchObject({
@@ -515,10 +514,12 @@ describe('registry-operator sign keyless', () => {
       const provenanceBody = (await provenance.json()) as {
         evidence: { canonical_rdf_sha256: string };
         current_provenance_signed: boolean;
-        provenance_signatures: Array<{ verdict: string; keyless?: { verified: boolean; identity?: string } }>;
+        provenance_signatures: Array<{ verdict: string; provenance_sha256?: string; keyless?: { verified: boolean; identity?: string } }>;
       };
-      expect(provenanceBody.evidence.canonical_rdf_sha256).toBe(printed.provenance_sha256);
       expect(provenanceBody.current_provenance_signed).toBe(true);
+      expect(provenanceBody.provenance_signatures[0]?.provenance_sha256).toBe(
+        provenanceBody.evidence.canonical_rdf_sha256,
+      );
       expect(provenanceBody.provenance_signatures[0]).toMatchObject({
         verdict: 'valid',
         keyless: { verified: true, identity: OIDC_SUBJECT },

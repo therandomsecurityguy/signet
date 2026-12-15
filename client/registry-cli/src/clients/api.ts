@@ -110,19 +110,7 @@ export type RegistryOperatorApiClient = {
 };
 
 export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient {
-  constructor(
-    private readonly deps: {
-      apiOrigin: string;
-      fetchFn?: typeof fetch;
-      extraHeaders?: Record<string, string>;
-      /**
-       * Default bearer credential, held inside the client so command code can
-       * make authenticated calls without passing the token through response
-       * dataflow (per-call apiToken arguments still override).
-       */
-      apiToken?: string;
-    },
-  ) {}
+  constructor(private readonly deps: { apiOrigin: string; fetchFn?: typeof fetch; extraHeaders?: Record<string, string> }) {}
 
   async createSkillDraft(plan: SkillSeedPlan, apiToken: string): Promise<{ version: number; artifactUrn?: string }> {
     const artifactContent = await readFile(plan.draft.artifact_path, 'utf8');
@@ -667,8 +655,8 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     if (init?.body) {
       headers.set('content-type', 'application/json');
     }
-    if (apiToken ?? this.deps.apiToken) {
-      headers.set('authorization', `Bearer ${apiToken ?? this.deps.apiToken}`);
+    if (apiToken) {
+      headers.set('authorization', `Bearer ${apiToken}`);
     }
     for (const [key, value] of Object.entries(this.deps.extraHeaders ?? {})) {
       headers.set(key, value);
