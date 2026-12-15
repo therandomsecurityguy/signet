@@ -70,6 +70,12 @@ function makeRegistryApi(): RegistryApiClient {
     listSkills: async () => ({ skills: [] }),
     listPendingReviews: async () => ({ pending: [] }),
     getRecertificationQueue: async () => ({ items: [], total: 0, due_count: 0, approaching_count: 0 }),
+    getAttention: async () => ({
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      items: [],
+      categories: [],
+      totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
+    }),
   } as unknown as RegistryApiClient;
 }
 

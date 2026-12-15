@@ -4608,6 +4608,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    category?: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                    severity?: "critical" | "warning" | "info";
+                    expiring_within_days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, pending reviews, advisories, and transparency verification; fail-soft per category */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            evaluated_at: string;
+                            items: {
+                                item_id: string;
+                                /** @enum {string} */
+                                category: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                                /** @enum {string} */
+                                severity: "critical" | "warning" | "info";
+                                reason: string;
+                                subject: string;
+                                title: string;
+                                detail: string;
+                                href: string;
+                                occurred_at?: string;
+                            }[];
+                            categories: {
+                                /** @enum {string} */
+                                category: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                                /** @enum {string} */
+                                status: "ok" | "unavailable";
+                                critical: number;
+                                warning: number;
+                                info: number;
+                                total: number;
+                                error?: string;
+                            }[];
+                            totals: {
+                                critical: number;
+                                warning: number;
+                                info: number;
+                                total: number;
+                                unavailable_categories: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid attention query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/compile/skill": {
         parameters: {
             query?: never;

@@ -50,6 +50,7 @@ describe('OpenAPI contract', () => {
       '/v1/transparency-logs',
       '/v1/time-aware/commits',
       '/v1/graph/subgraph',
+      '/v1/attention',
     ]) {
       expect(spec.paths[path], `expected path ${path} to be documented`).toBeDefined();
     }

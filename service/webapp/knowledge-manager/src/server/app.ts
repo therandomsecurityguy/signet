@@ -56,6 +56,7 @@ import {
   renderPolicyPlayground,
   renderRecertificationQueue,
   renderReviews,
+  renderAttention,
   renderSkillDetails,
   renderSkills,
   renderTaskDetail,
@@ -369,13 +370,22 @@ codeVerifier,
     // (rendered as "unavailable") so a slow or partial registry never blocks
     // the launchpad. The review/recert probes are single list calls — no
     // per-item fan-out like the full queue pages.
-    const [agents, skills, pendingReviews, recertification, apiHealthy] = await Promise.all([
+    const [agents, skills, pendingReviews, recertification, attention, apiHealthy] = await Promise.all([
       deps.registryApi.listAgents().then((b) => b.agents.length).catch(() => undefined),
       deps.registryApi.listSkills().then((b) => b.skills.length).catch(() => undefined),
       deps.registryApi.listPendingReviews().then((b) => b.pending.length).catch(() => undefined),
       deps.registryApi
         .getRecertificationQueue()
         .then((q) => ({ due: q.due_count, approaching: q.approaching_count }))
+        .catch(() => undefined),
+      deps.registryApi
+        .getAttention()
+        .then((inbox) => ({
+          total: inbox.totals.total,
+          critical: inbox.totals.critical,
+          warning: inbox.totals.warning,
+          unavailable: inbox.totals.unavailable_categories,
+        }))
         .catch(() => undefined),
       deps.registryApi.health().then((h) => h.ok).catch(() => false),
     ]);
@@ -388,10 +398,33 @@ codeVerifier,
         counts: { agents, skills },
         pendingReviews,
         recertification,
+        attention,
         apiHealthy,
         page: buildPageChrome(deps.env, c.req.path, c.req.query(), await readOperatorSession(c, deps)),
       }),
     );
+  });
+
+  app.get('/attention', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    try {
+      const inbox = await deps.registryApi.getAttention();
+      return c.html(
+        renderAttention({
+          inbox,
+          page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
+        }),
+      );
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return c.html(
+        renderAttention({
+          error: mapped.message,
+          page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
+        }),
+        mapped.status,
+      );
+    }
   });
 
   app.get('/reviews', async (c) => {

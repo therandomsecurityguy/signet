@@ -4,10 +4,15 @@ This service is the first runnable human-facing surface for the repo.
 
 It is intentionally thin:
 - a home dashboard with live work-queue signals: registered agent/skill
-  counts, pending human reviews, recertification due/approaching counts
-  (attention-toned tiles when a queue needs a human), and a registry API
-  health indicator with copyable environment endpoints — every probe is
-  best-effort and degrades to "unavailable" without blocking the launchpad
+  counts, pending human reviews, recertification due/approaching counts,
+  and an attention-inbox aggregate (attention-toned tiles when a queue
+  needs a human), plus a registry API health indicator with copyable
+  environment endpoints — every probe is best-effort and degrades to
+  "unavailable" without blocking the launchpad
+- an operator attention inbox (`/attention`) over `GET /v1/attention`:
+  severity-ordered items from trust-root posture, recertification, pending
+  reviews, advisories, and transparency verification, each linking to its
+  canonical API surface (and to the operator page where one exists)
 - browse registry `agents` and `skills` through `service/api`
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`

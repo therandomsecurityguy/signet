@@ -26,6 +26,7 @@ import { registerTaskRoutes } from './routes/tasks.js';
 import { registerGovernanceLogRoutes } from './routes/governance-log.js';
 import { registerEventRoutes } from './routes/events.js';
 import { registerUsageRoutes } from './routes/usage.js';
+import { registerAttentionRoutes } from './routes/attention.js';
 import { registerOntologyPackageRoutes } from './routes/ontology-packages.js';
 import { registerPolicyPackageRoutes } from './routes/policy-packages.js';
 import { registerAgentPublicationRoutes } from './routes/agent-publication.js';
@@ -209,6 +210,9 @@ export function buildApp(deps: AppDependencies) {
   registerUsageRoutes(app, {
     registry: deps.registryCore,
   });
+  registerAttentionRoutes(app, {
+    attention: deps.attention,
+  });
   registerCompileRoutes(app, {
     compile: deps.compile,
     deFactoTerms: deps.deFactoTerms,
@@ -357,6 +361,7 @@ export function buildApp(deps: AppDependencies) {
         'POST /v1/agents/:agentKey/versions/:version/revalidate',
         'POST /v1/agents/:agentKey/versions/:version/recertify',
         'GET /v1/recertification/queue',
+        'GET /v1/attention',
         'GET /v1/revalidation-jobs',
         'GET /v1/revalidation-jobs/:jobId',
         'POST /v1/revalidation-jobs',

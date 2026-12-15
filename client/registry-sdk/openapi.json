@@ -10998,6 +10998,244 @@
         }
       }
     },
+    "/v1/attention": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trust_roots",
+                "recertification",
+                "reviews",
+                "advisories",
+                "transparency"
+              ]
+            },
+            "required": false,
+            "name": "category",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "warning",
+                "info"
+              ]
+            },
+            "required": false,
+            "name": "severity",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "required": false,
+            "name": "expiring_within_days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, pending reviews, advisories, and transparency verification; fail-soft per category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "evaluated_at": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item_id": {
+                            "type": "string"
+                          },
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "trust_roots",
+                              "recertification",
+                              "reviews",
+                              "advisories",
+                              "transparency"
+                            ]
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "critical",
+                              "warning",
+                              "info"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "subject": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "href": {
+                            "type": "string"
+                          },
+                          "occurred_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "item_id",
+                          "category",
+                          "severity",
+                          "reason",
+                          "subject",
+                          "title",
+                          "detail",
+                          "href"
+                        ]
+                      }
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "category": {
+                            "type": "string",
+                            "enum": [
+                              "trust_roots",
+                              "recertification",
+                              "reviews",
+                              "advisories",
+                              "transparency"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "ok",
+                              "unavailable"
+                            ]
+                          },
+                          "critical": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "warning": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "info": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "status",
+                          "critical",
+                          "warning",
+                          "info",
+                          "total"
+                        ]
+                      }
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "critical": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "warning": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "info": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "unavailable_categories": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "critical",
+                        "warning",
+                        "info",
+                        "total",
+                        "unavailable_categories"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "evaluated_at",
+                    "items",
+                    "categories",
+                    "totals"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid attention query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/compile/skill": {
       "post": {
         "requestBody": {
