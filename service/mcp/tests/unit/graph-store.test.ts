@@ -20,6 +20,17 @@ describe('InMemoryGraphStore', () => {
     expect(got!.properties['display_name']).toBe('Example Agent');
   });
 
+  it('atomically keeps the first node and rejects replacement through insertNodeIfAbsent', async () => {
+    const g = new InMemoryGraphStore();
+    const urn = skillUrn('skill:allocation-race');
+    const [red, blue] = await Promise.all([
+      g.insertNodeIfAbsent({ urn, entity_type: 'SKILL', properties: { namespace_id: 'team-red' } }),
+      g.insertNodeIfAbsent({ urn, entity_type: 'SKILL', properties: { namespace_id: 'team-blue' } }),
+    ]);
+    expect([red?.created, blue?.created].sort()).toEqual([false, true]);
+    expect((await g.getNode(urn))?.properties['namespace_id']).toBe(red?.node.properties['namespace_id']);
+  });
+
   it('upserts edges and traverses from/to', async () => {
     const g = new InMemoryGraphStore();
     const a = agentUrn('cursor:example-agent');

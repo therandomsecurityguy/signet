@@ -5,6 +5,7 @@ import type { CreateResult, SkillRegistry } from '../../application/ports/skill-
 import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import type { RegistryWriteContext } from '../../application/ports/registry-write-context.js';
 
 export class GraphSkillRegistry implements SkillRegistry {
   constructor(private readonly service: RegistryService) {}
@@ -15,6 +16,7 @@ export class GraphSkillRegistry implements SkillRegistry {
       ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
       ...(input.sort ? { sort: input.sort } : {}),
       ...(input.tag ? { tag: input.tag } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
     });
   }
 
@@ -22,10 +24,11 @@ export class GraphSkillRegistry implements SkillRegistry {
     return await this.service.getSkillByKey(input);
   }
 
-  async createSkill(input: CreateSkillInput): Promise<CreateResult<CreateSkillOutput>> {
+  async createSkill(input: CreateSkillInput, context?: RegistryWriteContext): Promise<CreateResult<CreateSkillOutput>> {
     try {
       return await this.service.createSkill({
         skill_key: input.skill_key,
+        ...(context?.namespace_id ? { namespace_id: context.namespace_id } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.source_path ? { source_path: input.source_path } : {}),
@@ -51,6 +54,8 @@ function mapRegistryError(err: unknown): ApiError {
     switch (err.code) {
       case 'SKILL_CREATE_CONFLICT':
         return new ApiError('SKILL_CREATE_CONFLICT', 409, err.message);
+      case 'NAMESPACE_INVALID':
+        return new ApiError(err.code, 400, err.message);
       case 'SKILL_CREATE_FAILED':
         return new ApiError('SKILL_CREATE_FAILED', 500, err.message);
       default:

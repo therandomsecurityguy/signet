@@ -12,6 +12,7 @@ import { AgentVersionOperationInputSchema, CreateAgentDraftInputSchema } from '.
 import { PreparedPublicationSchema } from '../../contracts/publication/envelope.js';
 import { ReviewVersionInputSchema } from '../../contracts/skills/lifecycle.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
+import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 import { entityKeySchema } from '../../contracts/keys.js';
@@ -20,12 +21,14 @@ const createAgentDraftRoute = createRoute({
   method: 'post',
   path: '/v1/agents/{agentKey}/drafts',
   request: {
+    headers: NamespaceHeadersSchema,
     params: z.object({ agentKey: entityKeySchema }),
     body: { content: { 'application/json': { schema: CreateAgentDraftInputSchema } } },
   },
   responses: {
     200: { content: { 'application/json': { schema: z.any() } }, description: 'Agent draft created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid agent draft payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Agent not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Agent conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
@@ -225,7 +228,10 @@ export function registerAgentLifecycleRoutes(
       raw,
       parsedSuccess: parsed.success && Boolean(agentKey),
       parsedData: parsed.success && agentKey ? { agent_key: agentKey, ...parsed.data } : undefined,
-      action: async (data) => await deps.lifecycle.createDraft(data),
+      action: async (data) => {
+        const namespace = c.get('namespace');
+        return await deps.lifecycle.createDraft(data, namespace ? { namespace_id: namespace } : undefined);
+      },
       validationMessage: 'Invalid agent draft payload.',
       method: 'POST',
     });
@@ -419,6 +425,10 @@ function mapLifecycleError(err: unknown) {
         return new ApiError(err.code, 404, err.message);
       case 'ONTOLOGY_PACKAGE_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
+      case 'NAMESPACE_INVALID':
+        return new ApiError(err.code, 400, err.message);
+      case 'AGENT_CREATE_CONFLICT':
+        return new ApiError(err.code, 409, err.message);
       case 'AGENT_VERSION_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);
       default:

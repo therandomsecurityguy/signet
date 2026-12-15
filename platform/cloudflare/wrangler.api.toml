@@ -54,6 +54,9 @@ DATABASE_URL = "d1://binding/local"
 REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
 AUTH_MODE = "api_key"
 OKTA_MODE = "mock"
+# Opt-in writer isolation. Public reads stay anonymous; global owns legacy data.
+REGISTRY_NAMESPACE_ENFORCEMENT = "false"
+REGISTRY_NAMESPACES = "global"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /
 # environment vars) — production requires an explicit allowlist and pepper.
 API_KEY_PEPPER = "poc-local-pepper"

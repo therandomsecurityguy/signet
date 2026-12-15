@@ -662,6 +662,8 @@ export type RegistrySearchResult = {
 export type RegistryAgentSummary = {
   agent_urn: string;
   agent_key: string;
+  /** Logical-root namespace; legacy records report the reserved global namespace. */
+  namespace_id: string;
   harness_name?: string;
   display_name?: string;
   description?: string;
@@ -694,6 +696,8 @@ export type RegistryAgentDetails = {
 export type RegistrySkillSummary = {
   skill_urn: string;
   skill_key: string;
+  /** Logical-root namespace; legacy records report the reserved global namespace. */
+  namespace_id: string;
   display_name?: string;
   description?: string;
   source_path?: string;
@@ -1501,6 +1505,8 @@ export type RegistryPublicationVerification = {
 
 export type CreateAgentInput = {
   agent_key: string;
+  /** Trusted logical-root ownership metadata; never part of signed version properties. */
+  namespace_id?: string;
   harness_name?: string;
   display_name?: string;
   description?: string;
@@ -1512,6 +1518,8 @@ export type CreateAgentInput = {
 
 export type CreateSkillInput = {
   skill_key: string;
+  /** Trusted logical-root ownership metadata; never part of signed version properties. */
+  namespace_id?: string;
   display_name?: string;
   description?: string;
   source_path?: string;
@@ -1520,6 +1528,8 @@ export type CreateSkillInput = {
 
 export type CreateSkillDraftInput = {
   skill_key: string;
+  /** Used only when this draft creates a new logical root. */
+  namespace_id?: string;
   artifact: RegistryArtifactInput;
   author: string;
   display_name?: string;
@@ -1555,6 +1565,8 @@ export type SkillVersionOperationInput = {
 
 export type CreateAgentDraftInput = {
   agent_key: string;
+  /** Used only when this draft creates a new logical root. */
+  namespace_id?: string;
   artifact: RegistryArtifactInput;
   author: string;
   display_name?: string;
@@ -1897,6 +1909,8 @@ export interface RegistryService {
     offset?: number;
     sort?: 'default' | 'trust';
     tag?: string;
+    /** Public catalog filter, applied before pagination. Omit for all namespaces. */
+    namespace_id?: string;
   }): Promise<{ agents: RegistryAgentSummary[] }>;
   getAgentByKey(input: { agent_key: string }): Promise<RegistryAgentDetails | null>;
   getAgentByUrn(input: { agent_urn: string }): Promise<RegistryAgentDetails | null>;
@@ -1934,7 +1948,14 @@ export interface RegistryService {
   revokeAgentVersion(input: AgentVersionOperationInput): Promise<RegistryOperationResult<RegistryAgentVersionDetails>>;
   archiveAgentVersion(input: AgentVersionOperationInput): Promise<RegistryOperationResult<RegistryAgentVersionDetails>>;
 
-  listSkills(input: { limit?: number; offset?: number; sort?: 'default' | 'trust'; tag?: string }): Promise<{ skills: RegistrySkillSummary[] }>;
+  listSkills(input: {
+    limit?: number;
+    offset?: number;
+    sort?: 'default' | 'trust';
+    tag?: string;
+    /** Public catalog filter, applied before pagination. Omit for all namespaces. */
+    namespace_id?: string;
+  }): Promise<{ skills: RegistrySkillSummary[] }>;
   /**
    * Operators curate free-form tags on the logical entity (not a taxonomy):
    * normalized (trimmed, case-insensitively deduped, sorted, charset- and
@@ -1967,6 +1988,8 @@ export interface RegistryService {
      */
     connector?: string;
     limit?: number;
+    /** Public catalog filter, applied before matching and result limits. */
+    namespace_id?: string;
   }): Promise<RegistrySearchResult>;
   getSkillByKey(input: { skill_key: string }): Promise<RegistrySkillDetails | null>;
   getSkillByUrn(input: { skill_urn: string }): Promise<RegistrySkillDetails | null>;

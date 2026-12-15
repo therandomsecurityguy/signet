@@ -55,6 +55,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       ...(input.harness_name ? { harness_name: input.harness_name } : {}),
       ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
       ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
     });
     const agents: RegistryListAgentsOutput['agents'] = [];
     for (const agent of result.agents) {
@@ -62,6 +63,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       agents.push({
         agent_urn: agent.agent_urn,
         agent_key: agent.agent_key,
+        namespace_id: agent.namespace_id,
         ...(agent.harness_name ? { harness_name: agent.harness_name } : {}),
         ...(agent.source_path ? { source_path: agent.source_path } : {}),
         ...(agent.tags?.length ? { tags: agent.tags } : {}),
@@ -104,6 +106,7 @@ export class RegistryServiceConnector implements RegistryConnector {
     const result = await this.service.listSkills({
       ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
       ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
     });
     const skills: RegistryListSkillsOutput['skills'] = [];
     for (const skill of result.skills) {
@@ -111,6 +114,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       skills.push({
         skill_urn: skill.skill_urn,
         skill_key: skill.skill_key,
+        namespace_id: skill.namespace_id,
         ...(skill.source_path ? { source_path: skill.source_path } : {}),
         ...(skill.tags?.length ? { tags: skill.tags } : {}),
       });
@@ -274,6 +278,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       mode: input.mode,
       ...(input.sort ? { sort: input.sort } : {}),
       ...(input.connector ? { connector: input.connector } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     });
 
@@ -283,6 +288,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       skills.push({
         skill_urn: skill.skill_urn,
         skill_key: skill.skill_key,
+        namespace_id: skill.namespace_id,
         ...(skill.display_name ? { display_name: skill.display_name } : {}),
         ...(skill.description ? { description: skill.description } : {}),
         ...(skill.source_path ? { source_path: skill.source_path } : {}),
@@ -303,6 +309,7 @@ export class RegistryServiceConnector implements RegistryConnector {
       agents.push({
         agent_urn: agent.agent_urn,
         agent_key: agent.agent_key,
+        namespace_id: agent.namespace_id,
         ...(agent.harness_name ? { harness_name: agent.harness_name } : {}),
         ...(agent.display_name ? { display_name: agent.display_name } : {}),
         ...(agent.description ? { description: agent.description } : {}),

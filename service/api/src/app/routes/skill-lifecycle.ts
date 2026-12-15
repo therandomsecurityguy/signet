@@ -18,6 +18,7 @@ import {
   SkillVersionOperationInputSchema,
 } from '../../contracts/skills/lifecycle.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
+import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 import {
   ProvenanceJsonLdSchema,
   ProvenanceOutputSchema,
@@ -206,12 +207,14 @@ const createDraftRoute = createRoute({
   method: 'post',
   path: '/v1/skills/{skillKey}/drafts',
   request: {
+    headers: NamespaceHeadersSchema,
     params: z.object({ skillKey: entityKeySchema }),
     body: { content: { 'application/json': { schema: CreateSkillDraftInputSchema } } },
   },
   responses: {
     200: { content: { 'application/json': { schema: SkillLifecycleOperationResultSchema } }, description: 'Skill draft created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid skill draft payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Skill not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Skill conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
@@ -610,7 +613,10 @@ export function registerSkillLifecycleRoutes(
       raw,
       parsedSuccess: parsed.success && Boolean(skillKey),
       parsedData: parsed.success && skillKey ? { skill_key: skillKey, ...parsed.data } : undefined,
-      action: async (data) => await deps.lifecycle.createDraft(data),
+      action: async (data) => {
+        const namespace = c.get('namespace');
+        return await deps.lifecycle.createDraft(data, namespace ? { namespace_id: namespace } : undefined);
+      },
       validationMessage: 'Invalid skill draft payload.',
       method: 'POST',
     });
@@ -853,7 +859,10 @@ function mapLifecycleError(err: unknown) {
       case 'ONTOLOGY_PACKAGE_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
       case 'CONNECTOR_REQUIREMENT_INVALID':
+      case 'NAMESPACE_INVALID':
         return new ApiError(err.code, 400, err.message);
+      case 'SKILL_CREATE_CONFLICT':
+        return new ApiError(err.code, 409, err.message);
       case 'SKILL_VERSION_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);
       default:

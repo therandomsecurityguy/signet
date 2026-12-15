@@ -93,6 +93,20 @@ describe('D1GraphStore (parity via a real SQLite engine)', () => {
     await expect(store.getNode('urn:sg:absent')).resolves.toBeNull();
   });
 
+  it('atomically allocates one row when two store instances race on the same URN', async () => {
+    const d1 = client();
+    const redStore = new D1GraphStore(d1);
+    const blueStore = new D1GraphStore(d1);
+    const urn = skillUrn('skill:allocation-race');
+    const [red, blue] = await Promise.all([
+      redStore.insertNodeIfAbsent({ urn, entity_type: 'SKILL', properties: { namespace_id: 'team-red' } }),
+      blueStore.insertNodeIfAbsent({ urn, entity_type: 'SKILL', properties: { namespace_id: 'team-blue' } }),
+    ]);
+    expect([red.created, blue.created].sort()).toEqual([false, true]);
+    expect((await redStore.getNode(urn))?.properties['namespace_id']).toBe(red.node.properties['namespace_id']);
+    expect(await redStore.listNodesByType('SKILL')).toHaveLength(1);
+  });
+
   it('lists nodes by type with deterministic ordering, offset, and limit', async () => {
     const store = new D1GraphStore(client());
     for (const key of ['skill:zebra', 'skill:alpha', 'skill:midway']) {

@@ -1,12 +1,14 @@
 import { z } from 'zod';
 
 import { REGISTRY_WRITE_SCOPES } from '../domain/principal/scopes.js';
+import { NamespaceIdSchema } from './namespace.js';
 
 export const ApiKeyScopeSchema = z.enum(['read', 'write', 'lifecycle', ...REGISTRY_WRITE_SCOPES]);
 
 export const ApiKeySummarySchema = z.object({
   key_id: z.string(),
   owner_label: z.string(),
+  namespace_id: z.string(),
   scopes: z.array(z.string()),
   created_at: z.string(),
   expires_at: z.string().nullable(),
@@ -17,6 +19,7 @@ export const ApiKeySummarySchema = z.object({
 
 export const CreateApiKeyInputSchema = z.object({
   owner_label: z.string().min(1).max(200),
+  namespace_id: NamespaceIdSchema.optional(),
   scopes: z.array(ApiKeyScopeSchema).min(1).max(REGISTRY_WRITE_SCOPES.length + 3).optional(),
   ttl_days: z.coerce.number().int().positive().max(3650).optional(),
 });

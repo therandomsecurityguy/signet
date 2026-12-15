@@ -125,7 +125,11 @@ each against its own wrangler config, covering:
   (`loadEnv` reads them; bindings are ignored). Production deployments
   override `API_KEY_PEPPER`, set `NODE_ENV=production` (which the service
   validates strictly: real Okta, CORS allowlist, explicit pepper), and keep
-  secrets out of the committed file.
+  secrets out of the committed file. The API Worker also exposes opt-in
+  writer isolation via `REGISTRY_NAMESPACE_ENFORCEMENT` and
+  `REGISTRY_NAMESPACES` (default `global`); public reads remain anonymous,
+  and existing API keys/logical roots migrate to `global`. See
+  `docs/namespaces.md`.
 - **Workers-safe metrics.** `process`-level default metrics are skipped where
   the runtime cannot provide them (`process.cpuUsage` probe in the shared
   telemetry module); the service's own counters/histograms work everywhere.

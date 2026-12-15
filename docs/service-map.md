@@ -127,6 +127,7 @@ Current responsibilities:
   - human review (`POST .../versions/:v/review`, `GET /v1/reviews/pending`)
   - internal governance Merkle log (`/v1/governance-log*`)
 - enforce auth on write routes and persist audit/auth state for those writes
+- enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
 
 Planned responsibilities:
 - broader non-agent system-client integration surfaces (the deterministic

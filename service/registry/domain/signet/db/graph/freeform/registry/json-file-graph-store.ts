@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { GraphEdge, GraphNode, GraphStore, ListOptions } from './graph-store.js';
+import type { GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
 
 type GraphState = {
   nodes: GraphNode[];
@@ -33,6 +33,18 @@ export class JsonFileGraphStore implements GraphStore {
         state.nodes.push(normalized);
       }
       await this.writeState(state);
+    });
+  }
+
+  async insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult> {
+    return await this.withWriteLock(async () => {
+      const state = await this.readState();
+      const existing = state.nodes.find((n) => n.urn === node.urn);
+      if (existing) return { created: false, node: cloneNode(existing) };
+      const inserted = cloneNode(node);
+      state.nodes.push(inserted);
+      await this.writeState(state);
+      return { created: true, node: cloneNode(inserted) };
     });
   }
 
@@ -79,9 +91,11 @@ export class JsonFileGraphStore implements GraphStore {
       .map(cloneEdge);
   }
 
-  private async withWriteLock(fn: () => Promise<void>) {
-    this.writeChain = this.writeChain.then(fn, fn);
-    await this.writeChain;
+  private async withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.writeChain.then(fn, fn);
+    // A failed write must not poison the queue for later operations.
+    this.writeChain = result.then(() => undefined, () => undefined);
+    return await result;
   }
 
   private async readState(): Promise<GraphState> {

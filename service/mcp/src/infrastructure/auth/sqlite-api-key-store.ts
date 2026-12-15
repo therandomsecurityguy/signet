@@ -4,11 +4,13 @@ import { promisify } from 'node:util';
 import type { ApiKeyStore } from '../../application/ports/api-key-store.js';
 import type { ApiKeyPrincipal } from '../../domain/principal/principal.js';
 import type { Db } from '../persistence/db.js';
+import { isNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
 
 type ApiKeyRow = {
   key_id: string;
   key_hash: string;
   owner_label: string;
+  namespace_id: string;
   scopes: string | null;
   expires_at: string | null;
   revoked_at: string | null;
@@ -26,7 +28,7 @@ export class SqliteApiKeyStore implements ApiKeyStore {
 
     const db = await this.dbProvider.getDb();
     const row = await db.get<ApiKeyRow>(
-      'SELECT key_id, key_hash, owner_label, scopes, expires_at, revoked_at FROM api_keys WHERE key_id = ?',
+      'SELECT key_id, key_hash, owner_label, namespace_id, scopes, expires_at, revoked_at FROM api_keys WHERE key_id = ?',
       parsed.keyId,
     );
 
@@ -54,6 +56,7 @@ export class SqliteApiKeyStore implements ApiKeyStore {
       type: 'api_key',
       id: row.key_id,
       displayName: row.owner_label,
+      namespace_id: row.namespace_id,
       scopes: parseScopes(row.scopes),
       groups: [],
       claims: {},
@@ -61,7 +64,9 @@ export class SqliteApiKeyStore implements ApiKeyStore {
     };
   }
 
-  async create(input: { owner_label: string }): Promise<{ token: string; principal: ApiKeyPrincipal }> {
+  async create(input: { owner_label: string; namespace_id?: string }): Promise<{ token: string; principal: ApiKeyPrincipal }> {
+    const namespaceId = input.namespace_id ?? 'global';
+    if (!isNamespaceId(namespaceId)) throw new Error(`Invalid namespace_id: ${namespaceId}`);
     // Use hex so the underscore separator is unambiguous.
     const keyId = randomBytes(9).toString('hex');
     const secret = randomBytes(24).toString('hex');
@@ -71,12 +76,13 @@ export class SqliteApiKeyStore implements ApiKeyStore {
 
     await db.run(
       `
-INSERT INTO api_keys (key_id, key_hash, owner_label, scopes, created_at, revoked_at)
-VALUES (?, ?, ?, '[]', ?, NULL)
+INSERT INTO api_keys (key_id, key_hash, owner_label, namespace_id, scopes, created_at, revoked_at)
+VALUES (?, ?, ?, ?, '[]', ?, NULL)
 `.trim(),
       keyId,
       await hashSecret(secret, this.options.pepper),
       input.owner_label,
+      namespaceId,
       new Date().toISOString(),
     );
 
@@ -86,6 +92,7 @@ VALUES (?, ?, ?, '[]', ?, NULL)
         type: 'api_key',
         id: keyId,
         displayName: input.owner_label,
+        namespace_id: namespaceId,
         scopes: [],
         groups: [],
         claims: {},

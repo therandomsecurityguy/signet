@@ -75,7 +75,14 @@ export class RegistryClient {
 
   // ---- Skills ----
 
-  async listSkills(input?: { limit?: number; offset?: number }) {
+  async listSkills(input?: {
+    limit?: number;
+    offset?: number;
+    sort?: 'default' | 'trust';
+    tag?: string;
+    /** Public catalog filter; does not restrict reads to authorized tenants. */
+    namespace_id?: string;
+  }) {
     return this.unwrap(await this.client.GET('/v1/skills', { params: { query: input ?? {} } }));
   }
 
@@ -134,6 +141,8 @@ export class RegistryClient {
     mode?: 'keyword' | 'semantic';
     sort?: 'default' | 'trust';
     connector?: string;
+    /** Public catalog filter; does not restrict reads to authorized tenants. */
+    namespace_id?: string;
     limit?: number;
   }) {
     return this.unwrap(
@@ -169,7 +178,15 @@ export class RegistryClient {
 
   // ---- Agents ----
 
-  async listAgents(input?: { harness_name?: string; limit?: number; offset?: number }) {
+  async listAgents(input?: {
+    harness_name?: string;
+    limit?: number;
+    offset?: number;
+    sort?: 'default' | 'trust';
+    tag?: string;
+    /** Public catalog filter; does not restrict reads to authorized tenants. */
+    namespace_id?: string;
+  }) {
     return this.unwrap(await this.client.GET('/v1/agents', { params: { query: input ?? {} } }));
   }
 

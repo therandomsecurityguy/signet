@@ -1,10 +1,11 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import type { CompileSkillInput, ReviewDeFactoTermInput } from '../../contracts/compile.js';
+import type { RegistryWriteContext } from '../ports/registry-write-context.js';
 
 export class CompileUseCase {
   constructor(private readonly registry: RegistryService) {}
 
-  async compileSkill(input: CompileSkillInput) {
+  async compileSkill(input: CompileSkillInput, context?: RegistryWriteContext) {
     const result = await this.registry.compileSkillSource({
       source_type: input.source_type,
       content: input.content,
@@ -19,6 +20,7 @@ export class CompileUseCase {
       }
       draft = await this.registry.createSkillDraft({
         skill_key: skillKey,
+        ...(context?.namespace_id ? { namespace_id: context.namespace_id } : {}),
         artifact: {
           content: input.content,
           encoding: 'utf8',

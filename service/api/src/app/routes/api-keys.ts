@@ -76,6 +76,7 @@ export function registerApiKeyRoutes(
     try {
       const created = await deps.apiKeys.create({
         owner_label: parsed.data.owner_label,
+        ...(parsed.data.namespace_id ? { namespace_id: parsed.data.namespace_id } : {}),
         ...(parsed.data.scopes ? { scopes: parsed.data.scopes } : {}),
         ...(typeof parsed.data.ttl_days === 'number' ? { ttl_days: parsed.data.ttl_days } : {}),
         created_by: principal?.id ?? null,
@@ -88,7 +89,11 @@ export function registerApiKeyRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: { owner_label: parsed.data.owner_label, scopes: created.metadata.scopes },
+          raw_input: {
+            owner_label: parsed.data.owner_label,
+            namespace_id: created.metadata.namespace_id,
+            scopes: created.metadata.scopes,
+          },
           policy_effect: 'allow',
           policy_reason: 'api_key_created',
         });

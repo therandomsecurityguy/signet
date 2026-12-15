@@ -56,17 +56,19 @@ export async function ingestRegistry(input: RegistryIngestInput): Promise<Regist
         const rel = path.relative(absRoot, filePath);
         const { agent_key, harness_name } = agentKeyFromPath(rel);
         const agent_node_urn = agentUrn(agent_key);
-
-        await input.graph.upsertNode({
+        // Ingest is a trusted bootstrap/system path, but it must never move an
+        // existing logical entity across namespaces by overwriting root props.
+        const agentAllocation = await input.graph.insertNodeIfAbsent({
           urn: agent_node_urn,
           entity_type: 'AGENT',
           properties: {
             agent_key,
+            namespace_id: 'global',
             source_path: filePath,
             ...(harness_name ? { harness_name } : {}),
           },
         });
-        entities_written += 1;
+        if (agentAllocation.created) entities_written += 1;
 
         await input.graph.upsertEdge({
           from_urn: agent_node_urn,
@@ -102,16 +104,16 @@ export async function ingestRegistry(input: RegistryIngestInput): Promise<Regist
         const rel = path.relative(absRoot, filePath);
         const skill_key = skillKeyFromPath(rel);
         const skill_node_urn = skillUrn(skill_key);
-
-        await input.graph.upsertNode({
+        const skillAllocation = await input.graph.insertNodeIfAbsent({
           urn: skill_node_urn,
           entity_type: 'SKILL',
           properties: {
             skill_key,
+            namespace_id: 'global',
             source_path: filePath,
           },
         });
-        entities_written += 1;
+        if (skillAllocation.created) entities_written += 1;
 
         await input.graph.upsertEdge({
           from_urn: skill_node_urn,

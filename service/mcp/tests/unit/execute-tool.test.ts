@@ -318,7 +318,7 @@ describe('ExecuteToolUseCase', () => {
 
     const search = vi.fn(async () => ({
       query: 'llama',
-      skills: [{ skill_urn: 'urn:sg:skill:skill:tame-llama', skill_key: 'skill:tame-llama' }],
+      skills: [{ skill_urn: 'urn:sg:skill:skill:tame-llama', skill_key: 'skill:tame-llama', namespace_id: 'global' }],
       agents: [],
     }));
 

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 import { FreshnessSchema } from '../freshness.js';
+import { isNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
+
+const NamespaceIdSchema = z.string().refine(isNamespaceId, { message: 'Invalid namespace_id.' });
 
 export const RegistrySearchTrustSchema = z.object({
   score: z.number(),
@@ -74,6 +77,8 @@ export const RegistrySearchInputSchema = z.object({
    * Agents are unaffected.
    */
   connector: z.string().min(1).max(200).optional(),
+  /** Public catalog filter; applied before matching and result limits. */
+  namespace_id: NamespaceIdSchema.optional(),
 });
 
 export const RegistrySearchOutputSchema = z.object({
@@ -82,6 +87,7 @@ export const RegistrySearchOutputSchema = z.object({
     z.object({
       skill_urn: z.string(),
       skill_key: z.string(),
+      namespace_id: z.string(),
       display_name: z.string().optional(),
       description: z.string().optional(),
       source_path: z.string().optional(),
@@ -103,6 +109,7 @@ export const RegistrySearchOutputSchema = z.object({
     z.object({
       agent_urn: z.string(),
       agent_key: z.string(),
+      namespace_id: z.string(),
       harness_name: z.string().optional(),
       display_name: z.string().optional(),
       description: z.string().optional(),

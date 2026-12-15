@@ -205,6 +205,16 @@ connectors/systems) — recorded on certification evidence + version
 properties at certify/recertify and surfaced on every read surface; see
 `docs/governance-model.md` (certification policy dimensions).
 
+## Writer-isolated catalog v1 (delivered)
+
+Opt-in writer namespaces now cover every skill/agent mutation (including
+lifecycle, signatures, reviews, tags, and compile), while anonymous public
+reads remain unchanged. Legacy records/API keys resolve to `global`, namespace
+metadata stays on logical roots outside signed payloads, and list/search expose
+an optional public `namespace_id` filter applied before limits. Private-read
+tenancy, tenant CAS authorization, and per-user webapp identity remain explicit
+non-goals; see `docs/namespaces.md`.
+
 ## Recommended future worksessions
 
 These are proposed worksessions for future implementation. They are not yet completed.

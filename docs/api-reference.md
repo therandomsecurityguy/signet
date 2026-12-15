@@ -58,6 +58,21 @@ const skill = await client.getSkill('skill:example');
 const verification = await client.getSkillVerification('skill:example', 1);
 ```
 
+## Writer-isolated namespaces (opt-in)
+
+Set `REGISTRY_NAMESPACE_ENFORCEMENT=true` and configure the active IDs with
+`REGISTRY_NAMESPACES=global,platform,security`. API keys have an immutable
+mint-time `namespace_id` (legacy keys migrate to `global`); verified human
+writers use `signet_namespace_writers` or `signet:ns:<id>:write` grants.
+Creation/compile requests select a namespace with `X-Signet-Namespace`, while
+existing-resource writes derive it from the logical root. Enforcing namespaces
+does not make reads private: list/search still work anonymously and accept an
+optional `namespace_id` catalog filter. Summaries expose `namespace_id`.
+
+Namespace metadata lives only on logical roots, never in signed version
+payloads or URNs. See `docs/namespaces.md` for key rotation, grants, errors,
+platform administrators, and the explicit v1 non-goals.
+
 ## Auth modes
 
 - `AUTH_MODE=api_key` (default): opaque bearer API keys from `npm run create-api-key`

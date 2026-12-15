@@ -60,7 +60,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 ## Read methods
 
 ### Skills
-- `listSkills({ limit?, offset? })`
+- `listSkills({ limit?, offset?, sort?, tag?, namespace_id? })`
 - `getSkill(skillKey)`
 - `listSkillVersions(skillKey)`
 - `getSkillVersion(skillKey, version)`
@@ -71,7 +71,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getSkillGateHints(skillKey, version)` — read-only publish/certify gate mirror
 
 ### Agents
-- `listAgents({ harness_name?, limit?, offset? })`
+- `listAgents({ harness_name?, limit?, offset?, sort?, tag?, namespace_id? })`
 - `getAgent(agentKey)`
 - `listAgentVersions(agentKey)`
 - `getActiveAgentVersion(agentKey)`
@@ -81,7 +81,11 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getAgentGateHints(agentKey, version)` — read-only publish/certify gate mirror
 
 ### Discovery
-- `search({ query, type?, mode?, sort?, connector?, limit? })` — keyword substring or deterministic semantic search; semantic results include bounded ontology-expansion evidence when the skill's active version binds a skill-area ontology
+- `search({ query, type?, mode?, sort?, connector?, namespace_id?, limit? })` — keyword substring or deterministic semantic search; semantic results include bounded ontology-expansion evidence when the skill's active version binds a skill-area ontology
+
+`namespace_id` is an optional public catalog filter, not a private-read
+authorization boundary. Summaries include `namespace_id`; legacy records report
+`global`. See `docs/namespaces.md`.
 
 ### Trust / transparency
 - `listPublicKeys()`

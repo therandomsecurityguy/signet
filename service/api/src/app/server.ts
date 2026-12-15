@@ -44,6 +44,7 @@ import { registerPublicKeyRoutes } from './routes/public-keys.js';
 import { registerTransparencyLogRoutes } from './routes/transparency-logs.js';
 import { buildAuthMiddleware, buildWriteAuthMiddleware, buildApiKeyPrincipalGuard, buildAdminAuth } from './middleware/auth.js';
 import { buildRateLimitMiddleware } from './middleware/rate-limit.js';
+import { buildNamespaceWriteMiddleware } from './middleware/namespace.js';
 
 const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
@@ -58,6 +59,9 @@ export type AppEnv = {
     requestId: string;
     logger: Logger;
     principal?: Principal;
+    /** Active writer namespace, installed only when namespace enforcement is enabled. */
+    namespace?: string;
+    namespacePlatformAdmin?: boolean;
   };
 };
 
@@ -85,7 +89,7 @@ export function buildApp(deps: AppDependencies) {
       ? deps.env.CORS_ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
       : '*',
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Agent-Client'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Agent-Client', 'X-Signet-Namespace'],
   }));
   app.use('*', buildRateLimitMiddleware(deps.env, deps.rateLimitStore));
 
@@ -150,6 +154,11 @@ export function buildApp(deps: AppDependencies) {
     apiKeys: deps.apiKeys,
     audit: deps.audit,
   });
+  const namespaceAuth = buildNamespaceWriteMiddleware({
+    env: deps.env,
+    graph: deps.graph,
+    audit: deps.audit,
+  });
   app.use('/v1/agents', writeAuth);
   app.use('/v1/agents/*', writeAuth);
   app.use('/v1/advisories', writeAuth);
@@ -174,6 +183,14 @@ export function buildApp(deps: AppDependencies) {
   app.use('/v1/de-facto-terms', writeAuth);
   app.use('/v1/de-facto-terms/*', writeAuth);
   app.use('/v1/usage-feedback', writeAuth);
+  app.use('/v1/skills', namespaceAuth);
+  app.use('/v1/skills/*', namespaceAuth);
+  app.use('/v1/agents', namespaceAuth);
+  app.use('/v1/agents/*', namespaceAuth);
+  app.use('/v1/compile', namespaceAuth);
+  app.use('/v1/compile/*', namespaceAuth);
+  app.use('/v1/attestations', namespaceAuth);
+  app.use('/v1/attestations/*', namespaceAuth);
   app.use('/v1/session', sessionAuth);
   // Webhook configuration and delivery diagnostics are operator-sensitive;
   // both reads and writes require a principal. Write-scope enforcement still

@@ -12,7 +12,7 @@ async function main() {
   const owner_label = readArg('owner-label');
   if (!owner_label) {
     console.error(
-      'Usage: node --import tsx scripts/create-api-key.ts --owner-label "Jane Doe" [--scopes read,write] [--ttl-days 90]',
+      'Usage: node --import tsx scripts/create-api-key.ts --owner-label "Jane Doe" [--namespace-id global] [--scopes read,write] [--ttl-days 90]',
     );
     process.exitCode = 2;
     return;
@@ -24,6 +24,7 @@ async function main() {
     .filter(Boolean);
   const ttlDaysRaw = readArg('ttl-days');
   const ttl_days = ttlDaysRaw ? Number(ttlDaysRaw) : undefined;
+  const namespace_id = readArg('namespace-id') ?? 'global';
 
   const env = loadEnv();
   // Same lane selection as the services: d1:// URLs use the REST API with
@@ -38,6 +39,7 @@ async function main() {
   const apiKeys = new ApiKeyUseCase(store, env.API_KEY_DEFAULT_TTL_DAYS);
   const { token, metadata } = await apiKeys.create({
     owner_label,
+    namespace_id,
     ...(scopes ? { scopes } : {}),
     ...(typeof ttl_days === 'number' && Number.isFinite(ttl_days) ? { ttl_days } : {}),
   });

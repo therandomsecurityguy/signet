@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { AgentSummarySchema } from '../agents/common.js';
 import { SkillSummarySchema } from '../skills/common.js';
 import { TrustScoreSchema } from '../trust.js';
+import { NamespaceIdSchema } from '../namespace.js';
 
 export const OntologyExpansionMatchSchema = z.object({
   claim_id: z.string(),
@@ -58,6 +59,8 @@ export const SearchRegistryInputSchema = z.object({
    * matches the full requirement text). Agents are unaffected.
    */
   connector: z.string().min(1).max(200).optional(),
+  /** Public catalog filter; applied before matching and result limits. */
+  namespace_id: NamespaceIdSchema.optional(),
   limit: z.coerce.number().int().positive().max(50).optional(),
 });
 

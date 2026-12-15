@@ -2,6 +2,8 @@ export type ApiKeyPrincipal = {
   type: 'api_key';
   id: string;
   displayName?: string;
+  /** Immutable writer namespace assigned when the API key is minted. */
+  namespace_id?: string;
   scopes: string[];
   groups: string[];
   claims: Record<string, unknown>;

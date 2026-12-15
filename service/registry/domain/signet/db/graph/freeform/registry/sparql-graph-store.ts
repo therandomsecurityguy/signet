@@ -1,4 +1,6 @@
-import type { GraphEdge, GraphNode, GraphStore, ListOptions } from './graph-store.js';
+import { randomUUID } from 'node:crypto';
+
+import type { GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
 
 export type SparqlGraphStoreConfig = {
   query_url: string;
@@ -24,6 +26,40 @@ INSERT DATA {
 }
 `;
     await this.executeUpdate(query);
+  }
+
+  async insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult> {
+    // SPARQL Update has no portable affected-row count. A unique conditional
+    // insertion marker tells this caller whether it won the allocation; the
+    // marker is meta-only (never part of graph node properties) and is removed
+    // immediately after the ASK.
+    const allocationToken = randomUUID();
+    const tokenPredicate = iri(PREDICATES.allocationToken);
+    const update = `
+INSERT {
+  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ${literal(node.entity_type)} .
+  ${iri(node.urn)} ${iri(PREDICATES.properties)} ${literal(JSON.stringify(node.properties))} .
+  ${iri(node.urn)} ${tokenPredicate} ${literal(allocationToken)} .
+}
+WHERE {
+  FILTER NOT EXISTS { ${iri(node.urn)} ?p ?o . }
+}
+`;
+    await this.executeUpdate(update);
+    let created = false;
+    try {
+      created = await this.executeAsk(`
+ASK {
+  ${iri(node.urn)} ${tokenPredicate} ${literal(allocationToken)} .
+}
+`);
+    } finally {
+      await this.executeUpdate(`DELETE DATA { ${iri(node.urn)} ${tokenPredicate} ${literal(allocationToken)} . }`)
+        .catch(() => undefined);
+    }
+    const existing = await this.getNode(node.urn);
+    if (!existing) throw new Error('Graph node allocation did not produce a readable node.');
+    return { created, node: existing };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {
@@ -162,6 +198,22 @@ ORDER BY STR(?from_urn)
     );
   }
 
+  private async executeAsk(query: string): Promise<boolean> {
+    const res = await fetch(this.cfg.query_url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/sparql-query',
+        accept: 'application/sparql-results+json',
+        ...authHeaders(this.cfg),
+      },
+      body: query,
+    });
+    if (!res.ok) throw new Error(`SparqlGraphStore query failed (${res.status})`);
+    const body = (await res.json()) as { boolean?: boolean };
+    if (typeof body.boolean !== 'boolean') throw new Error('SparqlGraphStore returned an invalid ASK result.');
+    return body.boolean;
+  }
+
   private async executeUpdate(query: string): Promise<void> {
     const res = await fetch(resolveUpdateUrl(this.cfg), {
       method: 'POST',
@@ -183,6 +235,7 @@ const PREDICATES = {
   edgeFrom: 'urn:sg:meta:from',
   edgeTo: 'urn:sg:meta:to',
   edgePredicate: 'urn:sg:meta:predicate',
+  allocationToken: 'urn:sg:meta:allocationToken',
 } as const;
 
 // IRIs are composed from registry URNs, which embed entity keys and other

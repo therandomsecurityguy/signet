@@ -272,6 +272,20 @@
         }
       }
     },
+    "registryNamespaces": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in writer isolation for skill/agent mutations; public reads remain anonymous.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "configured": {
+          "type": "string",
+          "description": "Comma-separated active namespace IDs; global is always active."
+        }
+      }
+    },
     "d1": {
       "type": "object",
       "additionalProperties": false,

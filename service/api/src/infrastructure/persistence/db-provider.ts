@@ -74,7 +74,10 @@ export function createDbProvider(databaseUrl: string, options: DbProviderOptions
       readyPromise = (async () => {
         const db = await getDb();
         await runMigrations(db);
-      })();
+      })().catch((err: unknown) => {
+        readyPromise = undefined;
+        throw err;
+      });
     }
     await readyPromise;
   };

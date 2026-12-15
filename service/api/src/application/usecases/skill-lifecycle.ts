@@ -1,6 +1,7 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import { skillVersionUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import type { CreateSkillDraftInput, SkillVersionOperationInput } from '../../contracts/skills/lifecycle.js';
+import type { RegistryWriteContext } from '../ports/registry-write-context.js';
 
 export class SkillLifecycleUseCase {
   constructor(private readonly registry: RegistryService) {}
@@ -142,9 +143,10 @@ export class SkillLifecycleUseCase {
     return await this.registry.listAttestations({ publication_urn: version.skill_version.urn });
   }
 
-  async createDraft(input: { skill_key: string } & CreateSkillDraftInput) {
+  async createDraft(input: { skill_key: string } & CreateSkillDraftInput, context?: RegistryWriteContext) {
     return await this.registry.createSkillDraft({
       skill_key: input.skill_key,
+      ...(context?.namespace_id ? { namespace_id: context.namespace_id } : {}),
       artifact: {
         content: input.artifact.content,
         encoding: input.artifact.encoding,

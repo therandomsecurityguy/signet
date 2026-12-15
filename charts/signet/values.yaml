@@ -241,6 +241,14 @@ fuseki:
 registryGraph:
   backend: sparql   # sparql | d1
 
+# Opt-in writer isolation for skill/agent mutations. `global` is always active
+# and owns pre-namespace records/API keys. Public catalog reads stay anonymous;
+# this setting does not enable private-read tenancy or per-user webapp identity.
+registryNamespaces:
+  enabled: false
+  # Comma-separated active namespace IDs (for example: global,platform,security).
+  configured: "global"
+
 # Cloudflare D1 lane (SQL stores and/or graph). `enabled: true` injects the
 # operator-seeded D1 API token (secrets.d1ApiToken / ESO) — required when
 # `secrets.databaseUrl` uses d1://<account_id>/<database_id>; the graph lane

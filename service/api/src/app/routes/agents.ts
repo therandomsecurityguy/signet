@@ -14,6 +14,7 @@ import type { ListAgentsUseCase } from '../../application/usecases/list-agents.j
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 import { entityKeySchema } from '../../contracts/keys.js';
+import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 
 const listAgentsRoute = createRoute({
   method: 'get',
@@ -39,11 +40,15 @@ const getAgentRoute = createRoute({
 const createAgentRoute = createRoute({
   method: 'post',
   path: '/v1/agents',
-  request: { body: { content: { 'application/json': { schema: CreateAgentInputSchema } } } },
+  request: {
+    headers: NamespaceHeadersSchema,
+    body: { content: { 'application/json': { schema: CreateAgentInputSchema } } },
+  },
   responses: {
     200: { content: { 'application/json': { schema: CreateAgentOutputSchema } }, description: 'Agent already exists (idempotent)' },
     201: { content: { 'application/json': { schema: CreateAgentOutputSchema } }, description: 'Agent created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid agent payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Agent conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
@@ -82,9 +87,11 @@ export function registerAgentRoutes(
   app.openapi(createAgentRoute, async (c) => {
     const data = c.req.valid('json');
     const principal = c.get('principal');
+    const namespace = c.get('namespace');
+    const auditInput = namespace ? { ...data, namespace_id: namespace } : data;
 
     try {
-      const created = await deps.createAgent.execute(data);
+      const created = await deps.createAgent.execute(data, namespace ? { namespace_id: namespace } : undefined);
       if (principal) {
         await auditApiWrite({
           audit: deps.audit,
@@ -93,7 +100,7 @@ export function registerAgentRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: data,
+          raw_input: auditInput,
           policy_effect: 'allow',
           policy_reason: created.created ? 'created' : 'idempotent',
         });
@@ -109,7 +116,7 @@ export function registerAgentRoutes(
             principal,
             path: c.req.path,
             method: 'POST',
-            raw_input: data,
+            raw_input: auditInput,
             policy_effect: 'deny',
             policy_reason: err.code,
             error_code: err.code,
@@ -130,7 +137,7 @@ return c.json(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: data,
+          raw_input: auditInput,
           policy_effect: 'deny',
           policy_reason: 'internal_error',
           error_code: 'INTERNAL_ERROR',
