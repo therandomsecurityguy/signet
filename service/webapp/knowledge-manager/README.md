@@ -20,6 +20,9 @@ It is intentionally thin:
 - operate skill lifecycle transitions from the browser: validate, publish, promote, deprecate, certify, revalidate, recertify
 - work the human-review queue (`/reviews`) and the recertification queue
   (`/recertification`) from the browser
+- inspect bounded advisory consumer-reliability feedback on version details
+  and queue rows (never presented as a trust verdict; actor identities are
+  not rendered)
 - keep a minimal server-side management session so operators do not need to paste a bearer token into every form
 - align browser session acquisition to the same `api_key` / `okta` / `dual` auth direction used by `service/api`
 - expose a minimal Semantic Turkey / VocBench companion integration path

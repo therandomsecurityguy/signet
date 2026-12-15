@@ -28,6 +28,7 @@ import { ReviewsUseCase } from '../application/usecases/reviews.js';
 import { TaskUseCase } from '../application/usecases/tasks.js';
 import { RevalidationUseCase } from '../application/usecases/revalidation.js';
 import { AttentionUseCase } from '../application/usecases/attention.js';
+import { UsageFeedbackUseCase } from '../application/usecases/usage-feedback.js';
 import { GovernanceLogUseCase } from '../application/usecases/governance-log.js';
 import { OntologyPackageUseCase } from '../application/usecases/ontology-packages.js';
 import { PolicyPackageUseCase } from '../application/usecases/policy-packages.js';
@@ -254,6 +255,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     reviews: new ReviewsUseCase(registryCore.service),
     revalidation: new RevalidationUseCase(registryCore.service),
     attention: new AttentionUseCase(registryCore.service),
+    usageFeedback: new UsageFeedbackUseCase(registryCore.service),
     tasks: new TaskUseCase(registryCore.service),
     listPublicKeys: new ListPublicKeysUseCase(registryCore.service),
     getPublicKey: new GetPublicKeyUseCase(registryCore.service),

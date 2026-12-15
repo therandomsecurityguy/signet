@@ -25,7 +25,8 @@ export type EntityType =
   | 'TRANSPARENCY_WITNESS'
   | 'TRANSPARENCY_GOSSIP_EVENT'
   | 'WEBHOOK_SUBSCRIPTION'
-  | 'WEBHOOK_DELIVERY';
+  | 'WEBHOOK_DELIVERY'
+  | 'USAGE_FEEDBACK_REPORT';
 
 export type GraphNode = {
   urn: string;

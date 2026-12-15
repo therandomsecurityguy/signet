@@ -41,6 +41,7 @@ describe('scope mapping', () => {
     expect(requiredWriteScopeForPath('/v1/webhook-subscriptions')).toBe('webhooks:write');
     expect(requiredWriteScopeForPath('/v1/webhook-subscriptions/sub-1')).toBe('webhooks:write');
     expect(requiredWriteScopeForPath('/v1/webhook-deliveries/drain')).toBe('webhooks:write');
+    expect(requiredWriteScopeForPath('/v1/usage-feedback')).toBe('usage-feedback:write');
     expect(requiredWriteScopeForPath('/v1/openapi.json')).toBeNull();
     expect(requiredWriteScopeForPath('/v1/reviews/pending')).toBeNull();
   });

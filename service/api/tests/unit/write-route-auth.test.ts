@@ -34,6 +34,7 @@ const UNAUTHENTICATED_WRITES: ReadonlyArray<[path: string, body: unknown]> = [
   ['/v1/de-facto-terms/some-term/review', REVIEW_BODY],
   ['/v1/webhook-subscriptions', WEBHOOK_BODY],
   ['/v1/webhook-deliveries/drain', {}],
+  ['/v1/usage-feedback', {}],
 ];
 
 describe('write route auth coverage', () => {

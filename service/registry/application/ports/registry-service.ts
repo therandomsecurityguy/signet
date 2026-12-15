@@ -475,6 +475,10 @@ export type RegistryRecertificationQueueItem = {
   /** Aggregate loads recorded for this version (build plan 3.1); 0 = none. */
   usage_loads: number;
   last_loaded_at: string | null;
+  /** Advisory consumer feedback; does not influence queue membership/order. */
+  usage_feedback_posture?: 'none' | 'monitor' | 'review_recommended';
+  distinct_adverse_reporters_30d?: number;
+  last_adverse_at?: string | null;
 };
 
 export type RegistryRecertificationQueue = {
@@ -506,6 +510,8 @@ export type RegistryTrustSummary = {
   /** Aggregate loads recorded for this version (build plan 3.1); null = none. */
   load_count: number | null;
   last_loaded_at: string | null;
+  /** Advisory consumer-reported reliability evidence; never a trust verdict. */
+  usage_feedback?: RegistryUsageFeedbackSummary;
 };
 
 // Aggregate usage signals (build plan 3.1). Deployment-local counters and
@@ -524,6 +530,80 @@ export type RegistryUsageSignal = {
   last_verified_at: string | null;
   last_verify_failed_at: string | null;
   updated_at: string;
+};
+
+export type RegistryUsageFeedbackOutcome = 'success' | 'partial' | 'failure' | 'blocked';
+export type RegistryUsageFeedbackEnvironment = 'production' | 'staging' | 'development' | 'other';
+export type RegistryUsageFeedbackFailureCode =
+  | 'dependency_unavailable'
+  | 'timeout'
+  | 'policy_blocked'
+  | 'invalid_artifact'
+  | 'integration_error'
+  | 'other';
+
+export type RegistryUsageFeedbackReport = {
+  report_urn: string;
+  evidence_artifact_urn: string;
+  evidence_sha256: string;
+  report_id: string;
+  publication_urn: string;
+  outcome: RegistryUsageFeedbackOutcome;
+  environment: RegistryUsageFeedbackEnvironment;
+  invocations: number;
+  failure_code?: RegistryUsageFeedbackFailureCode;
+  occurred_at: string;
+  received_at: string;
+  actor_type: string;
+};
+
+export type RegistryUsageFeedbackSummary = {
+  publication_urn: string;
+  evaluated_at: string;
+  window_days: 30 | 90;
+  advisory: true;
+  affects_trust_ranking: false;
+  report_count: number;
+  distinct_reporters: number;
+  invocations: number;
+  outcomes: Record<RegistryUsageFeedbackOutcome, number>;
+  adverse_report_count: number;
+  distinct_adverse_reporters: number;
+  last_reported_at: string | null;
+  last_adverse_at: string | null;
+  /** Environment buckets with fewer than three distinct reporters are suppressed. */
+  environments: Array<{
+    environment: RegistryUsageFeedbackEnvironment;
+    report_count: number;
+    distinct_reporters: number;
+  }>;
+  recertification: {
+    posture: 'none' | 'monitor' | 'review_recommended';
+    reasons: string[];
+  };
+};
+
+export type RegistryUsageFeedbackAttention = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  posture: 'review_recommended';
+  reasons: string[];
+  distinct_adverse_reporters_30d: number;
+  last_adverse_at: string;
+};
+
+export type RegistryUsageFeedbackReportFact = {
+  report_urn: string;
+  publication_urn: string;
+  actor_ref: string;
+  actor_type: string;
+  outcome: RegistryUsageFeedbackOutcome;
+  environment: RegistryUsageFeedbackEnvironment;
+  invocations: number;
+  failure_code?: RegistryUsageFeedbackFailureCode;
+  occurred_at: string;
+  received_at: string;
 };
 
 export type RegistryOntologyExpansionMatch = {
@@ -2041,4 +2121,24 @@ export interface RegistryService {
     publication_urn?: string;
     artifact_sha256?: string;
   }): Promise<RegistryUsageSignal | null>;
+
+  // Append-only consumer reliability feedback. Actor attribution is derived
+  // from the authenticated principal and pseudonymized; summaries are
+  // advisory and never affect trust/freshness/gates/verification.
+  recordUsageFeedback(input: {
+    actor_type: string;
+    actor_ref: string;
+    report_id: string;
+    publication_urn: string;
+    outcome: RegistryUsageFeedbackOutcome;
+    occurred_at: string;
+    environment?: RegistryUsageFeedbackEnvironment;
+    invocations?: number;
+    failure_code?: RegistryUsageFeedbackFailureCode;
+  }): Promise<CreateResult<RegistryUsageFeedbackReport>>;
+  getUsageFeedbackSummary(input: {
+    publication_urn: string;
+    window_days?: 30 | 90;
+  }): Promise<RegistryUsageFeedbackSummary | null>;
+  listUsageFeedbackAttention(): Promise<RegistryUsageFeedbackAttention[]>;
 }

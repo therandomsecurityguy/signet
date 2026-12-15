@@ -77,7 +77,11 @@ export class ReadGraphSubgraphUseCase {
 }
 
 function isOperatorOnlyGraphEntity(entityType: string): boolean {
-  return entityType === 'WEBHOOK_SUBSCRIPTION' || entityType === 'WEBHOOK_DELIVERY';
+  return (
+    entityType === 'WEBHOOK_SUBSCRIPTION' ||
+    entityType === 'WEBHOOK_DELIVERY' ||
+    entityType === 'USAGE_FEEDBACK_REPORT'
+  );
 }
 
 function buildNodeLabel(entityType: string, properties: Record<string, unknown>, urn: string) {

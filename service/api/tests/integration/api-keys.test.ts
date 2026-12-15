@@ -88,19 +88,19 @@ describe('self-serve API keys', () => {
     }
   });
 
-  it('mints fine-grained webhook scope keys through the public management endpoint', async () => {
+  it('mints fine-grained webhook and usage-feedback scoped keys through the public management endpoint', async () => {
     const { app, deps, tmp } = await buildTestApp();
     try {
       const created = await app.request('/v1/api-keys', {
         method: 'POST',
         headers: adminHeaders,
-        body: JSON.stringify({ owner_label: 'webhook-drain', scopes: ['webhooks:write'] }),
+        body: JSON.stringify({ owner_label: 'webhook-drain', scopes: ['webhooks:write', 'usage-feedback:write'] }),
       });
       expect(created.status).toBe(201);
       const body = (await created.json()) as { token: string; api_key: { scopes: string[] } };
-      expect(body.api_key.scopes).toEqual(['webhooks:write']);
+      expect(body.api_key.scopes).toEqual(['webhooks:write', 'usage-feedback:write']);
       const resolved = await deps.apiKeys.resolve(body.token);
-      expect(resolved?.scopes).toEqual(['webhooks:write']);
+      expect(resolved?.scopes).toEqual(['webhooks:write', 'usage-feedback:write']);
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

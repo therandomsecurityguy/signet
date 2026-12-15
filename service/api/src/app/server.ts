@@ -28,6 +28,7 @@ import { registerEventRoutes } from './routes/events.js';
 import { registerUsageRoutes } from './routes/usage.js';
 import { registerAttentionRoutes } from './routes/attention.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
+import { registerUsageFeedbackRoutes } from './routes/usage-feedback.js';
 import { registerOntologyPackageRoutes } from './routes/ontology-packages.js';
 import { registerPolicyPackageRoutes } from './routes/policy-packages.js';
 import { registerAgentPublicationRoutes } from './routes/agent-publication.js';
@@ -172,6 +173,7 @@ export function buildApp(deps: AppDependencies) {
   app.use('/v1/compile/*', writeAuth);
   app.use('/v1/de-facto-terms', writeAuth);
   app.use('/v1/de-facto-terms/*', writeAuth);
+  app.use('/v1/usage-feedback', writeAuth);
   app.use('/v1/session', sessionAuth);
   // Webhook configuration and delivery diagnostics are operator-sensitive;
   // both reads and writes require a principal. Write-scope enforcement still
@@ -223,6 +225,10 @@ export function buildApp(deps: AppDependencies) {
   });
   registerWebhookRoutes(app, {
     registry: deps.registryCore,
+    audit: deps.audit,
+  });
+  registerUsageFeedbackRoutes(app, {
+    usageFeedback: deps.usageFeedback,
     audit: deps.audit,
   });
   registerCompileRoutes(app, {
@@ -382,6 +388,8 @@ export function buildApp(deps: AppDependencies) {
         'GET /v1/webhook-subscriptions/:subscription_id/deliveries',
         'POST /v1/webhook-deliveries/drain',
         'POST /v1/webhook-deliveries/:delivery_id/replay',
+        'GET /v1/usage-feedback',
+        'POST /v1/usage-feedback',
         'GET /v1/revalidation-jobs',
         'GET /v1/revalidation-jobs/:jobId',
         'POST /v1/revalidation-jobs',

@@ -622,6 +622,37 @@ local targets are refused; no receiver response body is retained. See
 [`webhook-delivery.md`](webhook-delivery.md) for the complete contract,
 configuration, chart setup, and scheduling.
 
+### Consumer usage feedback
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/usage-feedback` | Bounded advisory reliability summary for one exact publication version |
+| POST | `/v1/usage-feedback` | Record append-only consumer feedback evidence (`usage-feedback:write`) |
+
+`POST /v1/usage-feedback` accepts a caller `report_id`, exact immutable
+`publication_urn`, `outcome` (`success` / `partial` / `failure` / `blocked`),
+`occurred_at`, optional `environment`, bounded `invocations`, and a closed
+`failure_code` enum. The actor is derived exclusively from the authenticated
+principal and stored as an irreversible SHA-256 reference — request-supplied
+actor fields, free text, logs, URLs, tokens, and emails are not accepted.
+Identical replay is idempotent; the same actor/report/publication with different
+semantic content returns `409 USAGE_FEEDBACK_CONFLICT`. Historical reports remain
+valid for superseded/revoked/archived versions; drafts are rejected.
+
+`GET /v1/usage-feedback?publication_urn=<exact-version-urn>&window_days=30|90`
+returns counts, invocations, outcome distribution, distinct pseudonymous reporter
+counts, privacy-bucketed environments, and advisory recertification posture.
+Environment buckets with fewer than three distinct reporters are suppressed;
+no actor list, actor ids, email, or free text is returned. The summary is marked
+`advisory: true` and `affects_trust_ranking: false`.
+
+Feedback **never** changes trust ranking, freshness, lifecycle state,
+verification verdicts, publication/ certification gates, or default
+recertification queue membership/order. Three or more distinct authenticated
+reporters with failure/blocked outcomes in 30 days produce
+`review_recommended`; this appears in the operator attention inbox, and existing
+queue rows gain compact advisory posture fields. Report evidence is append-only
+CAS + graph data and is excluded from canonical publication/RDF signatures.
+
 ### Recertification / revalidation
 | Method | Path | Description |
 |---|---|---|
@@ -755,7 +786,7 @@ returned once.
 **Write scopes** are fine-grained per area: `skills:write`, `agents:write`,
 `advisories:write`, `attestations:write`, `public-keys:write`,
 `transparency-logs:write`, `time-aware:write`, `ontologies:write`,
-`policies:write`, `webhooks:write`. A write requires the scope for
+`policies:write`, `webhooks:write`, `usage-feedback:write`. A write requires the scope for
 its area; the legacy coarse scopes `write`/`lifecycle` (and keys stored
 without any scopes) grant full write access. Reads are not scope-gated by
 default; **webhook subscription and delivery reads are the exception** and

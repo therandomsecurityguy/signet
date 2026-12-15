@@ -23,6 +23,10 @@ export const RecertificationQueueItemSchema = z.object({
   /** Aggregate loads recorded for this version (build plan 3.1); 0 = none. */
   usage_loads: z.number().int(),
   last_loaded_at: z.string().nullable(),
+  /** Advisory feedback evidence only; never influences membership/order. */
+  usage_feedback_posture: z.enum(['none', 'monitor', 'review_recommended']).optional(),
+  distinct_adverse_reporters_30d: z.number().int().nonnegative().optional(),
+  last_adverse_at: z.string().nullable().optional(),
 });
 
 export const RecertificationQueueOutputSchema = z.object({

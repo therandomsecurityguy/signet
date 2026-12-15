@@ -106,8 +106,8 @@ export class ToolRegistry {
       },
       {
         name: ToolName.RegistryGetAgent,
-        version: '1.0.0',
-        description: 'Get an agent and its linked entities (skills/artifacts/harnesses).',
+        version: '1.1.0',
+        description: 'Get an agent and its linked entities (skills/artifacts/harnesses), plus trust and advisory consumer feedback summaries for the active version.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAgentInputSchema,
         outputSchema: RegistryGetAgentOutputSchema,
@@ -122,8 +122,8 @@ export class ToolRegistry {
       },
       {
         name: ToolName.RegistryGetSkill,
-        version: '1.0.0',
-        description: 'Get a skill and its linked artifacts.',
+        version: '1.1.0',
+        description: 'Get a skill and its linked artifacts, plus trust and advisory consumer feedback summaries for the active version.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetSkillInputSchema,
         outputSchema: RegistryGetSkillOutputSchema,

@@ -18,6 +18,7 @@ import {
   transparencyGossipEventUrn,
   transparencyLogUrn,
   transparencyWitnessUrn,
+  usageFeedbackReportUrn,
   usageSignalUrn,
 } from '../../domain/signet/db/graph/freeform/registry/urn.js';
 import {
@@ -92,6 +93,13 @@ import {
 } from './semantic-compiler.js';
 import type { LlmValidationResult, LlmValidator } from './llm-validator.js';
 import type { DefaultWebhookOutbox } from './webhook-delivery.js';
+import {
+  feedbackPosture,
+  isFeedbackEligibleStatus,
+  summarizeUsageFeedback,
+  usageFeedbackAttention,
+  validateFeedbackOccurredAt,
+} from './usage-feedback.js';
 import type {
   CreateSkillDraftInput,
   CreateAgentDraftInput,
@@ -4139,6 +4147,9 @@ export class DefaultRegistryService implements RegistryService {
     const edges = await this.deps.graph.listEdgesFrom(input.version_urn);
     const dataEdges = [];
     for (const edge of edges) {
+      // Reliability feedback is advisory operational context, never a
+      // validation/policy gate input.
+      if (edge.predicate === 'sg:hasUsageFeedbackReport') continue;
       const target = await this.deps.graph.getNode(edge.to_urn);
       dataEdges.push({
         predicate: edge.predicate,
@@ -5554,15 +5565,25 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
     const state = input.state ?? 'all';
-    // Enrich with aggregate usage evidence (build plan 3.1). Counts stay
-    // identity-free; ordering below remains driven by state and age.
+    // Enrich with aggregate usage evidence (build plan 3.1) and advisory
+    // consumer feedback posture. Feedback never changes queue membership,
+    // counts, or ordering; it only adds operator context.
+    const feedbackPostures = await this.usageFeedbackPostureMap(now);
     const enriched = await Promise.all(
       items.map(async (item) => {
         const usage = await this.getUsageSignal({ publication_urn: item.publication_urn });
+        const feedback = feedbackPostures.get(item.publication_urn);
         return {
           ...item,
           usage_loads: usage?.load_count ?? 0,
           last_loaded_at: usage?.last_loaded_at ?? null,
+          ...(feedback && feedback.posture !== 'none'
+            ? {
+                usage_feedback_posture: feedback.posture,
+                distinct_adverse_reporters_30d: feedback.distinct_adverse_reporters_30d,
+                last_adverse_at: feedback.last_adverse_at,
+              }
+            : {}),
         };
       }),
     );
@@ -5805,6 +5826,7 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     const usage = await this.getUsageSignal({ publication_urn: node.urn });
+    const feedback = await this.getUsageFeedbackSummary({ publication_urn: node.urn, window_days: 30 });
     return {
       publication_urn: node.urn,
       verified_at: freshness?.last_verified_at ?? null,
@@ -5814,6 +5836,7 @@ export class DefaultRegistryService implements RegistryService {
       latest_trusted_version: latestTrustedVersion,
       load_count: usage?.load_count ?? null,
       last_loaded_at: usage?.last_loaded_at ?? null,
+      ...(feedback && feedback.report_count > 0 ? { usage_feedback: feedback } : {}),
     };
   }
 
@@ -5888,6 +5911,210 @@ export class DefaultRegistryService implements RegistryService {
       last_verify_failed_at: timestamp('last_verify_failed_at'),
       updated_at: timestamp('updated_at') ?? '',
     };
+  }
+
+  // ---- Consumer usage feedback (advisory reliability evidence) ----
+
+  async recordUsageFeedback(input: {
+    actor_type: string;
+    actor_ref: string;
+    report_id: string;
+    publication_urn: string;
+    outcome: import('../ports/registry-service.js').RegistryUsageFeedbackOutcome;
+    occurred_at: string;
+    environment?: import('../ports/registry-service.js').RegistryUsageFeedbackEnvironment;
+    invocations?: number;
+    failure_code?: import('../ports/registry-service.js').RegistryUsageFeedbackFailureCode;
+  }): Promise<CreateResult<import('../ports/registry-service.js').RegistryUsageFeedbackReport>> {
+    const reportId = input.report_id.trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(reportId)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'report_id must be 1-128 characters: letters, digits, dot, underscore, colon, or dash (starting alphanumeric).');
+    }
+    if (!/^[0-9a-f]{64}$/.test(input.actor_ref)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'actor_ref must be a pseudonymous SHA-256 reference.');
+    }
+    const target = await this.deps.graph.getNode(input.publication_urn);
+    if (!target || (target.entity_type !== 'SKILL_VERSION' && target.entity_type !== 'AGENT_VERSION')) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_PUBLICATION_NOT_FOUND', 'Usage feedback target must be an exact skill/agent version URN.');
+    }
+    const status = lifecycleStatus(target.properties);
+    if (!isFeedbackEligibleStatus(status)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_PUBLICATION_NOT_PUBLISHED', 'Usage feedback may only be recorded for published, certified, deprecated, superseded, revoked, or archived versions.');
+    }
+    const now = new Date();
+    if (!validateFeedbackOccurredAt(input.occurred_at, now)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'occurred_at must be a valid timestamp no more than five minutes in the future.');
+    }
+    const environment = input.environment ?? 'other';
+    if (!['production', 'staging', 'development', 'other'].includes(environment)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'Invalid usage feedback environment.');
+    }
+    const invocations = input.invocations ?? 1;
+    if (!Number.isInteger(invocations) || invocations < 1 || invocations > 1_000_000) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'invocations must be an integer between 1 and 1000000.');
+    }
+    const allowedFailureCodes = new Set([
+      'dependency_unavailable', 'timeout', 'policy_blocked', 'invalid_artifact', 'integration_error', 'other',
+    ]);
+    if (input.failure_code && !allowedFailureCodes.has(input.failure_code)) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_INVALID', 'Invalid usage feedback failure_code.');
+    }
+
+    const semanticReport = {
+      actor_type: input.actor_type,
+      actor_ref: input.actor_ref,
+      report_id: reportId,
+      publication_urn: input.publication_urn,
+      outcome: input.outcome,
+      environment,
+      invocations,
+      ...(input.failure_code ? { failure_code: input.failure_code } : {}),
+      occurred_at: input.occurred_at,
+    };
+    const semanticDigest = sha256Hex(Buffer.from(canonicalJsonString(semanticReport), 'utf8'));
+    const reportKey = sha256Hex(Buffer.from(canonicalJsonString({
+      actor_type: input.actor_type,
+      actor_ref: input.actor_ref,
+      publication_urn: input.publication_urn,
+      report_id: reportId,
+    }), 'utf8'));
+    const reportUrn = usageFeedbackReportUrn(reportKey);
+    const existing = await this.deps.graph.getNode(reportUrn);
+    if (existing) {
+      if (existing.properties['semantic_digest'] !== semanticDigest) {
+        throw new RegistryCoreError('USAGE_FEEDBACK_CONFLICT', 'report_id already exists for this actor and publication with different content.');
+      }
+      // Repair edges if a prior process stopped after CAS/node persistence;
+      // the report itself remains immutable.
+      await this.attachUsageFeedbackEdges(reportUrn, input.publication_urn, target.entity_type, existing.properties);
+      return { created: false, value: toUsageFeedbackReport(existing.urn, existing.properties) };
+    }
+
+    const receivedAt = nowIso();
+    const artifact = await this.deps.cas.put({
+      bytes: Buffer.from(canonicalJsonString({
+        schema: 'usage-feedback-report/v1',
+        ...semanticReport,
+        received_at: receivedAt,
+      }), 'utf8'),
+      media_type: 'application/json',
+      original_path: `generated/usage-feedback/${reportKey}.json`,
+    });
+    const properties: Record<string, unknown> = {
+      ...semanticReport,
+      schema: 'usage-feedback-report/v1',
+      report_key: reportKey,
+      semantic_digest: semanticDigest,
+      received_at: receivedAt,
+      evidence_artifact_urn: artifactUrn(artifact.sha256),
+      evidence_sha256: artifact.sha256,
+    };
+    await this.deps.graph.upsertNode({ urn: reportUrn, entity_type: 'USAGE_FEEDBACK_REPORT', properties });
+    await this.attachUsageFeedbackEdges(reportUrn, input.publication_urn, target.entity_type, properties);
+    const stored = await this.deps.graph.getNode(reportUrn);
+    if (!stored) {
+      throw new RegistryCoreError('USAGE_FEEDBACK_WRITE_FAILED', 'Failed to store usage feedback evidence.');
+    }
+    return { created: true, value: toUsageFeedbackReport(stored.urn, stored.properties) };
+  }
+
+  private async attachUsageFeedbackEdges(
+    reportUrn: string,
+    publicationUrn: string,
+    _entityType: 'SKILL_VERSION' | 'AGENT_VERSION',
+    properties: Record<string, unknown>,
+  ): Promise<void> {
+    await this.deps.graph.upsertEdge({
+      from_urn: publicationUrn,
+      to_urn: reportUrn,
+      predicate: 'sg:hasUsageFeedbackReport',
+      properties: {},
+    });
+    const artifactUrnValue = stringOrUndefined(properties['evidence_artifact_urn']);
+    if (artifactUrnValue) {
+      await this.deps.graph.upsertEdge({
+        from_urn: reportUrn,
+        to_urn: artifactUrnValue,
+        predicate: 'sg:hasEvidenceArtifact',
+        properties: {},
+      });
+    }
+  }
+
+  async getUsageFeedbackSummary(input: {
+    publication_urn: string;
+    window_days?: 30 | 90;
+  }): Promise<import('../ports/registry-service.js').RegistryUsageFeedbackSummary | null> {
+    const version = await this.deps.graph.getNode(input.publication_urn);
+    if (!version || (version.entity_type !== 'SKILL_VERSION' && version.entity_type !== 'AGENT_VERSION')) {
+      return null;
+    }
+    const reports = (await this.listUsageFeedbackFacts()).filter(
+      (report) => report.publication_urn === input.publication_urn,
+    );
+    return summarizeUsageFeedback({
+      publication_urn: input.publication_urn,
+      reports,
+      window_days: input.window_days ?? 30,
+      now: new Date(),
+    });
+  }
+
+  async listUsageFeedbackAttention(): Promise<import('../ports/registry-service.js').RegistryUsageFeedbackAttention[]> {
+    const reports = await this.listUsageFeedbackFacts();
+    const versions = new Map<string, { entity_type: 'SKILL_VERSION' | 'AGENT_VERSION'; logical_key: string }>();
+    for (const entityType of ['SKILL_VERSION', 'AGENT_VERSION'] as const) {
+      for (const node of await this.deps.graph.listNodesByType(entityType)) {
+        const logicalKey =
+          stringOrUndefined(node.properties['skill_key']) ??
+          stringOrUndefined(node.properties['agent_key']) ??
+          node.properties['logical_key'] ??
+          node.urn;
+        versions.set(node.urn, { entity_type: entityType, logical_key: String(logicalKey) });
+      }
+    }
+    return usageFeedbackAttention(reports, (urn) => versions.get(urn) ?? null, new Date());
+  }
+
+  private async listUsageFeedbackFacts(): Promise<import('../ports/registry-service.js').RegistryUsageFeedbackReportFact[]> {
+    const facts: import('../ports/registry-service.js').RegistryUsageFeedbackReportFact[] = [];
+    for (const node of await this.deps.graph.listNodesByType('USAGE_FEEDBACK_REPORT')) {
+      const fact = usageFeedbackFactFromNode(node.urn, node.properties);
+      if (fact) facts.push(fact);
+    }
+    return facts;
+  }
+
+  private async usageFeedbackPostureMap(now: Date): Promise<
+    Map<
+      string,
+      {
+        posture: 'none' | 'monitor' | 'review_recommended';
+        reasons: string[];
+        distinct_adverse_reporters_30d: number;
+        last_adverse_at: string | null;
+      }
+    >
+  > {
+    const grouped = new Map<string, import('../ports/registry-service.js').RegistryUsageFeedbackReportFact[]>();
+    for (const fact of await this.listUsageFeedbackFacts()) {
+      const reports = grouped.get(fact.publication_urn) ?? [];
+      reports.push(fact);
+      grouped.set(fact.publication_urn, reports);
+    }
+    const postures = new Map<
+      string,
+      {
+        posture: 'none' | 'monitor' | 'review_recommended';
+        reasons: string[];
+        distinct_adverse_reporters_30d: number;
+        last_adverse_at: string | null;
+      }
+    >();
+    for (const [publicationUrn, reports] of grouped) {
+      postures.set(publicationUrn, feedbackPosture(reports, now));
+    }
+    return postures;
   }
 
   async publishAgentVersion(input: AgentVersionOperationInput): Promise<RegistryOperationResult<RegistryAgentVersionDetails>> {
@@ -9252,7 +9479,8 @@ export class DefaultRegistryService implements RegistryService {
         edge.predicate !== 'sg:hasCanonicalRdf' &&
         edge.predicate !== 'prov:wasGeneratedBy' &&
         edge.predicate !== 'sg:hasDetachedSignature' &&
-        edge.predicate !== 'sg:hasPublicationEnvelope',
+        edge.predicate !== 'sg:hasPublicationEnvelope' &&
+        edge.predicate !== 'sg:hasUsageFeedbackReport',
     );
     let lines: string[];
     try {
@@ -10769,7 +10997,8 @@ export class DefaultRegistryService implements RegistryService {
             edge.predicate !== 'sg:hasCanonicalRdf' &&
             edge.predicate !== 'prov:wasGeneratedBy' &&
             edge.predicate !== 'sg:hasDetachedSignature' &&
-            edge.predicate !== 'sg:hasPublicationEnvelope',
+            edge.predicate !== 'sg:hasPublicationEnvelope' &&
+            edge.predicate !== 'sg:hasUsageFeedbackReport',
         );
         const properties = omitProperties(versionNode.properties, PUBLICATION_PROJECTION_PROP_KEYS);
         const lines = projectPublicationGraphToNQuads({
@@ -12014,6 +12243,69 @@ function keywordMatch(needle: string, fields: Array<string | undefined>): import
   return { mode: 'keyword', score: 1, matched_claims: [], matched_terms: [needle], phrase_match: true };
 }
 
+const USAGE_FEEDBACK_OUTCOMES = new Set(['success', 'partial', 'failure', 'blocked']);
+const USAGE_FEEDBACK_ENVIRONMENTS = new Set(['production', 'staging', 'development', 'other']);
+
+function toUsageFeedbackReport(
+  urn: string,
+  properties: Record<string, unknown>,
+): import('../ports/registry-service.js').RegistryUsageFeedbackReport {
+  return {
+    report_urn: urn,
+    evidence_artifact_urn: String(properties['evidence_artifact_urn'] ?? ''),
+    evidence_sha256: String(properties['evidence_sha256'] ?? ''),
+    report_id: String(properties['report_id'] ?? ''),
+    publication_urn: String(properties['publication_urn'] ?? ''),
+    outcome: String(properties['outcome'] ?? '') as import('../ports/registry-service.js').RegistryUsageFeedbackOutcome,
+    environment: String(properties['environment'] ?? 'other') as import('../ports/registry-service.js').RegistryUsageFeedbackEnvironment,
+    invocations: typeof properties['invocations'] === 'number' ? properties['invocations'] : 1,
+    ...(typeof properties['failure_code'] === 'string'
+      ? { failure_code: properties['failure_code'] as import('../ports/registry-service.js').RegistryUsageFeedbackFailureCode }
+      : {}),
+    occurred_at: String(properties['occurred_at'] ?? ''),
+    received_at: String(properties['received_at'] ?? ''),
+    actor_type: String(properties['actor_type'] ?? ''),
+  };
+}
+
+function usageFeedbackFactFromNode(
+  urn: string,
+  properties: Record<string, unknown>,
+): import('../ports/registry-service.js').RegistryUsageFeedbackReportFact | null {
+  const publicationUrn = stringOrUndefined(properties['publication_urn']);
+  const actorRef = stringOrUndefined(properties['actor_ref']);
+  const actorType = stringOrUndefined(properties['actor_type']);
+  const outcome = stringOrUndefined(properties['outcome']);
+  const environment = stringOrUndefined(properties['environment']) ?? 'other';
+  const occurredAt = stringOrUndefined(properties['occurred_at']);
+  const receivedAt = stringOrUndefined(properties['received_at']);
+  if (
+    !publicationUrn || !actorRef || !/^[0-9a-f]{64}$/.test(actorRef) || !actorType ||
+    !outcome || !USAGE_FEEDBACK_OUTCOMES.has(outcome) ||
+    !USAGE_FEEDBACK_ENVIRONMENTS.has(environment) || !occurredAt ||
+    !Number.isFinite(Date.parse(occurredAt)) || !receivedAt
+  ) {
+    return null;
+  }
+  return {
+    report_urn: urn,
+    publication_urn: publicationUrn,
+    actor_ref: actorRef,
+    actor_type: actorType,
+    outcome: outcome as import('../ports/registry-service.js').RegistryUsageFeedbackOutcome,
+    environment: environment as import('../ports/registry-service.js').RegistryUsageFeedbackEnvironment,
+    invocations:
+      typeof properties['invocations'] === 'number' && Number.isInteger(properties['invocations']) && properties['invocations'] > 0
+        ? properties['invocations']
+        : 1,
+    ...(typeof properties['failure_code'] === 'string'
+      ? { failure_code: properties['failure_code'] as import('../ports/registry-service.js').RegistryUsageFeedbackFailureCode }
+      : {}),
+    occurred_at: occurredAt,
+    received_at: receivedAt,
+  };
+}
+
 function stringArrayField(properties: Record<string, unknown>, key: string): string[] {
   const value = properties[key];
   return Array.isArray(value)
@@ -12628,6 +12920,9 @@ const PREPARED_PUBLICATION_EXCLUDED_EDGE_PREDICATES: ReadonlySet<string> = new S
   'prov:wasGeneratedBy',
   'sg:hasDetachedSignature',
   'sg:hasPublicationEnvelope',
+  // Consumer reliability evidence is advisory context, never part of the
+  // signed/canonical publication payload.
+  'sg:hasUsageFeedbackReport',
 ]);
 
 type PreparedPublicationRecord = {

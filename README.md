@@ -330,6 +330,12 @@ Discovery and freshness:
   unrecorded), recertification-queue evidence (`usage_loads` /
   `last_loaded_at`), the MCP `trust_summary` on `get_skill`/`get_agent`,
   and a "loaded N×" chip on webapp details pages
+- consumer reliability feedback: authenticated, append-only `POST
+  /v1/usage-feedback` reports with pseudonymous actor evidence, bounded
+  30/90-day summaries, privacy-suppressed environment buckets, and advisory
+  `monitor` / `review_recommended` posture surfaced in MCP details, the
+  webapp, recertification rows, and the attention inbox — never a trust,
+  freshness, lifecycle, verification, or queue-membership input
 - deterministic semantic search (`mode=keyword|semantic`) over
   descriptions and capability claims, with **bounded ontology-aware
   expansion** for bound skills: query concept IDs/labels traverse the

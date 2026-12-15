@@ -10,6 +10,7 @@ import {
   type RegistryApiClient,
   type ReviewOperationResult,
   type SkillLifecycleOperationResult,
+  type SkillVersionDetails,
 } from '../src/server/clients/registry-api.js';
 import type { SemanticTurkeyClient } from '../src/server/clients/semantic-turkey.js';
 import { InMemoryOperatorSessionStore } from '../src/server/session-store.js';
@@ -1582,6 +1583,67 @@ describe('knowledge-manager app', () => {
     expect(filteredText).toContain('href="/agents?tag=platform"');
   });
 
+  it('renders advisory consumer feedback without presenting it as a trust verdict', async () => {
+    const version: SkillVersionDetails = {
+      skill_version: {
+        urn: 'urn:sg:skill-version:skill:feedback@v1',
+        properties: { skill_key: 'skill:feedback', version: 1, lifecycle_status: 'published', published_at: '2026-12-01T00:00:00.000Z' },
+      },
+      artifacts: [],
+      upstream_versions: [],
+      governance_artifacts: [],
+      freshness: {
+        freshness: 'fresh',
+        last_verified_at: '2026-12-01T00:00:00.000Z',
+        verification_basis: 'published_at',
+        age_days: 14,
+        certification_expires_at: null,
+        certification_expired: false,
+        expires_in_days: null,
+        reasons: [],
+      },
+    };
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getSkill: async () => ({
+          skill: { urn: 'urn:sg:skill:skill:feedback', properties: { skill_key: 'skill:feedback' } },
+          active_version: version,
+          artifacts: [],
+        }),
+        listSkillVersions: async () => ({ versions: [version] }),
+        getActiveSkillVersion: async () => version,
+        getUsageFeedback: async (input) => ({
+          publication_urn: input.publicationUrn,
+          evaluated_at: '2026-12-15T00:00:00.000Z',
+          window_days: 30,
+          advisory: true,
+          affects_trust_ranking: false,
+          report_count: 3,
+          distinct_reporters: 3,
+          invocations: 6,
+          outcomes: { success: 0, partial: 0, failure: 3, blocked: 0 },
+          adverse_report_count: 3,
+          distinct_adverse_reporters: 3,
+          last_reported_at: '2026-12-14T23:00:00.000Z',
+          last_adverse_at: '2026-12-14T23:00:00.000Z',
+          environments: [{ environment: 'production', report_count: 3, distinct_reporters: 3 }],
+          recertification: { posture: 'review_recommended', reasons: ['multiple_independent_failure_reports'] },
+        }),
+      }),
+      semanticTurkey: { listProjects: async () => ({ status: 'not_configured', projects: [] }) } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+    const page = await app.request('/skills/skill%3Afeedback');
+    expect(page.status).toBe(200);
+    const text = await page.text();
+    expect(text).toContain('Consumer usage feedback');
+    expect(text).toContain('3 report(s) from 3 distinct reporter(s)');
+    expect(text).toContain('review recommended');
+    expect(text).toContain('does not change trust ranking');
+    expect(text).toContain('Actor identities are never returned');
+  });
+
   it('renders semantic search results with match components and forwards the mode', async () => {
     const searchCalls: Array<Record<string, unknown>> = [];
     const app = buildApp({
@@ -2422,6 +2484,23 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
     }),
     getUsageSignal: async () => null,
+    getUsageFeedback: async (input) => ({
+      publication_urn: input.publicationUrn,
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      window_days: 30,
+      advisory: true,
+      affects_trust_ranking: false,
+      report_count: 0,
+      distinct_reporters: 0,
+      invocations: 0,
+      outcomes: { success: 0, partial: 0, failure: 0, blocked: 0 },
+      adverse_report_count: 0,
+      distinct_adverse_reporters: 0,
+      last_reported_at: null,
+      last_adverse_at: null,
+      environments: [],
+      recertification: { posture: 'none', reasons: [] },
+    }),
     ...overrides,
   };
 }

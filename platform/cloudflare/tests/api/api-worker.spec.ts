@@ -111,6 +111,39 @@ it('serves the management plane on Workers backed by D1 and R2', async () => {
     ontology_expansion: { applied: true, matches: [expect.objectContaining({ claim_id: 'pii-handling' })] },
   });
 
+  // 4c. Consumer reliability feedback is also D1/R2-backed on Workers:
+  // attributed evidence stays in the graph/CAS, while the public summary is
+  // aggregate/advisory and explicitly disclaims any trust-rank effect.
+  const feedback = await api('/v1/usage-feedback', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      report_id: 'cf-feedback-1',
+      publication_urn: 'urn:sg:skill-version:cf-poc-api@v1',
+      outcome: 'partial',
+      occurred_at: new Date().toISOString(),
+      environment: 'production',
+      invocations: 2,
+      failure_code: 'dependency_unavailable',
+    }),
+  });
+  expect(feedback.status).toBe(201);
+  const feedbackSummary = await api(
+    '/v1/usage-feedback?publication_urn=urn%3Asg%3Askill-version%3Acf-poc-api%40v1&window_days=30',
+  );
+  const feedbackBody = (await feedbackSummary.json()) as {
+    advisory: boolean;
+    affects_trust_ranking: boolean;
+    invocations: number;
+    recertification: { posture: string };
+  };
+  expect(feedbackBody).toMatchObject({
+    advisory: true,
+    affects_trust_ranking: false,
+    invocations: 2,
+    recertification: { posture: 'monitor' },
+  });
+
   // 5. Artifact bytes over R2: content-addressed fetch with the fail-closed
   //    HTTP contract (Content-Digest + verified marker).
   const cas = new R2CasArtifactStore(env.BUCKET);

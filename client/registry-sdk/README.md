@@ -93,6 +93,7 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getGovernanceLog()`
 - `getGraphSubgraph({ root_urn, depth? })`
 - `listTasks({ limit?, offset?, operation?, skill_key?, agent_key? })` / `getTask(taskUrn)` — lifecycle task lineage
+- `getUsageFeedback({ publication_urn, window_days? })` — bounded advisory consumer reliability summary; no actor identities
 - `fetchArtifact({ sha256 | artifact_urn })` — bytes re-hashed locally
 
 ## Client-side verification (verify before load)

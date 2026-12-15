@@ -68,7 +68,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         owner_label: string;
-                        scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write")[];
+                        scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write" | "usage-feedback:write")[];
                         ttl_days?: number;
                     };
                 };
@@ -5436,6 +5436,255 @@ export interface paths {
                     };
                 };
                 /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    publication_urn: string;
+                    window_days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Bounded advisory feedback summary (no actor list/free text) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            publication_urn: string;
+                            evaluated_at: string;
+                            window_days: 30 | 90;
+                            /** @enum {boolean} */
+                            advisory: true;
+                            /** @enum {boolean} */
+                            affects_trust_ranking: false;
+                            report_count: number;
+                            distinct_reporters: number;
+                            invocations: number;
+                            outcomes: {
+                                success: number;
+                                partial: number;
+                                failure: number;
+                                blocked: number;
+                            };
+                            adverse_report_count: number;
+                            distinct_adverse_reporters: number;
+                            last_reported_at: string | null;
+                            last_adverse_at: string | null;
+                            environments: {
+                                /** @enum {string} */
+                                environment: "production" | "staging" | "development" | "other";
+                                report_count: number;
+                                distinct_reporters: number;
+                            }[];
+                            recertification: {
+                                /** @enum {string} */
+                                posture: "none" | "monitor" | "review_recommended";
+                                reasons: string[];
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid summary query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Exact publication version not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        report_id: string;
+                        publication_urn: string;
+                        /** @enum {string} */
+                        outcome: "success" | "partial" | "failure" | "blocked";
+                        occurred_at: string;
+                        /** @enum {string} */
+                        environment?: "production" | "staging" | "development" | "other";
+                        invocations?: number;
+                        /** @enum {string} */
+                        failure_code?: "dependency_unavailable" | "timeout" | "policy_blocked" | "invalid_artifact" | "integration_error" | "other";
+                    };
+                };
+            };
+            responses: {
+                /** @description Identical report replay (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            usage_feedback: {
+                                report_urn: string;
+                                evidence_artifact_urn: string;
+                                evidence_sha256: string;
+                                report_id: string;
+                                publication_urn: string;
+                                /** @enum {string} */
+                                outcome: "success" | "partial" | "failure" | "blocked";
+                                /** @enum {string} */
+                                environment: "production" | "staging" | "development" | "other";
+                                invocations: number;
+                                /** @enum {string} */
+                                failure_code?: "dependency_unavailable" | "timeout" | "policy_blocked" | "invalid_artifact" | "integration_error" | "other";
+                                occurred_at: string;
+                                received_at: string;
+                                actor_type: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Usage feedback evidence recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            usage_feedback: {
+                                report_urn: string;
+                                evidence_artifact_urn: string;
+                                evidence_sha256: string;
+                                report_id: string;
+                                publication_urn: string;
+                                /** @enum {string} */
+                                outcome: "success" | "partial" | "failure" | "blocked";
+                                /** @enum {string} */
+                                environment: "production" | "staging" | "development" | "other";
+                                invocations: number;
+                                /** @enum {string} */
+                                failure_code?: "dependency_unavailable" | "timeout" | "policy_blocked" | "invalid_artifact" | "integration_error" | "other";
+                                occurred_at: string;
+                                received_at: string;
+                                actor_type: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid feedback payload/target/time */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Exact publication version not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description report_id conflict or target not published */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -13730,6 +13979,10 @@ export interface paths {
                                 reasons: string[];
                                 usage_loads: number;
                                 last_loaded_at: string | null;
+                                /** @enum {string} */
+                                usage_feedback_posture?: "none" | "monitor" | "review_recommended";
+                                distinct_adverse_reporters_30d?: number;
+                                last_adverse_at?: string | null;
                             }[];
                             total: number;
                             due_count: number;

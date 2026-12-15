@@ -14,6 +14,7 @@ export const REGISTRY_WRITE_SCOPES = [
   'ontologies:write',
   'policies:write',
   'webhooks:write',
+  'usage-feedback:write',
 ] as const;
 
 export type RegistryWriteScope = (typeof REGISTRY_WRITE_SCOPES)[number];
@@ -38,6 +39,9 @@ const PATH_SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: RegistryWriteSc
   // it is a management-plane capability, not a publication write.
   ['/v1/webhook-subscriptions', 'webhooks:write'],
   ['/v1/webhook-deliveries', 'webhooks:write'],
+  // Consumer reliability feedback is advisory evidence, not publication or
+  // attestation authority; it gets its own scope.
+  ['/v1/usage-feedback', 'usage-feedback:write'],
   // Semantic compilation feeds skill drafts; it is a skill-surface write.
   ['/v1/compile', 'skills:write'],
 ];

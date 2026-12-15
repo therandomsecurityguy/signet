@@ -120,20 +120,35 @@ export class AttentionUseCase {
   }
 
   private async recertificationItems(): Promise<AttentionItem[]> {
-    const queue = await this.registry.getRecertificationQueue({ limit: 200 });
-    return queue.items.map((item) => ({
-      item_id: `recertification:${item.recertification_state}:${item.publication_urn}`,
-      category: 'recertification' as const,
-      severity: item.recertification_state === 'due' ? ('warning' as const) : ('info' as const),
-      reason: `recertification_${item.recertification_state}`,
-      subject: item.publication_urn,
-      title: `Recertification ${item.recertification_state}: ${item.logical_key}@v${item.version}`,
-      detail:
-        item.reasons.length > 0
-          ? item.reasons.join('; ')
-          : `Freshness ${item.freshness.freshness}; certification ${item.recertification_state}.`,
-      href: '/v1/recertification/queue',
-    }));
+    const [queue, feedback] = await Promise.all([
+      this.registry.getRecertificationQueue({ limit: 200 }),
+      this.registry.listUsageFeedbackAttention(),
+    ]);
+    return [
+      ...queue.items.map((item) => ({
+        item_id: `recertification:${item.recertification_state}:${item.publication_urn}`,
+        category: 'recertification' as const,
+        severity: item.recertification_state === 'due' ? ('warning' as const) : ('info' as const),
+        reason: `recertification_${item.recertification_state}`,
+        subject: item.publication_urn,
+        title: `Recertification ${item.recertification_state}: ${item.logical_key}@v${item.version}`,
+        detail:
+          item.reasons.length > 0
+            ? item.reasons.join('; ')
+            : `Freshness ${item.freshness.freshness}; certification ${item.recertification_state}.`,
+        href: '/v1/recertification/queue',
+      })),
+      ...feedback.map((item) => ({
+        item_id: `recertification:reliability_review_recommended:${item.publication_urn}`,
+        category: 'recertification' as const,
+        severity: 'warning' as const,
+        reason: 'reliability_review_recommended',
+        subject: item.publication_urn,
+        title: `Reliability review recommended: ${item.logical_key}`,
+        detail: `${item.distinct_adverse_reporters_30d} distinct reporters submitted recent failure/blocked outcomes; last adverse report ${item.last_adverse_at}. Advisory only — trust score and queue membership are unchanged.`,
+        href: `/v1/usage-feedback?publication_urn=${encodeURIComponent(item.publication_urn)}&window_days=30`,
+      })),
+    ];
   }
 
   private async reviewItems(): Promise<AttentionItem[]> {
