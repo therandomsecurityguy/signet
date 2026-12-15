@@ -97,6 +97,42 @@ describe('RegistryClient', () => {
     await expect(client.listPublicKeys()).resolves.toEqual({ keys: [] });
   });
 
+  it('runs semantic search and preserves ontology-expansion evidence', async () => {
+    const inbox = {
+      query: 'dataprocessing',
+      mode: 'semantic',
+      skills: [
+        {
+          skill_urn: 'urn:sg:skill:skill:pii',
+          skill_key: 'skill:pii',
+          match: {
+            mode: 'semantic',
+            score: 3,
+            base_score: 0,
+            expansion_score: 3,
+            matched_claims: [],
+            matched_terms: [],
+            phrase_match: false,
+            ontology_expansion: { applied: true, matches: [], truncated: false },
+          },
+        },
+      ],
+      agents: [],
+    };
+    let seenUrl = '';
+    const fetchFn = async (input: Request | string) => {
+      seenUrl = typeof input === 'string' ? input : input.url;
+      return jsonResponse(inbox);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    const out = await client.search({ query: 'data-processing', type: 'skill', mode: 'semantic' });
+    expect(out.skills[0]?.match.ontology_expansion?.applied).toBe(true);
+    expect(out.skills[0]?.match.expansion_score).toBe(3);
+    expect(seenUrl).toContain('/v1/search?');
+    expect(seenUrl).toContain('query=data-processing');
+    expect(seenUrl).toContain('mode=semantic');
+  });
+
   it('reads the attention inbox with query filters', async () => {
     let seenUrl = '';
     const inbox = {

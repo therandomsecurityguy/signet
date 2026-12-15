@@ -62,6 +62,55 @@ it('serves the management plane on Workers backed by D1 and R2', async () => {
   const seeded = listedBody.skills.find((skill) => skill.skill_key === 'cf-poc-api');
   expect(seeded?.display_name).toBe('CF API POC');
 
+  // 4b. Ontology-aware semantic search over the same D1 graph + R2 CAS:
+  // register a skill-area package, bind the active version, and prove the
+  // hierarchy-expansion evidence survives the Worker runtime path.
+  const ontology = await api('/v1/ontology-packages', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      ontology_version: 'skill-area/cf-search-v1',
+      author: 'cf-e2e',
+      ontology: {
+        kind: 'skill_area',
+        concepts: [
+          { id: 'data-processing', label: 'Data Processing' },
+          { id: 'pii-handling', label: 'Personal Information Handling', parents: ['data-processing'] },
+        ],
+        disjoint: [],
+      },
+    }),
+  });
+  expect(ontology.status).toBe(201);
+  const draft = await api('/v1/skills/cf-poc-api/drafts', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      author: 'cf-e2e',
+      capability_claims: ['pii-handling'],
+      governance: { ontology_version: 'skill-area/cf-search-v1' },
+      artifact: { content: '# CF API POC v1', original_path: 'skills/cf-poc-api.md' },
+    }),
+  });
+  expect(draft.status).toBe(200);
+  for (const action of ['validate', 'publish']) {
+    const step = await api(`/v1/skills/cf-poc-api/versions/1/${action}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ author: 'cf-e2e' }),
+    });
+    expect(step.status).toBe(200);
+  }
+  const found = await api('/v1/search?query=data-processing&mode=semantic&type=skill');
+  expect(found.status).toBe(200);
+  const foundBody = (await found.json()) as {
+    skills: Array<{ skill_key: string; match?: { expansion_score?: number; ontology_expansion?: { matches: unknown[] } } }>;
+  };
+  expect(foundBody.skills.find((skill) => skill.skill_key === 'cf-poc-api')?.match).toMatchObject({
+    expansion_score: 3,
+    ontology_expansion: { applied: true, matches: [expect.objectContaining({ claim_id: 'pii-handling' })] },
+  });
+
   // 5. Artifact bytes over R2: content-addressed fetch with the fail-closed
   //    HTTP contract (Content-Digest + verified marker).
   const cas = new R2CasArtifactStore(env.BUCKET);

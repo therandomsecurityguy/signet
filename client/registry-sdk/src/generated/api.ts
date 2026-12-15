@@ -8152,9 +8152,34 @@ export interface paths {
                                     /** @enum {string} */
                                     mode: "keyword" | "semantic";
                                     score: number;
+                                    base_score?: number;
+                                    expansion_score?: number;
                                     matched_claims: string[];
                                     matched_terms: string[];
                                     phrase_match: boolean;
+                                    expanded_claims?: string[];
+                                    expanded_terms?: string[];
+                                    ontology_expansion?: {
+                                        applied: boolean;
+                                        /** @enum {string} */
+                                        reason?: "unresolved" | "no_matches" | "matched";
+                                        ontology_version?: string;
+                                        ontology_sha256?: string | null;
+                                        canonical_rdf_sha256?: string | null;
+                                        matches: {
+                                            claim_id: string;
+                                            query_concept_id: string;
+                                            matched_text: string;
+                                            /** @enum {string} */
+                                            matched_surface: "concept_id" | "label";
+                                            /** @enum {string} */
+                                            relation: "equivalent" | "claim_is_subclass_of_query" | "claim_is_superclass_of_query";
+                                            distance: number;
+                                            path: string[];
+                                            points: number;
+                                        }[];
+                                        truncated: boolean;
+                                    };
                                 };
                                 active_version?: number;
                                 connector_requirements?: string[];
@@ -8192,9 +8217,34 @@ export interface paths {
                                     /** @enum {string} */
                                     mode: "keyword" | "semantic";
                                     score: number;
+                                    base_score?: number;
+                                    expansion_score?: number;
                                     matched_claims: string[];
                                     matched_terms: string[];
                                     phrase_match: boolean;
+                                    expanded_claims?: string[];
+                                    expanded_terms?: string[];
+                                    ontology_expansion?: {
+                                        applied: boolean;
+                                        /** @enum {string} */
+                                        reason?: "unresolved" | "no_matches" | "matched";
+                                        ontology_version?: string;
+                                        ontology_sha256?: string | null;
+                                        canonical_rdf_sha256?: string | null;
+                                        matches: {
+                                            claim_id: string;
+                                            query_concept_id: string;
+                                            matched_text: string;
+                                            /** @enum {string} */
+                                            matched_surface: "concept_id" | "label";
+                                            /** @enum {string} */
+                                            relation: "equivalent" | "claim_is_subclass_of_query" | "claim_is_superclass_of_query";
+                                            distance: number;
+                                            path: string[];
+                                            points: number;
+                                        }[];
+                                        truncated: boolean;
+                                    };
                                 };
                             }[];
                         };

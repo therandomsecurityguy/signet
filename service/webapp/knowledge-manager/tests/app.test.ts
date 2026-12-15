@@ -1609,9 +1609,29 @@ describe('knowledge-manager app', () => {
                 match: {
                   mode: input.mode,
                   score: 9,
+                  base_score: 6,
+                  expansion_score: 3,
                   matched_claims: ['pii-handling'],
                   matched_terms: ['pii', 'handling'],
                   phrase_match: true,
+                  ontology_expansion: {
+                    applied: true,
+                    reason: 'matched',
+                    ontology_version: 'skill-area/v1',
+                    matches: [
+                      {
+                        claim_id: 'pii-handling',
+                        query_concept_id: 'data-processing',
+                        matched_text: 'data-processing',
+                        matched_surface: 'concept_id',
+                        relation: 'claim_is_subclass_of_query',
+                        distance: 1,
+                        path: ['data-processing', 'pii-handling'],
+                        points: 3,
+                      },
+                    ],
+                    truncated: false,
+                  },
                 },
               },
             ],
@@ -1632,6 +1652,9 @@ describe('knowledge-manager app', () => {
     expect(text).toContain('1 semantic match');
     expect(text).toContain('relevance-ordered');
     expect(text).toContain('pii-handling');
+    expect(text).toContain('ontology: data-processing → pii-handling');
+    expect(text).toContain('base score 6');
+    expect(text).toContain('ontology expansion +3');
     expect(text).toContain('semantic 9');
   });
 

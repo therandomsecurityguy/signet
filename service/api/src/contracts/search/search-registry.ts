@@ -4,12 +4,39 @@ import { AgentSummarySchema } from '../agents/common.js';
 import { SkillSummarySchema } from '../skills/common.js';
 import { TrustScoreSchema } from '../trust.js';
 
+export const OntologyExpansionMatchSchema = z.object({
+  claim_id: z.string(),
+  query_concept_id: z.string(),
+  matched_text: z.string(),
+  matched_surface: z.enum(['concept_id', 'label']),
+  relation: z.enum(['equivalent', 'claim_is_subclass_of_query', 'claim_is_superclass_of_query']),
+  distance: z.number().int().nonnegative(),
+  path: z.array(z.string()),
+  points: z.number(),
+});
+
 export const SearchMatchSchema = z.object({
   mode: z.enum(['keyword', 'semantic']),
   score: z.number(),
+  /** Legacy score before additive ontology expansion. */
+  base_score: z.number().optional(),
+  expansion_score: z.number().optional(),
   matched_claims: z.array(z.string()),
   matched_terms: z.array(z.string()),
   phrase_match: z.boolean(),
+  expanded_claims: z.array(z.string()).optional(),
+  expanded_terms: z.array(z.string()).optional(),
+  ontology_expansion: z
+    .object({
+      applied: z.boolean(),
+      reason: z.enum(['unresolved', 'no_matches', 'matched']).optional(),
+      ontology_version: z.string().optional(),
+      ontology_sha256: z.string().nullable().optional(),
+      canonical_rdf_sha256: z.string().nullable().optional(),
+      matches: z.array(OntologyExpansionMatchSchema),
+      truncated: z.boolean(),
+    })
+    .optional(),
 });
 
 export const SearchRegistryInputSchema = z.object({
@@ -17,8 +44,10 @@ export const SearchRegistryInputSchema = z.object({
   type: z.enum(['skill', 'agent', 'all']).default('all'),
   /**
    * `keyword` (default) matches substrings over key/name/description/source;
-   * `semantic` scores deterministic token and capability-claim coverage
-   * (ontology concept ids) — relevance first, trust score as tie-breaker.
+   * `semantic` scores deterministic token/capability-claim coverage and
+   * expands bound skill queries through ontology concept labels/subclass
+   * relations with bounded additive evidence — relevance first, trust score
+   * as tie-breaker. Keyword behavior is unchanged.
    */
   mode: z.enum(['keyword', 'semantic']).default('keyword'),
   /** Keyword mode only: 'default' preserves natural scan order. */

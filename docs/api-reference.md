@@ -671,6 +671,26 @@ the compile path (`connectors` frontmatter/manifest key) and the
 malformed entries are refused with `CONNECTOR_REQUIREMENT_INVALID` → HTTP
 400.
 
+**Semantic ontology expansion** applies to skills whose active version binds
+`governance.ontology_version`. The registry resolves that exact skill-area
+ontology (legacy JSON or authored OWL Turtle), matches the query against
+concept IDs and labels, and traverses subclass/superclass relations with
+bounded depth/visited sets. `matched_claims` keeps its original meaning —
+directly covered stored claims. Expansion is reported separately:
+
+- `base_score` — exact legacy score;
+- `expansion_score` — additive, capped at +6;
+- `expanded_claims` / `expanded_terms`;
+- `ontology_expansion` — applied flag, version/package/canonical digests,
+  per-claim relation (`equivalent`, `claim_is_subclass_of_query`,
+  `claim_is_superclass_of_query`), distance/path, matched surface
+  (`concept_id` or `label`), and a truncation flag.
+
+Keyword mode is unchanged; unresolved/wrong-kind/missing ontologies fail soft
+to the legacy score and report `applied: false`. Labels are supported;
+synonyms are not an ontology feature. Expansion is request-local/read-only:
+it never changes claim metadata, trust, certification, or read gates.
+
 ### Time-aware / graph
 | Method | Path | Description |
 |---|---|---|

@@ -123,6 +123,26 @@ export class RegistryClient {
     );
   }
 
+  /**
+   * Keyword or deterministic semantic discovery. Semantic results may carry
+   * additive ontology-expansion evidence (base score, relation/path matches);
+   * keyword behavior and scores are unchanged.
+   */
+  async search(input: {
+    query: string;
+    type?: 'skill' | 'agent' | 'all';
+    mode?: 'keyword' | 'semantic';
+    sort?: 'default' | 'trust';
+    connector?: string;
+    limit?: number;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/search', {
+        params: { query: { ...input, type: input.type ?? 'all', mode: input.mode ?? 'keyword', sort: input.sort ?? 'trust' } },
+      }),
+    );
+  }
+
   async getSkillProvenance(skillKey: string, version: number) {
     return this.unwrap(
       await this.client.GET('/v1/skills/{skillKey}/versions/{version}/provenance', {

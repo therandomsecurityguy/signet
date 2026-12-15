@@ -526,12 +526,39 @@ export type RegistryUsageSignal = {
   updated_at: string;
 };
 
+export type RegistryOntologyExpansionMatch = {
+  claim_id: string;
+  query_concept_id: string;
+  matched_text: string;
+  matched_surface: 'concept_id' | 'label';
+  relation: 'equivalent' | 'claim_is_subclass_of_query' | 'claim_is_superclass_of_query';
+  distance: number;
+  path: string[];
+  points: number;
+};
+
+export type RegistryOntologyExpansionEvidence = {
+  applied: boolean;
+  reason?: 'unresolved' | 'no_matches' | 'matched';
+  ontology_version?: string;
+  ontology_sha256?: string | null;
+  canonical_rdf_sha256?: string | null;
+  matches: RegistryOntologyExpansionMatch[];
+  truncated: boolean;
+};
+
 export type RegistrySearchMatch = {
   mode: 'keyword' | 'semantic';
   score: number;
+  /** Exact legacy score before additive ontology expansion (semantic mode). */
+  base_score?: number;
+  expansion_score?: number;
   matched_claims: string[];
   matched_terms: string[];
   phrase_match: boolean;
+  expanded_claims?: string[];
+  expanded_terms?: string[];
+  ontology_expansion?: RegistryOntologyExpansionEvidence;
 };
 
 export type RegistrySearchSkillResult = RegistrySkillSummary & {
@@ -1841,9 +1868,10 @@ export interface RegistryService {
   /**
    * Discovery search. `keyword` keeps the substring behavior over
    * key/name/description/source; `semantic` scores deterministic token and
-   * capability-claim coverage (concept ids) and exposes match components.
-   * Results are trust-ranked in both modes; semantic mode orders by match
-   * relevance first and trust second.
+   * capability-claim coverage plus bounded ontology label/hierarchy
+   * expansion for bound skills, exposing additive relation/path evidence.
+   * Keyword mode honors trust/default ordering; semantic mode orders by
+   * match relevance first and trust second.
    */
   searchRegistry(input: {
     query: string;
