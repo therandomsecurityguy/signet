@@ -1,4 +1,4 @@
-"""Signet registry Python SDK: verify-before-load helpers + a small read client.
+"""Signet registry Python SDK: verify-before-load helpers + a typed read client.
 
 Mirrors the TypeScript SDK (``@signet-registry/sdk``) verdict semantics:
 

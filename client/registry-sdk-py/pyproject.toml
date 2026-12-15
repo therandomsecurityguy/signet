@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "signet-registry"
 version = "0.1.0"
-description = "Signet registry Python SDK: verify-before-load helpers (envelope digests, detached signatures, RFC 6962 inclusion proofs, artifact re-hashing) and a small read client"
+description = "Signet registry Python SDK: typed read client, verify-before-load helpers (envelope digests, detached signatures, RFC 6962 inclusion proofs, artifact re-hashing), and advisory discovery/trust surfaces"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["cryptography>=50,<52"]
