@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.15](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.14...registry-cli-v0.1.15) (2026-12-15)
+
+
+### Features
+
+* **registry:** keyless provenance signatures via prepare-then-attach ([2836f5e](https://github.com/therandomsecurityguy/signet/commit/2836f5e637a2157edef1536f78124aefe5fcd6d6))
+* **registry:** keyless provenance signatures via prepare-then-attach ([f734181](https://github.com/therandomsecurityguy/signet/commit/f73418169a7b09d01112c3b5441c6c7a8363ce8d))
+
+
+### Bug Fixes
+
+* **cli:** fetch signing bytes without the credential in sign provenance-keyless ([4c3e2ba](https://github.com/therandomsecurityguy/signet/commit/4c3e2bab3e47fe13e8def1eea91aebcee10706f8))
+* **cli:** hold the sign provenance-keyless credential inside the API client ([d2c195d](https://github.com/therandomsecurityguy/signet/commit/d2c195de95b0d326e50bfacf33890fe056479bb3))
+* **cli:** print no attach-response content in sign provenance-keyless ([41dc7a2](https://github.com/therandomsecurityguy/signet/commit/41dc7a2ee76634c44f6f8ac8f0de0b7e256d05f9))
+* **cli:** sign provenance-keyless prints no credential-fetched values ([509d606](https://github.com/therandomsecurityguy/signet/commit/509d606d2840947f8d71e2a77c5e03cc1e123264))
+* **cli:** whitelist sign provenance-keyless output fields ([8afae1f](https://github.com/therandomsecurityguy/signet/commit/8afae1f34ca1af179b76a0159a0061bcbe8b21ac))
+
 ## [0.1.13](https://github.com/therandomsecurityguy/signet/compare/registry-cli-v0.1.12...registry-cli-v0.1.13) (2026-12-09)
 
 
