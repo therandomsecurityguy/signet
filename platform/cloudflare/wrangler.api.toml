@@ -57,6 +57,9 @@ OKTA_MODE = "mock"
 # Opt-in writer isolation. Public reads stay anonymous; global owns legacy data.
 REGISTRY_NAMESPACE_ENFORCEMENT = "false"
 REGISTRY_NAMESPACES = "global"
+# Opt-in Signet TUF-style metadata. Pin out-of-band root digests before enabling.
+TUF_ENABLED = "false"
+TUF_ROOT_BOOTSTRAP = "{}"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /
 # environment vars) — production requires an explicit allowlist and pepper.
 API_KEY_PEPPER = "poc-local-pepper"

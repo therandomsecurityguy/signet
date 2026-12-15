@@ -107,6 +107,9 @@ Publication and lifecycle:
   payload), provenance/revocation/supersession references, and
   multi-algorithm cryptographic verification
 - authenticated/audited writes
+- opt-in Signet TUF-style root/targets metadata with threshold roles,
+  digest-pinned bootstrap, immutable versions, and exact frozen-publication
+  target binding (`docs/tuf-metadata.md`; bounded profile, not full TUF)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
   immutable logical-root ownership outside signed payloads, legacy `global`
   compatibility, and unchanged anonymous public reads; see `docs/namespaces.md`

@@ -10,6 +10,7 @@ import { InMemoryGraphStore } from '../domain/signet/db/graph/freeform/registry/
 import { JsonFileGraphStore } from '../domain/signet/db/graph/freeform/registry/json-file-graph-store.js';
 import { SparqlGraphStore } from '../domain/signet/db/graph/freeform/registry/sparql-graph-store.js';
 import { DefaultRegistryService } from './services/default-registry-service.js';
+import { TufMetadataService } from './services/tuf-metadata-service.js';
 import { fetchWithRetry } from './services/fetch-with-retry.js';
 import { HeuristicLlmValidator, HttpLlmValidator, OpenAiCompatibleLlmValidator } from './services/llm-validator.js';
 import {
@@ -80,6 +81,12 @@ export type RegistryCoreConfig = {
   // no delivery timer is started by constructing the registry core.
   webhooks?: Partial<WebhookDeliveryRuntimeConfig>;
   webhook_fetch_impl?: typeof fetch;
+  // Opt-in Signet TUF-style root/targets profile. Bootstrap digests are
+  // deployment-owned out-of-band anchors, never supplied by a metadata PUT.
+  tuf?: {
+    enabled: boolean;
+    bootstrap_root_sha256?: Readonly<Record<string, string>>;
+  };
 };
 
 export function buildRegistryCore(cfg: RegistryCoreConfig) {
@@ -237,10 +244,21 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
       : {}),
   });
 
+  const tuf = new TufMetadataService({
+    graph,
+    cas,
+    registry: service,
+    config: {
+      enabled: cfg.tuf?.enabled ?? false,
+      bootstrap_root_sha256: cfg.tuf?.bootstrap_root_sha256 ?? {},
+    },
+  });
+
   return {
     graph,
     cas,
     service,
+    tuf,
   };
 }
 

@@ -1,0 +1,14 @@
+name: TUF_REPOSITORY
+doc: Deployment-owned Signet TUF-style root/targets repository identity. Bootstrap trust is pinned by digest outside the API; repository metadata never self-authorizes.
+urn_template: "urn:sg:tuf-repository:{repository_id}"
+fields:
+  - name: repository_id
+    type: string
+  - name: profile
+    type: string
+  - name: created_at
+    type: string
+  - name: created_by
+    type: string
+  - name: created_request_id
+    type: string

@@ -249,6 +249,13 @@ registryNamespaces:
   # Comma-separated active namespace IDs (for example: global,platform,security).
   configured: "global"
 
+# Opt-in Signet TUF-style root/targets metadata. bootstrapRoots maps repository
+# IDs to out-of-band root-document SHA-256 digests; enabling without at least
+# one anchor fails configuration loading. This does not replace PUBLIC_KEY.
+tuf:
+  enabled: false
+  bootstrapRoots: {}
+
 # Cloudflare D1 lane (SQL stores and/or graph). `enabled: true` injects the
 # operator-seeded D1 API token (secrets.d1ApiToken / ESO) — required when
 # `secrets.databaseUrl` uses d1://<account_id>/<database_id>; the graph lane

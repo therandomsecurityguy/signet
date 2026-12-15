@@ -9,6 +9,7 @@ export const REGISTRY_WRITE_SCOPES = [
   'advisories:write',
   'attestations:write',
   'public-keys:write',
+  'tuf:write',
   'transparency-logs:write',
   'time-aware:write',
   'ontologies:write',
@@ -25,6 +26,7 @@ const PATH_SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: RegistryWriteSc
   ['/v1/advisories', 'advisories:write'],
   ['/v1/attestations', 'attestations:write'],
   ['/v1/public-keys', 'public-keys:write'],
+  ['/v1/tuf', 'tuf:write'],
   ['/v1/transparency-logs', 'transparency-logs:write'],
   ['/v1/time-aware', 'time-aware:write'],
   // Ontology packages and the de-facto vocabulary store are governance

@@ -23,6 +23,8 @@ export type TransparencyGossipEventUrn = `urn:sg:transparency-gossip-event:${str
 export type WebhookSubscriptionUrn = `urn:sg:webhook-subscription:${string}`;
 export type WebhookDeliveryUrn = `urn:sg:webhook-delivery:${string}`;
 export type UsageFeedbackReportUrn = `urn:sg:usage-feedback-report:${string}`;
+export type TufRepositoryUrn = `urn:sg:tuf-repository:${string}`;
+export type TufMetadataUrn = `urn:sg:tuf-metadata:${string}`;
 
 export function agentUrn(agent_key: string): AgentUrn {
   return `urn:sg:agent:${agent_key}` as const;
@@ -128,6 +130,14 @@ export function toolUrn(tool_name: string): ToolUrn {
 
 export function publicKeyUrn(key_ref: string): PublicKeyUrn {
   return `urn:sg:public-key:${key_ref}` as const;
+}
+
+export function tufRepositoryUrn(repository_id: string): TufRepositoryUrn {
+  return `urn:sg:tuf-repository:${repository_id}` as const;
+}
+
+export function tufMetadataUrn(repository_id: string, role: 'root' | 'targets', version: number): TufMetadataUrn {
+  return `urn:sg:tuf-metadata:${repository_id}:${role}:v${version}` as const;
 }
 
 export function transparencyLogUrn(log_id: string): TransparencyLogUrn {

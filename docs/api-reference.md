@@ -163,6 +163,36 @@ platform administrators, and the explicit v1 non-goals.
 | POST | `/v1/public-keys` | Register trusted public key |
 | POST | `/v1/public-keys/{keyRef}/revoke` | Revoke trusted public key |
 
+### TUF-style root/targets metadata
+
+The opt-in `signet-root-targets-v1` profile supports threshold-signed root and
+targets documents, out-of-band digest-pinned bootstrap, monotonic versions,
+expiry/root-binding checks, immutable CAS-backed history, and exact frozen
+publication-envelope target binding. It is a bounded TUF-style subset, not a
+full TUF repository or automatic replacement for `PUBLIC_KEY`.
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/v1/tuf/repositories/{repositoryId}/bootstrap` | Install the configured digest-pinned root |
+| POST | `/v1/tuf/repositories/{repositoryId}/root` | Rotate root by exactly one version |
+| POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets validity posture |
+| GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/targets/{version}` | Historical targets bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict |
+
+Writes require `tuf:write`, are audited, and derive the actor from the
+authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
+exactly; oversized bodies return `413 TUF_DOCUMENT_TOO_LARGE`, while malformed
+UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads require
+no principal. Raw metadata responses are digest-verified and carry
+`Content-Digest`. See
+`docs/tuf-metadata.md` for profile fields, configuration, and explicit
+limitations (no snapshot/timestamp or full updater compatibility).
+
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows
 (`PUBLIC_KEY_WINDOW_INVALID`), and rotation preconditions

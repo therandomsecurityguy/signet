@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { normalizeNamespaceIds } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
+import { parseTufBootstrapRoots } from '../../../../registry/application/services/tuf-metadata-service.js';
 
 const EnvSchema = z.object({
   NODE_ENV: z.string().optional(),
@@ -90,6 +91,10 @@ const EnvSchema = z.object({
       const entries = value.split(',').map((entry) => entry.trim()).filter(Boolean);
       return entries.length > 0 && entries.every((entry) => normalizeNamespaceIds([entry]).length === 1);
     }, { message: 'REGISTRY_NAMESPACES must be a comma-separated list of valid namespace IDs.' }),
+  // Signet TUF-style root/targets profile. Disabled by default; bootstrap
+  // digests are pinned out of band so a metadata upload cannot create trust.
+  TUF_ENABLED: z.string().optional().transform((value) => value === 'true'),
+  TUF_ROOT_BOOTSTRAP: z.string().default('{}'),
   KEYLESS_TRUSTED_ROOTS: z.string().optional(),
   KEYLESS_ALLOWED_ISSUERS: z.string().optional(),
   KEYLESS_ALLOWED_SUBJECTS: z.string().optional(),
@@ -182,6 +187,14 @@ const EnvSchema = z.object({
   // '*' (dev only); production must set an explicit allowlist.
   CORS_ALLOWED_ORIGINS: z.string().optional(),
 }).superRefine((env, ctx) => {
+  try {
+    const bootstrapRoots = parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP);
+    if (env.TUF_ENABLED && Object.keys(bootstrapRoots).length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'TUF_ENABLED=true requires at least one TUF_ROOT_BOOTSTRAP entry.' });
+    }
+  } catch (err) {
+    ctx.addIssue({ code: 'custom', message: err instanceof Error ? err.message : 'Invalid TUF_ROOT_BOOTSTRAP.' });
+  }
   if (env.LLM_VALIDATOR_PROVIDER !== 'http' && !env.LLM_VALIDATOR_URL) {
     ctx.addIssue({
       code: 'custom',

@@ -1,0 +1,609 @@
+import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import type {
+  TufEnvelope,
+  TufKey,
+  TufRootSigned,
+  TufSignature,
+  TufTarget,
+  TufTargetsSigned,
+} from '../../../registry/application/ports/tuf-metadata.js';
+import {
+  canonicalJsonString,
+} from '../../../registry/application/services/canonical-json.js';
+import {
+  TUF_METADATA_LIMITS,
+  canonicalTufSignedBytes,
+  isTufMetadataExpired,
+  parseTufExpiry,
+  parseTufMetadataBytes,
+  parseTufMetadataDocument,
+  tufSignedSha256,
+} from '../../../registry/application/services/tuf-metadata-format.js';
+import {
+  computeTufKeyId,
+  parseTufKeyMaterial,
+  verifyTufThreshold,
+} from '../../../registry/application/services/tuf-metadata-verifier.js';
+
+const REPOSITORY_ID = 'signet-test';
+const EXPIRES = '2035-01-02T03:04:05Z';
+const SHA256_DIGEST = 'ab'.repeat(32);
+
+type Algorithm = 'ed25519' | 'ecdsa';
+type GeneratedKey = { key: TufKey; privateKey: KeyObject; publicDer: Buffer };
+type Fixture = {
+  rootSigned: TufRootSigned;
+  rootEnvelope: TufEnvelope<TufRootSigned>;
+  targetsSigned: TufTargetsSigned;
+  targetsEnvelope: TufEnvelope<TufTargetsSigned>;
+  rootKeys: GeneratedKey[];
+  targetsKey: GeneratedKey;
+};
+
+function generateKey(algorithm: Algorithm): GeneratedKey {
+  if (algorithm === 'ed25519') {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+    const publicHex = publicDer.subarray(publicDer.length - 32).toString('hex');
+    const key: TufKey = {
+      keytype: 'ed25519',
+      scheme: 'ed25519',
+      keyval: { public: publicHex, detail: 'preserved-keyval-extension' },
+      extension: { source: 'runtime-test' },
+    };
+    return { key, privateKey, publicDer };
+  }
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+  const key: TufKey = {
+    keytype: 'ecdsa',
+    scheme: 'ecdsa-sha2-nistp256',
+    keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString(), detail: 'preserved-keyval-extension' },
+    extension: { source: 'runtime-test' },
+  };
+  return { key, privateKey, publicDer };
+}
+
+function signatureFor(key: GeneratedKey, signed: unknown, extension: Record<string, unknown> = {}): TufSignature {
+  const bytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  const sig = key.key.keytype === 'ed25519'
+    ? sign(null, bytes, key.privateKey).toString('hex')
+    : sign('sha256', bytes, key.privateKey).toString('hex');
+  return { keyid: computeTufKeyId(key.key), sig, ...extension };
+}
+
+function makeTarget(publicationVersion = 1, entityType: 'SKILL_VERSION' | 'AGENT_VERSION' = 'SKILL_VERSION'): TufTarget {
+  const entity = entityType === 'SKILL_VERSION' ? 'skill' : 'agent';
+  const sha256 = createHash('sha256').update(`publication-${publicationVersion}`).digest('hex');
+  return {
+    length: 321,
+    hashes: { sha256, extension_hash: 'cd'.repeat(32) },
+    custom: {
+      signet: {
+        profile: 'signet-root-targets-v1',
+        repository_id: REPOSITORY_ID,
+        publication_urn: `urn:sg:${entity}-version:${entity}:fixture@v${publicationVersion}`,
+        entity_type: entityType,
+        publication_version: publicationVersion,
+        publication_envelope_sha256: sha256,
+        artifact_sha256: [SHA256_DIGEST, 'ef'.repeat(32)],
+      },
+      consumer_hint: { preserved: true },
+    },
+    extension: ['preserved-target-field'],
+  };
+}
+
+function makeFixture(rootAlgorithm: Algorithm = 'ed25519', targetsAlgorithm: Algorithm = 'ecdsa'): Fixture {
+  const rootKeys = [generateKey(rootAlgorithm), generateKey(rootAlgorithm), generateKey(rootAlgorithm)];
+  const targetsKey = generateKey(targetsAlgorithm);
+  const targetMetadata = makeTarget();
+  const rootSigned = {
+    _type: 'root',
+    spec_version: '1.0.37',
+    version: 7,
+    expires: EXPIRES,
+    keys: Object.fromEntries([...rootKeys, targetsKey].map((entry) => [computeTufKeyId(entry.key), entry.key])),
+    roles: {
+      root: { keyids: rootKeys.slice(0, 2).map((entry) => computeTufKeyId(entry.key)), threshold: 2, extension: 'preserved-role' },
+      targets: { keyids: [computeTufKeyId(targetsKey.key)], threshold: 1 },
+    },
+    signet: { profile: 'signet-root-targets-v1', repository_id: REPOSITORY_ID, extension: 'preserved-signet-root' },
+    extension: { preserved: true },
+  } as TufRootSigned;
+  const rootEnvelope: TufEnvelope<TufRootSigned> = {
+    signed: rootSigned,
+    signatures: rootKeys.slice(0, 2).map((entry) => signatureFor(entry, rootSigned, { extension_signature: 'preserved' })),
+    extension_envelope: { preserved: true },
+  };
+  const targetsSigned = {
+    _type: 'targets',
+    spec_version: '1.0.37',
+    version: 3,
+    expires: EXPIRES,
+    targets: { 'fixture.skill.json': targetMetadata, 'agent-fixture.json': makeTarget(2, 'AGENT_VERSION') },
+    signet: {
+      profile: 'signet-root-targets-v1',
+      repository_id: REPOSITORY_ID,
+      root_version: rootSigned.version,
+      root_sha256: tufSignedSha256(rootSigned),
+    },
+    extension: { preserved: true },
+  } as TufTargetsSigned;
+  const targetsEnvelope: TufEnvelope<TufTargetsSigned> = {
+    signed: targetsSigned,
+    signatures: [signatureFor(targetsKey, targetsSigned)],
+  };
+  return { rootSigned, rootEnvelope, targetsSigned, targetsEnvelope, rootKeys, targetsKey };
+}
+
+function parseRoot(fixture: Fixture) {
+  return parseTufMetadataDocument(JSON.stringify(fixture.rootEnvelope), REPOSITORY_ID, 'root');
+}
+
+function parseTargets(fixture: Fixture) {
+  return parseTufMetadataDocument(JSON.stringify(fixture.targetsEnvelope), REPOSITORY_ID, 'targets');
+}
+
+function expectCode(operation: () => unknown, code: string): void {
+  expect(operation).toThrow(expect.objectContaining({ name: 'RegistryCoreError', code }));
+}
+
+function rekeyRoot(fixture: Fixture, previousKey: GeneratedKey, replacement: GeneratedKey): void {
+  const oldId = computeTufKeyId(previousKey.key);
+  const newId = computeTufKeyId(replacement.key);
+  delete fixture.rootSigned.keys[oldId];
+  fixture.rootSigned.keys[newId] = replacement.key;
+  const role = fixture.rootSigned.roles.root;
+  role.keyids = role.keyids.map((keyid) => keyid === oldId ? newId : keyid);
+}
+
+describe('TUF key identity and strict JSON parsing', () => {
+  it.each<Algorithm>(['ed25519', 'ecdsa'])('derives key IDs from JCS of the complete %s key object', (algorithm) => {
+    const { key, publicDer } = generateKey(algorithm);
+    const expected = createHash('sha256')
+      .update(canonicalJsonString(key), 'utf8')
+      .digest('hex');
+    expect(computeTufKeyId(key)).toBe(expected);
+    expect(computeTufKeyId(key)).toMatch(/^[0-9a-f]{64}$/);
+    expect(parseTufKeyMaterial(key).material_id).toBe(createHash('sha256').update(publicDer).digest('hex'));
+
+    const extensionChanged = { ...key, extension: { source: 'different-metadata' } };
+    expect(computeTufKeyId(extensionChanged)).not.toBe(computeTufKeyId(key));
+    expect(parseTufKeyMaterial(extensionChanged).material_id).toBe(parseTufKeyMaterial(key).material_id);
+  });
+
+  it('preserves unknown fields while validating known fields and canonicalizes exact signed bytes', () => {
+    const fixture = makeFixture();
+    const original = JSON.parse(JSON.stringify(fixture.rootEnvelope)) as Record<string, unknown>;
+    const parsed = parseTufMetadataDocument(JSON.stringify(original), REPOSITORY_ID, 'root');
+    expect(parsed.signed).toEqual(fixture.rootSigned);
+    expect(parsed.signed['extension']).toEqual({ preserved: true });
+    expect(parsed.signed.signet['extension']).toBe('preserved-signet-root');
+    expect(parsed.signed.roles.root['extension']).toBe('preserved-role');
+    expect(parsed.envelope['extension_envelope']).toEqual({ preserved: true });
+    expect(parsed.envelope.signatures[0]?.['extension_signature']).toBe('preserved');
+    expect(canonicalTufSignedBytes(parsed.signed).toString('utf8')).toBe(canonicalJsonString(fixture.rootSigned));
+    expect(tufSignedSha256(parsed.signed)).toBe(createHash('sha256').update(canonicalTufSignedBytes(parsed.signed)).digest('hex'));
+
+    const targets = parseTargets(fixture);
+    expect(targets.signed).toEqual(fixture.targetsSigned);
+    expect(targets.signed.targets['fixture.skill.json']?.['extension']).toEqual(['preserved-target-field']);
+    expect(targets.signed.targets['fixture.skill.json']?.custom['consumer_hint']).toEqual({ preserved: true });
+  });
+
+  it('rejects duplicate JSON keys at nested and escaped-equivalent paths', () => {
+    const document = JSON.stringify(makeFixture().rootEnvelope);
+    expectCode(
+      () => parseTufMetadataDocument(document.replace('"version":7', '"version":7,"version":8'), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_DUPLICATE_KEY',
+    );
+    expectCode(
+      () => parseTufMetadataDocument(document.replace('"version":7,', '"version":7,"ver\\u0073ion":8,'), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_DUPLICATE_KEY',
+    );
+  });
+
+  it('rejects malformed JSON, BOMs, non-string documents, and lossy UTF-8', () => {
+    const document = JSON.stringify(makeFixture().rootEnvelope);
+    for (const invalid of [' ', '{} trailing', '\uFEFF' + document, '{"signed":NaN}']) {
+      expectCode(() => parseTufMetadataDocument(invalid, REPOSITORY_ID, 'root'), 'TUF_DOCUMENT_JSON_INVALID');
+    }
+    expectCode(() => parseTufMetadataDocument('', REPOSITORY_ID, 'root'), 'TUF_DOCUMENT_INVALID');
+    expectCode(() => parseTufMetadataDocument(null as unknown as string, REPOSITORY_ID, 'root'), 'TUF_DOCUMENT_INVALID');
+    expectCode(
+      () => parseTufMetadataDocument(document.replace('"preserved":true', '"preserved":"\ud800"'), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_ENCODING_INVALID',
+    );
+    expectCode(
+      () => parseTufMetadataDocument(document.replace('"preserved":true', '"preserved":"\\ud800"'), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_ENCODING_INVALID',
+    );
+  });
+
+  it('validates raw wire bytes without lossy UTF-8 decoding or BOM stripping', () => {
+    const document = JSON.stringify(makeFixture().rootEnvelope);
+    expectCode(
+      () => parseTufMetadataBytes(Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from(document),
+      ]), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_JSON_INVALID',
+    );
+    expectCode(
+      () => parseTufMetadataBytes(Buffer.concat([
+        Buffer.from(document.slice(0, -1)),
+        Buffer.from(',"transport_extension":"'),
+        Buffer.from([0xc3, 0x28]),
+        Buffer.from('"}'),
+      ]), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_ENCODING_INVALID',
+    );
+  });
+
+  it('bounds document bytes, nesting depth, arrays, and node counts', () => {
+    const fixture = makeFixture();
+    expectCode(
+      () => parseTufMetadataDocument(' '.repeat(TUF_METADATA_LIMITS.max_document_bytes + 1), REPOSITORY_ID, 'root'),
+      'TUF_DOCUMENT_TOO_LARGE',
+    );
+    fixture.rootSigned['deep_extension'] = [];
+    let cursor: unknown = fixture.rootSigned['deep_extension'];
+    for (let depth = 0; depth < TUF_METADATA_LIMITS.max_depth + 1; depth += 1) {
+      const child: unknown[] = [];
+      (cursor as unknown[]).push(child);
+      cursor = child;
+    }
+    expectCode(() => parseRoot(fixture), 'TUF_DOCUMENT_DEPTH_EXCEEDED');
+    const manyArrays = makeFixture();
+    manyArrays.rootSigned['many_nodes'] = Array.from({ length: TUF_METADATA_LIMITS.max_array_items + 1 }, () => 1);
+    expectCode(() => parseRoot(manyArrays), 'TUF_DOCUMENT_LIMIT_EXCEEDED');
+  });
+
+  it('bounds target and signature counts', () => {
+    const fixture = makeFixture('ed25519', 'ed25519');
+    fixture.targetsSigned.targets = Object.fromEntries(
+      Array.from({ length: TUF_METADATA_LIMITS.max_targets + 1 }, (_, index) => [`target${index}.json`, makeTarget(index + 1)]),
+    );
+    expectCode(() => parseTargets(fixture), 'TUF_TARGETS_COUNT_EXCEEDED');
+
+    const other = makeFixture('ed25519', 'ed25519');
+    other.rootEnvelope.signatures = Array.from({ length: TUF_METADATA_LIMITS.max_signatures + 1 }, (_, index) => ({
+      keyid: index.toString(16).padStart(64, '0'),
+      sig: '00'.repeat(64),
+    }));
+    expectCode(() => parseRoot(other), 'TUF_SIGNATURE_COUNT_EXCEEDED');
+  });
+});
+
+describe('TUF root/targets profile validation', () => {
+  it.each([
+    ['ed25519', 'ecdsa'],
+    ['ecdsa', 'ed25519'],
+  ] as Array<[Algorithm, Algorithm]>)('verifies exact thresholds with %s root and %s targets keys', (rootAlgorithm, targetsAlgorithm) => {
+    const fixture = makeFixture(rootAlgorithm, targetsAlgorithm);
+    const root = parseRoot(fixture);
+    const exact = verifyTufThreshold(root.envelope, root.signed, root.signed.roles.root, 'root');
+    expect(exact).toMatchObject({ role: 'root', threshold: 2, verified: true });
+    expect(exact.valid_key_ids).toHaveLength(2);
+    expect(exact.signatures.map((signature) => signature.status)).toEqual(['valid', 'valid']);
+
+    const belowEnvelope = { ...root.envelope, signatures: root.envelope.signatures.slice(0, 1) };
+    const below = verifyTufThreshold(belowEnvelope, root.signed, root.signed.roles.root, 'root');
+    expect(below).toMatchObject({ threshold: 2, verified: false });
+    expect(below.valid_key_ids).toHaveLength(1);
+
+    const targets = parseTargets(fixture);
+    const targetsVerdict = verifyTufThreshold(
+      targets.envelope,
+      targets.signed,
+      fixture.rootSigned.roles.targets,
+      'targets',
+      fixture.rootSigned.keys,
+    );
+    expect(targetsVerdict).toMatchObject({ role: 'targets', threshold: 1, verified: true });
+    expect(targetsVerdict.valid_key_ids).toEqual([computeTufKeyId(fixture.targetsKey.key)]);
+  });
+
+  it('fails closed instead of accepting targets-supplied keys or omitting the trusted root key map', () => {
+    const fixture = makeFixture();
+    const attacker = generateKey('ed25519');
+    const targetKeyId = computeTufKeyId(fixture.targetsKey.key);
+    const untrustedKeys = { [targetKeyId]: attacker.key };
+    (fixture.targetsSigned as unknown as Record<string, unknown>)['keys'] = untrustedKeys;
+    const parsed = parseTargets(fixture);
+    expect(parsed.signed['keys']).toEqual(untrustedKeys);
+    expectCode(
+      () => verifyTufThreshold(parsed.envelope, parsed.signed, fixture.rootSigned.roles.targets, 'targets'),
+      'TUF_KEYS_REQUIRED',
+    );
+  });
+
+  it('counts distinct valid authorized keys and ignores unknown signatures', () => {
+    const fixture = makeFixture('ed25519', 'ed25519');
+    const parsed = parseRoot(fixture);
+    const unknown = { keyid: '00'.repeat(32), sig: '11'.repeat(64), unknown: true };
+    const belowEnvelope = {
+      ...parsed.envelope,
+      signatures: [...parsed.envelope.signatures.slice(0, 1), unknown],
+    };
+    const below = verifyTufThreshold(belowEnvelope, parsed.signed, parsed.signed.roles.root, 'root');
+    expect(below.verified).toBe(false);
+    expect(below.signatures[1]).toMatchObject({ keyid: unknown.keyid, status: 'unknown' });
+
+    const exactEnvelope = { ...parsed.envelope, signatures: [...parsed.envelope.signatures, unknown] };
+    const exact = verifyTufThreshold(exactEnvelope, parsed.signed, parsed.signed.roles.root, 'root');
+    expect(exact.verified).toBe(true);
+    expect(exact.valid_key_ids).toHaveLength(2);
+    expect(exact.signatures.filter((signature) => signature.status === 'valid').map((signature) => signature.keyid)).toHaveLength(2);
+  });
+
+  it('does not count a defined but unauthorized signer', () => {
+    const fixture = makeFixture('ed25519', 'ed25519');
+    fixture.rootSigned.keys[computeTufKeyId(fixture.rootKeys[2]!.key)] = fixture.rootKeys[2]!.key;
+    const unauthorized = signatureFor(fixture.rootKeys[2]!, fixture.rootSigned);
+    fixture.rootEnvelope.signatures = [unauthorized];
+    const parsed = parseRoot(fixture);
+    const verdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
+    expect(verdict.verified).toBe(false);
+    expect(verdict.valid_key_ids).toEqual([]);
+    expect(verdict.signatures).toEqual([expect.objectContaining({ status: 'unknown', reason: 'keyid_not_authorized' })]);
+  });
+
+  it('rejects duplicate role keys and duplicate signature key IDs at parse time', () => {
+    const duplicateRole = makeFixture();
+    duplicateRole.rootSigned.roles.root.keyids.push(computeTufKeyId(duplicateRole.rootKeys[0]!.key));
+    expectCode(() => parseRoot(duplicateRole), 'TUF_ROLE_KEY_DUPLICATE');
+
+    const duplicateSignature = makeFixture();
+    duplicateSignature.rootEnvelope.signatures.push({ ...duplicateSignature.rootEnvelope.signatures[0]! });
+    expectCode(() => parseRoot(duplicateSignature), 'TUF_SIGNATURE_DUPLICATE');
+  });
+
+  it.each<Algorithm>(['ed25519', 'ecdsa'])('fails closed on an invalid recognized %s signature even with threshold met', (algorithm) => {
+    const fixture = makeFixture(algorithm, algorithm);
+    // Ed25519 has a fixed 64-byte encoding; ECDSA uses a well-formed DER
+    // encoding of (r=1, s=1) that is cryptographically invalid for this key.
+    const invalid = algorithm === 'ed25519' ? '00'.repeat(64) : '3006020101020101';
+    fixture.rootEnvelope.signatures[0] = { ...fixture.rootEnvelope.signatures[0]!, sig: invalid };
+    const parsed = parseRoot(fixture);
+    const verdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
+    expect(verdict.valid_key_ids).toHaveLength(1);
+    expect(verdict.signatures[0]).toMatchObject({ status: 'invalid', reason: 'signature_verification_failed' });
+    expect(verdict.verified).toBe(false);
+  });
+
+  it('rejects malformed key IDs, undefined role keys, and duplicate root/targets key material', () => {
+    const mismatchedId = makeFixture();
+    const mismatchKey = mismatchedId.rootKeys[0]!;
+    const realId = computeTufKeyId(mismatchKey.key);
+    mismatchedId.rootSigned.keys[realId.toUpperCase()] = mismatchedId.rootSigned.keys[realId]!;
+    delete mismatchedId.rootSigned.keys[realId];
+    expectCode(() => parseRoot(mismatchedId), 'TUF_KEY_ID_INVALID');
+
+    const wrongDigest = makeFixture();
+    const keyId = computeTufKeyId(wrongDigest.rootKeys[0]!.key);
+    wrongDigest.rootSigned.keys['00'.repeat(32)] = wrongDigest.rootSigned.keys[keyId]!;
+    delete wrongDigest.rootSigned.keys[keyId];
+    expectCode(() => parseRoot(wrongDigest), 'TUF_KEY_ID_MISMATCH');
+
+    const missingKey = makeFixture();
+    missingKey.rootSigned.roles.targets.keyids = ['12'.repeat(32)];
+    expectCode(() => parseRoot(missingKey), 'TUF_ROLE_KEY_UNDEFINED');
+
+    const sharedMaterial = makeFixture();
+    sharedMaterial.rootSigned.roles.root.keyids.push(computeTufKeyId(sharedMaterial.targetsKey.key));
+    expectCode(() => parseRoot(sharedMaterial), 'TUF_ROLE_KEY_REUSE');
+
+    const aliasedMaterial = makeFixture('ed25519', 'ed25519');
+    const crossRoleKey = { ...aliasedMaterial.targetsKey.key, extension: { different_id: true } };
+    const crossRoleKeyId = computeTufKeyId(crossRoleKey);
+    aliasedMaterial.rootSigned.keys[crossRoleKeyId] = crossRoleKey;
+    aliasedMaterial.rootSigned.roles.root.keyids.push(computeTufKeyId(aliasedMaterial.targetsKey.key));
+    aliasedMaterial.rootSigned.roles.targets.keyids = [crossRoleKeyId];
+    expectCode(() => parseRoot(aliasedMaterial), 'TUF_ROLE_KEY_REUSE');
+
+    const sameRoleAlias = makeFixture('ed25519', 'ed25519');
+    const first = sameRoleAlias.rootKeys[0]!;
+    const sameRoleKey = { ...first.key, extension: { alternate_key_id: true } };
+    const sameRoleKeyId = computeTufKeyId(sameRoleKey);
+    sameRoleAlias.rootSigned.keys[sameRoleKeyId] = sameRoleKey;
+    sameRoleAlias.rootSigned.roles.root.keyids = [computeTufKeyId(first.key), sameRoleKeyId];
+    expectCode(() => parseRoot(sameRoleAlias), 'TUF_ROLE_KEY_REUSE');
+  });
+
+  it('rejects unknown roles, delegations, spec/profile mismatches, and repository mismatches', () => {
+    const unknownRole = makeFixture();
+    (unknownRole.rootSigned.roles as Record<string, unknown>)['snapshot'] = { keyids: [], threshold: 1 };
+    expectCode(() => parseRoot(unknownRole), 'TUF_ROLE_UNSUPPORTED');
+
+    const delegation = makeFixture();
+    delegation.targetsSigned['delegations'] = {};
+    expectCode(() => parseTargets(delegation), 'TUF_UNSUPPORTED_FIELD');
+
+    const consistentSnapshot = makeFixture();
+    consistentSnapshot.rootSigned['consistent_snapshot'] = true;
+    expectCode(() => parseRoot(consistentSnapshot), 'TUF_UNSUPPORTED_FIELD');
+
+    const version = makeFixture();
+    (version.rootSigned as unknown as Record<string, unknown>)['spec_version'] = '1.0.38';
+    expectCode(() => parseRoot(version), 'TUF_SPEC_VERSION_INVALID');
+
+    const rootProfile = makeFixture();
+    (rootProfile.rootSigned.signet as unknown as Record<string, unknown>)['profile'] = 'another-profile';
+    expectCode(() => parseRoot(rootProfile), 'TUF_PROFILE_INVALID');
+
+    const targetProfile = makeFixture();
+    (targetProfile.targetsSigned.signet as unknown as Record<string, unknown>)['profile'] = 'another-profile';
+    expectCode(() => parseTargets(targetProfile), 'TUF_PROFILE_INVALID');
+
+    const targetCustomProfile = makeFixture();
+    (targetCustomProfile.targetsSigned.targets['fixture.skill.json']!.custom.signet as unknown as Record<string, unknown>)['profile'] = 'another-profile';
+    expectCode(() => parseTargets(targetCustomProfile), 'TUF_PROFILE_INVALID');
+
+    for (const role of ['root', 'targets'] as const) {
+      const repository = makeFixture();
+      if (role === 'root') repository.rootSigned.signet['repository_id'] = 'another-repository';
+      else repository.targetsSigned.signet['repository_id'] = 'another-repository';
+      expectCode(() => parseTufMetadataDocument(JSON.stringify(role === 'root' ? repository.rootEnvelope : repository.targetsEnvelope), REPOSITORY_ID, role), 'TUF_REPOSITORY_MISMATCH');
+    }
+
+    expectCode(() => parseTufMetadataDocument('{}', 'INVALID', 'root'), 'TUF_REPOSITORY_INVALID');
+    expectCode(() => parseTufMetadataDocument(JSON.stringify(makeFixture().rootEnvelope), REPOSITORY_ID, 'targets'), 'TUF_ROLE_MISMATCH');
+    expectCode(() => parseTufMetadataDocument(JSON.stringify(makeFixture().targetsEnvelope), REPOSITORY_ID, 'root'), 'TUF_ROLE_MISMATCH');
+    expectCode(() => parseTufMetadataDocument('{}', REPOSITORY_ID, 'snapshot' as 'root'), 'TUF_ROLE_INVALID');
+  });
+
+  it('validates versions, thresholds, expiry, and targets root binding', () => {
+    for (const version of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+      const fixture = makeFixture();
+      (fixture.rootSigned as unknown as Record<string, unknown>)['version'] = version;
+      expectCode(() => parseRoot(fixture), 'TUF_VERSION_INVALID');
+    }
+    for (const threshold of [0, -1, 1.5, 3, '2']) {
+      const fixture = makeFixture();
+      (fixture.rootSigned.roles.root as unknown as Record<string, unknown>)['threshold'] = threshold;
+      expectCode(() => parseRoot(fixture), 'TUF_THRESHOLD_INVALID');
+    }
+    for (const rootVersion of [0, 1.5, '7']) {
+      const fixture = makeFixture();
+      (fixture.targetsSigned.signet as unknown as Record<string, unknown>)['root_version'] = rootVersion;
+      expectCode(() => parseTargets(fixture), 'TUF_TARGET_METADATA_INVALID');
+    }
+    const rootDigest = makeFixture();
+    rootDigest.targetsSigned.signet['root_sha256'] = SHA256_DIGEST.toUpperCase();
+    expectCode(() => parseTargets(rootDigest), 'TUF_TARGET_METADATA_INVALID');
+  });
+
+  it('rejects malformed Ed25519 and ECDSA keys and algorithm/scheme mismatches', () => {
+    const badEd = makeFixture('ed25519', 'ecdsa');
+    const edId = computeTufKeyId(badEd.rootKeys[0]!.key);
+    badEd.rootKeys[0]!.key.keyval['public'] = 'ab'.repeat(31);
+    expectCode(() => parseRoot(badEd), 'TUF_KEY_PUBLIC_INVALID');
+
+    const upperEd = makeFixture('ed25519', 'ecdsa');
+    upperEd.rootKeys[0]!.key.keyval['public'] = upperEd.rootKeys[0]!.key.keyval['public'].toUpperCase();
+    expectCode(() => parseRoot(upperEd), 'TUF_KEY_PUBLIC_INVALID');
+
+    const wrongScheme = makeFixture('ed25519', 'ecdsa');
+    wrongScheme.rootKeys[0]!.key.scheme = 'ecdsa-sha2-nistp256';
+    rekeyRoot(wrongScheme, wrongScheme.rootKeys[0]!, wrongScheme.rootKeys[0]!);
+    expectCode(() => parseRoot(wrongScheme), 'TUF_KEY_ALGORITHM_INVALID');
+
+    const rsaKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const rsa = makeFixture('ecdsa', 'ed25519');
+    const rsaId = computeTufKeyId(rsa.rootKeys[0]!.key);
+    rsa.rootKeys[0]!.key.keyval['public'] = rsaKey.publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    rsa.rootSigned.keys[rsaId] = rsa.rootKeys[0]!.key;
+    expectCode(() => parseRoot(rsa), 'TUF_KEY_PUBLIC_INVALID');
+
+    const wrongCurve = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    const curve = makeFixture('ecdsa', 'ed25519');
+    const curveId = computeTufKeyId(curve.rootKeys[0]!.key);
+    curve.rootKeys[0]!.key.keyval['public'] = wrongCurve.publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    curve.rootSigned.keys[curveId] = curve.rootKeys[0]!.key;
+    expectCode(() => parseRoot(curve), 'TUF_KEY_PUBLIC_INVALID');
+
+    const malformedPem = makeFixture('ecdsa', 'ed25519');
+    const malformedId = computeTufKeyId(malformedPem.rootKeys[0]!.key);
+    malformedPem.rootKeys[0]!.key.keyval['public'] = '-----BEGIN PUBLIC KEY-----\nnot-base64!\n-----END PUBLIC KEY-----\n';
+    malformedPem.rootSigned.keys[malformedId] = malformedPem.rootKeys[0]!.key;
+    expectCode(() => parseRoot(malformedPem), 'TUF_KEY_PUBLIC_INVALID');
+    expect(edId).not.toBe('00'.repeat(32));
+  });
+
+  it('rejects noncanonical hex and malformed Ed25519/ECDSA signature encodings', () => {
+    for (const sig of ['', '0', 'AB'.repeat(64), 'zz'.repeat(64), '00'.repeat(73)]) {
+      const fixture = makeFixture('ed25519', 'ed25519');
+      fixture.rootEnvelope.signatures[0]!.sig = sig;
+      expectCode(() => parseRoot(fixture), 'TUF_SIGNATURE_INVALID');
+    }
+    const shortEd = makeFixture('ed25519', 'ed25519');
+    shortEd.rootEnvelope.signatures[0]!.sig = '00'.repeat(63);
+    expectCode(() => parseRoot(shortEd), 'TUF_SIGNATURE_INVALID');
+
+    for (const der of [
+      '3006020101020101aa', // trailing byte
+      '300702020001020101', // negative INTEGER
+      '3006020100020101',   // zero INTEGER
+      '30070202010102020001', // redundant zero
+      '3086020101020101',   // BER indefinite-style/nonmatching length
+      '300702010102040001', // long-form INTEGER length
+    ]) {
+      const fixture = makeFixture('ecdsa', 'ed25519');
+      fixture.rootEnvelope.signatures[0]!.sig = der;
+      expectCode(() => parseRoot(fixture), 'TUF_SIGNATURE_INVALID');
+    }
+  });
+});
+
+describe('TUF target and expiry validation', () => {
+  it.each([
+    '../escape', '/absolute', 'dir/file', 'dir\\file', '.hidden', 'a..b', 'name.',
+    'CON', 'aux.txt', 'has space', 'has\0nul', '%2e%2e', 'a'.repeat(201),
+  ])('rejects unsafe or ambiguous target path %j', (path) => {
+    const fixture = makeFixture();
+    const target = fixture.targetsSigned.targets['fixture.skill.json']!;
+    fixture.targetsSigned.targets = { [path]: target };
+    expectCode(() => parseTargets(fixture), 'TUF_TARGET_PATH_INVALID');
+  });
+
+  it('validates target hash, length, custom publication metadata, and artifact bounds', () => {
+    const hash = makeFixture();
+    hash.targetsSigned.targets['fixture.skill.json']!.hashes['sha256'] = 'ab'.repeat(31);
+    expectCode(() => parseTargets(hash), 'TUF_HASH_INVALID');
+
+    const extensionHash = makeFixture();
+    extensionHash.targetsSigned.targets['fixture.skill.json']!.hashes['extension_hash'] = 'AB'.repeat(32);
+    expectCode(() => parseTargets(extensionHash), 'TUF_HASH_INVALID');
+
+    const length = makeFixture();
+    length.targetsSigned.targets['fixture.skill.json']!.length = -1;
+    expectCode(() => parseTargets(length), 'TUF_TARGET_INVALID');
+
+    for (const custom of [
+      { entity_type: 'PUBLICATION' },
+      { publication_version: 0 },
+      { publication_urn: 'not-a-publication-urn' },
+      { publication_urn: 'urn:sg:agent-version:agent:fixture@v1' },
+      { publication_envelope_sha256: 'ab' },
+      { artifact_sha256: [SHA256_DIGEST, SHA256_DIGEST] },
+      { artifact_sha256: Array.from({ length: TUF_METADATA_LIMITS.max_target_artifact_digests + 1 }, (_, index) => index.toString(16).padStart(64, '0')) },
+      { repository_id: 'other-repository' },
+    ]) {
+      const metadata = makeFixture();
+      Object.assign(metadata.targetsSigned.targets['fixture.skill.json']!.custom.signet, custom);
+      expectCode(
+        () => parseTargets(metadata),
+        custom.repository_id === 'other-repository' ? 'TUF_REPOSITORY_MISMATCH' : 'TUF_TARGET_METADATA_INVALID',
+      );
+    }
+  });
+
+  it('parses expiry strictly and treats the expiry instant as expired', () => {
+    expect(parseTufExpiry('2028-02-29T23:59:59Z').toISOString()).toBe('2028-02-29T23:59:59.000Z');
+    expect(isTufMetadataExpired('2030-01-01T00:00:00Z', new Date('2030-01-01T00:00:00Z'))).toBe(true);
+    expect(isTufMetadataExpired('2030-01-01T00:00:00Z', new Date('2029-12-31T23:59:59.999Z'))).toBe(false);
+    expect(isTufMetadataExpired('2030-01-01T00:00:00Z', new Date('2030-01-01T00:00:00.001Z'))).toBe(true);
+
+    for (const value of [
+      '2029-02-29T00:00:00Z',
+      '2026-04-31T00:00:00Z',
+      '2026-01-01T24:00:00Z',
+      '2026-01-01T00:00:60Z',
+      '2026-01-01T00:00:00',
+      '2026-01-01T00:00:00+00:00',
+      '2026-01-01T00:00:00.000Z',
+      '2026-1-01T00:00:00Z',
+      '2026-01-01',
+    ]) {
+      expectCode(() => parseTufExpiry(value), 'TUF_EXPIRES_INVALID');
+      const fixture = makeFixture();
+      fixture.rootSigned.expires = value;
+      expectCode(() => parseRoot(fixture), 'TUF_EXPIRES_INVALID');
+    }
+  });
+});

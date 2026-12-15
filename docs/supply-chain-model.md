@@ -277,13 +277,16 @@ Honest boundaries:
 
 ## What is not implemented (proposed next)
 
-- TUF metadata (signed root/targets snapshots with threshold roles) for trust
-  roots. Key-rotation POLICY is implemented: algorithm-vs-material validation,
-  window ordering, rotation preconditions (no self-supersession, no superseding
-  revoked keys, new material required), immutable rotation evidence, two-phase
-  signature trust (attach-now vs verify-at-signing-time; revocation immediate
-  everywhere), and the read-only trust-root-posture report. Full TUF-style
-  signed metadata distribution remains proposed.
+- ~~TUF-style trust-root metadata~~ **implemented as a bounded subset**: the
+  opt-in `signet-root-targets-v1` profile provides threshold-signed root and
+  targets envelopes, Ed25519/P-256 role keys, out-of-band digest-pinned
+  bootstrap, monotonic immutable versions, dual-threshold root rotation,
+  expiry/root-binding checks, and signed allowlisting of exact frozen
+  publication envelopes. It does not replace `PUBLIC_KEY` or existing
+  publication verification. Full snapshot/timestamp behavior, consistent
+  snapshots, delegation, and `python-tuf`/`go-tuf` updater interoperability
+  remain proposed; see `docs/tuf-metadata.md`. Key-rotation POLICY for detached
+  publication keys remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer

@@ -33,6 +33,7 @@ describe('scope mapping', () => {
     expect(requiredWriteScopeForPath('/v1/advisories')).toBe('advisories:write');
     expect(requiredWriteScopeForPath('/v1/attestations')).toBe('attestations:write');
     expect(requiredWriteScopeForPath('/v1/public-keys/key-1/revoke')).toBe('public-keys:write');
+    expect(requiredWriteScopeForPath('/v1/tuf/repositories/signet/root')).toBe('tuf:write');
     expect(requiredWriteScopeForPath('/v1/transparency-logs/reconcile')).toBe('transparency-logs:write');
     expect(requiredWriteScopeForPath('/v1/ontology-packages')).toBe('ontologies:write');
     expect(requiredWriteScopeForPath('/v1/de-facto-terms/otel/review')).toBe('ontologies:write');
