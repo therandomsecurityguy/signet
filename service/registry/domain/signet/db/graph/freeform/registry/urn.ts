@@ -22,6 +22,7 @@ export type TransparencyWitnessUrn = `urn:sg:transparency-witness:${string}`;
 export type TransparencyGossipEventUrn = `urn:sg:transparency-gossip-event:${string}`;
 export type WebhookSubscriptionUrn = `urn:sg:webhook-subscription:${string}`;
 export type WebhookDeliveryUrn = `urn:sg:webhook-delivery:${string}`;
+export type UsageFeedbackReportUrn = `urn:sg:usage-feedback-report:${string}`;
 
 export function agentUrn(agent_key: string): AgentUrn {
   return `urn:sg:agent:${agent_key}` as const;
@@ -147,5 +148,9 @@ export function webhookSubscriptionUrn(subscription_id: string): WebhookSubscrip
 
 export function webhookDeliveryUrn(delivery_id: string): WebhookDeliveryUrn {
   return `urn:sg:webhook-delivery:${encodeUrnSegment(delivery_id)}` as const;
+}
+
+export function usageFeedbackReportUrn(report_key: string): UsageFeedbackReportUrn {
+  return `urn:sg:usage-feedback-report:${encodeUrnSegment(report_key)}` as const;
 }
 

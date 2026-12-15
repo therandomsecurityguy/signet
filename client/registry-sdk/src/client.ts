@@ -268,6 +268,11 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/attention', { params: { query: input ?? {} } }));
   }
 
+  /** Advisory aggregate consumer feedback for one exact version; no actor list. */
+  async getUsageFeedback(input: { publication_urn: string; window_days?: 30 | 90 }) {
+    return this.unwrap(await this.client.GET('/v1/usage-feedback', { params: { query: input } }));
+  }
+
   /**
    * Fetch content-addressed artifact bytes and verify them locally: the bytes
    * are re-hashed and compared with the requested digest, and with the

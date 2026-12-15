@@ -434,6 +434,33 @@ flowchart LR
     F --> G[Verifier Replays Proof]
 ```
 
+## Consumer reliability feedback
+
+Consumers can report bounded operational outcomes for an exact published,
+certified, superseded, deprecated, revoked, or archived version through
+`POST /v1/usage-feedback` (authenticated, audited, `usage-feedback:write`).
+Actor attribution comes only from the authenticated principal and is stored
+as an irreversible SHA-256 reference; bearer tokens, email, display name,
+groups, claims, logs, and free text are never accepted. Identical replay is
+idempotent; conflicting reuse of a report id returns 409. Evidence is
+append-only CAS + graph data and remains valid after publication revocation.
+
+Read summaries (`GET /v1/usage-feedback`, 30/90-day windows) return only
+aggregate outcome/invocation/reporter counts and privacy-suppressed
+environment buckets. The posture is advisory:
+
+- any recent partial/failure/blocked outcome → `monitor`;
+- at least three distinct authenticated reporters with failure/blocked
+  outcomes in 30 days → `review_recommended`.
+
+Feedback never changes trust scores/components/order, freshness timestamps,
+lifecycle state, verification verdicts, publication/certification gates,
+canonical publication/RDF signatures, or default recertification queue
+membership. It appears as operator context in version/MCP details,
+recertification rows, and the attention inbox so humans can decide whether
+to revalidate or recertify; scheduled jobs do not silently consume this
+posture.
+
 ## Certification process
 
 Certification must be a process, not a single flag.

@@ -354,6 +354,9 @@ export type RecertificationQueueItem = {
   reasons: string[];
   usage_loads: number;
   last_loaded_at: string | null;
+  usage_feedback_posture?: 'none' | 'monitor' | 'review_recommended';
+  distinct_adverse_reporters_30d?: number;
+  last_adverse_at?: string | null;
 };
 
 export type RegistryUsageSignal = {
@@ -376,6 +379,24 @@ export type RecertificationQueue = {
   total: number;
   due_count: number;
   approaching_count: number;
+};
+
+export type UsageFeedbackSummary = {
+  publication_urn: string;
+  evaluated_at: string;
+  window_days: 30 | 90;
+  advisory: true;
+  affects_trust_ranking: false;
+  report_count: number;
+  distinct_reporters: number;
+  invocations: number;
+  outcomes: { success: number; partial: number; failure: number; blocked: number };
+  adverse_report_count: number;
+  distinct_adverse_reporters: number;
+  last_reported_at: string | null;
+  last_adverse_at: string | null;
+  environments: Array<{ environment: string; report_count: number; distinct_reporters: number }>;
+  recertification: { posture: 'none' | 'monitor' | 'review_recommended'; reasons: string[] };
 };
 
 // Operator attention inbox: read-only aggregate over the registry's existing
@@ -667,6 +688,10 @@ export interface RegistryApiClient {
     publicationUrn?: string;
     artifactSha256?: string;
   }): Promise<RegistryUsageSignal | null>;
+  getUsageFeedback(input: {
+    publicationUrn: string;
+    windowDays?: 30 | 90;
+  }): Promise<UsageFeedbackSummary>;
   listOntologyPackages(): Promise<{ ontology_packages: OntologyPackageDetails[] }>;
   listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }>;
   simulatePolicyPackage(
@@ -926,6 +951,12 @@ export class HttpRegistryApiClient implements RegistryApiClient {
       `/v1/usage-signals?${query.toString()}`,
     );
     return body.usage;
+  }
+
+  async getUsageFeedback(input: { publicationUrn: string; windowDays?: 30 | 90 }): Promise<UsageFeedbackSummary> {
+    const query = new URLSearchParams({ publication_urn: input.publicationUrn });
+    if (input.windowDays) query.set('window_days', String(input.windowDays));
+    return await this.fetchJson(`/v1/usage-feedback?${query.toString()}`);
   }
 
   private async fetchJson<T>(path: string, init?: RequestInit, apiToken?: string): Promise<T> {

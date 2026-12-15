@@ -133,6 +133,35 @@ describe('RegistryClient', () => {
     expect(seenUrl).toContain('mode=semantic');
   });
 
+  it('reads advisory usage feedback without actor identities', async () => {
+    const feedback = {
+      publication_urn: 'urn:sg:skill-version:skill:pii@v1',
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      window_days: 30,
+      advisory: true,
+      affects_trust_ranking: false,
+      report_count: 3,
+      distinct_reporters: 3,
+      invocations: 6,
+      outcomes: { success: 0, partial: 0, failure: 3, blocked: 0 },
+      adverse_report_count: 3,
+      distinct_adverse_reporters: 3,
+      last_reported_at: '2026-12-14T23:00:00.000Z',
+      last_adverse_at: '2026-12-14T23:00:00.000Z',
+      environments: [],
+      recertification: { posture: 'review_recommended', reasons: ['multiple_independent_failure_reports'] },
+    };
+    let seenUrl = '';
+    const fetchFn = async (input: Request | string) => {
+      seenUrl = typeof input === 'string' ? input : input.url;
+      return jsonResponse(feedback);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.getUsageFeedback({ publication_urn: feedback.publication_urn })).resolves.toMatchObject(feedback);
+    expect(seenUrl).toContain('/v1/usage-feedback?');
+    expect(seenUrl).toContain('publication_urn=urn%3Asg%3Askill-version%3Askill%3Apii%40v1');
+  });
+
   it('reads the attention inbox with query filters', async () => {
     let seenUrl = '';
     const inbox = {

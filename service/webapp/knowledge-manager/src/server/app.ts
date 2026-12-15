@@ -33,6 +33,7 @@ import {
   type SkillSummary,
   type SkillVersionDetails,
   type SkillVersionOperationInput,
+  type UsageFeedbackSummary,
 } from './clients/registry-api.js';
 import type { SemanticTurkeyClient } from './clients/semantic-turkey.js';
 import { logger } from './logging/pino.js';
@@ -700,10 +701,14 @@ const session = await readOperatorSession(c, deps);
       let evidenceErrors: string[] = [];
       let provenance: ProvenanceRecord | undefined;
       let usage: RegistryUsageSignal | null = null;
+      let usageFeedback: UsageFeedbackSummary | undefined;
       let gateHints: PublicationGateHints | null = null;
       const activeUrn = body.active_version?.agent_version.urn;
       if (activeUrn) {
         usage = await deps.registryApi.getUsageSignal({ publicationUrn: activeUrn }).catch(() => null);
+        usageFeedback = await deps.registryApi
+          .getUsageFeedback({ publicationUrn: activeUrn })
+          .catch(() => undefined);
         try {
           const { versions } = await deps.registryApi.listAgentVersions(c.req.param('agentKey'));
           const activeVersion = versions.find((candidate) => candidate.agent_version.urn === activeUrn);
@@ -734,6 +739,7 @@ const session = await readOperatorSession(c, deps);
           activeEvidence,
           evidenceErrors,
           usage,
+          ...(usageFeedback ? { usageFeedback } : {}),
           gateHints,
           ...(provenance ? { provenance } : {}),
           page: buildPageChrome(deps.env, c.req.path, c.req.query(), await readOperatorSession(c, deps)),
@@ -887,6 +893,9 @@ const session = await readOperatorSession(c, deps);
       // even when a downstream read fails.
       const loaded = await loadValidationEvidence(deps.registryApi, activeVersion?.governance_artifacts);
       let provenance: ProvenanceRecord | undefined;
+      const usageFeedback = activeVersion?.skill_version.urn
+        ? await deps.registryApi.getUsageFeedback({ publicationUrn: activeVersion.skill_version.urn }).catch(() => undefined)
+        : undefined;
       const activeVersionNumber =
         versionOfProperties(activeVersion?.skill_version.properties ?? {}) ?? highestVersionOf(versions);
       if (activeVersionNumber !== null) {
@@ -901,6 +910,7 @@ const session = await readOperatorSession(c, deps);
           versions,
           activeVersion,
           usage,
+          ...(usageFeedback ? { usageFeedback } : {}),
           usedByAgents,
           gateHintsByVersion,
           activeEvidence: loaded.evidence,

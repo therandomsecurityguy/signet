@@ -143,11 +143,12 @@
                         "time-aware:write",
                         "ontologies:write",
                         "policies:write",
-                        "webhooks:write"
+                        "webhooks:write",
+                        "usage-feedback:write"
                       ]
                     },
                     "minItems": 1,
-                    "maxItems": 13
+                    "maxItems": 14
                   },
                   "ttl_days": {
                     "type": "integer",
@@ -12941,6 +12942,672 @@
           },
           "500": {
             "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage-feedback": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "report_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                  },
+                  "publication_urn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "success",
+                      "partial",
+                      "failure",
+                      "blocked"
+                    ]
+                  },
+                  "occurred_at": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "environment": {
+                    "type": "string",
+                    "enum": [
+                      "production",
+                      "staging",
+                      "development",
+                      "other"
+                    ]
+                  },
+                  "invocations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 1000000
+                  },
+                  "failure_code": {
+                    "type": "string",
+                    "enum": [
+                      "dependency_unavailable",
+                      "timeout",
+                      "policy_blocked",
+                      "invalid_artifact",
+                      "integration_error",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "report_id",
+                  "publication_urn",
+                  "outcome",
+                  "occurred_at"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical report replay (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "usage_feedback": {
+                      "type": "object",
+                      "properties": {
+                        "report_urn": {
+                          "type": "string"
+                        },
+                        "evidence_artifact_urn": {
+                          "type": "string"
+                        },
+                        "evidence_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "report_id": {
+                          "type": "string"
+                        },
+                        "publication_urn": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "partial",
+                            "failure",
+                            "blocked"
+                          ]
+                        },
+                        "environment": {
+                          "type": "string",
+                          "enum": [
+                            "production",
+                            "staging",
+                            "development",
+                            "other"
+                          ]
+                        },
+                        "invocations": {
+                          "type": "integer"
+                        },
+                        "failure_code": {
+                          "type": "string",
+                          "enum": [
+                            "dependency_unavailable",
+                            "timeout",
+                            "policy_blocked",
+                            "invalid_artifact",
+                            "integration_error",
+                            "other"
+                          ]
+                        },
+                        "occurred_at": {
+                          "type": "string"
+                        },
+                        "received_at": {
+                          "type": "string"
+                        },
+                        "actor_type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "report_urn",
+                        "evidence_artifact_urn",
+                        "evidence_sha256",
+                        "report_id",
+                        "publication_urn",
+                        "outcome",
+                        "environment",
+                        "invocations",
+                        "occurred_at",
+                        "received_at",
+                        "actor_type"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "usage_feedback",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Usage feedback evidence recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "usage_feedback": {
+                      "type": "object",
+                      "properties": {
+                        "report_urn": {
+                          "type": "string"
+                        },
+                        "evidence_artifact_urn": {
+                          "type": "string"
+                        },
+                        "evidence_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "report_id": {
+                          "type": "string"
+                        },
+                        "publication_urn": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "enum": [
+                            "success",
+                            "partial",
+                            "failure",
+                            "blocked"
+                          ]
+                        },
+                        "environment": {
+                          "type": "string",
+                          "enum": [
+                            "production",
+                            "staging",
+                            "development",
+                            "other"
+                          ]
+                        },
+                        "invocations": {
+                          "type": "integer"
+                        },
+                        "failure_code": {
+                          "type": "string",
+                          "enum": [
+                            "dependency_unavailable",
+                            "timeout",
+                            "policy_blocked",
+                            "invalid_artifact",
+                            "integration_error",
+                            "other"
+                          ]
+                        },
+                        "occurred_at": {
+                          "type": "string"
+                        },
+                        "received_at": {
+                          "type": "string"
+                        },
+                        "actor_type": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "report_urn",
+                        "evidence_artifact_urn",
+                        "evidence_sha256",
+                        "report_id",
+                        "publication_urn",
+                        "outcome",
+                        "environment",
+                        "invocations",
+                        "occurred_at",
+                        "received_at",
+                        "actor_type"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "usage_feedback",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid feedback payload/target/time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Exact publication version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "report_id conflict or target not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "required": true,
+            "name": "publication_urn",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "name": "window_days",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded advisory feedback summary (no actor list/free text)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "publication_urn": {
+                      "type": "string"
+                    },
+                    "evaluated_at": {
+                      "type": "string"
+                    },
+                    "window_days": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "enum": [
+                            30
+                          ]
+                        },
+                        {
+                          "type": "number",
+                          "enum": [
+                            90
+                          ]
+                        }
+                      ]
+                    },
+                    "advisory": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "affects_trust_ranking": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "report_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "distinct_reporters": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "invocations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "outcomes": {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "partial": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failure": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "blocked": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "success",
+                        "partial",
+                        "failure",
+                        "blocked"
+                      ]
+                    },
+                    "adverse_report_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "distinct_adverse_reporters": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "last_reported_at": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "last_adverse_at": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "environments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "environment": {
+                            "type": "string",
+                            "enum": [
+                              "production",
+                              "staging",
+                              "development",
+                              "other"
+                            ]
+                          },
+                          "report_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "distinct_reporters": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "environment",
+                          "report_count",
+                          "distinct_reporters"
+                        ]
+                      }
+                    },
+                    "recertification": {
+                      "type": "object",
+                      "properties": {
+                        "posture": {
+                          "type": "string",
+                          "enum": [
+                            "none",
+                            "monitor",
+                            "review_recommended"
+                          ]
+                        },
+                        "reasons": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "posture",
+                        "reasons"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "publication_urn",
+                    "evaluated_at",
+                    "window_days",
+                    "advisory",
+                    "affects_trust_ranking",
+                    "report_count",
+                    "distinct_reporters",
+                    "invocations",
+                    "outcomes",
+                    "adverse_report_count",
+                    "distinct_adverse_reporters",
+                    "last_reported_at",
+                    "last_adverse_at",
+                    "environments",
+                    "recertification"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid summary query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Exact publication version not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -32742,6 +33409,22 @@
                             "type": "integer"
                           },
                           "last_loaded_at": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "usage_feedback_posture": {
+                            "type": "string",
+                            "enum": [
+                              "none",
+                              "monitor",
+                              "review_recommended"
+                            ]
+                          },
+                          "distinct_adverse_reporters_30d": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "last_adverse_at": {
                             "type": "string",
                             "nullable": true
                           }

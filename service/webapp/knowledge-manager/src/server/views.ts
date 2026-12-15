@@ -18,6 +18,7 @@ import type {
   SkillSummary,
   SkillVersionDetails,
   TrustScore,
+  UsageFeedbackSummary,
 } from './clients/registry-api.js';
 import type { SemanticTurkeyProjectsView } from './clients/semantic-turkey.js';
 // Inline page scripts. Rendered as <script>${CONSTANT}</script> so the
@@ -751,6 +752,7 @@ export function renderAgentDetails(input: {
   evidenceErrors?: string[];
   provenance?: ProvenanceRecord;
   usage?: RegistryUsageSignal | null;
+  usageFeedback?: UsageFeedbackSummary;
   gateHints?: PublicationGateHints | null;
   flash?: string;
   page?: PageChromeInput;
@@ -799,6 +801,7 @@ export function renderAgentDetails(input: {
           <h2>Properties</h2>
           ${renderPropertiesTable(input.details.agent.properties)}
           <h2>Active Version</h2>
+          ${renderUsageFeedbackPanel(input.usageFeedback)}
           ${
             input.details.active_version
               ? `
@@ -968,6 +971,9 @@ export function renderRecertificationQueue(input: {
       renderFreshnessChip(item.freshness) +
         (item.usage_loads > 0
           ? `<span class="chip" title="aggregate loads (no identities)">${item.usage_loads} loads</span>`
+          : '') +
+        (item.usage_feedback_posture && item.usage_feedback_posture !== 'none'
+          ? `<span class="chip ${item.usage_feedback_posture === 'review_recommended' ? 'freshness-aging' : ''}" title="advisory consumer feedback; trust score and queue membership unchanged · ${item.distinct_adverse_reporters_30d ?? 0} distinct adverse reporters (30d)">feedback: ${escapeHtml(item.usage_feedback_posture.replaceAll('_', ' '))}</span>`
           : ''),
       escapeHtml(item.reasons.join(', ')),
       item.last_revalidated_at ? escapeHtml(item.last_revalidated_at) : '<span class="muted">—</span>',
@@ -1008,6 +1014,7 @@ export function renderSkillDetails(input: {
   evidenceErrors?: string[];
   provenance?: ProvenanceRecord;
   usage?: RegistryUsageSignal | null;
+  usageFeedback?: UsageFeedbackSummary;
   gateHintsByVersion?: Record<number, PublicationGateHints>;
   flash?: string;
   lifecycleResult?: SkillLifecycleOperationResult;
@@ -1070,6 +1077,7 @@ export function renderSkillDetails(input: {
           <h2>Properties</h2>
           ${renderPropertiesTable(input.details.skill.properties)}
           <h2>Active Version</h2>
+          ${renderUsageFeedbackPanel(input.usageFeedback)}
           ${input.activeVersion ? renderSkillVersionCard(input.activeVersion) : '<p>No active version.</p>'}
           ${renderEvidenceSection(input.activeEvidence ?? [], input.evidenceErrors ?? [])}
         </section>
@@ -2374,6 +2382,32 @@ function renderUsageChip(usage: RegistryUsageSignal | null | undefined): string 
   if (usage.last_loaded_at) parts.push(`last loaded ${usage.last_loaded_at}`);
   if (usage.verify_failure_count > 0) parts.push(`${usage.verify_failure_count} verify failure(s)`);
   return `<span class="chip" title="${escapeHtml(parts.join(' · '))}">loaded ${usage.load_count}×</span>`;
+}
+
+function renderUsageFeedbackPanel(summary: UsageFeedbackSummary | undefined): string {
+  if (!summary || summary.report_count === 0) return '';
+  const outcome = summary.outcomes;
+  const postureClass = summary.recertification.posture === 'review_recommended' ? 'freshness-aging' : '';
+  return `
+    <section class="panel feedback-panel" aria-label="Consumer usage feedback">
+      <h2>Consumer usage feedback <span class="chip">advisory</span> <span class="chip">${summary.window_days}d</span></h2>
+      <p>${summary.report_count} report(s) from ${summary.distinct_reporters} distinct reporter(s) · ${summary.invocations} invocation(s) · ${summary.adverse_report_count} adverse report(s).
+        ${summary.last_adverse_at ? `Last adverse report ${escapeHtml(summary.last_adverse_at)}.` : ''}</p>
+      <div class="detail-chips">
+        <span class="chip">success ${outcome.success}</span>
+        <span class="chip">partial ${outcome.partial}</span>
+        <span class="chip freshness-${outcome.failure > 0 ? 'stale' : 'fresh'}">failure ${outcome.failure}</span>
+        <span class="chip">blocked ${outcome.blocked}</span>
+        <span class="chip ${postureClass}" title="${escapeHtml(summary.recertification.reasons.join(', '))}">${escapeHtml(summary.recertification.posture.replaceAll('_', ' '))}</span>
+      </div>
+      ${
+        summary.environments.length > 0
+          ? `<p class="muted">Environments (privacy-suppressed below 3 distinct reporters): ${summary.environments
+              .map((entry) => `${escapeHtml(entry.environment)} ${entry.report_count} reports / ${entry.distinct_reporters} reporters`).join(' · ')}</p>`
+          : ''
+      }
+      <p class="muted">Advisory evidence only — it does not change trust ranking, freshness, lifecycle state, publication gates, or verification verdicts. Actor identities are never returned.</p>
+    </section>`;
 }
 
 function stringArrayProperty(properties: Record<string, unknown>, key: string): string[] {

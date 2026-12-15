@@ -1,0 +1,7 @@
+name: AGENT_VERSION-HAS-USAGE-FEEDBACK-REPORT
+doc: A published agent version has append-only consumer reliability reports bound to that exact immutable version.
+from: AGENT_VERSION
+to: USAGE_FEEDBACK_REPORT
+predicate: "sg:hasUsageFeedbackReport"
+inverse: "USAGE_FEEDBACK_REPORT-FOR-VERSION"
+cardinality: "1:M"

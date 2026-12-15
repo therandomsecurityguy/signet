@@ -1,0 +1,9 @@
+name: USAGE_FEEDBACK_REPORT
+doc: Append-only consumer reliability report for one exact published skill/agent version. Carries a pseudonymous actor reference and bounded outcome metadata; summaries are advisory and never alter trust ranking, freshness, gates, or publication verdicts.
+urn_template: "urn:sg:usage-feedback-report:{report_key}"
+key_fields:
+  - report_key
+aspects:
+  - UsageFeedbackReportProperties
+  - Ownership
+  - Tags

@@ -163,7 +163,9 @@ For humans and agents, that means a strong happy path looks like:
 4. Understand the expected usage pattern.
 5. Use the skill with the relevant MCP tools or operational workflow.
 6. See whether it is certified and who certified it.
-7. Feed back reliability signals for later recertification.
+7. Feed back reliability signals for later recertification. Delivered via
+   authenticated, append-only `POST /v1/usage-feedback` reports and bounded
+   advisory summaries (`monitor` / `review_recommended` posture).
 
 ## Trust and certification
 
