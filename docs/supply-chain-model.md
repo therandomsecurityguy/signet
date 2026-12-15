@@ -132,7 +132,9 @@ consumer:
   same verdict semantics for the Python-heavy agent ecosystem: envelope
   digests, detached signatures (ed25519/ed448, rsa-sha256, ecdsa
   p-256/p-384, ml-dsa-65), provenance verdicts, RFC 6962 inclusion proofs,
-  and a small read client with local artifact re-hashing.
+  and a typed read client (discovery, lifecycle, verification, provenance,
+  transparency, graph/tasks, attention, and advisory feedback) with local
+  artifact re-hashing.
 - **Shared conformance corpus** (`security/verification-vectors/`): the
   registry core, the TS SDK, the operator CLI, and the Python SDK all run
   the same content-addressed vector set in their own CI jobs, asserting the

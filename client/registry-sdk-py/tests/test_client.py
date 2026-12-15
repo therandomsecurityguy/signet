@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -111,3 +113,132 @@ class TestFetchArtifact:
         assert excinfo.value.status == 404
         assert excinfo.value.code == "ARTIFACT_NOT_FOUND"
         assert "Artifact not found." in str(excinfo.value)
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self._body = json.dumps(payload).encode("utf-8")
+        self.headers = {"content-type": "application/json"}
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+class RecordingOpener:
+    def __init__(self, routes):
+        self.routes = routes
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        if request.full_url not in self.routes:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                404,
+                "Not Found",
+                {},
+                io.BytesIO(json.dumps({"error": {"code": "NOT_FOUND", "message": f"Missing route: {request.full_url}"}}).encode()),
+            )
+        return FakeResponse(self.routes[request.full_url])
+
+
+def test_read_surface_parity_and_auth_headers():
+    base = "https://registry.test"
+    routes = {
+        f"{base}/v1/skills?limit=1&offset=2": {"skills": []},
+        f"{base}/v1/skills/skill%3Afoo": {"skill": {}},
+        f"{base}/v1/skills/skill%3Afoo/versions": {"versions": []},
+        f"{base}/v1/skills/skill%3Afoo/versions/1": {"skill_version": {}},
+        f"{base}/v1/skills/skill%3Afoo/active": {"skill_version": {}},
+        f"{base}/v1/skills/skill%3Afoo/versions/1/publication-envelope": {"envelope": True},
+        f"{base}/v1/skills/skill%3Afoo/versions/1/verification": {"verified": True},
+        f"{base}/v1/skills/skill%3Afoo/versions/1/gate-hints": {"gates": []},
+        f"{base}/v1/skills/skill%3Afoo/versions/1/provenance": {"replay": []},
+        f"{base}/v1/search?query=PII+handling&type=skill&mode=semantic&sort=trust&connector=kafka%3Aorders-%2A&limit=2": {"query": "PII handling"},
+        f"{base}/v1/tasks?limit=1&offset=2&operation=publish&skill_key=skill%3Afoo&agent_key=agent%3Abar": {"tasks": []},
+        f"{base}/v1/tasks/urn%3Asg%3Atask%3Aabc": {"task": {}},
+        f"{base}/v1/agents?harness_name=cursor&limit=1&offset=2": {"agents": []},
+        f"{base}/v1/agents/agent%3Afoo": {"agent": {}},
+        f"{base}/v1/agents/agent%3Afoo/versions": {"versions": []},
+        f"{base}/v1/agents/agent%3Afoo/active": {"agent_version": {}},
+        f"{base}/v1/agents/agent%3Afoo/versions/2/publication-envelope": {"envelope": True},
+        f"{base}/v1/agents/agent%3Afoo/versions/2/verification": {"verified": True},
+        f"{base}/v1/agents/agent%3Afoo/versions/2/gate-hints": {"gates": []},
+        f"{base}/v1/agents/agent%3Afoo/versions/2/provenance": {"replay": []},
+        f"{base}/v1/public-keys": {"public_keys": []},
+        f"{base}/v1/public-keys/kms%3A%2F%2Fkeys%2Ftest": {"public_key": {}},
+        f"{base}/v1/transparency-logs": {"transparency_logs": []},
+        f"{base}/v1/transparency-logs/log-1": {"transparency_log": {}},
+        f"{base}/v1/transparency-logs/log-1/verification": {"verified": True},
+        f"{base}/v1/transparency-logs/log-1/timeline": {"events": []},
+        f"{base}/v1/governance-log": {"tree_size": 0},
+        f"{base}/v1/graph/subgraph?root_urn=urn%3Asg%3Askill%3Afoo&depth=2": {"nodes": []},
+        f"{base}/v1/attention?category=recertification&severity=warning&expiring_within_days=7": {"items": []},
+        f"{base}/v1/usage-feedback?publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1&window_days=90": {"report_count": 1},
+        f"{base}/v1/usage-signals?publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1": {"usage": None},
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(
+        base,
+        api_token="agk_test",
+        headers={"CF-Access-Client-Id": "cf-id"},
+        opener=opener,
+    )
+    calls = [
+        ("list_skills", (), {"limit": 1, "offset": 2}),
+        ("get_skill", ("skill:foo",), {}),
+        ("list_skill_versions", ("skill:foo",), {}),
+        ("get_skill_version", ("skill:foo", 1), {}),
+        ("get_active_skill_version", ("skill:foo",), {}),
+        ("get_skill_publication_envelope", ("skill:foo", 1), {}),
+        ("get_skill_verification", ("skill:foo", 1), {}),
+        ("get_skill_gate_hints", ("skill:foo", 1), {}),
+        ("get_skill_provenance", ("skill:foo", 1), {}),
+        ("search", ("PII handling",), {"entity_type": "skill", "mode": "semantic", "connector": "kafka:orders-*", "limit": 2}),
+        ("list_tasks", (), {"limit": 1, "offset": 2, "operation": "publish", "skill_key": "skill:foo", "agent_key": "agent:bar"}),
+        ("get_task", ("urn:sg:task:abc",), {}),
+        ("list_agents", (), {"harness_name": "cursor", "limit": 1, "offset": 2}),
+        ("get_agent", ("agent:foo",), {}),
+        ("list_agent_versions", ("agent:foo",), {}),
+        ("get_active_agent_version", ("agent:foo",), {}),
+        ("get_agent_publication_envelope", ("agent:foo", 2), {}),
+        ("get_agent_verification", ("agent:foo", 2), {}),
+        ("get_agent_gate_hints", ("agent:foo", 2), {}),
+        ("get_agent_provenance", ("agent:foo", 2), {}),
+        ("list_public_keys", (), {}),
+        ("get_public_key", ("kms://keys/test",), {}),
+        ("list_transparency_logs", (), {}),
+        ("get_transparency_log", ("log-1",), {}),
+        ("get_transparency_log_verification", ("log-1",), {}),
+        ("get_transparency_log_timeline", ("log-1",), {}),
+        ("get_governance_log", (), {}),
+        ("get_graph_subgraph", ("urn:sg:skill:foo",), {"depth": 2}),
+        ("get_attention", (), {"category": "recertification", "severity": "warning", "expiring_within_days": 7}),
+        ("get_usage_feedback", ("urn:sg:skill-version:skill:foo@v1",), {"window_days": 90}),
+        ("get_usage_signal", (), {"publication_urn": "urn:sg:skill-version:skill:foo@v1"}),
+    ]
+    for name, args, kwargs in calls:
+        result = getattr(client, name)(*args, **kwargs)
+        expected = routes[opener.requests[-1].full_url]
+        assert result == (expected.get("usage") if name == "get_usage_signal" else expected), name
+    assert len(opener.requests) == len(calls)
+    for request in opener.requests:
+        assert request.get_header("Authorization") == "Bearer agk_test"
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_json_read_maps_server_errors():
+    opener = RecordingOpener({})
+    client = RegistryClient("https://registry.test", opener=opener)
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_skill("skill:missing")
+    assert excinfo.value.status == 404
+    assert excinfo.value.code == "NOT_FOUND"
+    assert "Missing route" in str(excinfo.value)

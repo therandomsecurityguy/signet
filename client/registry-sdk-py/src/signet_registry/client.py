@@ -1,10 +1,10 @@
-"""Minimal read client for the Signet registry API (stdlib transport).
+"""Typed read client for the Signet registry API (stdlib transport).
 
-The client deliberately stays small: fetch content-addressed artifact bytes
-and verify them locally (re-hash + ``Content-Digest`` header). Everything
-else — envelopes, signatures, inclusion proofs — stays verifiable without a
-client library because the helpers in :mod:`signet_registry.verify` operate
-on plain bytes.
+Discovery, lifecycle, verification, provenance, transparency, graph, task,
+attention, and feedback reads use the same contract as the TypeScript SDK.
+Content-addressed artifact bytes are verified locally (re-hash +
+``Content-Digest`` header), and the helpers in :mod:`signet_registry.verify`
+can reproduce signature/transparency verdicts from plain bytes.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import base64
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Optional
@@ -78,6 +79,240 @@ class RegistryClient:
         self._timeout = timeout
         self._opener = opener or (lambda request: urllib.request.urlopen(request, timeout=timeout))
 
+    # ---- Skills ----
+
+    def list_skills(
+        self, *, limit: Optional[int] = None, offset: Optional[int] = None
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/skills",
+            _without_none({"limit": limit, "offset": offset}),
+        )
+
+    def get_skill(self, skill_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/skills/{_segment(skill_key)}")
+
+    def list_skill_versions(self, skill_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/skills/{_segment(skill_key)}/versions")
+
+    def get_skill_version(self, skill_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(f"/v1/skills/{_segment(skill_key)}/versions/{version}")
+
+    def get_active_skill_version(self, skill_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/skills/{_segment(skill_key)}/active")
+
+    def get_skill_publication_envelope(
+        self, skill_key: str, version: int
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/skills/{_segment(skill_key)}/versions/{version}/publication-envelope"
+        )
+
+    def get_skill_verification(self, skill_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/skills/{_segment(skill_key)}/versions/{version}/verification"
+        )
+
+    def get_skill_gate_hints(self, skill_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/skills/{_segment(skill_key)}/versions/{version}/gate-hints"
+        )
+
+    def get_skill_provenance(self, skill_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/skills/{_segment(skill_key)}/versions/{version}/provenance"
+        )
+
+    # ---- Discovery ----
+
+    def search(
+        self,
+        query: str,
+        *,
+        entity_type: str = "all",
+        mode: str = "keyword",
+        sort: str = "trust",
+        connector: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Keyword or semantic discovery, mirroring ``RegistryClient.search``."""
+        return self._get_json(
+            "/v1/search",
+            _without_none(
+                {
+                    "query": query,
+                    "type": entity_type,
+                    "mode": mode,
+                    "sort": sort,
+                    "connector": connector,
+                    "limit": limit,
+                }
+            ),
+        )
+
+    # ---- Activity / task lineage ----
+
+    def list_tasks(
+        self,
+        *,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+        operation: Optional[str] = None,
+        skill_key: Optional[str] = None,
+        agent_key: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/tasks",
+            _without_none(
+                {
+                    "limit": limit,
+                    "offset": offset,
+                    "operation": operation,
+                    "skill_key": skill_key,
+                    "agent_key": agent_key,
+                }
+            ),
+        )
+
+    def get_task(self, task_urn: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/tasks/{_segment(task_urn)}")
+
+    # ---- Agents ----
+
+    def list_agents(
+        self, *, harness_name: Optional[str] = None, limit: Optional[int] = None, offset: Optional[int] = None
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/agents",
+            _without_none({"harness_name": harness_name, "limit": limit, "offset": offset}),
+        )
+
+    def get_agent(self, agent_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/agents/{_segment(agent_key)}")
+
+    def list_agent_versions(self, agent_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/agents/{_segment(agent_key)}/versions")
+
+    def get_active_agent_version(self, agent_key: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/agents/{_segment(agent_key)}/active")
+
+    def get_agent_publication_envelope(
+        self, agent_key: str, version: int
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/agents/{_segment(agent_key)}/versions/{version}/publication-envelope"
+        )
+
+    def get_agent_verification(self, agent_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/agents/{_segment(agent_key)}/versions/{version}/verification"
+        )
+
+    def get_agent_gate_hints(self, agent_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/agents/{_segment(agent_key)}/versions/{version}/gate-hints"
+        )
+
+    def get_agent_provenance(self, agent_key: str, version: int) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/agents/{_segment(agent_key)}/versions/{version}/provenance"
+        )
+
+    # ---- Trust / transparency ----
+
+    def list_public_keys(self) -> dict[str, Any]:
+        return self._get_json("/v1/public-keys")
+
+    def get_public_key(self, key_ref: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/public-keys/{_segment(key_ref)}")
+
+    def list_transparency_logs(self) -> dict[str, Any]:
+        return self._get_json("/v1/transparency-logs")
+
+    def get_transparency_log(self, log_id: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}")
+
+    def get_transparency_log_verification(self, log_id: str) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/transparency-logs/{_segment(log_id)}/verification"
+        )
+
+    def get_transparency_log_timeline(self, log_id: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}/timeline")
+
+    def get_governance_log(self) -> dict[str, Any]:
+        return self._get_json("/v1/governance-log")
+
+    def get_graph_subgraph(
+        self, root_urn: str, depth: Optional[int] = None
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/graph/subgraph", _without_none({"root_urn": root_urn, "depth": depth})
+        )
+
+    def get_attention(
+        self,
+        *,
+        category: Optional[str] = None,
+        severity: Optional[str] = None,
+        expiring_within_days: Optional[int] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/attention",
+            _without_none(
+                {
+                    "category": category,
+                    "severity": severity,
+                    "expiring_within_days": expiring_within_days,
+                }
+            ),
+        )
+
+    def get_usage_feedback(
+        self, publication_urn: str, *, window_days: Optional[int] = None
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/usage-feedback",
+            _without_none({"publication_urn": publication_urn, "window_days": window_days}),
+        )
+
+    def get_usage_signal(
+        self,
+        *,
+        publication_urn: Optional[str] = None,
+        artifact_sha256: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        body = self._get_json(
+            "/v1/usage-signals",
+            _without_none(
+                {"publication_urn": publication_urn, "artifact_sha256": artifact_sha256}
+            ),
+        )
+        return body.get("usage")
+
+    def _get_json(
+        self,
+        path: str,
+        params: Optional[Mapping[str, Any]] = None,
+    ) -> dict[str, Any]:
+        url = f"{self.base_url}{path}"
+        if params:
+            url = f"{url}?{urllib.parse.urlencode(params)}"
+        request = urllib.request.Request(url, method="GET")
+        request.add_header("accept", "application/json")
+        if self._api_token:
+            request.add_header("authorization", f"Bearer {self._api_token}")
+        for key, value in self._headers.items():
+            request.add_header(key, value)
+        try:
+            with self._opener(request) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raise _http_error(error, "Registry request failed") from error
+        if not isinstance(payload, dict):
+            raise RegistryClientError("Registry response was not a JSON object.", 502)
+        return payload
+
     def fetch_artifact(
         self,
         *,
@@ -120,3 +355,27 @@ class RegistryClient:
             digest_verified=sha256_hex(content) == digest and header_matches,
             content_digest=content_digest,
         )
+
+
+def _segment(value: str) -> str:
+    """Percent-encode one path segment, including reserved characters."""
+    return urllib.parse.quote(value, safe="")
+
+
+def _without_none(values: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def _http_error(error: urllib.error.HTTPError, fallback: str) -> RegistryClientError:
+    message = f"{fallback} ({error.code})"
+    code: Optional[str] = None
+    try:
+        body = json.loads(error.read().decode("utf-8"))
+        if isinstance(body, dict):
+            detail = body.get("error")
+            if isinstance(detail, dict):
+                message = detail.get("message", message)
+                code = detail.get("code")
+    except Exception:
+        pass
+    return RegistryClientError(message, error.code, code)

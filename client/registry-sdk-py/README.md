@@ -1,8 +1,9 @@
 # Signet registry — Python SDK
 
-Client-side verification for Signet publications, for the Python-heavy agent
-ecosystem. Mirrors the TypeScript SDK (`@signet-registry/sdk`) verdict
-semantics exactly, so both reproduce the same answers from the same bytes.
+Typed read client plus client-side verification for Signet publications, for
+the Python-heavy agent ecosystem. The verification helpers mirror the
+TypeScript SDK (`@signet-registry/sdk`) verdict semantics exactly, and
+`RegistryClient` exposes the same discovery/trust read surfaces.
 
 ```python
 from signet_registry import (
@@ -15,8 +16,8 @@ from signet_registry import (
 
 client = RegistryClient("http://localhost:3100")
 
-# 1. Fetch the publication envelope (any HTTP client works).
-envelope = requests.get(f"{api}/v1/skills/skill:foo/versions/1/publication-envelope").json()
+# 1. Fetch the publication envelope through the typed read client.
+envelope = client.get_skill_publication_envelope("skill:foo", 1)
 
 # 2. Reproduce the registry's verification verdict locally.
 # The operator's default demo signing key is ML-DSA-65 (PQC); a manifest
@@ -31,6 +32,12 @@ assert verdict.canonical_json_sha256_matches and verdict.all_signatures_valid
 # 3. Fetch artifact bytes with a local re-hash (never trust transport).
 artifact = client.fetch_artifact(sha256=envelope["artifacts"][0]["sha256"])
 assert artifact.digest_verified
+
+# Discovery, graph, activity, attention, and advisory reliability summaries
+results = client.search("pii handling", mode="semantic", entity_type="skill")
+graph = client.get_graph_subgraph("urn:sg:skill:skill:foo", depth=2)
+inbox = client.get_attention(category="recertification")
+feedback = client.get_usage_feedback("urn:sg:skill-version:skill:foo@v1", window_days=30)
 ```
 
 What you get:
@@ -46,6 +53,12 @@ What you get:
   inclusion proofs (the same tree math the registry and Tessera use).
 - `RegistryClient.fetch_artifact` — content-addressed byte access with a
   local re-hash and `Content-Digest` header agreement check.
+- `RegistryClient` read parity with the TS SDK: skills/agents and versions,
+  publication envelopes/verification/gate hints/provenance, `search`,
+  task lineage, public keys, transparency logs/history, graph subgraphs,
+  attention inbox, usage signals, and advisory usage feedback. Path segments
+  and query filters are encoded correctly; `api_token` and custom headers
+  are propagated, and HTTP error envelopes become `RegistryClientError`.
 
 No network access happens inside the verification helpers: fetch what you
 need, then hand the bytes over.
