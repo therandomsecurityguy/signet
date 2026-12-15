@@ -499,13 +499,13 @@ describe('registry-operator sign keyless', () => {
         identity: string;
         issuer: string;
         provenance_sha256: string;
-        created: boolean;
+        attached: boolean;
       };
       expect(printed).toMatchObject({
         skill_key: 'skill:keyless-prov',
         identity: OIDC_SUBJECT,
         issuer: OIDC_ISSUER,
-        created: true,
+        attached: true,
       });
       expect(fulcio.state.requests).toBe(1);
 

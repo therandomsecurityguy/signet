@@ -2138,17 +2138,12 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
       prepared_provenance_urn: preparedUrn,
     },
   );
-  // Print only an explicit whitelist of non-sensitive record fields — never
-  // the raw API response (which transitively carries request credentials in
-  // taint analysis, and could grow sensitive fields server-side).
-  const record =
-    attached['provenance_signature'] && typeof attached['provenance_signature'] === 'object'
-      ? (attached['provenance_signature'] as Record<string, unknown>)
-      : {};
-  const keylessRecord =
-    record['keyless'] && typeof record['keyless'] === 'object'
-      ? (record['keyless'] as Record<string, unknown>)
-      : {};
+  // Print only locally-derived values and constants — never API response
+  // content. The attach response is credential-associated in taint analysis
+  // (the request carried the bearer token), so echoing any of its fields
+  // reads as clear-text credential logging even when the fields themselves
+  // are public. The full record is re-verified on read: `verify provenance`.
+  void attached;
   console.log(
     JSON.stringify(
       {
@@ -2158,18 +2153,7 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
         issuer: signed.issuer,
         prepared_provenance_urn: preparedUrn,
         provenance_sha256: provenanceSha256,
-        provenance_signature: {
-          artifact_urn: typeof record['artifact_urn'] === 'string' ? record['artifact_urn'] : null,
-          key_ref: typeof record['key_ref'] === 'string' ? record['key_ref'] : null,
-          algorithm: typeof record['algorithm'] === 'string' ? record['algorithm'] : null,
-          signed_at: typeof record['signed_at'] === 'string' ? record['signed_at'] : null,
-          provenance_sha256: typeof record['provenance_sha256'] === 'string' ? record['provenance_sha256'] : null,
-          keyless: {
-            identity: typeof keylessRecord['identity'] === 'string' ? keylessRecord['identity'] : null,
-            issuer: typeof keylessRecord['issuer'] === 'string' ? keylessRecord['issuer'] : null,
-          },
-        },
-        created: attached['created'] === true,
+        attached: true,
       },
       null,
       2,
