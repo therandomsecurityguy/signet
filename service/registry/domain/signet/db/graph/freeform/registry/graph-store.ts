@@ -29,7 +29,9 @@ export type EntityType =
   | 'USAGE_FEEDBACK_REPORT'
   | 'TUF_REPOSITORY'
   | 'TUF_METADATA'
-  | 'ONTOLOGY_PACKAGE_VERSION';
+  | 'ONTOLOGY_PACKAGE_VERSION'
+  | 'ONTOLOGY_CURRENT'
+  | 'ONTOLOGY_CURRENT_DECLARATION';
 
 export type GraphNode = {
   urn: string;
@@ -54,6 +56,11 @@ export type InsertNodeResult = {
   node: GraphNode;
 };
 
+export type UpdateNodeIfRevisionResult = {
+  updated: boolean;
+  node: GraphNode | null;
+};
+
 export interface GraphStore {
   upsertNode(node: GraphNode): Promise<void>;
   /**
@@ -62,6 +69,13 @@ export interface GraphStore {
    * immutable root ownership stable under concurrent first-creation.
    */
   insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult>;
+  /**
+   * Atomically replace an existing revisioned node only when its current
+   * numeric `properties.revision` equals expected_revision. The replacement
+   * must carry exactly expected_revision + 1. The returned node is always the
+   * durable current value after the operation, whether or not this writer won.
+   */
+  updateNodeIfRevision(node: GraphNode, expected_revision: number): Promise<UpdateNodeIfRevisionResult>;
   getNode(urn: string): Promise<GraphNode | null>;
   listNodesByType(entity_type: EntityType, opts?: ListOptions): Promise<GraphNode[]>;
 
@@ -86,6 +100,18 @@ export class InMemoryGraphStore implements GraphStore {
     const inserted = cloneNode(node);
     this.nodes.set(node.urn, inserted);
     return { created: true, node: cloneNode(inserted) };
+  }
+
+  async updateNodeIfRevision(node: GraphNode, expected_revision: number): Promise<UpdateNodeIfRevisionResult> {
+    assertRevisionTransition(node, expected_revision);
+    const existing = this.nodes.get(node.urn);
+    if (!existing) return { updated: false, node: null };
+    if (existing.properties['revision'] !== expected_revision) {
+      return { updated: false, node: cloneNode(existing) };
+    }
+    const updated = cloneNode(node);
+    this.nodes.set(node.urn, updated);
+    return { updated: true, node: cloneNode(updated) };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {
@@ -131,6 +157,17 @@ export class InMemoryGraphStore implements GraphStore {
       out.push({ ...e, properties: { ...e.properties } });
     }
     return out;
+  }
+}
+
+export function assertRevisionTransition(node: GraphNode, expected_revision: number): void {
+  const nextRevision = expected_revision + 1;
+  if (
+    !Number.isSafeInteger(expected_revision) ||
+    expected_revision < 0 ||
+    node.properties['revision'] !== nextRevision
+  ) {
+    throw new Error(`Graph node revision must advance exactly from ${expected_revision} to ${nextRevision}.`);
   }
 }
 

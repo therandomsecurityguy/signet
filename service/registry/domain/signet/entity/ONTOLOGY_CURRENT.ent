@@ -1,0 +1,18 @@
+name: ONTOLOGY_CURRENT
+doc: Compare-and-swap current-declaration head for one ontology kind. Immutable declaration evidence lives in CAS-backed ONTOLOGY_CURRENT_DECLARATION nodes; this head only names the accepted revision and never changes package resolution.
+urn_template: "urn:sg:ontology-current:{ontology_kind}"
+fields:
+  - name: ontology_kind
+    type: string
+  - name: revision
+    type: integer
+  - name: current_declaration_urn
+    type: string
+  - name: current_declaration_sha256
+    type: string
+  - name: updated_at
+    type: string
+  - name: updated_by
+    type: string
+  - name: updated_by_type
+    type: string

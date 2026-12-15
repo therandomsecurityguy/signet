@@ -10788,6 +10788,1438 @@
         }
       }
     },
+    "/v1/ontology-current": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "List current ontology declarations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ontology_current": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ontology_kind": {
+                            "type": "string",
+                            "enum": [
+                              "registry_shape",
+                              "skill_area"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "undeclared",
+                              "declared",
+                              "cleared",
+                              "invalid"
+                            ]
+                          },
+                          "current_declaration": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "declaration_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "declaration_urn": {
+                                "type": "string"
+                              },
+                              "declaration_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "generation": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "declare",
+                                  "clear"
+                                ]
+                              },
+                              "declared_by": {
+                                "type": "string"
+                              },
+                              "declared_by_type": {
+                                "type": "string"
+                              },
+                              "declared_at": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "previous_declaration_sha256": {
+                                "type": "string",
+                                "nullable": true,
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "ontology_package": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "artifact_urn": {
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "type": "string"
+                                  },
+                                  "ontology_version": {
+                                    "type": "string"
+                                  },
+                                  "ontology_kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "registry_shape",
+                                      "skill_area"
+                                    ]
+                                  },
+                                  "ontology_format": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy-json-v1",
+                                      "owl-turtle"
+                                    ]
+                                  },
+                                  "canonical_rdf_sha256": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "artifact_urn",
+                                  "sha256",
+                                  "ontology_version",
+                                  "ontology_kind",
+                                  "ontology_format",
+                                  "canonical_rdf_sha256"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "declaration_id",
+                              "declaration_urn",
+                              "declaration_sha256",
+                              "generation",
+                              "ontology_kind",
+                              "action",
+                              "declared_by",
+                              "declared_by_type",
+                              "declared_at",
+                              "rationale",
+                              "previous_declaration_sha256",
+                              "ontology_package"
+                            ]
+                          },
+                          "current_ontology": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "artifact_urn": {
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "type": "string"
+                              },
+                              "ontology_version": {
+                                "type": "string"
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "ontology_format": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy-json-v1",
+                                  "owl-turtle"
+                                ]
+                              },
+                              "canonical_rdf_sha256": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifact_urn",
+                              "sha256",
+                              "ontology_version",
+                              "ontology_kind",
+                              "ontology_format",
+                              "canonical_rdf_sha256"
+                            ]
+                          },
+                          "history": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "declaration_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "declaration_urn": {
+                                  "type": "string"
+                                },
+                                "declaration_sha256": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "generation": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true
+                                },
+                                "ontology_kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "registry_shape",
+                                    "skill_area"
+                                  ]
+                                },
+                                "action": {
+                                  "type": "string",
+                                  "enum": [
+                                    "declare",
+                                    "clear"
+                                  ]
+                                },
+                                "declared_by": {
+                                  "type": "string"
+                                },
+                                "declared_by_type": {
+                                  "type": "string"
+                                },
+                                "declared_at": {
+                                  "type": "string"
+                                },
+                                "rationale": {
+                                  "type": "string"
+                                },
+                                "previous_declaration_sha256": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "ontology_package": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "properties": {
+                                    "artifact_urn": {
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "type": "string"
+                                    },
+                                    "ontology_version": {
+                                      "type": "string"
+                                    },
+                                    "ontology_kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "registry_shape",
+                                        "skill_area"
+                                      ]
+                                    },
+                                    "ontology_format": {
+                                      "type": "string",
+                                      "enum": [
+                                        "legacy-json-v1",
+                                        "owl-turtle"
+                                      ]
+                                    },
+                                    "canonical_rdf_sha256": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "artifact_urn",
+                                    "sha256",
+                                    "ontology_version",
+                                    "ontology_kind",
+                                    "ontology_format",
+                                    "canonical_rdf_sha256"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "declaration_id",
+                                "declaration_urn",
+                                "declaration_sha256",
+                                "generation",
+                                "ontology_kind",
+                                "action",
+                                "declared_by",
+                                "declared_by_type",
+                                "declared_at",
+                                "rationale",
+                                "previous_declaration_sha256",
+                                "ontology_package"
+                              ]
+                            }
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ontology_kind",
+                          "status",
+                          "current_declaration",
+                          "current_ontology",
+                          "history"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "ontology_current"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "declaration_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "ontology_kind": {
+                        "type": "string",
+                        "enum": [
+                          "registry_shape",
+                          "skill_area"
+                        ]
+                      },
+                      "expected_current_declaration_sha256": {
+                        "type": "string",
+                        "nullable": true,
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "declare"
+                        ]
+                      },
+                      "ontology_version": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "declaration_id",
+                      "ontology_kind",
+                      "expected_current_declaration_sha256",
+                      "rationale",
+                      "action",
+                      "ontology_version"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "declaration_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "ontology_kind": {
+                        "type": "string",
+                        "enum": [
+                          "registry_shape",
+                          "skill_area"
+                        ]
+                      },
+                      "expected_current_declaration_sha256": {
+                        "type": "string",
+                        "nullable": true,
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "rationale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clear"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "declaration_id",
+                      "ontology_kind",
+                      "expected_current_declaration_sha256",
+                      "rationale",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Declaration replay (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ontology_current": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ontology_kind": {
+                            "type": "string",
+                            "enum": [
+                              "registry_shape",
+                              "skill_area"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "undeclared",
+                              "declared",
+                              "cleared",
+                              "invalid"
+                            ]
+                          },
+                          "current_declaration": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "declaration_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "declaration_urn": {
+                                "type": "string"
+                              },
+                              "declaration_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "generation": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "declare",
+                                  "clear"
+                                ]
+                              },
+                              "declared_by": {
+                                "type": "string"
+                              },
+                              "declared_by_type": {
+                                "type": "string"
+                              },
+                              "declared_at": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "previous_declaration_sha256": {
+                                "type": "string",
+                                "nullable": true,
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "ontology_package": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "artifact_urn": {
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "type": "string"
+                                  },
+                                  "ontology_version": {
+                                    "type": "string"
+                                  },
+                                  "ontology_kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "registry_shape",
+                                      "skill_area"
+                                    ]
+                                  },
+                                  "ontology_format": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy-json-v1",
+                                      "owl-turtle"
+                                    ]
+                                  },
+                                  "canonical_rdf_sha256": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "artifact_urn",
+                                  "sha256",
+                                  "ontology_version",
+                                  "ontology_kind",
+                                  "ontology_format",
+                                  "canonical_rdf_sha256"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "declaration_id",
+                              "declaration_urn",
+                              "declaration_sha256",
+                              "generation",
+                              "ontology_kind",
+                              "action",
+                              "declared_by",
+                              "declared_by_type",
+                              "declared_at",
+                              "rationale",
+                              "previous_declaration_sha256",
+                              "ontology_package"
+                            ]
+                          },
+                          "current_ontology": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "artifact_urn": {
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "type": "string"
+                              },
+                              "ontology_version": {
+                                "type": "string"
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "ontology_format": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy-json-v1",
+                                  "owl-turtle"
+                                ]
+                              },
+                              "canonical_rdf_sha256": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifact_urn",
+                              "sha256",
+                              "ontology_version",
+                              "ontology_kind",
+                              "ontology_format",
+                              "canonical_rdf_sha256"
+                            ]
+                          },
+                          "history": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "declaration_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "declaration_urn": {
+                                  "type": "string"
+                                },
+                                "declaration_sha256": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "generation": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true
+                                },
+                                "ontology_kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "registry_shape",
+                                    "skill_area"
+                                  ]
+                                },
+                                "action": {
+                                  "type": "string",
+                                  "enum": [
+                                    "declare",
+                                    "clear"
+                                  ]
+                                },
+                                "declared_by": {
+                                  "type": "string"
+                                },
+                                "declared_by_type": {
+                                  "type": "string"
+                                },
+                                "declared_at": {
+                                  "type": "string"
+                                },
+                                "rationale": {
+                                  "type": "string"
+                                },
+                                "previous_declaration_sha256": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "ontology_package": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "properties": {
+                                    "artifact_urn": {
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "type": "string"
+                                    },
+                                    "ontology_version": {
+                                      "type": "string"
+                                    },
+                                    "ontology_kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "registry_shape",
+                                        "skill_area"
+                                      ]
+                                    },
+                                    "ontology_format": {
+                                      "type": "string",
+                                      "enum": [
+                                        "legacy-json-v1",
+                                        "owl-turtle"
+                                      ]
+                                    },
+                                    "canonical_rdf_sha256": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "artifact_urn",
+                                    "sha256",
+                                    "ontology_version",
+                                    "ontology_kind",
+                                    "ontology_format",
+                                    "canonical_rdf_sha256"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "declaration_id",
+                                "declaration_urn",
+                                "declaration_sha256",
+                                "generation",
+                                "ontology_kind",
+                                "action",
+                                "declared_by",
+                                "declared_by_type",
+                                "declared_at",
+                                "rationale",
+                                "previous_declaration_sha256",
+                                "ontology_package"
+                              ]
+                            }
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ontology_kind",
+                          "status",
+                          "current_declaration",
+                          "current_ontology",
+                          "history"
+                        ]
+                      }
+                    },
+                    "declaration": {
+                      "type": "object",
+                      "properties": {
+                        "declaration_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "declaration_urn": {
+                          "type": "string"
+                        },
+                        "declaration_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "generation": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "declare",
+                            "clear"
+                          ]
+                        },
+                        "declared_by": {
+                          "type": "string"
+                        },
+                        "declared_by_type": {
+                          "type": "string"
+                        },
+                        "declared_at": {
+                          "type": "string"
+                        },
+                        "rationale": {
+                          "type": "string"
+                        },
+                        "previous_declaration_sha256": {
+                          "type": "string",
+                          "nullable": true,
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "ontology_package": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "artifact_urn": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            },
+                            "ontology_version": {
+                              "type": "string"
+                            },
+                            "ontology_kind": {
+                              "type": "string",
+                              "enum": [
+                                "registry_shape",
+                                "skill_area"
+                              ]
+                            },
+                            "ontology_format": {
+                              "type": "string",
+                              "enum": [
+                                "legacy-json-v1",
+                                "owl-turtle"
+                              ]
+                            },
+                            "canonical_rdf_sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifact_urn",
+                            "sha256",
+                            "ontology_version",
+                            "ontology_kind",
+                            "ontology_format",
+                            "canonical_rdf_sha256"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "declaration_id",
+                        "declaration_urn",
+                        "declaration_sha256",
+                        "generation",
+                        "ontology_kind",
+                        "action",
+                        "declared_by",
+                        "declared_by_type",
+                        "declared_at",
+                        "rationale",
+                        "previous_declaration_sha256",
+                        "ontology_package"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ontology_current",
+                    "declaration",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Ontology declaration recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ontology_current": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ontology_kind": {
+                            "type": "string",
+                            "enum": [
+                              "registry_shape",
+                              "skill_area"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "undeclared",
+                              "declared",
+                              "cleared",
+                              "invalid"
+                            ]
+                          },
+                          "current_declaration": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "declaration_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 200
+                              },
+                              "declaration_urn": {
+                                "type": "string"
+                              },
+                              "declaration_sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "generation": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "exclusiveMinimum": true
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "declare",
+                                  "clear"
+                                ]
+                              },
+                              "declared_by": {
+                                "type": "string"
+                              },
+                              "declared_by_type": {
+                                "type": "string"
+                              },
+                              "declared_at": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "previous_declaration_sha256": {
+                                "type": "string",
+                                "nullable": true,
+                                "pattern": "^[0-9a-f]{64}$"
+                              },
+                              "ontology_package": {
+                                "type": "object",
+                                "nullable": true,
+                                "properties": {
+                                  "artifact_urn": {
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "type": "string"
+                                  },
+                                  "ontology_version": {
+                                    "type": "string"
+                                  },
+                                  "ontology_kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "registry_shape",
+                                      "skill_area"
+                                    ]
+                                  },
+                                  "ontology_format": {
+                                    "type": "string",
+                                    "enum": [
+                                      "legacy-json-v1",
+                                      "owl-turtle"
+                                    ]
+                                  },
+                                  "canonical_rdf_sha256": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "artifact_urn",
+                                  "sha256",
+                                  "ontology_version",
+                                  "ontology_kind",
+                                  "ontology_format",
+                                  "canonical_rdf_sha256"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "declaration_id",
+                              "declaration_urn",
+                              "declaration_sha256",
+                              "generation",
+                              "ontology_kind",
+                              "action",
+                              "declared_by",
+                              "declared_by_type",
+                              "declared_at",
+                              "rationale",
+                              "previous_declaration_sha256",
+                              "ontology_package"
+                            ]
+                          },
+                          "current_ontology": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "artifact_urn": {
+                                "type": "string"
+                              },
+                              "sha256": {
+                                "type": "string"
+                              },
+                              "ontology_version": {
+                                "type": "string"
+                              },
+                              "ontology_kind": {
+                                "type": "string",
+                                "enum": [
+                                  "registry_shape",
+                                  "skill_area"
+                                ]
+                              },
+                              "ontology_format": {
+                                "type": "string",
+                                "enum": [
+                                  "legacy-json-v1",
+                                  "owl-turtle"
+                                ]
+                              },
+                              "canonical_rdf_sha256": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifact_urn",
+                              "sha256",
+                              "ontology_version",
+                              "ontology_kind",
+                              "ontology_format",
+                              "canonical_rdf_sha256"
+                            ]
+                          },
+                          "history": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "declaration_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200
+                                },
+                                "declaration_urn": {
+                                  "type": "string"
+                                },
+                                "declaration_sha256": {
+                                  "type": "string",
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "generation": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true
+                                },
+                                "ontology_kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "registry_shape",
+                                    "skill_area"
+                                  ]
+                                },
+                                "action": {
+                                  "type": "string",
+                                  "enum": [
+                                    "declare",
+                                    "clear"
+                                  ]
+                                },
+                                "declared_by": {
+                                  "type": "string"
+                                },
+                                "declared_by_type": {
+                                  "type": "string"
+                                },
+                                "declared_at": {
+                                  "type": "string"
+                                },
+                                "rationale": {
+                                  "type": "string"
+                                },
+                                "previous_declaration_sha256": {
+                                  "type": "string",
+                                  "nullable": true,
+                                  "pattern": "^[0-9a-f]{64}$"
+                                },
+                                "ontology_package": {
+                                  "type": "object",
+                                  "nullable": true,
+                                  "properties": {
+                                    "artifact_urn": {
+                                      "type": "string"
+                                    },
+                                    "sha256": {
+                                      "type": "string"
+                                    },
+                                    "ontology_version": {
+                                      "type": "string"
+                                    },
+                                    "ontology_kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "registry_shape",
+                                        "skill_area"
+                                      ]
+                                    },
+                                    "ontology_format": {
+                                      "type": "string",
+                                      "enum": [
+                                        "legacy-json-v1",
+                                        "owl-turtle"
+                                      ]
+                                    },
+                                    "canonical_rdf_sha256": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "artifact_urn",
+                                    "sha256",
+                                    "ontology_version",
+                                    "ontology_kind",
+                                    "ontology_format",
+                                    "canonical_rdf_sha256"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "declaration_id",
+                                "declaration_urn",
+                                "declaration_sha256",
+                                "generation",
+                                "ontology_kind",
+                                "action",
+                                "declared_by",
+                                "declared_by_type",
+                                "declared_at",
+                                "rationale",
+                                "previous_declaration_sha256",
+                                "ontology_package"
+                              ]
+                            }
+                          },
+                          "reason": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ontology_kind",
+                          "status",
+                          "current_declaration",
+                          "current_ontology",
+                          "history"
+                        ]
+                      }
+                    },
+                    "declaration": {
+                      "type": "object",
+                      "properties": {
+                        "declaration_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "declaration_urn": {
+                          "type": "string"
+                        },
+                        "declaration_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "generation": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "declare",
+                            "clear"
+                          ]
+                        },
+                        "declared_by": {
+                          "type": "string"
+                        },
+                        "declared_by_type": {
+                          "type": "string"
+                        },
+                        "declared_at": {
+                          "type": "string"
+                        },
+                        "rationale": {
+                          "type": "string"
+                        },
+                        "previous_declaration_sha256": {
+                          "type": "string",
+                          "nullable": true,
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "ontology_package": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "artifact_urn": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            },
+                            "ontology_version": {
+                              "type": "string"
+                            },
+                            "ontology_kind": {
+                              "type": "string",
+                              "enum": [
+                                "registry_shape",
+                                "skill_area"
+                              ]
+                            },
+                            "ontology_format": {
+                              "type": "string",
+                              "enum": [
+                                "legacy-json-v1",
+                                "owl-turtle"
+                              ]
+                            },
+                            "canonical_rdf_sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifact_urn",
+                            "sha256",
+                            "ontology_version",
+                            "ontology_kind",
+                            "ontology_format",
+                            "canonical_rdf_sha256"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "declaration_id",
+                        "declaration_urn",
+                        "declaration_sha256",
+                        "generation",
+                        "ontology_kind",
+                        "action",
+                        "declared_by",
+                        "declared_by_type",
+                        "declared_at",
+                        "rationale",
+                        "previous_declaration_sha256",
+                        "ontology_package"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ontology_current",
+                    "declaration",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ontology declaration payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ontology package not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ontology declaration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/governance-log": {
       "get": {
         "responses": {

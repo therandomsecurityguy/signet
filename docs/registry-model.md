@@ -76,6 +76,11 @@ accept an optional `namespace_id` discovery filter applied before pagination.
 See `docs/namespaces.md` for the complete v1 contract and non-goals.
 
 ### Relationship model
+Graph-store atomic claim and compare-and-swap semantics are implemented in
+each backend. The JSON-file backend serializes writes within one store instance,
+as before; sharing one JSON state file across independent processes is not an
+atomic multi-writer deployment and remains outside the supported model.
+
 Current relationships include:
 - agent defined by artifact
   - predicate: `sg:definedBy`
@@ -108,6 +113,10 @@ Current relationships include:
 - ontology package envelope supersedes an earlier ontology package envelope
   - predicate: `sg:supersedesOntologyVersion`
   - forward-only; reverse successor lists are derived on reads, never stored on the predecessor
+- current-ontology declaration names the exact package envelope artifact it approves
+  - from: `ONTOLOGY_CURRENT_DECLARATION`
+  - predicate: `sg:declaresCurrentOntology`
+  - clear declarations have no target; the `ONTOLOGY_CURRENT` head is a compare-and-swap revision pointer over immutable CAS-backed declarations, never over package bytes
 - public key has rotation evidence artifact
   - predicate: `sg:hasRotationEvidence`
 - transparency log uses checkpoint key
@@ -237,7 +246,7 @@ Implemented now already includes:
 - full agent-version lifecycle parity with skills, including dependency validation for linked skills
 - a durable, non-destructive GC job execution seam over retention-root plans
 - policy packages (legacy JSON shape documents and authored W3C SHACL Turtle) as versioned CAS artifacts, W3C SHACL Core execution for graph-shape + policy validation gating `draft` → `validated` (focus-scoped targeting, RE2-governed patterns), and CAS-stored violation reports linked via `sg:validatedBy`
-- dual ontology packages (`registry_shape` / `skill_area`) as versioned CAS artifacts, ontology validation of `capability_claims` with de facto candidate recording, and certification bound to registered ontology packages; optional immutable supersession lineage (`supersedes_ontology_version` in the package envelope plus a forward-only `sg:supersedesOntologyVersion` edge), with sorted immediate successors on package reads and atomic per-version allocation claims
+- dual ontology packages (`registry_shape` / `skill_area`) as versioned CAS artifacts, ontology validation of `capability_claims` with de facto candidate recording, and certification bound to registered ontology packages; optional immutable supersession lineage (`supersedes_ontology_version` in the package envelope plus a forward-only `sg:supersedesOntologyVersion` edge), with sorted immediate successors on package reads and atomic per-version allocation claims; separate `ONTOLOGY_CURRENT` compare-and-swap heads and immutable `ONTOLOGY_CURRENT_DECLARATION` CAS evidence support explicit operator-approved current declarations per kind without changing exact-version resolution
 - PROV-O provenance edges (`prov:wasDerivedFrom`, `prov:wasGeneratedBy`, `prov:used`, `prov:wasAssociatedWith`) written at lifecycle operations, with traversal and audit-replay endpoints and a read-only MCP tool
 - canonical governance events for all lifecycle operations stored as immutable CAS artifacts, an internal append-only Merkle log with RFC 6962 inclusion-proof generation, and verifier replay
 - canonical RDF (RDFC-1.0) projection with semantic digests and dual (operational/semantic) detached signatures

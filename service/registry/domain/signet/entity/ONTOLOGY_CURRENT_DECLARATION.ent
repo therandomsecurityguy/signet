@@ -1,0 +1,58 @@
+name: ONTOLOGY_CURRENT_DECLARATION
+doc: Immutable operator declaration approving or clearing the current ontology package for one kind. The canonical JSON declaration is stored in CAS; the node preserves the first-writer request identity and materializes the evidence address only after CAS is durable.
+urn_template: "urn:sg:ontology-current-declaration:{ontology_kind}:{percent_encoded_declaration_id}"
+fields:
+  - name: declaration_id
+    type: string
+  - name: ontology_kind
+    type: string
+  - name: revision
+    type: integer
+  - name: action
+    type: string
+  - name: previous_declaration_sha256
+    type: string
+    optional: true
+  - name: previous_declaration_urn
+    type: string
+    optional: true
+  - name: declared_by
+    type: string
+  - name: declared_by_type
+    type: string
+  - name: declared_at
+    type: string
+  - name: rationale
+    type: string
+  - name: request_sha256
+    type: string
+  - name: ontology_version
+    type: string
+    optional: true
+  - name: ontology_artifact_urn
+    type: string
+    optional: true
+  - name: ontology_sha256
+    type: string
+    optional: true
+  - name: canonical_rdf_sha256
+    type: string
+    optional: true
+  - name: ontology_format
+    type: string
+    optional: true
+  - name: artifact_urn
+    type: string
+    optional: true
+  - name: sha256
+    type: string
+    optional: true
+  - name: size_bytes
+    type: integer
+    optional: true
+  - name: media_type
+    type: string
+    optional: true
+  - name: original_path
+    type: string
+    optional: true

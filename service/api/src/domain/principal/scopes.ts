@@ -29,10 +29,12 @@ const PATH_SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: RegistryWriteSc
   ['/v1/tuf', 'tuf:write'],
   ['/v1/transparency-logs', 'transparency-logs:write'],
   ['/v1/time-aware', 'time-aware:write'],
-  // Ontology packages and the de-facto vocabulary store are governance
-  // surfaces (packages gate certification via ontology_version binding), so
-  // they get their own scope instead of riding an unscoped path.
+  // Ontology packages, current declarations, and the de-facto vocabulary
+  // store are governance surfaces (packages gate certification via
+  // ontology_version binding), so they get their own scope instead of riding
+  // an unscoped path.
   ['/v1/ontology-packages', 'ontologies:write'],
+  ['/v1/ontology-current', 'ontologies:write'],
   ['/v1/de-facto-terms', 'ontologies:write'],
   // Policy packages gate draft validation and certification, so they are a
   // governance surface with their own scope.

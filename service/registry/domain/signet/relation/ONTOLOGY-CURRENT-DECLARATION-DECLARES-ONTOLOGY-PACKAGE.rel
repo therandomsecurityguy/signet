@@ -1,0 +1,7 @@
+name: ONTOLOGY-CURRENT-DECLARATION-DECLARES-ONTOLOGY-PACKAGE
+doc: Forward edge from an immutable current-ontology declaration to the exact ontology package envelope artifact it approves. Clear declarations have no outgoing target edge.
+from: ONTOLOGY_CURRENT_DECLARATION
+to: ARTIFACT
+predicate: "sg:declaresCurrentOntology"
+inverse: "ONTOLOGY-PACKAGE-DECLARED-CURRENT-BY-DECLARATION"
+cardinality: "N:1"

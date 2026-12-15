@@ -61,6 +61,7 @@ import {
 } from './policy-package-envelope.js';
 import { canonicalizeProvenance } from './provenance-export.js';
 import { canonicalizeOntologyDocument } from './ontology-projection.js';
+import { OntologyCurrentDeclarations } from './ontology-current-declarations.js';
 import { parseOwlOntologyTurtle } from './owl-ontology.js';
 import { serializeOwlOntologyTurtle } from './owl-ontology-writer.js';
 import {
@@ -127,6 +128,7 @@ import type {
   RegistryPublicationVerification,
   RegistrySkillVersionDetails,
   RegistryService,
+  OntologyCurrentTarget,
   OntologyPackageFormat,
   RegistrySkillDetails,
   RegistrySkillRefInput,
@@ -192,6 +194,8 @@ type TransparencyAppendIntentPublisher = {
 };
 
 export class DefaultRegistryService implements RegistryService {
+  private readonly ontologyCurrent: OntologyCurrentDeclarations;
+
   constructor(
     private readonly deps: {
       graph: GraphStore;
@@ -227,7 +231,13 @@ export class DefaultRegistryService implements RegistryService {
        */
       shaclRuntime?: { url: string; token?: string };
     },
-  ) {}
+  ) {
+    this.ontologyCurrent = new OntologyCurrentDeclarations({
+      graph: deps.graph,
+      cas: deps.cas,
+      resolvePackage: (ontology_version) => this.resolveOntologyCurrentTarget(ontology_version),
+    });
+  }
 
   async listTrustedPublicKeys(input: {
     limit?: number;
@@ -1429,6 +1439,58 @@ export class DefaultRegistryService implements RegistryService {
   async getOntologyPackage(input: { ontology_version: string }): Promise<import('../ports/registry-service.js').RegistryOntologyPackageDetails | null> {
     const node = await this.findOntologyPackageNode(input.ontology_version);
     return node ? await this.toOntologyPackageDetails(node) : null;
+  }
+
+  async listOntologyCurrentDeclarations(): Promise<import('../ports/registry-service.js').RegistryOntologyCurrentDeclarations> {
+    return await this.ontologyCurrent.list();
+  }
+
+  async declareOntologyCurrent(
+    input: import('../ports/registry-service.js').CreateOntologyCurrentDeclarationInput,
+  ): Promise<{
+    ontology_current: import('../ports/registry-service.js').RegistryOntologyCurrentStatus[];
+    declaration: import('../ports/registry-service.js').OntologyCurrentDeclaration;
+    created: boolean;
+  }> {
+    return await this.ontologyCurrent.declare(input);
+  }
+
+  private async resolveOntologyCurrentTarget(ontologyVersion: string): Promise<OntologyCurrentTarget> {
+    const node = await this.findOntologyPackageNode(ontologyVersion, {
+      strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID',
+    });
+    if (!node) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Ontology package not found: ${ontologyVersion}`);
+    }
+    const envelope = await this.readOntologyLineageEnvelope(node);
+    const document: OntologyDocument =
+      envelope.ontology_format === 'owl-turtle' && typeof envelope.ontology === 'string'
+        ? (() => {
+            const projected = parseOwlOntologyTurtle(envelope.ontology);
+            return { kind: envelope.ontology_kind, concepts: projected.concepts, disjoint: projected.disjoint };
+          })()
+        : parseOntologyDocument(envelope.ontology);
+    const canonical = await canonicalizeOntologyDocument(document);
+    const recordedCanonical = stringOrUndefined(node.properties['canonical_rdf_sha256']);
+    if (recordedCanonical && recordedCanonical !== canonical.sha256) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has a mismatched canonical digest.`);
+    }
+    const storedCanonical = await this.deps.cas.getBySha256(canonical.sha256);
+    if (
+      !storedCanonical ||
+      !storedCanonical.digest_verified ||
+      storedCanonical.computed_sha256 !== canonical.sha256
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid canonical RDF bytes.`);
+    }
+    return {
+      artifact_urn: node.urn,
+      sha256: stringOrUndefined(node.properties['sha256'])!,
+      ontology_version: envelope.ontology_version,
+      ontology_kind: envelope.ontology_kind,
+      ontology_format: envelope.ontology_format,
+      canonical_rdf_sha256: canonical.sha256,
+    };
   }
 
   private async findOntologyPackageNode(
