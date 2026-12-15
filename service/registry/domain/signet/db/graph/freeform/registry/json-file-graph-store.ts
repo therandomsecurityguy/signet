@@ -1,7 +1,15 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
+import {
+  assertRevisionTransition,
+  type GraphEdge,
+  type GraphNode,
+  type GraphStore,
+  type InsertNodeResult,
+  type ListOptions,
+  type UpdateNodeIfRevisionResult,
+} from './graph-store.js';
 
 type GraphState = {
   nodes: GraphNode[];
@@ -45,6 +53,26 @@ export class JsonFileGraphStore implements GraphStore {
       state.nodes.push(inserted);
       await this.writeState(state);
       return { created: true, node: cloneNode(inserted) };
+    });
+  }
+
+  async updateNodeIfRevision(
+    node: GraphNode,
+    expected_revision: number,
+  ): Promise<UpdateNodeIfRevisionResult> {
+    assertRevisionTransition(node, expected_revision);
+    return await this.withWriteLock(async () => {
+      const state = await this.readState();
+      const idx = state.nodes.findIndex((n) => n.urn === node.urn);
+      if (idx < 0) return { updated: false, node: null };
+      const existing = state.nodes[idx]!;
+      if (existing.properties['revision'] !== expected_revision) {
+        return { updated: false, node: cloneNode(existing) };
+      }
+      const updated = cloneNode(node);
+      state.nodes[idx] = updated;
+      await this.writeState(state);
+      return { updated: true, node: cloneNode(updated) };
     });
   }
 

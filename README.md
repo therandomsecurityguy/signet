@@ -212,6 +212,11 @@ Validation (five layers):
   `supersedes_ontology_version`, preserving immutable predecessor evidence in
   their CAS envelope and a forward-only `sg:supersedesOntologyVersion` edge,
   with sorted immediate successors on package reads
+- operator-approved current ontology declarations (`GET|POST
+  /v1/ontology-current`) with immutable CAS history, an atomic per-kind
+  revision head, explicit clear semantics, and fail-closed evidence reads;
+  package creation or promotion never implies currency, and validation,
+  certification, trust ranking, and publication digests remain exact-version
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;

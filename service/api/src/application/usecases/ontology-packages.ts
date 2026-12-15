@@ -1,4 +1,5 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import type { CreateOntologyCurrentInput } from '../../contracts/ontology-current.js';
 import type { CreateOntologyPackageInput } from '../../contracts/ontology-packages.js';
 
 export class OntologyPackageUseCase {
@@ -24,5 +25,22 @@ export class OntologyPackageUseCase {
 
   async get(input: { ontology_version: string }) {
     return await this.registry.getOntologyPackage(input);
+  }
+
+  async listCurrent() {
+    return await this.registry.listOntologyCurrentDeclarations();
+  }
+
+  async declareCurrent(input: CreateOntologyCurrentInput, actor: { id: string; type: string }) {
+    return await this.registry.declareOntologyCurrent({
+      declaration_id: input.declaration_id,
+      action: input.action,
+      expected_current_declaration_sha256: input.expected_current_declaration_sha256,
+      rationale: input.rationale,
+      ...(input.action === 'declare' ? { ontology_version: input.ontology_version } : {}),
+      declared_by: actor.id,
+      declared_by_type: actor.type,
+      ontology_kind: input.ontology_kind,
+    });
   }
 }

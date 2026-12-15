@@ -32,6 +32,7 @@ import { registerAttentionRoutes } from './routes/attention.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
 import { registerUsageFeedbackRoutes } from './routes/usage-feedback.js';
 import { registerOntologyPackageRoutes } from './routes/ontology-packages.js';
+import { registerOntologyCurrentRoutes } from './routes/ontology-current.js';
 import { registerPolicyPackageRoutes } from './routes/policy-packages.js';
 import { registerAgentPublicationRoutes } from './routes/agent-publication.js';
 import { registerApiKeyRoutes } from './routes/api-keys.js';
@@ -245,6 +246,7 @@ export function buildApp(deps: AppDependencies) {
   app.use('/v1/policy-packages/*', writeAuth);
   app.use('/v1/ontology-packages', writeAuth);
   app.use('/v1/ontology-packages/*', writeAuth);
+  app.use('/v1/ontology-current', writeAuth);
   app.use('/v1/compile', writeAuth);
   app.use('/v1/compile/*', writeAuth);
   app.use('/v1/de-facto-terms', writeAuth);
@@ -291,6 +293,10 @@ export function buildApp(deps: AppDependencies) {
     audit: deps.audit,
   });
   registerOntologyPackageRoutes(app, {
+    ontologyPackages: deps.ontologyPackages,
+    audit: deps.audit,
+  });
+  registerOntologyCurrentRoutes(app, {
     ontologyPackages: deps.ontologyPackages,
     audit: deps.audit,
   });

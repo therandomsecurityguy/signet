@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import type { GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
+import {
+  assertRevisionTransition,
+  type GraphEdge,
+  type GraphNode,
+  type GraphStore,
+  type InsertNodeResult,
+  type ListOptions,
+  type UpdateNodeIfRevisionResult,
+} from './graph-store.js';
 
 export type SparqlGraphStoreConfig = {
   query_url: string;
@@ -60,6 +68,40 @@ ASK {
     const existing = await this.getNode(node.urn);
     if (!existing) throw new Error('Graph node allocation did not produce a readable node.');
     return { created, node: existing };
+  }
+
+  async updateNodeIfRevision(
+    node: GraphNode,
+    expected_revision: number,
+  ): Promise<UpdateNodeIfRevisionResult> {
+    assertRevisionTransition(node, expected_revision);
+    const current = await this.getNode(node.urn);
+    if (!current) return { updated: false, node: null };
+    if (current.properties['revision'] !== expected_revision) {
+      return { updated: false, node: current };
+    }
+    // The complete old property literal is the compare-and-swap guard. If a
+    // concurrent writer changes the node after this read, the WHERE clause no
+    // longer matches and no replacement occurs.
+    await this.executeUpdate(`
+DELETE {
+  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ?old_entity_type ;
+              ${iri(PREDICATES.properties)} ?old_properties .
+}
+INSERT {
+  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ${literal(node.entity_type)} ;
+              ${iri(PREDICATES.properties)} ${literal(JSON.stringify(node.properties))} .
+}
+WHERE {
+  ${iri(node.urn)} ${iri(PREDICATES.entityType)} ${literal(current.entity_type)} ;
+              ${iri(PREDICATES.properties)} ${literal(JSON.stringify(current.properties))} .
+}
+`);
+    const updated = await this.getNode(node.urn);
+    const applied =
+      updated?.properties['revision'] === expected_revision + 1 &&
+      JSON.stringify(updated?.properties) === JSON.stringify(node.properties);
+    return { updated: applied, node: updated };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {

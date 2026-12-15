@@ -4351,6 +4351,430 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ontology-current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List current ontology declarations */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ontology_current: {
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                status: "undeclared" | "declared" | "cleared" | "invalid";
+                                current_declaration: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                } | null;
+                                current_ontology: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                                history: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                }[];
+                                reason?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        declaration_id: string;
+                        /** @enum {string} */
+                        ontology_kind: "registry_shape" | "skill_area";
+                        expected_current_declaration_sha256: string | null;
+                        rationale: string;
+                        /** @enum {string} */
+                        action: "declare";
+                        ontology_version: string;
+                    } | {
+                        declaration_id: string;
+                        /** @enum {string} */
+                        ontology_kind: "registry_shape" | "skill_area";
+                        expected_current_declaration_sha256: string | null;
+                        rationale: string;
+                        /** @enum {string} */
+                        action: "clear";
+                    };
+                };
+            };
+            responses: {
+                /** @description Declaration replay (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ontology_current: {
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                status: "undeclared" | "declared" | "cleared" | "invalid";
+                                current_declaration: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                } | null;
+                                current_ontology: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                                history: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                }[];
+                                reason?: string;
+                            }[];
+                            declaration: {
+                                declaration_id: string;
+                                declaration_urn: string;
+                                declaration_sha256: string;
+                                generation: number;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                action: "declare" | "clear";
+                                declared_by: string;
+                                declared_by_type: string;
+                                declared_at: string;
+                                rationale: string;
+                                previous_declaration_sha256: string | null;
+                                ontology_package: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Ontology declaration recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            ontology_current: {
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                status: "undeclared" | "declared" | "cleared" | "invalid";
+                                current_declaration: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                } | null;
+                                current_ontology: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                                history: {
+                                    declaration_id: string;
+                                    declaration_urn: string;
+                                    declaration_sha256: string;
+                                    generation: number;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    action: "declare" | "clear";
+                                    declared_by: string;
+                                    declared_by_type: string;
+                                    declared_at: string;
+                                    rationale: string;
+                                    previous_declaration_sha256: string | null;
+                                    ontology_package: {
+                                        artifact_urn: string;
+                                        sha256: string;
+                                        ontology_version: string;
+                                        /** @enum {string} */
+                                        ontology_kind: "registry_shape" | "skill_area";
+                                        /** @enum {string} */
+                                        ontology_format: "legacy-json-v1" | "owl-turtle";
+                                        canonical_rdf_sha256: string;
+                                    } | null;
+                                }[];
+                                reason?: string;
+                            }[];
+                            declaration: {
+                                declaration_id: string;
+                                declaration_urn: string;
+                                declaration_sha256: string;
+                                generation: number;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                action: "declare" | "clear";
+                                declared_by: string;
+                                declared_by_type: string;
+                                declared_at: string;
+                                rationale: string;
+                                previous_declaration_sha256: string | null;
+                                ontology_package: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid ontology declaration payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Ontology package not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Ontology declaration conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/governance-log": {
         parameters: {
             query?: never;

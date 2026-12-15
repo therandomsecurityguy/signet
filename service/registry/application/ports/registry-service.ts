@@ -1801,6 +1801,56 @@ export type RegistryOntologyPackageDetails = {
   ontology: unknown;
 };
 
+export type OntologyCurrentKind = 'registry_shape' | 'skill_area';
+
+export type OntologyCurrentTarget = {
+  artifact_urn: string;
+  sha256: string;
+  ontology_version: string;
+  ontology_kind: OntologyCurrentKind;
+  ontology_format: OntologyPackageFormat;
+  canonical_rdf_sha256: string;
+};
+
+export type OntologyCurrentDeclaration = {
+  declaration_id: string;
+  declaration_urn: string;
+  declaration_sha256: string;
+  generation: number;
+  ontology_kind: OntologyCurrentKind;
+  action: 'declare' | 'clear';
+  declared_by: string;
+  declared_by_type: string;
+  declared_at: string;
+  rationale: string;
+  previous_declaration_sha256: string | null;
+  ontology_package: OntologyCurrentTarget | null;
+};
+
+export type RegistryOntologyCurrentStatus = {
+  ontology_kind: OntologyCurrentKind;
+  status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
+  current_declaration: OntologyCurrentDeclaration | null;
+  current_ontology: OntologyCurrentTarget | null;
+  history: OntologyCurrentDeclaration[];
+  reason?: string;
+};
+
+export type RegistryOntologyCurrentDeclarations = {
+  ontology_current: RegistryOntologyCurrentStatus[];
+};
+
+export type CreateOntologyCurrentDeclarationInput = {
+  declaration_id: string;
+  action: 'declare' | 'clear';
+  expected_current_declaration_sha256: string | null;
+  rationale: string;
+  ontology_version?: string;
+  declared_by: string;
+  declared_by_type: string;
+  ontology_kind: OntologyCurrentKind;
+};
+
 export type CreateTransparencyLogInput = {
   log_id: string;
   origin: string;
@@ -1889,6 +1939,12 @@ export interface RegistryService {
   createOntologyPackage(input: CreateOntologyPackageInput): Promise<CreateResult<RegistryOntologyPackageDetails>>;
   listOntologyPackages(): Promise<{ ontology_packages: RegistryOntologyPackageDetails[] }>;
   getOntologyPackage(input: { ontology_version: string }): Promise<RegistryOntologyPackageDetails | null>;
+  listOntologyCurrentDeclarations(): Promise<RegistryOntologyCurrentDeclarations>;
+  declareOntologyCurrent(input: CreateOntologyCurrentDeclarationInput): Promise<{
+    ontology_current: RegistryOntologyCurrentStatus[];
+    declaration: OntologyCurrentDeclaration;
+    created: boolean;
+  }>;
 
   listTransparencyLogs(input: {
     limit?: number;

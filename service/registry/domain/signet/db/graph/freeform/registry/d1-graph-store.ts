@@ -1,5 +1,14 @@
 import type { D1ClientLike } from './d1-client.js';
-import type { EntityType, GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
+import {
+  assertRevisionTransition,
+  type EntityType,
+  type GraphEdge,
+  type GraphNode,
+  type GraphStore,
+  type InsertNodeResult,
+  type ListOptions,
+  type UpdateNodeIfRevisionResult,
+} from './graph-store.js';
 
 // Deterministic schema bootstrap, executed once per store instance
 // (`CREATE IF NOT EXISTS`, plus the indexes the read paths rely on).
@@ -56,6 +65,25 @@ export class D1GraphStore implements GraphStore {
     const existing = await this.getNode(node.urn);
     if (!existing) throw new Error('Graph node allocation did not produce a readable node.');
     return { created: rows.length > 0, node: existing };
+  }
+
+  async updateNodeIfRevision(
+    node: GraphNode,
+    expected_revision: number,
+  ): Promise<UpdateNodeIfRevisionResult> {
+    assertRevisionTransition(node, expected_revision);
+    await this.ensureSchema();
+    const rows = await this.client.query(
+      `UPDATE graph_nodes
+       SET entity_type = ?, properties = ?
+       WHERE urn = ?
+         AND json_type(properties, '$.revision') = 'integer'
+         AND CAST(json_extract(properties, '$.revision') AS INTEGER) = ?
+       RETURNING urn, entity_type, properties`,
+      [node.entity_type, serializeProperties(node.properties), node.urn, expected_revision],
+    );
+    const existing = await this.getNode(node.urn);
+    return { updated: rows.length > 0, node: existing };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {

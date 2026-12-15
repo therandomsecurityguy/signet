@@ -233,8 +233,9 @@ validate the publication. The gate is certify-only in hints, rejects a
 different certification-time ontology rebind, and records package URN plus
 package and semantic digests in certification evidence. Existing policies and
 ontology rebinding behavior remain unchanged when the field is absent.
-Operator-approved currency declarations and advisory drift analysis remain
-follow-up work; immutable supersession lineage is delivered separately below.
+Advisory drift analysis and automatic recertification remain follow-up work;
+immutable supersession lineage and operator-approved currency declarations are
+delivered separately below.
 
 ## Immutable ontology supersession lineage (delivered)
 
@@ -247,6 +248,18 @@ term review now records its source package as predecessor. Existing packages,
 publication digests, validation, certification, trust ranking, and namespaces
 are unchanged. There is still no current/head pointer, transitive public
 traversal, drift scoring, or automatic recertification.
+
+## Operator-approved current ontology declarations (delivered)
+
+Each ontology kind now supports an explicit current-declaration head. Operators
+declare an exact package or clear the current selection with an authenticated,
+audited `POST /v1/ontology-current`; `GET /v1/ontology-current` exposes the
+verified head and immutable CAS-backed history. Revision compare-and-swap plus
+an expected previous digest makes concurrent transitions deterministic, and
+corrupt evidence fails closed. Creation, supersession, and de-facto promotion do
+not imply currency. Validation, certification gates, trust ranking, publication
+digests, and namespaces still resolve only the exact version they are given.
+Advisory drift analysis and automatic recertification remain deferred.
 
 ## Recommended future worksessions
 

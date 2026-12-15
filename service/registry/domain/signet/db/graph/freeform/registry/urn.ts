@@ -26,6 +26,8 @@ export type UsageFeedbackReportUrn = `urn:sg:usage-feedback-report:${string}`;
 export type TufRepositoryUrn = `urn:sg:tuf-repository:${string}`;
 export type TufMetadataUrn = `urn:sg:tuf-metadata:${string}`;
 export type OntologyPackageVersionUrn = `urn:sg:ontology-package-version:${string}`;
+export type OntologyCurrentUrn = `urn:sg:ontology-current:${string}`;
+export type OntologyCurrentDeclarationUrn = `urn:sg:ontology-current-declaration:${string}`;
 
 export function agentUrn(agent_key: string): AgentUrn {
   return `urn:sg:agent:${agent_key}` as const;
@@ -143,6 +145,17 @@ export function tufMetadataUrn(repository_id: string, role: 'root' | 'targets', 
 
 export function ontologyPackageVersionUrn(ontology_version: string): OntologyPackageVersionUrn {
   return `urn:sg:ontology-package-version:${encodeUrnSegment(ontology_version)}` as const;
+}
+
+export function ontologyCurrentUrn(ontology_kind: 'registry_shape' | 'skill_area'): OntologyCurrentUrn {
+  return `urn:sg:ontology-current:${ontology_kind}` as const;
+}
+
+export function ontologyCurrentDeclarationUrn(
+  ontology_kind: 'registry_shape' | 'skill_area',
+  declaration_id: string,
+): OntologyCurrentDeclarationUrn {
+  return `urn:sg:ontology-current-declaration:${ontology_kind}:${encodeUrnSegment(declaration_id)}` as const;
 }
 
 export function transparencyLogUrn(log_id: string): TransparencyLogUrn {

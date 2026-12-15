@@ -391,6 +391,8 @@ and used-entity sets. The webapp `/activity` surface reads this directly.
 | GET | `/v1/ontology-packages` | List ontology packages |
 | GET | `/v1/ontology-packages/{ontologyVersion}` | Get ontology package |
 | POST | `/v1/ontology-packages` | Create ontology package |
+| GET | `/v1/ontology-current` | Read operator-approved current ontology declarations and history |
+| POST | `/v1/ontology-current` | Declare or explicitly clear the current ontology for a kind |
 
 Policy dry-run and publish-time hints:
 
@@ -496,6 +498,48 @@ silently dropped).
 | GET | `/v1/de-facto-terms/analysis` | Read-only corpus analysis of claims against resolved skill-area ontologies |
 | POST | `/v1/de-facto-terms/{term}/review` | Review a de facto term |
 | GET | `/v1/reviews/pending` | Pending human-review queue |
+
+### Operator-approved current ontology declarations
+
+`GET /v1/ontology-current` is anonymous and returns one status per independent
+`ontology_kind` (`registry_shape` and `skill_area`):
+
+- `undeclared` — no operator declaration exists;
+- `declared` — the head approves an exact registered package;
+- `cleared` — the head explicitly withdraws a previous current package;
+- `invalid` — head, CAS, target, or chain evidence failed verification; current
+  and history remain null/empty rather than exposing unverifiable state.
+
+`POST /v1/ontology-current` requires normal registry authentication and
+`ontologies:write`. The actor is derived from the authenticated principal. The
+request contains:
+
+- `declaration_id` — caller-supplied immutable idempotency identity (1–200
+  characters; generate and retain it for retries);
+- `ontology_kind`;
+- `expected_current_declaration_sha256` — `null` for an undeclared kind, otherwise
+  the exact head digest returned by GET;
+- `rationale` (1–2,000 characters);
+- `action: "declare"` plus the exact `ontology_version`, or `action: "clear"`
+  without `ontology_version`.
+
+Each accepted transition appends immutable canonical-JSON CAS evidence at the
+returned `declaration_sha256` (fetchable through `GET /v1/artifacts/{sha256}`)
+and advances that kind's head using an atomic revision compare-and-swap. A stale
+expected head or conflicting concurrent declaration returns
+`ONTOLOGY_CURRENT_CONFLICT` (409). An exact retry of an accepted declaration
+returns `200` with `created: false` without rewinding the head. A retry of an
+orphaned proposal can finish only when its predecessor is still current; it can
+never displace a newer declaration. Missing packages return
+`ONTOLOGY_PACKAGE_NOT_FOUND` (404); wrong-kind or unreadable packages return
+`ONTOLOGY_CURRENT_INVALID` / `ONTOLOGY_PACKAGE_INVALID` (400).
+
+The head and its immutable CAS history are operator evidence only. Creating a
+newer package, changing lineage, or promoting a de-facto term never advances the
+head implicitly. Package reads, validation, certification, exact
+`required_ontology_version` gates, trust ranking, publication digests, and
+namespaces are unchanged. A clear is explicit evidence, not package revocation.
+Advisory drift analysis and automatic recertification remain deferred.
 
 Policy packages come in two authoring formats, selected with
 `shapes_format`:
