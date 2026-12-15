@@ -10,6 +10,7 @@ const CreateGateFieldsSchema = {
   require_build_provenance: z.boolean().optional(),
   require_sbom: z.boolean().optional(),
   require_pqc_signature: z.boolean().optional(),
+  required_ontology_version: z.string().min(1).max(200).optional(),
 };
 
 export const CreatePolicyPackageInputSchema = z
@@ -42,7 +43,7 @@ export const CreatePolicyPackageInputSchema = z
         code: z.ZodIssueCode.custom,
         path: ['shapes_format'],
         message:
-          'Policy gate fields belong inside the shapes document for legacy JSON policies; top-level gates require shapes_format "shacl-turtle".',
+          'Policy lifecycle gates belong inside the shapes document for legacy JSON policies; top-level gates require shapes_format "shacl-turtle".',
       });
     }
   });

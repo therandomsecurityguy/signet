@@ -241,6 +241,7 @@ Current implementation:
 - each decision stores a `review_evidence` artifact (decision, reviewer, role, note) in the CAS, linked via `sg:reviewedBy`, and updates the version's review fields
 - policy packages may declare `require_human_review: true`; publish and certify transitions for bound versions then require an approved review (rejected or unreviewed versions are blocked with 409)
 - policy packages may also declare trust gates: `require_validation: true` blocks publish for versions that are still drafts, and `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature` bind at certification against the frozen envelope and the evidence attached after publish (verified detached signatures, trusted-key owner matching the publication publisher, verified DSSE/in-toto attestations with SLSA-provenance or SPDX/CycloneDX-SBOM predicate types, and — for `require_pqc_signature` — at least one verified trusted-key signature using a post-quantum algorithm, currently ML-DSA-65; keyless/Fulcio signatures do not satisfy the PQC gate). Each failure raises a specific 409 code (for example `SKILL_VERSION_BUILD_PROVENANCE_REQUIRED`, `SKILL_VERSION_PQC_SIGNATURE_REQUIRED`); when a policy requires a trusted publisher, attaching a detached signature with a key owned by anyone other than the publication's publisher is refused (`..._SIGNATURE_PUBLISHER_MISMATCH`)
+- `required_ontology_version` pins certification and recertification to the exact skill-area ontology package already used to validate the publication. It is opt-in per immutable policy, blocks arbitrary ontology or enforcing-policy rebinding, validates against the exact resolved package snapshot, and records the required package URN/package SHA-256/canonical RDF SHA-256 in new certification evidence. The exact policy shapes, artifact identity, and gated declaration are pinned through validation; the gate declaration is also mirrored outside its CAS payload, and missing/corrupt policy or canonical evidence fails closed. The ontology condition never blocks publish, and the feature does not change trust ranking, verification, or default recertification behavior
 - `GET /v1/reviews/pending` serves the review queue of unreviewed validated/published versions
 
 ### Validation flow
@@ -716,7 +717,7 @@ These are target-state capabilities, not current claims:
 - richer checkpoint-chain and historical consistency analysis beyond the currently registered checkpoint lineage
 - scheduled gossip to a broader external monitor network beyond configured peers
 - stronger split-view forensics and checkpoint-source provenance over a broader observation network
-- ontology-version-aware certification and recertification policies
+- ontology lineage and operator-approved currency/drift analysis beyond the delivered exact `required_ontology_version` certification gate
 
 Implemented since this list was first written (kept here as a record, not as gaps):
 - richer PROV-O coverage: JSON-LD export (`?format=jsonld`) and canonical-RDF detached signatures over provenance graphs (`POST .../provenance/signatures`)

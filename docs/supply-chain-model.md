@@ -43,7 +43,11 @@ The model covers four control points, in the order content moves through them:
   trusted-key signature using a post-quantum algorithm (ML-DSA-65, FIPS 204);
   keyless/Fulcio signatures do not satisfy it until the sigstore ecosystem
   migrates. The recommended secure default for new deployments is the
-  `pqc-required.ttl` policy template.
+  `pqc-required.ttl` policy template. An optional
+  `required_ontology_version` gate pins certify/recertify to the exact
+  skill-area ontology package used for publication validation, refuses a
+  different certification-time rebind, and records the package URN plus
+  package and canonical-RDF digests in certification evidence.
 - **Keyless (sigstore) signatures**: signatures may carry a sigstore bundle
   whose certificate chains to a configured trust policy (trusted roots,
   allowed OIDC issuers, allowed subject patterns). The registry verifies the

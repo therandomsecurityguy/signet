@@ -4,16 +4,17 @@
  * Two envelope shapes share one CAS storage scheme
  * (`policy-packages/<version>.json`, canonical JSON):
  *
- * - legacy: `{ policy_version, shapes: <JSON shape document> }` — gates
- *   (`require_*`) live inside the shape document. Byte format is frozen;
- *   existing artifacts must keep content-addressing to the same sha256.
+ * - legacy: `{ policy_version, shapes: <JSON shape document> }` — lifecycle
+ *   gates live inside the shape document. Byte format is frozen; existing
+ *   artifacts must keep content-addressing to the same sha256.
  * - authored Turtle: `{ policy_version, shapes_format: "shacl-turtle",
- *   shapes: "<turtle source>", require_*: ... }` — gates live at envelope
+ *   shapes: "<turtle source>", ...lifecycle gates }` — gates live at envelope
  *   top level because SHACL shapes have no place for lifecycle gates.
  *
- * `parsePolicyPackageEnvelope` is strict (throws) and used at registration;
- * reads wrap it and treat parse failures as "no policy bound", mirroring
- * the pre-existing behavior for malformed stored documents.
+ * `parsePolicyPackageEnvelope` is strict (throws) and used at registration.
+ * Legacy reads preserve the pre-existing fail-soft behavior for malformed
+ * ungated documents; required-ontology gates are mirrored on the graph node so
+ * lifecycle reads can fail closed if their CAS payload becomes unreadable.
  */
 
 import { parseShapeDocument, ShapeDocumentError, type ShapeDocument } from './shacl-like-validator.js';
@@ -29,9 +30,10 @@ export type PolicyGateFields = {
   require_build_provenance?: boolean;
   require_sbom?: boolean;
   require_pqc_signature?: boolean;
+  required_ontology_version?: string;
 };
 
-export const POLICY_GATE_FIELDS = [
+const BOOLEAN_POLICY_GATE_FIELDS = [
   'require_human_review',
   'require_validation',
   'require_signature',
@@ -39,6 +41,11 @@ export const POLICY_GATE_FIELDS = [
   'require_build_provenance',
   'require_sbom',
   'require_pqc_signature',
+] as const satisfies ReadonlyArray<keyof PolicyGateFields>;
+
+export const POLICY_GATE_FIELDS = [
+  ...BOOLEAN_POLICY_GATE_FIELDS,
+  'required_ontology_version',
 ] as const satisfies ReadonlyArray<keyof PolicyGateFields>;
 
 export type ParsedPolicyPackageEnvelope = {
@@ -66,7 +73,7 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
     }
     parseTurtlePolicyShapes(shapes);
     const gates: PolicyGateFields = {};
-    for (const field of POLICY_GATE_FIELDS) {
+    for (const field of BOOLEAN_POLICY_GATE_FIELDS) {
       const value = record[field];
       if (value !== undefined && typeof value !== 'boolean') {
         throw new ShapeDocumentError(`Policy package ${field} must be a boolean.`);
@@ -74,6 +81,21 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
       if (typeof value === 'boolean') {
         gates[field] = value;
       }
+    }
+    const requiredOntologyVersion = record['required_ontology_version'];
+    if (requiredOntologyVersion !== undefined && typeof requiredOntologyVersion !== 'string') {
+      throw new ShapeDocumentError('Policy package required_ontology_version must be a string.');
+    }
+    if (
+      typeof requiredOntologyVersion === 'string' &&
+      (requiredOntologyVersion.length < 1 || requiredOntologyVersion.length > 200)
+    ) {
+      throw new ShapeDocumentError(
+        'Policy package required_ontology_version must be between 1 and 200 characters.',
+      );
+    }
+    if (typeof requiredOntologyVersion === 'string') {
+      gates.required_ontology_version = requiredOntologyVersion;
     }
     return { shapes_format: 'shacl-turtle', shapes, document: null, shapes_turtle: shapes, gates };
   }
@@ -84,10 +106,13 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
 
   const document = parseShapeDocument(record['shapes']);
   const gates: PolicyGateFields = {};
-  for (const field of POLICY_GATE_FIELDS) {
+  for (const field of BOOLEAN_POLICY_GATE_FIELDS) {
     if (typeof document[field] === 'boolean') {
       gates[field] = document[field];
     }
+  }
+  if (document.required_ontology_version !== undefined) {
+    gates.required_ontology_version = document.required_ontology_version;
   }
   return { shapes_format: 'legacy-json-v1', shapes: document, document, shapes_turtle: null, gates };
 }

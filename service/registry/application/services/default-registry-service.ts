@@ -54,7 +54,10 @@ import {
 import { createPyshaclRuntimeEngine } from './pyshacl-runtime-engine.js';
 import type { ShaclExecutionPort } from './shacl-execution-port.js';
 import { BUILTIN_GRAPH_SHAPE_SHA256, BUILTIN_GRAPH_SHAPE_TURTLE } from './builtin-graph-shape.js';
-import { parsePolicyPackageEnvelope } from './policy-package-envelope.js';
+import {
+  parsePolicyPackageEnvelope,
+  type ParsedPolicyPackageEnvelope,
+} from './policy-package-envelope.js';
 import { canonicalizeProvenance } from './provenance-export.js';
 import { canonicalizeOntologyDocument } from './ontology-projection.js';
 import { parseOwlOntologyTurtle } from './owl-ontology.js';
@@ -129,6 +132,42 @@ import type {
   AgentVersionOperationInput,
   RegistryTaskDetails,
 } from '../ports/registry-service.js';
+
+type ResolvedSkillAreaOntology = {
+  version: string | null;
+  document: OntologyDocument | null;
+  format: string | null;
+  sha256: string | null;
+  canonical_rdf_sha256: string | null;
+  node_urn: string | null;
+};
+
+type ResolvedPolicyPackage = {
+  policyVersion: string;
+  parsed: ParsedPolicyPackageEnvelope;
+  sha256: string;
+  artifact_urn: string;
+};
+
+type RequiredOntologyResolution = ResolvedSkillAreaOntology & {
+  policy: ResolvedPolicyPackage;
+  policy_version: string;
+  version: string;
+  document: OntologyDocument;
+  format: string;
+  sha256: string;
+  canonical_rdf_sha256: string;
+  node_urn: string;
+  artifact_urn: string;
+};
+
+type RequiredOntologyGateEvaluation = {
+  applicable: boolean;
+  satisfied: boolean;
+  reason: string;
+  error_code?: string;
+  resolution?: RequiredOntologyResolution;
+};
 
 type TransparencyAppendIntentPublisher = {
   publishAppendIntent(input: {
@@ -414,16 +453,18 @@ export class DefaultRegistryService implements RegistryService {
       require_build_provenance: input.require_build_provenance,
       require_sbom: input.require_sbom,
       require_pqc_signature: input.require_pqc_signature,
+      required_ontology_version: input.required_ontology_version,
     };
     const gateProvided = Object.values(gateInputs).some((value) => value !== undefined);
     if (gateProvided && input.shapes_format !== 'shacl-turtle') {
       throw new RegistryCoreError(
         'POLICY_PACKAGE_INVALID',
-        'Policy gate fields (require_*) belong inside the shapes document for legacy JSON policies; top-level gates are only accepted with shapes_format "shacl-turtle".',
+        'Policy lifecycle gates belong inside the shapes document for legacy JSON policies; top-level gates are only accepted with shapes_format "shacl-turtle".',
       );
     }
 
     let envelope: Record<string, unknown>;
+    let requiredOntologyVersion: string | undefined;
     try {
       const parsed = parsePolicyPackageEnvelope({
         ...(input.shapes_format ? { shapes_format: input.shapes_format } : {}),
@@ -432,6 +473,7 @@ export class DefaultRegistryService implements RegistryService {
           ? Object.fromEntries(Object.entries(gateInputs).filter(([, value]) => value !== undefined))
           : {}),
       });
+      requiredOntologyVersion = parsed.gates.required_ontology_version;
       envelope =
         parsed.shapes_format === 'shacl-turtle'
           ? { policy_version: input.policy_version, shapes_format: 'shacl-turtle', shapes: parsed.shapes, ...parsed.gates }
@@ -453,6 +495,13 @@ export class DefaultRegistryService implements RegistryService {
     const existing = await this.findPolicyPackageNode(input.policy_version);
     if (existing) {
       if (stringOrUndefined(existing.properties['sha256']) === artifact.sha256) {
+        if (requiredOntologyVersion && existing.properties['required_ontology_version'] !== requiredOntologyVersion) {
+          await this.deps.graph.upsertNode({
+            urn: existing.urn,
+            entity_type: existing.entity_type,
+            properties: { ...existing.properties, required_ontology_version: requiredOntologyVersion },
+          });
+        }
         return { value: await this.toPolicyPackageDetails(existing), created: false };
       }
       throw new RegistryCoreError(
@@ -475,6 +524,11 @@ export class DefaultRegistryService implements RegistryService {
         created_by: input.author,
         created_at: nowIso(),
         ...(input.description ? { description: input.description } : {}),
+        // Keep the security-sensitive gate expectation outside the CAS payload
+        // so corruption cannot silently turn a gated policy into a free one.
+        ...(requiredOntologyVersion
+          ? { required_ontology_version: requiredOntologyVersion }
+          : {}),
       },
     });
     const node = await this.deps.graph.getNode(artifactNodeUrn);
@@ -4107,14 +4161,10 @@ export class DefaultRegistryService implements RegistryService {
    * package node urn. Resolution failures degrade to "not resolved"
    * (validation proceeds without ontology layers), matching legacy behavior.
    */
-  private async resolveSkillAreaOntology(ontologyVersion: string | undefined): Promise<{
-    version: string | null;
-    document: OntologyDocument | null;
-    format: string | null;
-    sha256: string | null;
-    canonical_rdf_sha256: string | null;
-    node_urn: string | null;
-  }> {
+  private async resolveSkillAreaOntology(
+    ontologyVersion: string | undefined,
+    options?: { strict: true; errorCode: string },
+  ): Promise<ResolvedSkillAreaOntology> {
     const empty = {
       version: ontologyVersion ?? null,
       document: null,
@@ -4125,19 +4175,51 @@ export class DefaultRegistryService implements RegistryService {
     };
     if (!ontologyVersion) return empty;
     const node = await this.findOntologyPackageNode(ontologyVersion);
-    if (!node || node.properties['ontology_kind'] !== 'skill_area') return empty;
+    if (!node) {
+      if (options?.strict) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Ontology package not found: ${ontologyVersion}`);
+      }
+      return empty;
+    }
+    if (node.properties['ontology_kind'] !== 'skill_area') {
+      if (options?.strict) {
+        throw new RegistryCoreError(
+          options.errorCode,
+          `Ontology package ${ontologyVersion} is not a skill-area ontology.`,
+        );
+      }
+      return empty;
+    }
     const sha = stringOrUndefined(node.properties['sha256']);
     const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
-    if (!stored) return empty;
+    if (!stored || (options?.strict && (!stored.digest_verified || stored.computed_sha256 !== sha))) {
+      if (options?.strict) {
+        throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} has unavailable or invalid CAS bytes.`);
+      }
+      return empty;
+    }
     try {
-      const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)) as {
+      const envelope = JSON.parse(new TextDecoder('utf-8', {
+        fatal: options?.strict === true,
+        ignoreBOM: options?.strict === true,
+      }).decode(stored.bytes)) as {
+        ontology_version?: unknown;
         ontology?: unknown;
         ontology_format?: unknown;
         ontology_kind?: unknown;
       };
+      if (options?.strict && envelope.ontology_version !== ontologyVersion) {
+        throw new RegistryCoreError(
+          options.errorCode,
+          `Ontology package envelope version does not match registered version ${ontologyVersion}.`,
+        );
+      }
       let document: OntologyDocument;
       let format: string;
       if (envelope.ontology_format === 'owl-turtle' && typeof envelope.ontology === 'string') {
+        if (options?.strict && envelope.ontology_kind !== 'skill_area') {
+          throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
+        }
         const projected = parseOwlOntologyTurtle(envelope.ontology);
         document = {
           kind: envelope.ontology_kind === 'registry_shape' ? 'registry_shape' : 'skill_area',
@@ -4149,18 +4231,47 @@ export class DefaultRegistryService implements RegistryService {
         document = parseOntologyDocument(envelope.ontology);
         format = 'legacy-json-v1';
       }
-      const canonicalRdfSha256 =
-        stringOrUndefined(node.properties['canonical_rdf_sha256']) ??
-        (await canonicalizeOntologyDocument(document)).sha256;
+      if (options?.strict && document.kind !== 'skill_area') {
+        throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
+      }
+      const recordedCanonicalRdfSha256 = stringOrUndefined(node.properties['canonical_rdf_sha256']);
+      if (options?.strict && !recordedCanonicalRdfSha256) {
+        throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} has no recorded canonical RDF digest.`);
+      }
+      if (options?.strict && recordedCanonicalRdfSha256) {
+        const canonicalStored = await this.deps.cas.getBySha256(recordedCanonicalRdfSha256);
+        if (!canonicalStored || !canonicalStored.digest_verified || canonicalStored.computed_sha256 !== recordedCanonicalRdfSha256) {
+          throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} has unavailable or invalid canonical RDF bytes.`);
+        }
+      }
+      const computedCanonicalRdf = options?.strict || !recordedCanonicalRdfSha256
+        ? await canonicalizeOntologyDocument(document)
+        : null;
+      if (
+        options?.strict &&
+        computedCanonicalRdf &&
+        recordedCanonicalRdfSha256 &&
+        recordedCanonicalRdfSha256 !== computedCanonicalRdf.sha256
+      ) {
+        throw new RegistryCoreError(
+          options.errorCode,
+          `Ontology package ${ontologyVersion} has a mismatched canonical RDF digest.`,
+        );
+      }
+      const canonicalRdfSha256 = computedCanonicalRdf?.sha256 ?? recordedCanonicalRdfSha256;
       return {
         version: ontologyVersion,
         document,
         format,
         sha256: sha ?? null,
-        canonical_rdf_sha256: canonicalRdfSha256,
+        canonical_rdf_sha256: canonicalRdfSha256 ?? null,
         node_urn: node.urn,
       };
-    } catch {
+    } catch (err) {
+      if (options?.strict) {
+        if (err instanceof RegistryCoreError) throw err;
+        throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is invalid or unreadable.`);
+      }
       return empty;
     }
   }
@@ -4172,6 +4283,8 @@ export class DefaultRegistryService implements RegistryService {
     entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
     version_urn: string;
     properties: Record<string, unknown>;
+    /** Verified snapshot supplied by exact-version gates; bypasses re-resolution. */
+    resolvedOntology?: ResolvedSkillAreaOntology;
   }): Promise<{
     dataGraph: ValidationDataGraph;
     ontology: Awaited<ReturnType<DefaultRegistryService['resolveSkillAreaOntology']>>;
@@ -4192,7 +4305,7 @@ export class DefaultRegistryService implements RegistryService {
     // Resolve the bound skill-area ontology up front: it feeds BOTH the
     // SHACL dataset (concept IRIs + subclass taxonomy for ontology-aware
     // shapes) and the ontology validation layer below.
-    const ontology = await this.resolveSkillAreaOntology(
+    const ontology = input.resolvedOntology ?? await this.resolveSkillAreaOntology(
       stringOrUndefined(input.properties['ontology_version']),
     );
     const dataGraph: ValidationDataGraph = {
@@ -4212,6 +4325,8 @@ export class DefaultRegistryService implements RegistryService {
     policyVersion: string;
     versionUrn: string;
     dataGraph: ValidationDataGraph;
+    /** Strict, verified package snapshot used by exact-version certification. */
+    resolvedPolicy?: ResolvedPolicyPackage;
   }): Promise<{
     resolved: boolean;
     shapesFormat: string | null;
@@ -4227,65 +4342,89 @@ export class DefaultRegistryService implements RegistryService {
     let shapesSha256: string | null = null;
     let engineId: string | null = null;
     let policyNodeUrn: string | null = null;
-    const policyNode = await this.findPolicyPackageNode(input.policyVersion);
+    let parsed: ParsedPolicyPackageEnvelope | null = null;
+    if (input.resolvedPolicy) {
+      parsed = input.resolvedPolicy.parsed;
+      shapesFormat = parsed.shapes_format;
+      shapesSha256 = input.resolvedPolicy.sha256;
+      policyNodeUrn = input.resolvedPolicy.artifact_urn;
+    } else {
+      const policyNode = await this.findPolicyPackageNode(input.policyVersion);
+      if (policyNode) {
+        policyNodeUrn = policyNode.urn;
+        const sha = stringOrUndefined(policyNode.properties['sha256']);
+        const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
+        if (stored) {
+          try {
+            parsed = parsePolicyPackageEnvelope(
+              JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)),
+            );
+            shapesFormat = parsed.shapes_format;
+            shapesSha256 = sha ?? null;
+          } catch {
+            // Legacy ungated validation preserves its fail-soft policy read.
+          }
+        }
+      }
+    }
 
-    if (policyNode) {
-      policyNodeUrn = policyNode.urn;
-      const sha = stringOrUndefined(policyNode.properties['sha256']);
-      const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
-      if (stored) {
-        try {
-          const parsed = parsePolicyPackageEnvelope(
-            JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)),
-          );
-          if (parsed.shapes_turtle) {
-            if (turtleShapesRequireShaclRuntime(parsed.shapes_turtle)) {
-              // SHACL-AF: only the runtime sidecar executes rules/functions/
-              // custom components. Without a configured runtime (or when it
-              // errors), validation FAILS CLOSED with an explicit violation
-              // instead of passing unexecuted semantics.
-              if (this.deps.shaclRuntime) {
-                const runtimeEngine = createPyshaclRuntimeEngine(this.deps.shaclRuntime);
-                engineId = runtimeEngine.engine;
-                try {
-                  violations = await validatePublicationGraphWithTurtleShapes(
-                    { graph: input.dataGraph, shapes_turtle: parsed.shapes_turtle },
-                    runtimeEngine,
-                  );
-                } catch (err) {
-                  violations = [this.shaclRuntimeFailureViolation(input.policyVersion, input.versionUrn, err)];
-                }
-              } else {
-                violations = [
-                  this.shaclRuntimeFailureViolation(
-                    input.policyVersion,
-                    input.versionUrn,
-                    new ShaclRuntimeRequiredError(),
-                  ),
-                ];
+    if (parsed) {
+      try {
+        if (parsed.shapes_turtle) {
+          if (turtleShapesRequireShaclRuntime(parsed.shapes_turtle)) {
+            // SHACL-AF: only the runtime sidecar executes rules/functions/
+            // custom components. Without a configured runtime (or when it
+            // errors), validation FAILS CLOSED with an explicit violation
+            // instead of passing unexecuted semantics.
+            if (this.deps.shaclRuntime) {
+              const runtimeEngine = createPyshaclRuntimeEngine(this.deps.shaclRuntime);
+              engineId = runtimeEngine.engine;
+              try {
+                violations = await validatePublicationGraphWithTurtleShapes(
+                  { graph: input.dataGraph, shapes_turtle: parsed.shapes_turtle },
+                  runtimeEngine,
+                );
+              } catch (err) {
+                violations = [this.shaclRuntimeFailureViolation(input.policyVersion, input.versionUrn, err)];
               }
             } else {
-              // SPARQL-feature policies run on the shacl-engine hybrid
-              // adapter; core-only policies stay on the default engine.
-              const policyEngine = await resolveTurtleShapesEngine(parsed.shapes_turtle, this.deps.shaclExecution);
-              violations = await validatePublicationGraphWithTurtleShapes(
-                { graph: input.dataGraph, shapes_turtle: parsed.shapes_turtle },
-                policyEngine,
-              );
-              engineId = policyEngine.engine;
+              violations = [
+                this.shaclRuntimeFailureViolation(
+                  input.policyVersion,
+                  input.versionUrn,
+                  new ShaclRuntimeRequiredError(),
+                ),
+              ];
             }
-          } else if (parsed.document) {
-            violations = await validatePublicationGraphWithShacl(
-              { graph: input.dataGraph, document: parsed.document },
-              shaclEngine,
+          } else {
+            // SPARQL-feature policies run on the shacl-engine hybrid
+            // adapter; core-only policies stay on the default engine.
+            const policyEngine = await resolveTurtleShapesEngine(parsed.shapes_turtle, this.deps.shaclExecution);
+            violations = await validatePublicationGraphWithTurtleShapes(
+              { graph: input.dataGraph, shapes_turtle: parsed.shapes_turtle },
+              policyEngine,
             );
+            engineId = policyEngine.engine;
           }
-          resolved = true;
-          shapesFormat = parsed.shapes_format;
-          shapesSha256 = sha ?? null;
-        } catch {
-          resolved = false;
+        } else if (parsed.document) {
+          violations = await validatePublicationGraphWithShacl(
+            { graph: input.dataGraph, document: parsed.document },
+            shaclEngine,
+          );
         }
+        resolved = true;
+        shapesFormat = parsed.shapes_format;
+        shapesSha256 = input.resolvedPolicy?.sha256 ?? shapesSha256;
+      } catch {
+        if (input.resolvedPolicy) {
+          throw new RegistryCoreError(
+            'POLICY_PACKAGE_INVALID',
+            `Policy ${input.policyVersion} could not be executed during required-ontology validation.`,
+          );
+        }
+        resolved = false;
+        shapesFormat = null;
+        shapesSha256 = null;
       }
     }
     return { resolved, shapesFormat, shapesSha256, engineId, policyNodeUrn, violations };
@@ -4297,6 +4436,12 @@ export class DefaultRegistryService implements RegistryService {
     logical_key: string;
     version_urn: string;
     properties: Record<string, unknown>;
+    /** Exact ontology snapshot when a certification gate has already verified it. */
+    resolvedOntology?: ResolvedSkillAreaOntology;
+    /** Exact policy snapshot when a certification gate has already verified it. */
+    resolvedPolicy?: ResolvedPolicyPackage;
+    /** Read-only prediction mode: evaluate all layers without persisting evidence. */
+    dry_run?: boolean;
   }): Promise<{ failures: string[]; violations: ValidationViolation[]; used_urns: string[] }> {
     const { dataGraph, ontology } = await this.buildValidationDataGraph(input);
 
@@ -4325,6 +4470,7 @@ export class DefaultRegistryService implements RegistryService {
       policyVersion,
       versionUrn: input.version_urn,
       dataGraph,
+      ...(input.resolvedPolicy ? { resolvedPolicy: input.resolvedPolicy } : {}),
     });
     layers.push({
       layer: 'policy',
@@ -4365,7 +4511,7 @@ export class DefaultRegistryService implements RegistryService {
       de_facto_candidates: deFactoCandidates,
       violations: ontologyViolations,
     });
-    if (deFactoCandidates.length > 0) {
+    if (!input.dry_run && deFactoCandidates.length > 0) {
       await this.recordDeFactoCandidates(input.version_urn, deFactoCandidates);
     }
 
@@ -4373,7 +4519,9 @@ export class DefaultRegistryService implements RegistryService {
     // evidence-producing only: findings are Warning-severity and never
     // contribute to validation failures or replace deterministic layers.
     let llmResult: LlmValidationResult | null = null;
-    if (this.deps.llmValidator) {
+    // Gate-hint dry runs are read-only predictions; the advisory LLM layer
+    // cannot change their verdict, so never send prompts or incur provider cost.
+    if (!input.dry_run && this.deps.llmValidator) {
       llmResult = await this.deps.llmValidator.validate({
         entity_type: input.entity_type,
         publication_urn: input.version_urn,
@@ -4445,6 +4593,9 @@ export class DefaultRegistryService implements RegistryService {
 
     const violations = [...graphShapeViolations, ...policyRun.violations, ...ontologyViolations];
     const failures = violations.filter((violation) => violation.severity === 'Violation').map((violation) => violation.message);
+    if (input.dry_run) {
+      return { failures, violations, used_urns: [] };
+    }
 
     // Every validation run emits a machine-readable report artifact with
     // per-layer violation paths, stored in the CAS and linked via
@@ -4845,6 +4996,12 @@ export class DefaultRegistryService implements RegistryService {
       errorCode: 'SKILL_VERSION_CERTIFY_CONFLICT',
       action: 'certify',
     });
+    const requiredOntology = await this.enforceRequiredOntologyVersionGate({
+      properties: version.skill_version.properties,
+      errorCodePrefix: 'SKILL_VERSION',
+      suppliedOntologyVersion: input.governance?.ontology_version,
+      suppliedPolicyVersion: input.governance?.policy_version,
+    });
     await this.enforcePublicationTrustGates({
       publication_urn: version.skill_version.urn,
       properties: version.skill_version.properties,
@@ -4855,6 +5012,16 @@ export class DefaultRegistryService implements RegistryService {
         version: input.version,
       }),
     });
+    const ontologyValidationUsedUrns = requiredOntology
+      ? await this.validateOntologyPinnedCertification({
+          requiredOntology,
+          entity_type: 'SKILL_VERSION',
+          logical_key: input.skill_key,
+          version_urn: version.skill_version.urn,
+          properties: version.skill_version.properties,
+          errorCodePrefix: 'SKILL_VERSION',
+        })
+      : [];
 
     const publication = ensureSkillGovernanceReady({
       version,
@@ -4863,7 +5030,7 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.note ? { note: input.note } : {}),
     });
     const certificationPolicyVersion =
-      input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
+      requiredOntology?.policy_version ?? input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
     const scopeFields = certificationScopeFields(input.governance);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
@@ -4875,7 +5042,16 @@ export class DefaultRegistryService implements RegistryService {
         approved_by: input.governance?.approver ?? input.author,
         approved_role: input.governance?.approver_role ?? 'certifier',
         policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version ? { ontology_version: input.governance.ontology_version } : {}),
+        ...(requiredOntology
+          ? {
+              ontology_version: requiredOntology.version,
+              ontology_package_artifact_urn: requiredOntology.artifact_urn,
+              ontology_package_sha256: requiredOntology.sha256,
+              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+            }
+          : input.governance?.ontology_version
+            ? { ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -4894,9 +5070,11 @@ export class DefaultRegistryService implements RegistryService {
         certified_by: input.author,
         certified_at: nowIso(),
         certification_policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version
-          ? { certification_ontology_version: input.governance.ontology_version }
-          : {}),
+        ...(requiredOntology
+          ? { certification_ontology_version: requiredOntology.version }
+          : input.governance?.ontology_version
+            ? { certification_ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -4939,12 +5117,15 @@ export class DefaultRegistryService implements RegistryService {
         });
       }
     }
-    const certifyUsedUrns: string[] = [certificationArtifact.artifact_urn];
+    const certifyUsedUrns: string[] = [certificationArtifact.artifact_urn, ...ontologyValidationUsedUrns];
     const certificationPolicyNode = await this.findPolicyPackageNode(certificationPolicyVersion);
     if (certificationPolicyNode) certifyUsedUrns.push(certificationPolicyNode.urn);
     if (input.governance?.ontology_version) {
       const ontologyNode = await this.findOntologyPackageNode(input.governance.ontology_version);
       if (ontologyNode) certifyUsedUrns.push(ontologyNode.urn);
+    }
+    if (requiredOntology && !certifyUsedUrns.includes(requiredOntology.artifact_urn)) {
+      certifyUsedUrns.push(requiredOntology.artifact_urn);
     }
     const approver = input.governance?.approver;
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
@@ -4996,11 +5177,20 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
+    const requiredOntology = await this.enforceRequiredOntologyVersionGate({
+      properties: version.skill_version.properties,
+      errorCodePrefix: 'SKILL_VERSION',
+      suppliedOntologyVersion: input.governance?.ontology_version,
+      suppliedPolicyVersion: input.governance?.policy_version,
+    });
     const { failures, used_urns: validationUsedUrns } = await this.runPublicationValidation({
       entity_type: 'SKILL_VERSION',
       logical_key: input.skill_key,
       version_urn: version.skill_version.urn,
-      properties: version.skill_version.properties,
+      properties: requiredOntology
+        ? { ...version.skill_version.properties, ontology_version: requiredOntology.version }
+        : version.skill_version.properties,
+      ...(requiredOntology ? { resolvedOntology: requiredOntology, resolvedPolicy: requiredOntology.policy } : {}),
     });
     if (failures.length > 0) {
       const failedAt = nowIso();
@@ -5032,6 +5222,10 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: failed };
     }
 
+    if (requiredOntology) {
+      await this.assertRequiredOntologySnapshot(requiredOntology, 'SKILL_VERSION');
+      await this.assertRequiredOntologyPolicy(requiredOntology, version.skill_version.properties);
+    }
     await this.enforceHumanReviewGate({
       properties: version.skill_version.properties,
       errorCode: 'SKILL_VERSION_RECERTIFY_CONFLICT',
@@ -5050,6 +5244,7 @@ export class DefaultRegistryService implements RegistryService {
 
     const renewedAt = nowIso();
     const certificationPolicyVersion =
+      requiredOntology?.policy_version ??
       input.governance?.policy_version ??
       stringOrUndefined(version.skill_version.properties['certification_policy_version']) ??
       stringOrUndefined(version.skill_version.properties['policy_version']) ??
@@ -5067,7 +5262,16 @@ export class DefaultRegistryService implements RegistryService {
         policy_version: certificationPolicyVersion,
         recertification: true,
         previous_certified_at: stringOrUndefined(version.skill_version.properties['certified_at']) ?? null,
-        ...(input.governance?.ontology_version ? { ontology_version: input.governance.ontology_version } : {}),
+        ...(requiredOntology
+          ? {
+              ontology_version: requiredOntology.version,
+              ontology_package_artifact_urn: requiredOntology.artifact_urn,
+              ontology_package_sha256: requiredOntology.sha256,
+              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+            }
+          : input.governance?.ontology_version
+            ? { ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -5096,9 +5300,11 @@ export class DefaultRegistryService implements RegistryService {
         revalidated_at: renewedAt,
         revalidation_status: 'passed',
         certification_policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version
-          ? { certification_ontology_version: input.governance.ontology_version }
-          : {}),
+        ...(requiredOntology
+          ? { certification_ontology_version: requiredOntology.version }
+          : input.governance?.ontology_version
+            ? { certification_ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -5147,6 +5353,9 @@ export class DefaultRegistryService implements RegistryService {
     if (input.governance?.ontology_version) {
       const ontologyNode = await this.findOntologyPackageNode(input.governance.ontology_version);
       if (ontologyNode) recertifyUsedUrns.push(ontologyNode.urn);
+    }
+    if (requiredOntology && !recertifyUsedUrns.includes(requiredOntology.artifact_urn)) {
+      recertifyUsedUrns.push(requiredOntology.artifact_urn);
     }
     const approver = input.governance?.approver;
     const updated = await this.getRequiredSkillVersion(input.skill_key, input.version);
@@ -6324,6 +6533,12 @@ export class DefaultRegistryService implements RegistryService {
       errorCode: 'AGENT_VERSION_CERTIFY_CONFLICT',
       action: 'certify',
     });
+    const requiredOntology = await this.enforceRequiredOntologyVersionGate({
+      properties: version.agent_version.properties,
+      errorCodePrefix: 'AGENT_VERSION',
+      suppliedOntologyVersion: input.governance?.ontology_version,
+      suppliedPolicyVersion: input.governance?.policy_version,
+    });
     await this.enforcePublicationTrustGates({
       publication_urn: version.agent_version.urn,
       properties: version.agent_version.properties,
@@ -6334,6 +6549,16 @@ export class DefaultRegistryService implements RegistryService {
         version: input.version,
       }),
     });
+    const ontologyValidationUsedUrns = requiredOntology
+      ? await this.validateOntologyPinnedCertification({
+          requiredOntology,
+          entity_type: 'AGENT_VERSION',
+          logical_key: input.agent_key,
+          version_urn: version.agent_version.urn,
+          properties: version.agent_version.properties,
+          errorCodePrefix: 'AGENT_VERSION',
+        })
+      : [];
 
     const publication = ensureAgentGovernanceReady({
       version,
@@ -6342,7 +6567,7 @@ export class DefaultRegistryService implements RegistryService {
       ...(input.note ? { note: input.note } : {}),
     });
     const certificationPolicyVersion =
-      input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
+      requiredOntology?.policy_version ?? input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
     const scopeFields = certificationScopeFields(input.governance);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
@@ -6354,7 +6579,16 @@ export class DefaultRegistryService implements RegistryService {
         approved_by: input.governance?.approver ?? input.author,
         approved_role: input.governance?.approver_role ?? 'certifier',
         policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version ? { ontology_version: input.governance.ontology_version } : {}),
+        ...(requiredOntology
+          ? {
+              ontology_version: requiredOntology.version,
+              ontology_package_artifact_urn: requiredOntology.artifact_urn,
+              ontology_package_sha256: requiredOntology.sha256,
+              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+            }
+          : input.governance?.ontology_version
+            ? { ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6373,9 +6607,11 @@ export class DefaultRegistryService implements RegistryService {
         certified_by: input.author,
         certified_at: nowIso(),
         certification_policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version
-          ? { certification_ontology_version: input.governance.ontology_version }
-          : {}),
+        ...(requiredOntology
+          ? { certification_ontology_version: requiredOntology.version }
+          : input.governance?.ontology_version
+            ? { certification_ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6418,12 +6654,15 @@ export class DefaultRegistryService implements RegistryService {
         });
       }
     }
-    const certifyUsedUrns: string[] = [certificationArtifact.artifact_urn];
+    const certifyUsedUrns: string[] = [certificationArtifact.artifact_urn, ...ontologyValidationUsedUrns];
     const certificationPolicyNode = await this.findPolicyPackageNode(certificationPolicyVersion);
     if (certificationPolicyNode) certifyUsedUrns.push(certificationPolicyNode.urn);
     if (input.governance?.ontology_version) {
       const ontologyNode = await this.findOntologyPackageNode(input.governance.ontology_version);
       if (ontologyNode) certifyUsedUrns.push(ontologyNode.urn);
+    }
+    if (requiredOntology && !certifyUsedUrns.includes(requiredOntology.artifact_urn)) {
+      certifyUsedUrns.push(requiredOntology.artifact_urn);
     }
     const approver = input.governance?.approver;
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
@@ -6468,11 +6707,20 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
+    const requiredOntology = await this.enforceRequiredOntologyVersionGate({
+      properties: version.agent_version.properties,
+      errorCodePrefix: 'AGENT_VERSION',
+      suppliedOntologyVersion: input.governance?.ontology_version,
+      suppliedPolicyVersion: input.governance?.policy_version,
+    });
     const { failures, used_urns: validationUsedUrns } = await this.runPublicationValidation({
       entity_type: 'AGENT_VERSION',
       logical_key: input.agent_key,
       version_urn: version.agent_version.urn,
-      properties: version.agent_version.properties,
+      properties: requiredOntology
+        ? { ...version.agent_version.properties, ontology_version: requiredOntology.version }
+        : version.agent_version.properties,
+      ...(requiredOntology ? { resolvedOntology: requiredOntology, resolvedPolicy: requiredOntology.policy } : {}),
     });
     if (failures.length > 0) {
       const failedAt = nowIso();
@@ -6504,6 +6752,10 @@ export class DefaultRegistryService implements RegistryService {
       return { task, result: failed };
     }
 
+    if (requiredOntology) {
+      await this.assertRequiredOntologySnapshot(requiredOntology, 'AGENT_VERSION');
+      await this.assertRequiredOntologyPolicy(requiredOntology, version.agent_version.properties);
+    }
     await this.enforceHumanReviewGate({
       properties: version.agent_version.properties,
       errorCode: 'AGENT_VERSION_RECERTIFY_CONFLICT',
@@ -6522,6 +6774,7 @@ export class DefaultRegistryService implements RegistryService {
 
     const renewedAt = nowIso();
     const certificationPolicyVersion =
+      requiredOntology?.policy_version ??
       input.governance?.policy_version ??
       stringOrUndefined(version.agent_version.properties['certification_policy_version']) ??
       stringOrUndefined(version.agent_version.properties['policy_version']) ??
@@ -6539,7 +6792,16 @@ export class DefaultRegistryService implements RegistryService {
         policy_version: certificationPolicyVersion,
         recertification: true,
         previous_certified_at: stringOrUndefined(version.agent_version.properties['certified_at']) ?? null,
-        ...(input.governance?.ontology_version ? { ontology_version: input.governance.ontology_version } : {}),
+        ...(requiredOntology
+          ? {
+              ontology_version: requiredOntology.version,
+              ontology_package_artifact_urn: requiredOntology.artifact_urn,
+              ontology_package_sha256: requiredOntology.sha256,
+              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+            }
+          : input.governance?.ontology_version
+            ? { ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6568,9 +6830,11 @@ export class DefaultRegistryService implements RegistryService {
         revalidated_at: renewedAt,
         revalidation_status: 'passed',
         certification_policy_version: certificationPolicyVersion,
-        ...(input.governance?.ontology_version
-          ? { certification_ontology_version: input.governance.ontology_version }
-          : {}),
+        ...(requiredOntology
+          ? { certification_ontology_version: requiredOntology.version }
+          : input.governance?.ontology_version
+            ? { certification_ontology_version: input.governance.ontology_version }
+            : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6616,6 +6880,9 @@ export class DefaultRegistryService implements RegistryService {
     if (input.governance?.ontology_version) {
       const ontologyNode = await this.findOntologyPackageNode(input.governance.ontology_version);
       if (ontologyNode) recertifyUsedUrns.push(ontologyNode.urn);
+    }
+    if (requiredOntology && !recertifyUsedUrns.includes(requiredOntology.artifact_urn)) {
+      recertifyUsedUrns.push(requiredOntology.artifact_urn);
     }
     const approver = input.governance?.approver;
     const updated = await this.getRequiredAgentVersion(input.agent_key, input.version);
@@ -6943,21 +7210,231 @@ export class DefaultRegistryService implements RegistryService {
 
   private async readBoundPolicyDocument(
     properties: Record<string, unknown>,
-  ): Promise<{ policyVersion: string; parsed: import('./policy-package-envelope.js').ParsedPolicyPackageEnvelope } | null> {
+  ): Promise<ResolvedPolicyPackage | null> {
     const policyVersion = stringOrUndefined(properties['policy_version']) ?? 'registry-policy/v1';
     const policyNode = await this.findPolicyPackageNode(policyVersion);
     if (!policyNode) return null;
+    const requiredOntologyVersion = stringOrUndefined(policyNode.properties['required_ontology_version']);
     const sha = stringOrUndefined(policyNode.properties['sha256']);
-    const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
-    if (!stored) return null;
     try {
+      const stored = sha ? await this.deps.cas.getBySha256(sha) : null;
+      if (!sha || !stored || (requiredOntologyVersion && (!stored.digest_verified || stored.computed_sha256 !== sha))) {
+        if (requiredOntologyVersion) {
+          throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Required-ontology policy ${policyVersion} has unavailable or invalid CAS bytes.`);
+        }
+        return null;
+      }
       const parsed = parsePolicyPackageEnvelope(
-        JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)),
+        JSON.parse(new TextDecoder('utf-8', {
+          fatal: requiredOntologyVersion !== undefined,
+          ignoreBOM: requiredOntologyVersion !== undefined,
+        }).decode(stored.bytes)),
       );
-      return { policyVersion, parsed };
-    } catch {
+      if (requiredOntologyVersion && parsed.gates.required_ontology_version !== requiredOntologyVersion) {
+        throw new RegistryCoreError('POLICY_PACKAGE_INVALID', `Required-ontology policy ${policyVersion} no longer matches its registered gate declaration.`);
+      }
+      return { policyVersion, parsed, sha256: sha, artifact_urn: policyNode.urn };
+    } catch (err) {
+      if (requiredOntologyVersion) {
+        if (err instanceof RegistryCoreError) throw err;
+        throw new RegistryCoreError('POLICY_PACKAGE_UNREADABLE', `Required-ontology policy ${policyVersion} cannot be parsed.`);
+      }
       return null;
     }
+  }
+
+  private async evaluateRequiredOntologyVersionGate(input: {
+    properties: Record<string, unknown>;
+    errorCodePrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
+    suppliedOntologyVersion?: string | undefined;
+    suppliedPolicyVersion?: string | undefined;
+    validationContext?: {
+      entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+      logical_key: string;
+      version_urn: string;
+    };
+  }): Promise<RequiredOntologyGateEvaluation> {
+    const bound = await this.readBoundPolicyDocument(input.properties);
+    const boundPolicyVersion = bound?.policyVersion
+      ?? stringOrUndefined(input.properties['policy_version'])
+      ?? 'registry-policy/v1';
+    const suppliedPolicy = input.suppliedPolicyVersion && input.suppliedPolicyVersion !== boundPolicyVersion
+      ? await this.readBoundPolicyDocument({ ...input.properties, policy_version: input.suppliedPolicyVersion })
+      : null;
+    const required = bound?.parsed.gates.required_ontology_version;
+    const suppliedRequired = suppliedPolicy?.parsed.gates.required_ontology_version;
+    if (!required && !suppliedRequired) {
+      return { applicable: false, satisfied: true, reason: 'policy does not configure this gate' };
+    }
+    if (!bound || !required || (input.suppliedPolicyVersion && input.suppliedPolicyVersion !== bound.policyVersion)) {
+      return {
+        applicable: true,
+        satisfied: false,
+        reason: suppliedRequired
+          ? `certification policy ${input.suppliedPolicyVersion} cannot introduce required ontology ${suppliedRequired} over the publication's bound policy ${boundPolicyVersion}; rebinding requires a newly validated publication version`
+          : `certification policy ${input.suppliedPolicyVersion} cannot replace the policy ${boundPolicyVersion} that enforces required ontology ${required}`,
+        error_code: `${input.errorCodePrefix}_ONTOLOGY_POLICY_MISMATCH`,
+      };
+    }
+    const validated = stringOrUndefined(input.properties['ontology_version']);
+    if (!validated) {
+      return {
+        applicable: true,
+        satisfied: false,
+        reason: 'no ontology_version is bound to the validated publication',
+        error_code: `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+      };
+    }
+    if (input.suppliedOntologyVersion && input.suppliedOntologyVersion !== validated) {
+      return {
+        applicable: true,
+        satisfied: false,
+        reason: `supplied certification ontology ${input.suppliedOntologyVersion} differs from validated ontology ${validated}; rebinding requires a newly validated publication version`,
+        error_code: `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+      };
+    }
+    if (validated !== required) {
+      return {
+        applicable: true,
+        satisfied: false,
+        reason: `validated ontology ${validated} does not satisfy required ontology ${required}`,
+        error_code: `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+      };
+    }
+    try {
+      const resolved = await this.resolveSkillAreaOntology(validated, {
+        strict: true,
+        errorCode: `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+      });
+      const resolution: RequiredOntologyResolution = {
+        policy: bound,
+        policy_version: bound.policyVersion,
+        version: validated,
+        artifact_urn: resolved.node_urn!,
+        sha256: resolved.sha256!,
+        canonical_rdf_sha256: resolved.canonical_rdf_sha256!,
+        document: resolved.document!,
+        format: resolved.format!,
+        node_urn: resolved.node_urn!,
+      };
+      if (input.validationContext) {
+        const prediction = await this.runPublicationValidation({
+          ...input.validationContext,
+          properties: { ...input.properties, ontology_version: validated },
+          resolvedOntology: resolution,
+          resolvedPolicy: bound,
+          dry_run: true,
+        });
+        if (prediction.failures.length > 0) {
+          return {
+            applicable: true,
+            satisfied: false,
+            reason: `publication does not validate against required ontology ${validated}: ${prediction.failures.slice(0, 3).join('; ')}`,
+            error_code: `${input.errorCodePrefix}_ONTOLOGY_VALIDATION_FAILED`,
+            resolution,
+          };
+        }
+        await this.assertRequiredOntologySnapshot(resolution, input.errorCodePrefix);
+        await this.assertRequiredOntologyPolicy(resolution, input.properties);
+      }
+      return {
+        applicable: true,
+        satisfied: true,
+        reason: `validated ontology ${validated} matches required ontology ${required}, its package bytes are readable, and validation passes`,
+        resolution,
+      };
+    } catch (err) {
+      return {
+        applicable: true,
+        satisfied: false,
+        reason: err instanceof Error ? err.message : 'required ontology package cannot be resolved',
+        error_code: err instanceof RegistryCoreError ? err.code : `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+      };
+    }
+  }
+
+  private async enforceRequiredOntologyVersionGate(input: {
+    properties: Record<string, unknown>;
+    errorCodePrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
+    suppliedOntologyVersion?: string | undefined;
+    suppliedPolicyVersion?: string | undefined;
+  }): Promise<RequiredOntologyResolution | null> {
+    const evaluation = await this.evaluateRequiredOntologyVersionGate(input);
+    if (!evaluation.applicable) return null;
+    if (!evaluation.satisfied) {
+      throw new RegistryCoreError(
+        evaluation.error_code ?? `${input.errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+        evaluation.reason,
+      );
+    }
+    return evaluation.resolution ?? null;
+  }
+
+  private async assertRequiredOntologySnapshot(
+    requiredOntology: RequiredOntologyResolution,
+    errorCodePrefix: 'SKILL_VERSION' | 'AGENT_VERSION',
+  ): Promise<void> {
+    const current = await this.resolveSkillAreaOntology(requiredOntology.version, {
+      strict: true,
+      errorCode: `${errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+    });
+    if (
+      current.sha256 !== requiredOntology.sha256 ||
+      current.canonical_rdf_sha256 !== requiredOntology.canonical_rdf_sha256 ||
+      current.node_urn !== requiredOntology.artifact_urn
+    ) {
+      throw new RegistryCoreError(
+        `${errorCodePrefix}_ONTOLOGY_VERSION_REQUIRED`,
+        `Required ontology snapshot ${requiredOntology.version} changed during certification.`,
+      );
+    }
+  }
+
+  private async assertRequiredOntologyPolicy(
+    requiredOntology: RequiredOntologyResolution,
+    properties: Record<string, unknown>,
+  ): Promise<void> {
+    const bound = await this.readBoundPolicyDocument(properties);
+    const pinned = requiredOntology.policy;
+    if (
+      !bound ||
+      bound.policyVersion !== pinned.policyVersion ||
+      bound.artifact_urn !== pinned.artifact_urn ||
+      bound.sha256 !== pinned.sha256 ||
+      bound.parsed.gates.required_ontology_version !== pinned.parsed.gates.required_ontology_version
+    ) {
+      throw new RegistryCoreError(
+        'POLICY_PACKAGE_UNREADABLE',
+        `Required-ontology policy ${requiredOntology.policy_version} changed or became unreadable during certification.`,
+      );
+    }
+  }
+
+  private async validateOntologyPinnedCertification(input: {
+    requiredOntology: RequiredOntologyResolution;
+    entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+    logical_key: string;
+    version_urn: string;
+    properties: Record<string, unknown>;
+    errorCodePrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
+  }): Promise<string[]> {
+    const { failures, used_urns } = await this.runPublicationValidation({
+      entity_type: input.entity_type,
+      logical_key: input.logical_key,
+      version_urn: input.version_urn,
+      properties: { ...input.properties, ontology_version: input.requiredOntology.version },
+      resolvedOntology: input.requiredOntology,
+      resolvedPolicy: input.requiredOntology.policy,
+    });
+    if (failures.length > 0) {
+      throw new RegistryCoreError(
+        `${input.errorCodePrefix}_ONTOLOGY_VALIDATION_FAILED`,
+        `Publication does not validate against required ontology ${input.requiredOntology.version}: ${failures.slice(0, 3).join('; ')}`,
+      );
+    }
+    await this.assertRequiredOntologySnapshot(input.requiredOntology, input.errorCodePrefix);
+    await this.assertRequiredOntologyPolicy(input.requiredOntology, input.properties);
+    return used_urns;
   }
 
   private async enforceHumanReviewGate(input: {
@@ -9810,7 +10287,27 @@ export class DefaultRegistryService implements RegistryService {
       return null;
     }
     const properties = node.properties;
-    const bound = await this.readBoundPolicyDocument(properties);
+    let bound: Awaited<ReturnType<DefaultRegistryService['readBoundPolicyDocument']>>;
+    try {
+      bound = await this.readBoundPolicyDocument(properties);
+    } catch (err) {
+      if (err instanceof RegistryCoreError && (err.code === 'POLICY_PACKAGE_UNREADABLE' || err.code === 'POLICY_PACKAGE_INVALID')) {
+        return {
+          publication_urn: node.urn,
+          policy_version: stringOrUndefined(properties['policy_version']) ?? 'registry-policy/v1',
+          gates: [{
+            gate: 'required_ontology_version',
+            operation: 'certify',
+            applicable: true,
+            satisfied: false,
+            reason: err.message,
+          }],
+          would_publish: false,
+          would_certify: false,
+        };
+      }
+      throw err;
+    }
     if (!bound) {
       return {
         publication_urn: node.urn,
@@ -9855,6 +10352,32 @@ export class DefaultRegistryService implements RegistryService {
       satisfied: reviewSatisfied,
       reason: reviewReason,
     });
+
+    // Exact ontology-version pinning binds at certify/recertify only. It uses
+    // the publication's validated ontology, so enabling it never changes the
+    // publish gate or the historical verification verdict.
+    try {
+      const requiredOntology = await this.evaluateRequiredOntologyVersionGate({
+        properties,
+        errorCodePrefix: node.entity_type === 'SKILL_VERSION' ? 'SKILL_VERSION' : 'AGENT_VERSION',
+        validationContext: {
+          entity_type: node.entity_type,
+          logical_key: stringOrUndefined(properties['skill_key'])
+            ?? stringOrUndefined(properties['agent_key'])
+            ?? extractLogicalKeyFromPublicationUrn(node.urn),
+          version_urn: node.urn,
+        },
+      });
+      pushGate('required_ontology_version', 'certify', requiredOntology.applicable, {
+        satisfied: requiredOntology.satisfied,
+        reason: requiredOntology.reason,
+      });
+    } catch (err) {
+      pushGate('required_ontology_version', 'certify', true, {
+        satisfied: false,
+        reason: err instanceof Error ? err.message : 'required ontology gate could not be evaluated',
+      });
+    }
 
     // Validation binds at publish: a draft has never passed validation
     // (mirrors the publish-only branch of enforcePublicationTrustGates).

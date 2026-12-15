@@ -225,6 +225,17 @@ publication verification semantics are unchanged. Snapshot/timestamp, full
 updater interoperability, and SDK/CLI/MCP consumer surfaces remain follow-up
 work; see `docs/tuf-metadata.md`.
 
+## Exact ontology-version certification gate (delivered)
+
+Immutable policy packages may now set `required_ontology_version` to pin
+certify/recertify to the exact skill-area ontology package already used to
+validate the publication. The gate is certify-only in hints, rejects a
+different certification-time ontology rebind, and records package URN plus
+package and semantic digests in certification evidence. Existing policies and
+ontology rebinding behavior remain unchanged when the field is absent.
+Ontology lineage, operator-approved currency declarations, and advisory drift
+analysis remain follow-up work.
+
 ## Recommended future worksessions
 
 These are proposed worksessions for future implementation. They are not yet completed.

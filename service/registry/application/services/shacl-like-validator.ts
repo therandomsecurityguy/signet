@@ -79,6 +79,8 @@ export type ShapeDocument = {
   require_build_provenance?: boolean;
   require_sbom?: boolean;
   require_pqc_signature?: boolean;
+  /** Certification gate requiring this exact ontology package version. */
+  required_ontology_version?: string;
 };
 
 export type ValidationViolation = {
@@ -140,10 +142,23 @@ export function parseShapeDocument(raw: unknown): ShapeDocument {
       parsedGates[gate] = value;
     }
   }
+  const requiredOntologyVersion = (raw as Record<string, unknown>)['required_ontology_version'];
+  if (requiredOntologyVersion !== undefined && typeof requiredOntologyVersion !== 'string') {
+    throw new ShapeDocumentError('Shape document required_ontology_version must be a string.');
+  }
+  if (
+    typeof requiredOntologyVersion === 'string' &&
+    (requiredOntologyVersion.length < 1 || requiredOntologyVersion.length > 200)
+  ) {
+    throw new ShapeDocumentError(
+      'Shape document required_ontology_version must be between 1 and 200 characters.',
+    );
+  }
   return {
     shapes: shapes.map((shape, index) => parseNodeShape(shape, index)),
     ...(typeof requireHumanReview === 'boolean' ? { require_human_review: requireHumanReview } : {}),
     ...parsedGates,
+    ...(typeof requiredOntologyVersion === 'string' ? { required_ontology_version: requiredOntologyVersion } : {}),
   };
 }
 

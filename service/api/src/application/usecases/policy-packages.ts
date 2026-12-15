@@ -22,6 +22,9 @@ export class PolicyPackageUseCase {
         : {}),
       ...(input.require_sbom !== undefined ? { require_sbom: input.require_sbom } : {}),
       ...(input.require_pqc_signature !== undefined ? { require_pqc_signature: input.require_pqc_signature } : {}),
+      ...(input.required_ontology_version !== undefined
+        ? { required_ontology_version: input.required_ontology_version }
+        : {}),
     });
   }
 
