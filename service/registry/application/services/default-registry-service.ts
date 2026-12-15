@@ -4730,6 +4730,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const certificationPolicyVersion =
       input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
+    const scopeFields = certificationScopeFields(input.governance);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
       logical_key: input.skill_key,
@@ -4744,6 +4745,7 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
+        ...scopeFields,
       },
     });
 
@@ -4766,6 +4768,7 @@ export class DefaultRegistryService implements RegistryService {
           : {}),
         ...(input.note ? { certification_note: input.note } : {}),
         ...(input.governance?.approver_role ? { certified_role: input.governance.approver_role } : {}),
+        ...scopeFields,
         updated_at: nowIso(),
       },
     });
@@ -4917,6 +4920,7 @@ export class DefaultRegistryService implements RegistryService {
       stringOrUndefined(version.skill_version.properties['certification_policy_version']) ??
       stringOrUndefined(version.skill_version.properties['policy_version']) ??
       'registry-policy/v1';
+    const scopeFields = recertificationScopeFields(input.governance, version.skill_version.properties);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
       logical_key: input.skill_key,
@@ -4933,12 +4937,17 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
+        ...scopeFields,
       },
     });
 
     const {
       certification_expires_at: _previousCertificationExpiry,
       revalidation_failures: _previousRevalidationFailures,
+      certification_scope: _previousCertificationScope,
+      certification_environment: _previousCertificationEnvironment,
+      certification_trust_tier: _previousCertificationTrustTier,
+      certification_systems: _previousCertificationSystems,
       ...base
     } = version.skill_version.properties;
     await this.deps.graph.upsertNode({
@@ -4961,6 +4970,7 @@ export class DefaultRegistryService implements RegistryService {
           : {}),
         ...(input.note ? { certification_note: input.note } : {}),
         ...(input.governance?.approver_role ? { certified_role: input.governance.approver_role } : {}),
+        ...scopeFields,
         updated_at: renewedAt,
       },
     });
@@ -5981,6 +5991,7 @@ export class DefaultRegistryService implements RegistryService {
     });
     const certificationPolicyVersion =
       input.governance?.policy_version ?? stringOrUndefined(publication.properties['policy_version']) ?? 'registry-policy/v1';
+    const scopeFields = certificationScopeFields(input.governance);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
       logical_key: input.agent_key,
@@ -5995,6 +6006,7 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
+        ...scopeFields,
       },
     });
 
@@ -6017,6 +6029,7 @@ export class DefaultRegistryService implements RegistryService {
           : {}),
         ...(input.note ? { certification_note: input.note } : {}),
         ...(input.governance?.approver_role ? { certified_role: input.governance.approver_role } : {}),
+        ...scopeFields,
         updated_at: nowIso(),
       },
     });
@@ -6161,6 +6174,7 @@ export class DefaultRegistryService implements RegistryService {
       stringOrUndefined(version.agent_version.properties['certification_policy_version']) ??
       stringOrUndefined(version.agent_version.properties['policy_version']) ??
       'registry-policy/v1';
+    const scopeFields = recertificationScopeFields(input.governance, version.agent_version.properties);
     const certificationArtifact = await this.createGovernanceArtifact({
       role: 'certification_evidence',
       logical_key: input.agent_key,
@@ -6177,12 +6191,17 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
+        ...scopeFields,
       },
     });
 
     const {
       certification_expires_at: _previousCertificationExpiry,
       revalidation_failures: _previousRevalidationFailures,
+      certification_scope: _previousCertificationScope,
+      certification_environment: _previousCertificationEnvironment,
+      certification_trust_tier: _previousCertificationTrustTier,
+      certification_systems: _previousCertificationSystems,
       ...base
     } = version.agent_version.properties;
     await this.deps.graph.upsertNode({
@@ -6205,6 +6224,7 @@ export class DefaultRegistryService implements RegistryService {
           : {}),
         ...(input.note ? { certification_note: input.note } : {}),
         ...(input.governance?.approver_role ? { certified_role: input.governance.approver_role } : {}),
+        ...scopeFields,
         updated_at: renewedAt,
       },
     });
@@ -12061,6 +12081,86 @@ function sha256Hex(bytes: Uint8Array): string {
 
 function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+// Certification scope/environment metadata: operator-declared descriptors
+// recorded on certification evidence and version properties. Descriptive
+// only — trust ranking and gates never read them. Normalized (trimmed,
+// case-insensitively deduped, sorted) so evidence digests are deterministic.
+const CERTIFICATION_SCOPE_PROP_KEYS = [
+  'certification_scope',
+  'certification_environment',
+  'certification_trust_tier',
+  'certification_systems',
+] as const;
+
+function normalizeCertificationSystems(values: string[] | undefined): string[] | undefined {
+  if (!values || values.length === 0) return undefined;
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const value of values) {
+    const trimmed = value.trim();
+    if (!trimmed) continue;
+    const dedupeKey = trimmed.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    normalized.push(trimmed);
+  }
+  normalized.sort((left, right) => left.localeCompare(right));
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function certificationScopeFields(
+  governance: import('../ports/registry-service.js').RegistryGovernanceInput | undefined,
+): {
+  certification_scope?: string;
+  certification_environment?: string;
+  certification_trust_tier?: string;
+  certification_systems?: string[];
+} {
+  const systems = normalizeCertificationSystems(governance?.certification_systems);
+  return {
+    ...(governance?.certification_scope ? { certification_scope: governance.certification_scope } : {}),
+    ...(governance?.certification_environment
+      ? { certification_environment: governance.certification_environment }
+      : {}),
+    ...(governance?.certification_trust_tier
+      ? { certification_trust_tier: governance.certification_trust_tier }
+      : {}),
+    ...(systems ? { certification_systems: systems } : {}),
+  };
+}
+
+/**
+ * Recertification carry-forward: a renewal without new scope metadata keeps
+ * the previous declaration (renewing a certification must not silently drop
+ * its scope); supplied fields replace, and an explicit empty systems list
+ * clears the declaration.
+ */
+function recertificationScopeFields(
+  governance: import('../ports/registry-service.js').RegistryGovernanceInput | undefined,
+  previous: Record<string, unknown>,
+): {
+  certification_scope?: string;
+  certification_environment?: string;
+  certification_trust_tier?: string;
+  certification_systems?: string[];
+} {
+  const supplied = certificationScopeFields(governance);
+  const carried: Record<string, unknown> = {};
+  for (const key of CERTIFICATION_SCOPE_PROP_KEYS) {
+    if (key in supplied) continue;
+    if (key === 'certification_systems' && governance?.certification_systems !== undefined) continue; // explicit clear
+    const value = previous[key];
+    if (key === 'certification_systems') {
+      if (Array.isArray(value) && value.every((entry) => typeof entry === 'string') && value.length > 0) {
+        carried[key] = value;
+      }
+    } else if (typeof value === 'string' && value) {
+      carried[key] = value;
+    }
+  }
+  return { ...carried, ...supplied } as ReturnType<typeof certificationScopeFields>;
 }
 
 function toOptionalStringProp<K extends string>(key: K, value: string | undefined): Record<K, string> | {} {

@@ -533,6 +533,95 @@ describe('knowledge-manager app', () => {
     expect(text).toContain('certification_expires_at');
   });
 
+  it('renders certification scope fields and summary chips, and posts scope metadata', async () => {
+    const calls: Array<{ action: string; token: string; payload: Record<string, unknown> }> = [];
+    const version = {
+      skill_version: {
+        urn: 'urn:sg:skill-version:skill:scoped@v1',
+        properties: {
+          version: 1,
+          lifecycle_status: 'certified',
+          certified: true,
+          active: true,
+          certification_scope: 'Read-only revenue reporting',
+          certification_environment: 'prod-us-east-1',
+          certification_trust_tier: 'gold',
+          certification_systems: ['snowflake:REVENUE', 'kafka:orders-*'],
+        },
+      },
+      artifacts: [],
+      upstream_versions: [],
+      governance_artifacts: [],
+    };
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getSkill: async () => ({
+          skill: { urn: 'urn:sg:skill:skill:scoped', properties: { skill_key: 'skill:scoped' } },
+          active_version: version,
+          artifacts: [],
+        }),
+        getActiveSkillVersion: async () => version,
+        listSkillVersions: async () => ({ versions: [version] }),
+        recertifySkillVersion: async (_skillKey, _version, input, apiToken) =>
+          recordLifecycleCall('recertify', input as unknown as Record<string, unknown>, apiToken, calls),
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const page = await app.request('/skills/skill%3Ascoped');
+    expect(page.status).toBe(200);
+    const text = await page.text();
+    // Summary chips surface the declarations.
+    expect(text).toContain('certification_scope:Read-only revenue reporting');
+    expect(text).toContain('certification_environment:prod-us-east-1');
+    expect(text).toContain('certification_trust_tier:gold');
+    expect(text).toContain('certification_systems:snowflake:REVENUE, kafka:orders-*');
+    // The lifecycle form offers the scope inputs for certify/recertify.
+    expect(text).toContain('name="certification_scope"');
+    expect(text).toContain('name="certification_environment"');
+    expect(text).toContain('name="certification_trust_tier"');
+    expect(text).toContain('name="certification_systems"');
+
+    const login = await app.request('/session/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ return_to: '/skills/skill%3Ascoped' }).toString(),
+    });
+    expect(login.status).toBe(303);
+    const cookie = login.headers.get('set-cookie') ?? '';
+    const csrf = await csrfTokenFor(app, cookie);
+
+    const submit = await app.request('/skills/skill%3Ascoped/versions/1/recertify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie },
+      body: new URLSearchParams({
+        _csrf: csrf,
+        author: 'Jane Doe',
+        certification_scope: 'Expanded reporting scope',
+        certification_environment: 'prod-eu-west-1',
+        certification_trust_tier: 'silver',
+        certification_systems: 'snowflake:REVENUE\nathena:finance',
+      }).toString(),
+    });
+    expect(submit.status).toBe(200);
+    await expect(submit.text()).resolves.toContain('Skill version recertified.');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.action).toBe('recertify');
+    expect(calls[0]?.payload).toMatchObject({
+      author: 'Jane Doe',
+      governance: {
+        certification_scope: 'Expanded reporting scope',
+        certification_environment: 'prod-eu-west-1',
+        certification_trust_tier: 'silver',
+        certification_systems: ['snowflake:REVENUE', 'athena:finance'],
+      },
+    });
+  });
+
   it('adds contextual graph links on agent and skill detail pages', async () => {
     const app = buildApp({
       env,

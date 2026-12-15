@@ -58,6 +58,16 @@ export type RegistryGovernanceInput = {
   approver_role?: string;
   revocation_reason?: string;
   certification_expires_at?: string;
+  /**
+   * Certification scope/environment metadata (recorded on certification
+   * evidence + version properties; descriptive, never read by trust ranking
+   * or gates). `certification_trust_tier` is an operator-declared label,
+   * distinct from the computed lifecycle tier_weight.
+   */
+  certification_scope?: string;
+  certification_environment?: string;
+  certification_trust_tier?: string;
+  certification_systems?: string[];
 };
 
 export type RegistryGovernanceArtifactRef = {

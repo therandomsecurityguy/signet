@@ -295,6 +295,10 @@ export type SkillVersionOperationInput = {
     approver_role?: string;
     policy_version?: string;
     ontology_version?: string;
+    certification_scope?: string;
+    certification_environment?: string;
+    certification_trust_tier?: string;
+    certification_systems?: string[];
   };
 };
 
@@ -307,6 +311,10 @@ export type AgentVersionOperationInput = {
     approver_role?: string;
     policy_version?: string;
     ontology_version?: string;
+    certification_scope?: string;
+    certification_environment?: string;
+    certification_trust_tier?: string;
+    certification_systems?: string[];
   };
 };
 

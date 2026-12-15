@@ -482,6 +482,21 @@ Each certification must preserve:
 - detached signature references
 - transparency-log references
 
+Implemented scope/environment metadata: certify and recertify accept
+optional `governance.certification_scope` (what the certification covers),
+`governance.certification_environment` (the environment verified),
+`governance.certification_trust_tier` (an operator-declared tier label —
+distinct from the computed lifecycle `tier_weight` used by trust ranking),
+and `governance.certification_systems` (supported connectors/systems,
+normalized: trimmed, case-insensitively deduped, sorted). The declarations
+are recorded on the immutable certification-evidence artifact AND as
+`certification_*` version properties, so every read surface (API version
+details, MCP payloads, webapp summary chips) carries them. They are
+descriptive evidence: trust scoring and publication gates never read them.
+Recertification carries an unchanged declaration forward (a renewal must
+not silently drop its scope); supplied fields replace, and an explicit
+empty `certification_systems` list clears the systems declaration.
+
 The staleness layer of this dimension is fully implemented: version read
 surfaces carry a `freshness` signal (fresh → aging → stale with
 certification-expiry tracking) derived from `certified_at` /

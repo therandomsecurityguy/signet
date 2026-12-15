@@ -87,7 +87,7 @@ Implemented now:
 - DSSE/in-toto attestation ingestion (`POST /v1/attestations`): signatures verified over DSSE PAE bytes against trusted keys, predicate types recorded, subjects bound to publication artifacts, stored as CAS evidence linked `sg:attestedBy`, and folded into publication verification plus the read-only `registry.get_attestations` MCP tool
 - certification state machine for skill and agent versions (`draft`, `validated`, `rejected`, `published`, `certified`, `deprecated`, `revoked`, `archived`)
 - deterministic draft validation with `rejected` transitions and recorded validation failures
-- certification bound to concrete policy and ontology versions, with optional expiry
+- certification bound to concrete policy and ontology versions, with optional expiry and scope/environment metadata (`certification_scope`, `certification_environment`, `certification_trust_tier` — an operator-declared label distinct from the computed lifecycle tier_weight — and normalized `certification_systems`, recorded on certification evidence + version properties and carried through every read surface; descriptive only, never read by trust ranking or gates; recertification carries an unchanged declaration forward, supplied fields replace, an explicit empty systems list clears)
 - supersession guards (revoked snapshots are never superseded)
 - full agent-version lifecycle parity with skills, including linked-skill dependency validation
 - durable, non-destructive GC job execution seam

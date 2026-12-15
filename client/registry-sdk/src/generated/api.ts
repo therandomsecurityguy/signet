@@ -2090,6 +2090,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                     };
                 };
@@ -2201,6 +2205,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -2336,6 +2344,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -2471,6 +2483,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -2606,6 +2622,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -2750,6 +2770,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -2885,6 +2909,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -3020,6 +3048,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -3155,6 +3187,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -3290,6 +3326,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -3425,6 +3465,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -8854,6 +8898,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                     };
                 };
@@ -8992,6 +9040,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9154,6 +9206,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9316,6 +9372,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9478,6 +9538,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9622,6 +9686,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9784,6 +9852,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -9946,6 +10018,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -10108,6 +10184,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -10270,6 +10350,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
@@ -10432,6 +10516,10 @@ export interface paths {
                             approver?: string;
                             approver_role?: string;
                             certification_expires_at?: string;
+                            certification_scope?: string;
+                            certification_environment?: string;
+                            certification_trust_tier?: string;
+                            certification_systems?: string[];
                         };
                         prepared_publication_urn?: string;
                         signatures?: {
