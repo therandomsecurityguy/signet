@@ -779,6 +779,11 @@ tbody td a { font-weight: 550; }
 .graph-controls label { margin-top: 0; }
 @media (max-width: 720px) { .graph-controls { grid-template-columns: 1fr; } }
 .graph-meta { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0 0.25rem; }
+.graph-tools { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.5rem 0; }
+.graph-tools input[type="search"] { display: inline-block; width: min(22rem, 100%); margin: 0; }
+.graph-search-label { margin: 0; }
+.graph-hint { font-size: 0.8rem; margin: 0.25rem 0 0.5rem; }
+#graph-search-status, #graph-export-status { font-size: 0.8rem; }
 fieldset.toolbar { gap: 0.5rem; }
 #graph-legend { display: flex; flex-wrap: wrap; }
 #graph-legend label {

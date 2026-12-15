@@ -1624,6 +1624,20 @@ describe('knowledge-manager app', () => {
     // The blob carries the server-computed demo marker for the filter.
     expect(text).toContain('"demo":true');
     expect(text).toContain('"demo":false');
+
+    // Phase 4 leftovers: in-graph search + export-selected-subgraph.
+    expect(text).toContain('id="graph-search"');
+    expect(text).toContain('id="graph-search-status"');
+    expect(text).toContain('id="graph-export-visible"');
+    expect(text).toContain('id="graph-export-selected"');
+    expect(text).toContain('id="graph-clear-selection"');
+    expect(text).toContain('id="graph-selection-count"');
+    expect(text).toContain('Export visible subgraph');
+    expect(text).toContain('Export selected nodes');
+    // The explorer script wires search highlighting and the JSON download.
+    expect(text).toContain('node.toggleClass');
+    expect(text).toContain('signet-graph-subgraph/v1');
+    expect(text).toContain('URL.createObjectURL');
   });
 
   it('serves the graph proxy used by expand-neighbors', async () => {

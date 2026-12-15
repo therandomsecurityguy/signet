@@ -9,6 +9,7 @@
 //   npx playwright install chromium   # once per machine
 //   npm run test:interactions
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { serve, type ServerType } from '@hono/node-server';
 import { chromium, type Browser, type Page } from 'playwright';
 
@@ -571,6 +572,120 @@ maybeDescribe('knowledge-manager interaction smoke (headless chromium)', { timeo
     await expect
       .poll(async () => (await page.locator('[data-expand-status]').textContent()) ?? '')
       .toContain('Added');
+  });
+
+  it('searches the graph and exports the visible and selected subgraphs', async () => {
+    await page.goto(`${origin}/graph`);
+    await page.waitForSelector('#graph-canvas canvas', { timeout: 20_000 });
+    await expect
+      .poll(async () => (await page.locator('#graph-node-count').textContent()) ?? '')
+      .toContain('visible 2');
+
+    // Search highlights matches (label/URN/property text) without hiding nodes.
+    await page.fill('#graph-search', 'llama');
+    await expect
+      .poll(async () => (await page.locator('#graph-search-status').textContent()) ?? '')
+      .toContain('1 match(es) highlighted');
+    await expect
+      .poll(async () => (await page.locator('#graph-node-count').textContent()) ?? '')
+      .toContain('visible 2');
+
+    // Enter jumps to the first match and opens its detail panel.
+    await page.press('#graph-search', 'Enter');
+    await expect
+      .poll(async () => (await page.locator('#graph-detail-panel').textContent()) ?? '')
+      .toContain('Tame A Llama');
+    await page.waitForTimeout(350); // let the centering animation settle
+
+    // Property-value search matches the agent's source_path.
+    await page.fill('#graph-search', 'signet-demo');
+    await expect
+      .poll(async () => (await page.locator('#graph-search-status').textContent()) ?? '')
+      .toContain('1 match(es) highlighted');
+    await page.fill('#graph-search', '');
+    await expect
+      .poll(async () => (await page.locator('#graph-search-status').textContent()) ?? '')
+      .toBe('');
+
+    // Export the visible subgraph: a JSON download with both nodes + the edge.
+    const visibleDownload = page.waitForEvent('download');
+    await page.click('#graph-export-visible');
+    const visibleFile = await visibleDownload;
+    expect(visibleFile.suggestedFilename()).toMatch(/^signet-subgraph-visible-.*\.json$/);
+    const visiblePath = await visibleFile.path();
+    const visiblePayload = JSON.parse(await readFile(visiblePath, 'utf8')) as {
+      format: string;
+      selection: string;
+      nodes: Array<{ urn: string }>;
+      edges: Array<{ predicate: string }>;
+    };
+    expect(visiblePayload.format).toBe('signet-graph-subgraph/v1');
+    expect(visiblePayload.selection).toBe('visible');
+    expect(visiblePayload.nodes.map((node) => node.urn).sort()).toEqual(
+      [REGISTRY_AGENT_URN, TAME_LLAMA_URN].sort(),
+    );
+    expect(visiblePayload.edges).toHaveLength(1);
+    await expect
+      .poll(async () => (await page.locator('#graph-export-status').textContent()) ?? '')
+      .toContain('Exported 2 node(s) and 1 edge(s)');
+
+    // Export selected with nothing picked reports guidance, not a download.
+    await page.click('#graph-export-selected');
+    await expect
+      .poll(async () => (await page.locator('#graph-export-status').textContent()) ?? '')
+      .toContain('Nothing selected');
+
+    // Select both nodes on the canvas (shift-click adds), then export the
+    // picked set: the payload carries full properties and the induced edge.
+    await page.evaluate(() => {
+      document.getElementById('graph-canvas')?.scrollIntoView({ block: 'center' });
+    });
+    await page.waitForTimeout(150);
+    const nodeCenter = async (urn: string) =>
+      await page.evaluate((targetUrn) => {
+        const container = document.getElementById('graph-canvas') as unknown as {
+          _cyreg?: { cy?: { getElementById: (id: string) => { renderedPosition: () => { x: number; y: number } } } };
+        };
+        const cy = container?._cyreg?.cy;
+        if (!cy) return null;
+        const pos = cy.getElementById(targetUrn).renderedPosition();
+        const rect = (document.getElementById('graph-canvas') as HTMLElement).getBoundingClientRect();
+        return { x: rect.left + pos.x, y: rect.top + pos.y };
+      }, urn);
+    const agentPoint = await nodeCenter(REGISTRY_AGENT_URN);
+    const skillPoint = await nodeCenter(TAME_LLAMA_URN);
+    expect(agentPoint).not.toBeNull();
+    expect(skillPoint).not.toBeNull();
+    await page.mouse.click(agentPoint!.x, agentPoint!.y);
+    await expect
+      .poll(async () => (await page.locator('#graph-selection-count').textContent()) ?? '')
+      .toContain('Selected: 1');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(skillPoint!.x, skillPoint!.y);
+    await page.keyboard.up('Shift');
+    await expect
+      .poll(async () => (await page.locator('#graph-selection-count').textContent()) ?? '')
+      .toContain('Selected: 2');
+
+    const selectedDownload = page.waitForEvent('download');
+    await page.click('#graph-export-selected');
+    const selectedFile = await selectedDownload;
+    expect(selectedFile.suggestedFilename()).toMatch(/^signet-subgraph-selected-.*\.json$/);
+    const selectedPayload = JSON.parse(await readFile(await selectedFile.path(), 'utf8')) as {
+      selection: string;
+      nodes: Array<{ urn: string; properties: Record<string, unknown> }>;
+      edges: unknown[];
+    };
+    expect(selectedPayload.selection).toBe('selected');
+    expect(selectedPayload.nodes).toHaveLength(2);
+    expect(selectedPayload.nodes[0]?.properties).toBeTruthy();
+    expect(selectedPayload.edges).toHaveLength(1); // both endpoints picked
+
+    // Clear selection resets the chip.
+    await page.click('#graph-clear-selection');
+    await expect
+      .poll(async () => (await page.locator('#graph-selection-count').textContent()) ?? '')
+      .toContain('Selected: 0');
   });
 
   it('renders semantic search results with match components', async () => {
