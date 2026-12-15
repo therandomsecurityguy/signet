@@ -24,6 +24,7 @@ import {
   DEDUPE_MAX_CANDIDATES,
   DEDUPE_SIMILARITY_THRESHOLD,
   scoreSemanticMatch,
+  type OntologySearchContext,
 } from './semantic-search.js';
 import { computeFreshness, freshnessInputFromProperties } from './freshness.js';
 import { compareTrust, scoreTrust } from './trust-ranking.js';
@@ -2569,10 +2570,38 @@ export class DefaultRegistryService implements RegistryService {
     const wantAgents = input.type !== 'skill';
     // Semantic mode is always relevance-ordered; keyword mode honors sort.
     const trustFirst = (input.sort ?? 'trust') !== 'default';
+    // Resolve each distinct bound skill-area ontology at most once per search.
+    // Registered package versions are immutable, so a request-local cache is
+    // safe and avoids repeated artifact scans/R2 reads on D1/Workers.
+    const ontologyContexts = new Map<string, Promise<OntologySearchContext>>();
+    const ontologyContextFor = (version: string): Promise<OntologySearchContext> => {
+      const cached = ontologyContexts.get(version);
+      if (cached) return cached;
+      const pending = this.resolveSkillAreaOntology(version)
+        .then((resolved) => ({
+          ontology_version: version,
+          document: resolved.document,
+          ontology_sha256: resolved.sha256,
+          canonical_rdf_sha256: resolved.canonical_rdf_sha256,
+        }))
+        .catch(() => ({
+          ontology_version: version,
+          document: null,
+          ontology_sha256: null,
+          canonical_rdf_sha256: null,
+        }));
+      ontologyContexts.set(version, pending);
+      return pending;
+    };
 
     const skills: import('../ports/registry-service.js').RegistrySearchSkillResult[] = [];
     if (wantSkills) {
       for (const candidate of await this.rankedSkillCandidates({ sort: trustFirst || input.mode === 'semantic' })) {
+        const boundOntology =
+          input.mode === 'semantic'
+            ? stringOrUndefined(candidate.versionProperties['ontology_version'])
+            : undefined;
+        const ontologyContext = boundOntology ? await ontologyContextFor(boundOntology) : undefined;
         const match =
           input.mode === 'keyword'
             ? keywordMatch(needle, [
@@ -2594,7 +2623,7 @@ export class DefaultRegistryService implements RegistryService {
                 ...(stringArrayField(candidate.versionProperties, 'constraints').length > 0
                   ? { constraints: stringArrayField(candidate.versionProperties, 'constraints') }
                   : {}),
-              });
+              }, ontologyContext);
         if (match.score <= 0) continue;
         const connectorRequirements = stringArrayField(
           candidate.versionProperties,

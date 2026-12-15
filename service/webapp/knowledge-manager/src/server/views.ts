@@ -2443,6 +2443,8 @@ function renderMatchCell(match: SearchMatch | undefined) {
   }
   const title = [
     `score ${match.score}`,
+    match.base_score !== undefined ? `base score ${match.base_score}` : '',
+    match.expansion_score !== undefined ? `ontology expansion +${match.expansion_score}` : '',
     match.phrase_match ? 'phrase match' : '',
     match.matched_terms.length > 0 ? `terms: ${match.matched_terms.join(', ')}` : '',
   ]
@@ -2452,7 +2454,16 @@ function renderMatchCell(match: SearchMatch | undefined) {
     .slice(0, 2)
     .map((claim) => `<span class="chip">${escapeHtml(claim)}</span> `)
     .join('');
-  return `${claimChips}<span class="chip" title="${escapeHtml(title)}">${escapeHtml(match.mode)} ${escapeHtml(String(match.score))}</span>`;
+  const expansionChips = (match.ontology_expansion?.matches ?? [])
+    .slice(0, 2)
+    .map(
+      (match) =>
+        `<span class="chip freshness-aging" title="${escapeHtml(
+          `${match.matched_surface}: ${match.matched_text} · ${match.path.join(' → ')}${match.relation === 'claim_is_superclass_of_query' ? ' (broader)' : ''}`,
+        )}">ontology: ${escapeHtml(match.query_concept_id)} → ${escapeHtml(match.claim_id)}</span> `,
+    )
+    .join('');
+  return `${claimChips}${expansionChips}<span class="chip" title="${escapeHtml(title)}">${escapeHtml(match.mode)} ${escapeHtml(String(match.score))}</span>`;
 }
 
 function renderTable(headers: string[], rows: string[][], emptyAction = '', tableId = '') {

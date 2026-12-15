@@ -331,8 +331,12 @@ Discovery and freshness:
   `last_loaded_at`), the MCP `trust_summary` on `get_skill`/`get_agent`,
   and a "loaded N×" chip on webapp details pages
 - deterministic semantic search (`mode=keyword|semantic`) over
-  descriptions, capability claims, and ontology concepts with match
-  evidence (`matched_claims` / `matched_terms`); keyword behavior preserved
+  descriptions and capability claims, with **bounded ontology-aware
+  expansion** for bound skills: query concept IDs/labels traverse the
+  skill-area subclass hierarchy and return additive score components
+  (`base_score` / `expansion_score`), expanded claims/terms, and explicit
+  relation/path evidence under `ontology_expansion`; keyword behavior and
+  direct-match semantics preserved (`matched_claims` / `matched_terms`)
 - advisory dedupe detection at validation: near-duplicate candidates are
   recorded as evidence, never blocking
 - operator-curated tags: normalized free-form tags with list/search

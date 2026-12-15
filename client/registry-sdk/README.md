@@ -80,6 +80,9 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getAgentProvenance(agentKey, version)`
 - `getAgentGateHints(agentKey, version)` — read-only publish/certify gate mirror
 
+### Discovery
+- `search({ query, type?, mode?, sort?, connector?, limit? })` — keyword substring or deterministic semantic search; semantic results include bounded ontology-expansion evidence when the skill's active version binds a skill-area ontology
+
 ### Trust / transparency
 - `listPublicKeys()`
 - `getPublicKey(keyRef)`

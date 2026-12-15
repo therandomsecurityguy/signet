@@ -14,12 +14,38 @@ export const RegistrySearchTrustSchema = z.object({
   usage_component: z.number(),
 });
 
+export const RegistryOntologyExpansionMatchSchema = z.object({
+  claim_id: z.string(),
+  query_concept_id: z.string(),
+  matched_text: z.string(),
+  matched_surface: z.enum(['concept_id', 'label']),
+  relation: z.enum(['equivalent', 'claim_is_subclass_of_query', 'claim_is_superclass_of_query']),
+  distance: z.number().int().nonnegative(),
+  path: z.array(z.string()),
+  points: z.number(),
+});
+
 export const RegistrySearchMatchSchema = z.object({
   mode: z.enum(['keyword', 'semantic']),
   score: z.number(),
+  base_score: z.number().optional(),
+  expansion_score: z.number().optional(),
   matched_claims: z.array(z.string()),
   matched_terms: z.array(z.string()),
   phrase_match: z.boolean(),
+  expanded_claims: z.array(z.string()).optional(),
+  expanded_terms: z.array(z.string()).optional(),
+  ontology_expansion: z
+    .object({
+      applied: z.boolean(),
+      reason: z.enum(['unresolved', 'no_matches', 'matched']).optional(),
+      ontology_version: z.string().optional(),
+      ontology_sha256: z.string().nullable().optional(),
+      canonical_rdf_sha256: z.string().nullable().optional(),
+      matches: z.array(RegistryOntologyExpansionMatchSchema),
+      truncated: z.boolean(),
+    })
+    .optional(),
 });
 
 export const RegistrySearchInputSchema = z.object({
@@ -28,9 +54,10 @@ export const RegistrySearchInputSchema = z.object({
   limit: z.number().int().positive().max(50).optional(),
   /**
    * `keyword` (default) matches substrings over key/name/description/source.
-   * `semantic` scores deterministic token and capability-claim coverage
-   * (ontology concept ids) and exposes match components — relevance first,
-   * trust score as the tie-breaker.
+   * `semantic` scores deterministic token and capability-claim coverage and
+   * expands bound skill queries through ontology concept labels/subclass
+   * relations with bounded additive evidence — relevance first, trust score
+   * as the tie-breaker. Keyword behavior is unchanged.
    */
   mode: z.enum(['keyword', 'semantic']).default('keyword'),
   /**

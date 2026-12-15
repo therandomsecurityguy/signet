@@ -19009,6 +19009,12 @@
                               "score": {
                                 "type": "number"
                               },
+                              "base_score": {
+                                "type": "number"
+                              },
+                              "expansion_score": {
+                                "type": "number"
+                              },
                               "matched_claims": {
                                 "type": "array",
                                 "items": {
@@ -19023,6 +19029,108 @@
                               },
                               "phrase_match": {
                                 "type": "boolean"
+                              },
+                              "expanded_claims": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "expanded_terms": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "ontology_expansion": {
+                                "type": "object",
+                                "properties": {
+                                  "applied": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unresolved",
+                                      "no_matches",
+                                      "matched"
+                                    ]
+                                  },
+                                  "ontology_version": {
+                                    "type": "string"
+                                  },
+                                  "ontology_sha256": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "canonical_rdf_sha256": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "matches": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "claim_id": {
+                                          "type": "string"
+                                        },
+                                        "query_concept_id": {
+                                          "type": "string"
+                                        },
+                                        "matched_text": {
+                                          "type": "string"
+                                        },
+                                        "matched_surface": {
+                                          "type": "string",
+                                          "enum": [
+                                            "concept_id",
+                                            "label"
+                                          ]
+                                        },
+                                        "relation": {
+                                          "type": "string",
+                                          "enum": [
+                                            "equivalent",
+                                            "claim_is_subclass_of_query",
+                                            "claim_is_superclass_of_query"
+                                          ]
+                                        },
+                                        "distance": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "path": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "points": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "claim_id",
+                                        "query_concept_id",
+                                        "matched_text",
+                                        "matched_surface",
+                                        "relation",
+                                        "distance",
+                                        "path",
+                                        "points"
+                                      ]
+                                    }
+                                  },
+                                  "truncated": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "applied",
+                                  "matches",
+                                  "truncated"
+                                ]
                               }
                             },
                             "required": [
@@ -19186,6 +19294,12 @@
                               "score": {
                                 "type": "number"
                               },
+                              "base_score": {
+                                "type": "number"
+                              },
+                              "expansion_score": {
+                                "type": "number"
+                              },
                               "matched_claims": {
                                 "type": "array",
                                 "items": {
@@ -19200,6 +19314,108 @@
                               },
                               "phrase_match": {
                                 "type": "boolean"
+                              },
+                              "expanded_claims": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "expanded_terms": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "ontology_expansion": {
+                                "type": "object",
+                                "properties": {
+                                  "applied": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unresolved",
+                                      "no_matches",
+                                      "matched"
+                                    ]
+                                  },
+                                  "ontology_version": {
+                                    "type": "string"
+                                  },
+                                  "ontology_sha256": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "canonical_rdf_sha256": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "matches": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "claim_id": {
+                                          "type": "string"
+                                        },
+                                        "query_concept_id": {
+                                          "type": "string"
+                                        },
+                                        "matched_text": {
+                                          "type": "string"
+                                        },
+                                        "matched_surface": {
+                                          "type": "string",
+                                          "enum": [
+                                            "concept_id",
+                                            "label"
+                                          ]
+                                        },
+                                        "relation": {
+                                          "type": "string",
+                                          "enum": [
+                                            "equivalent",
+                                            "claim_is_subclass_of_query",
+                                            "claim_is_superclass_of_query"
+                                          ]
+                                        },
+                                        "distance": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        },
+                                        "path": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "points": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "claim_id",
+                                        "query_concept_id",
+                                        "matched_text",
+                                        "matched_surface",
+                                        "relation",
+                                        "distance",
+                                        "path",
+                                        "points"
+                                      ]
+                                    }
+                                  },
+                                  "truncated": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "applied",
+                                  "matches",
+                                  "truncated"
+                                ]
                               }
                             },
                             "required": [
