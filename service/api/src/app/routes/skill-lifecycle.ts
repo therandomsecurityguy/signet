@@ -862,6 +862,8 @@ function mapLifecycleError(err: unknown) {
       case 'NAMESPACE_INVALID':
         return new ApiError(err.code, 400, err.message);
       case 'SKILL_CREATE_CONFLICT':
+      case 'POLICY_PACKAGE_UNREADABLE':
+      case 'POLICY_PACKAGE_INVALID':
         return new ApiError(err.code, 409, err.message);
       case 'SKILL_VERSION_CREATE_FAILED':
         return new ApiError(err.code, 500, err.message);

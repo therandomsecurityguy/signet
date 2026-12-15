@@ -1687,6 +1687,8 @@ export type CreatePolicyPackageInput = {
    * satisfy it (Fulcio certs are ECDSA until upstream migrates).
    */
   require_pqc_signature?: boolean;
+  /** Certification gate requiring this exact ontology package version. */
+  required_ontology_version?: string;
 };
 
 // Policy simulation (build plan 3.3b): dry-run a registered policy package
@@ -1737,7 +1739,8 @@ export type RegistryGateHint = {
     | 'require_trusted_publisher'
     | 'require_build_provenance'
     | 'require_sbom'
-    | 'require_pqc_signature';
+    | 'require_pqc_signature'
+    | 'required_ontology_version';
   operation: 'publish' | 'certify';
   /** The bound policy configures this gate. */
   applicable: boolean;

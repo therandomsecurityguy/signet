@@ -3571,7 +3571,8 @@
                               "require_trusted_publisher",
                               "require_build_provenance",
                               "require_sbom",
-                              "require_pqc_signature"
+                              "require_pqc_signature",
+                              "required_ontology_version"
                             ]
                           },
                           "operation": {
@@ -9626,6 +9627,11 @@
                   },
                   "require_pqc_signature": {
                     "type": "boolean"
+                  },
+                  "required_ontology_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -25695,7 +25701,8 @@
                               "require_trusted_publisher",
                               "require_build_provenance",
                               "require_sbom",
-                              "require_pqc_signature"
+                              "require_pqc_signature",
+                              "required_ontology_version"
                             ]
                           },
                           "operation": {

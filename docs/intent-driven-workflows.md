@@ -62,8 +62,8 @@ opencode) and an operator token for writes.
 8. **Govern the release.** Policy decides what "the usual way" means
    (`docs/policy-templates/README.md`): e.g. `require_validation` +
    `require_human_review` at publish, `require_signature` /
-   `require_build_provenance` / `require_sbom` / `require_pqc_signature` at
-   certify. Before binding
+   `require_build_provenance` / `require_sbom` / `require_pqc_signature` /
+   `required_ontology_version` at certify. Before binding
    anything, the agent **dry-runs** (`POST /v1/policy-packages/{v}/simulate`)
    and reads **gate hints** (`GET .../gate-hints`) to know exactly what
    would block release and why.
@@ -128,7 +128,7 @@ information.
 | While querying | "Am I allowed to read this?" | `AUTHZ_RULES_JSON` entitlements, read-only SQL validation, row/timeout/output limits, full audit |
 | Authoring | "Is the definition structurally sound?" | deterministic `validate`: built-in graph shape + SHACL policy layers + ontology claim binding, machine-readable violation report |
 | Review | "Did a human accept it?" | recorded `review_evidence` (`review_role`), `require_human_review` gate at publish/certify |
-| Release | "Does policy accept the release?" | publish/certify gates (`require_validation`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature`) with explicit rejection codes; gate hints + simulate make them predictable |
+| Release | "Does policy accept the release?" | publish/certify gates (`require_validation`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature`, `required_ontology_version`) with explicit rejection codes; gate hints mirror lifecycle gates, while simulate predicts shape-violation validation |
 | Consumption | "Is it still safe, today?" | `signet.lock` doctor (`verify lock`) fails closed on missing/revoked/drift/expired pins; advisories auto-revoke on digest match (`POST /v1/advisories`) |
 | Over time | "Should we recertify?" | freshness signals, revalidation queue, in-UI recertify |
 
@@ -160,8 +160,8 @@ full authored-SHACL governance pipeline; attestations; verify-then-load CLI
 - **Every step traceable:** each lifecycle action appears in `GET /v1/tasks`
   and the version's provenance with actors and used evidence.
 - **Gates are policy, not convention:** what "governed the usual way" means
-  is a registered policy package; simulate/gate-hints predict every
-  rejection before anyone attempts release.
+  is a registered policy package; gate hints predict lifecycle-gate conditions,
+  and simulate dry-runs shape-validation failures before release.
 - **Revocation reaches consumers:** the lock doctor fails within one CI cycle
   of a revocation; deprecations warn without breaking builds.
 

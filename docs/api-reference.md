@@ -406,10 +406,34 @@ Policy dry-run and publish-time hints:
   non-throwing, read-only mirror of the policy-driven gate enforcement: for
   each gate the bound policy configures (`require_human_review`,
   `require_validation`, `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`, `require_pqc_signature`) it reports `applicable`,
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`,
+  `required_ontology_version`) it reports `applicable`,
   `satisfied`, and a human-readable `reason`, plus `would_publish` /
   `would_certify`. Gates the policy does not configure are normalized to
   `applicable: false, satisfied: true`; nothing is recorded.
+
+`required_ontology_version` is a certify/recertify-only gate. When set, the
+publication's validated `ontology_version` must exactly match and resolve to a
+registered, readable `skill_area` package. Supplying a different ontology at
+certification time is rejected rather than silently rebinding a version that
+was not validated against it; changing ontology bindings requires a newly
+validated publication version. Successful gated certification records the
+ontology package URN, package SHA-256, and canonical RDF SHA-256 in immutable
+certification evidence. Gated certification also re-runs validation against the
+required package, so a package registered after the original validation cannot
+silently legitimize earlier claims. Initial certification failures return
+`*_ONTOLOGY_VALIDATION_FAILED`; recertification keeps the existing renewal
+semantics: HTTP 200 with `revalidation_status: "failed"`, recorded failures, and
+no renewed certification timestamps. Missing or mismatched requirements return
+`*_ONTOLOGY_VERSION_REQUIRED`; an explicitly named but absent package retains
+`ONTOLOGY_PACKAGE_NOT_FOUND` (404), while wrong-kind or corrupt package bytes
+fail the certification gate. Attempting to replace the enforcing policy during
+certification, or to introduce this gate through a certification-time policy
+override, returns `*_ONTOLOGY_POLICY_MISMATCH`. A rejected gated validation
+may leave immutable validation-report evidence, but does not change lifecycle or
+certification timestamps. The ontology condition never blocks publish or changes
+`would_publish`; an unreadable gated policy instead fails closed because none of
+its lifecycle gates can be evaluated safely.
 
 Ontology packages come in two authoring formats:
 
@@ -450,8 +474,12 @@ Policy packages come in two authoring formats, selected with
 - **Legacy JSON shape documents** (omit `shapes_format`): the historical
   format. Lifecycle gates (`require_human_review`, `require_validation`,
   `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`, `require_pqc_signature`) live
-  inside the shapes document.
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`,
+  `required_ontology_version`) live inside the shapes document. The gate
+  declaration is mirrored onto the policy's graph artifact node so later CAS
+  corruption cannot silently remove the gate. Replaying an identical
+  registration is idempotent and repairs that mirror on an artifact node that
+  predates it.
 - **Authored W3C SHACL Turtle** (`shapes_format: "shacl-turtle"`, `shapes`
   is a Turtle string): shapes target entity types with `sh:targetClass`
   over `urn:sg:entity-type:` IRIs and use simple `urn:sg:property:` /
@@ -550,7 +578,8 @@ Example (legacy JSON document, gates inside the document):
         ]
       }
     ],
-    "require_validation": true
+    "require_validation": true,
+    "required_ontology_version": "skill-area/v1"
   }
 }
 ```
@@ -563,6 +592,7 @@ Example (authored Turtle):
   "author": "demo",
   "shapes_format": "shacl-turtle",
   "require_validation": true,
+  "required_ontology_version": "skill-area/v1",
   "shapes": "@prefix sh: <http://www.w3.org/ns/shacl#> .\n<urn:policy:description> a sh:NodeShape ;\n    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;\n    sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ; sh:message \"description_required_by_policy\" ] ."
 }
 ```

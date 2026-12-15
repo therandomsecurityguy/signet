@@ -1343,7 +1343,7 @@ export interface paths {
                             policy_version: string | null;
                             gates: {
                                 /** @enum {string} */
-                                gate: "require_human_review" | "require_validation" | "require_signature" | "require_trusted_publisher" | "require_build_provenance" | "require_sbom" | "require_pqc_signature";
+                                gate: "require_human_review" | "require_validation" | "require_signature" | "require_trusted_publisher" | "require_build_provenance" | "require_sbom" | "require_pqc_signature" | "required_ontology_version";
                                 /** @enum {string} */
                                 operation: "publish" | "certify";
                                 applicable: boolean;
@@ -3791,6 +3791,7 @@ export interface paths {
                         require_build_provenance?: boolean;
                         require_sbom?: boolean;
                         require_pqc_signature?: boolean;
+                        required_ontology_version?: string;
                     };
                 };
             };
@@ -10970,7 +10971,7 @@ export interface paths {
                             policy_version: string | null;
                             gates: {
                                 /** @enum {string} */
-                                gate: "require_human_review" | "require_validation" | "require_signature" | "require_trusted_publisher" | "require_build_provenance" | "require_sbom" | "require_pqc_signature";
+                                gate: "require_human_review" | "require_validation" | "require_signature" | "require_trusted_publisher" | "require_build_provenance" | "require_sbom" | "require_pqc_signature" | "required_ontology_version";
                                 /** @enum {string} */
                                 operation: "publish" | "certify";
                                 applicable: boolean;

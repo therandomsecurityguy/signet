@@ -18,6 +18,12 @@ register it — no policy has to start from a blank file.
 ML-DSA-65 (FIPS 204) detached signature. Keyless/Fulcio signatures do not
 satisfy it until the sigstore ecosystem migrates to PQC.
 
+To pin vocabulary semantics as well, add
+`"required_ontology_version": "<registered skill-area package version>"` to a
+Turtle policy registration (if using legacy JSON documents, put the same field
+inside `shapes`). The gate applies at certify/recertify only and requires the
+publication to have been validated against that exact package.
+
 ## Registering
 
 The shapes document travels as a string; the lifecycle gates are top-level

@@ -16,7 +16,7 @@ surfaces that answer "is this safe to use?".
 | **You can find it** | `registry.search` (+ semantic mode), tags, `signet://index`, trust-ranked listings |
 | **You can trust the bytes** | frozen-envelope digest + detached/keyless signatures + transparency verdicts (`registry.verify_publication`, CLI, SDKs); verified-tolerant read gates |
 | **You can prove where it came from** | PROV-O provenance + canonical RDF digest, review/validation/certification evidence, DSSE attestations |
-| **Gates, not conventions** | policy packages drive publish/certify gates (`require_validation`, `require_human_review`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature`) with gate hints + simulate to predict them |
+| **Gates, not conventions** | policy packages drive publish/certify gates (`require_validation`, `require_human_review`, `require_signature`, `require_trusted_publisher`, `require_build_provenance`, `require_sbom`, `require_pqc_signature`, `required_ontology_version`); gate hints mirror lifecycle gate conditions, while `simulate` dry-runs shape validation only |
 | **Bad news travels** | revocation + advisories, trust-event feed (+ SSE), `signet.lock` doctor failing closed within one CI cycle |
 
 ## 2. The readiness battery
@@ -74,7 +74,7 @@ leaves behind:
 | Step | Command | Evidence produced |
 |---|---|---|
 | 1. Decide the gate policy | `POST /v1/policy-packages` (start from `docs/policy-templates/`) | versioned policy package (CAS digest) |
-| 2. Predict the gates | `POST /v1/policy-packages/{v}/simulate`, `GET .../versions/{v}/gate-hints` | verdicts + "which gate would block, and why" — zero side effects |
+| 2. Predict the gates | `POST /v1/policy-packages/{v}/simulate`, `GET .../versions/{v}/gate-hints` | shape-validation verdicts + lifecycle gate conditions explaining what would block — zero side effects |
 | 3. Bind + validate | draft `governance.policy_version`, `POST .../validate` | `sh:ValidationReport` (graph + policy + ontology layers), RDFC-1.0 digest |
 | 4. Human review | `POST .../review` (`review_role`) | `review_evidence` artifact (`sg:reviewedBy`) |
 | 5. Sign | `POST .../signatures` (or `sign keyless` sign-then-publish in CI) | detached/keyless signature over the frozen envelope |
@@ -91,7 +91,7 @@ leaves behind:
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
-| Would a release be blocked, and why? | `GET .../gate-hints` (read-only mirror of enforcement) + `simulate` |
+| Would a release be blocked, and why? | `GET .../gate-hints` (read-only lifecycle-gate mirror); `simulate` separately predicts shape-violation failures |
 | What's the security posture right now? | `GET /v1/advisories`; trust-event feed `GET /v1/events` (+ SSE) |
 | Where did this version come from? | `GET .../versions/{v}/provenance` (+ provenance signatures; Activity view for the task trail) |
 

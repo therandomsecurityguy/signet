@@ -14,6 +14,7 @@ export const GateHintSchema = z.object({
     'require_build_provenance',
     'require_sbom',
     'require_pqc_signature',
+    'required_ontology_version',
   ]),
   operation: z.enum(['publish', 'certify']),
   /** The bound policy configures this gate. */

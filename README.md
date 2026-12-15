@@ -135,7 +135,9 @@ Canonicalization and signatures:
   / `require_sbom` / `require_pqc_signature` at certification, evaluated
   against verified signatures and DSSE attestations (the PQC gate demands a
   verified trusted-key ML-DSA-65 signature; keyless signatures do not
-  satisfy it)
+  satisfy it); `required_ontology_version` additionally pins certify and
+  recertify to the publication's already-validated skill-area ontology
+  package, recording its package and semantic digests in certification evidence
 - verify-then-load consumer contract: SDK verification helpers
   (`verifyEnvelopeSignatures`, `verifyDetachedSignature`,
   `verifyRfc6962InclusionProof`, `fetchArtifact` with local re-hashing in
@@ -190,7 +192,8 @@ Validation (five layers):
   is a non-throwing, read-only mirror of the policy-driven gate enforcement —
   each configured gate (`require_human_review`, `require_validation`,
   `require_signature`, `require_trusted_publisher`,
-  `require_build_provenance`, `require_sbom`, `require_pqc_signature`)
+  `require_build_provenance`, `require_sbom`, `require_pqc_signature`,
+  `required_ontology_version`)
   reports `applicable`,
   `satisfied`, and a human-readable `reason`, plus `would_publish` /
   `would_certify`, so consumers can ask "which gate would reject this, and
