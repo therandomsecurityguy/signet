@@ -440,6 +440,14 @@ button:disabled, [role="button"][aria-disabled="true"] { opacity: 0.55; cursor: 
 .chip.freshness-fresh { background: var(--green-soft); color: var(--green); border-color: transparent; }
 .chip.freshness-aging { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
 .chip.freshness-stale { background: var(--red-soft); color: var(--red); border-color: transparent; }
+.chip.chip-attention { background: var(--red-soft); color: var(--red); border-color: transparent; }
+.chip.chip-warn { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+
+/* Attention inbox items: severity carried by a left border + chip. */
+.attention-item { margin: 0.75rem 0; border-left: 3px solid var(--border); }
+.attention-item.attention-critical { border-left-color: var(--red); }
+.attention-item.attention-warning { border-left-color: var(--amber); }
+.attention-item.attention-info { border-left-color: var(--blue); }
 
 /* Tabs */
 .tabs-wrap { margin-top: 0.5rem; }

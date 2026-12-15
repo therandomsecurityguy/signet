@@ -148,6 +148,109 @@ describe('knowledge-manager app', () => {
     expect(html).toContain('href="/ontology-projects"');
   });
 
+  it('renders the attention inbox page with severity items and category sources', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getAttention: async () => ({
+          evaluated_at: '2026-12-15T00:00:00.000Z',
+          items: [
+            {
+              item_id: 'trust_roots:revoked:kms://inbox/revoked',
+              category: 'trust_roots',
+              severity: 'critical',
+              reason: 'revoked',
+              subject: 'kms://inbox/revoked',
+              title: 'Trust root revoked: kms://inbox/revoked',
+              detail: 'Key was revoked.',
+              href: '/v1/public-keys/trust-root-posture',
+            },
+            {
+              item_id: 'reviews:pending:urn:sg:skill-version:skill:inbox@v1',
+              category: 'reviews',
+              severity: 'warning',
+              reason: 'review_pending',
+              subject: 'urn:sg:skill-version:skill:inbox@v1',
+              title: 'Human review pending: skill:inbox',
+              detail: 'Lifecycle published, review status pending.',
+              href: '/v1/reviews/pending',
+            },
+          ],
+          categories: [
+            { category: 'trust_roots', status: 'ok', critical: 1, warning: 0, info: 0, total: 1 },
+            { category: 'recertification', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
+            { category: 'reviews', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
+            { category: 'advisories', status: 'unavailable', critical: 0, warning: 0, info: 0, total: 0, error: 'advisory store offline' },
+            { category: 'transparency', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
+          ],
+          totals: { critical: 1, warning: 1, info: 0, total: 2, unavailable_categories: 1 },
+        }),
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+
+    const page = await app.request('/attention');
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('Attention Inbox');
+    expect(html).toContain('Trust root revoked: kms://inbox/revoked');
+    expect(html).toContain('attention-critical');
+    expect(html).toContain('attention-warning');
+    expect(html).toContain('chip-attention');
+    // Canonical API surface links + operator-page links.
+    expect(html).toContain('href="/v1/public-keys/trust-root-posture"');
+    expect(html).toContain('href="/skills/skill%3Ainbox"');
+    // Unavailable category is surfaced, not hidden.
+    expect(html).toContain('unavailable');
+    expect(html).toContain('advisory store offline');
+    expect(html).toContain('Unavailable sources: 1');
+
+    // Home tile carries the aggregate count and attention tone.
+    const home = await app.request('/');
+    const homeHtml = await home.text();
+    expect(homeHtml).toContain('href="/attention"');
+    expect(homeHtml).toContain('Attention inbox');
+    expect(homeHtml).toContain('1 critical, 1 warning');
+    expect(homeHtml).toContain('metric-attention');
+  });
+
+  it('renders an empty attention inbox and degrades when the source fails', async () => {
+    const empty = buildApp({
+      env,
+      registryApi: makeRegistryApiClient(),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+    const page = await empty.request('/attention');
+    expect(page.status).toBe(200);
+    await expect(page.text()).resolves.toContain('Nothing needs attention right now.');
+
+    const failing = buildApp({
+      env,
+      registryApi: makeRegistryApiClient({
+        getAttention: async () => {
+          throw new RegistryApiError('Attention source unavailable.', 503, 'ATTENTION_UNAVAILABLE');
+        },
+      }),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+    const failed = await failing.request('/attention');
+    expect(failed.status).toBe(503);
+    await expect(failed.text()).resolves.toContain('Attention source unavailable.');
+    // Home degrades to the unavailable hint instead of failing.
+    const home = await failing.request('/');
+    expect(home.status).toBe(200);
+    await expect(home.text()).resolves.toContain('inbox unavailable');
+  });
+
   it('serves the Pico stylesheet and links it from pages', async () => {
     const app = buildApp({
       env,
@@ -2287,6 +2390,14 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       throw new Error('recertifyAgentVersion not stubbed');
     },
     getRecertificationQueue: async () => ({ items: [], total: 0, due_count: 0, approaching_count: 0 }),
+    getAttention: async () => ({
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      items: [],
+      categories: (['trust_roots', 'recertification', 'reviews', 'advisories', 'transparency'] as const).map(
+        (category) => ({ category, status: 'ok' as const, critical: 0, warning: 0, info: 0, total: 0 }),
+      ),
+      totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
+    }),
     getUsageSignal: async () => null,
     ...overrides,
   };

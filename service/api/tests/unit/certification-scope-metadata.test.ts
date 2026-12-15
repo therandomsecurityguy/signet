@@ -93,16 +93,25 @@ async function certify(
   return (await res.json()) as { result: VersionBody };
 }
 
-async function evidencePayload(app: TestApp, body: VersionBody): Promise<Record<string, unknown>> {
+async function evidencePayloads(app: TestApp, body: VersionBody): Promise<Array<Record<string, unknown>>> {
   const evidenceEntries = (body.governance_artifacts ?? []).filter((entry) => entry.role === 'certification_evidence');
   expect(evidenceEntries.length).toBeGreaterThan(0);
-  // Renewals append fresh evidence; the last entry is the current declaration.
-  const evidence = evidenceEntries[evidenceEntries.length - 1]!;
-  const sha = evidence.sha256 ?? evidence.artifact_urn.split(':').pop()!;
-  const res = await app.request(`/v1/artifacts/${sha}`);
-  expect(res.status).toBe(200);
-  const document = (await res.json()) as { payload: Record<string, unknown> };
-  return document.payload;
+  const payloads: Array<Record<string, unknown>> = [];
+  for (const evidence of evidenceEntries) {
+    const sha = evidence.sha256 ?? evidence.artifact_urn.split(':').pop()!;
+    const res = await app.request(`/v1/artifacts/${sha}`);
+    expect(res.status).toBe(200);
+    const document = (await res.json()) as { payload: Record<string, unknown> };
+    payloads.push(document.payload);
+  }
+  return payloads;
+}
+
+async function evidencePayload(app: TestApp, body: VersionBody): Promise<Record<string, unknown>> {
+  const payloads = await evidencePayloads(app, body);
+  // Edge iteration order is not guaranteed: prefer the renewal evidence when
+  // present, otherwise the (single) initial certification evidence.
+  return payloads.find((payload) => payload['recertification'] === true) ?? payloads[payloads.length - 1]!;
 }
 
 const NORMALIZED_SYSTEMS = ['athena:finance', 'kafka:orders-*', 'snowflake:REVENUE'];

@@ -383,6 +383,12 @@ function makeRegistryApiClient(): RegistryApiClient {
       throw new Error('recertifyAgentVersion not stubbed');
     },
     getRecertificationQueue: async () => ({ items: [], total: 0, due_count: 0, approaching_count: 0 }),
+    getAttention: async () => ({
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      items: [],
+      categories: [],
+      totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
+    }),
     getUsageSignal: async () => null,
     listTasks: async () => ({ tasks: [], total: 0 }),
     getTask: async (taskUrn) => ({
@@ -451,7 +457,7 @@ maybeDescribe('knowledge-manager interaction smoke (headless chromium)', { timeo
   it('renders the home dashboard with the dark design system applied', async () => {
     await page.goto(`${origin}/`);
     expect(await page.title()).toContain('Knowledge Manager');
-    expect(await page.locator('.dashboard .metric').count()).toBe(7);
+    expect(await page.locator('.dashboard .metric').count()).toBe(8);
 
     // Work-queue tiles: the fixture has one pending review, so that tile
     // carries the attention tone and links into the review queue.

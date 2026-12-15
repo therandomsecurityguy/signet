@@ -356,6 +356,46 @@ export type RecertificationQueue = {
   approaching_count: number;
 };
 
+// Operator attention inbox: read-only aggregate over the registry's existing
+// attention surfaces (GET /v1/attention). Fail-soft per category.
+export type AttentionCategory = 'trust_roots' | 'recertification' | 'reviews' | 'advisories' | 'transparency';
+export type AttentionSeverity = 'critical' | 'warning' | 'info';
+
+export type AttentionItem = {
+  item_id: string;
+  category: AttentionCategory;
+  severity: AttentionSeverity;
+  reason: string;
+  subject: string;
+  title: string;
+  detail: string;
+  href: string;
+  occurred_at?: string;
+};
+
+export type AttentionCategorySummary = {
+  category: AttentionCategory;
+  status: 'ok' | 'unavailable';
+  critical: number;
+  warning: number;
+  info: number;
+  total: number;
+  error?: string;
+};
+
+export type AttentionInbox = {
+  evaluated_at: string;
+  items: AttentionItem[];
+  categories: AttentionCategorySummary[];
+  totals: {
+    critical: number;
+    warning: number;
+    info: number;
+    total: number;
+    unavailable_categories: number;
+  };
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -597,6 +637,10 @@ export interface RegistryApiClient {
     limit?: number;
     offset?: number;
   }): Promise<RecertificationQueue>;
+  getAttention(opts?: {
+    category?: AttentionCategory;
+    severity?: AttentionSeverity;
+  }): Promise<AttentionInbox>;
   getUsageSignal(input: {
     publicationUrn?: string;
     artifactSha256?: string;
@@ -836,6 +880,17 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     if (typeof opts?.offset === 'number') query.set('offset', String(opts.offset));
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/recertification/queue${suffix}`);
+  }
+
+  async getAttention(opts?: {
+    category?: AttentionCategory;
+    severity?: AttentionSeverity;
+  }): Promise<AttentionInbox> {
+    const query = new URLSearchParams();
+    if (opts?.category) query.set('category', opts.category);
+    if (opts?.severity) query.set('severity', opts.severity);
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/attention${suffix}`);
   }
 
   async getUsageSignal(input: {

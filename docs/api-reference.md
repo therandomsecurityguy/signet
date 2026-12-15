@@ -599,6 +599,30 @@ verification payload (`attestations`,
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
 | POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a revalidation job |
 
+### Operator attention inbox
+| Method | Path | Description |
+|---|---|---|
+| GET | `/v1/attention` | Read-only aggregate of attention surfaces (fail-soft per category) |
+
+`GET /v1/attention` aggregates the registry's existing attention surfaces
+into one deterministic, severity-ordered list: trust-root posture
+(expiring/expired/revoked/superseded-without-successor keys), the
+recertification queue (due/approaching), pending human reviews, threat-intel
+advisories (report-mode advisories with live matches are `action_required`;
+enforce-mode records are informational), and transparency verification
+(non-verified logs and witness disagreements). Query filters: `category`
+(`trust_roots` | `recertification` | `reviews` | `advisories` |
+`transparency`), `severity` (`critical` | `warning` | `info`), and
+`expiring_within_days` (forwarded to the trust-root posture window).
+
+Each item carries a deterministic `item_id`, severity, reason, subject, and
+an `href` to the canonical API surface that produced it. The response
+includes per-category summaries and totals. **Fail-soft**: a failing source
+degrades that category to `status: "unavailable"` (with the error message)
+instead of failing the request. Nothing is written and no new trust
+machinery exists here — the inbox only re-presents existing evidence. The
+webapp surfaces it as an Attention dashboard tile and `/attention` page.
+
 ### Discovery
 | Method | Path | Description |
 |---|---|---|

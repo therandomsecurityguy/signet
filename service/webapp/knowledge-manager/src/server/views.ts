@@ -1,6 +1,7 @@
 import type {
   AgentDetails,
   AgentSummary,
+  AttentionInbox,
   Freshness,
   GraphSubgraph,
   PolicyPackageDetails,
@@ -537,6 +538,7 @@ const ICONS = {
   fuseki: icon('<ellipse cx="12" cy="6" rx="6.5" ry="2.8"/><path d="M5.5 6v6c0 1.5 2.9 2.8 6.5 2.8s6.5-1.3 6.5-2.8V6"/><path d="M5.5 12v6c0 1.5 2.9 2.8 6.5 2.8s6.5-1.3 6.5-2.8v-6"/>'),
   reviews: icon('<path d="M9 5.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7.5a2 2 0 0 0-2-2h-2"/><rect x="9" y="3.5" width="6" height="4" rx="1.2"/><path d="M9 13l2 2 4-4.5"/>'),
   recert: icon('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/><path d="M12 8.5V12l2.5 1.5"/>'),
+  attention: icon('<path d="M12 4.5l8 14H4l8-14z"/><path d="M12 10v3.5"/><path d="M12 16.5h.01" stroke-width="2.6"/>'),
 } as const;
 
 function copyButton(value: string): string {
@@ -556,6 +558,7 @@ export function renderHome(input: {
   /** Best-effort enrichment; undefined = unavailable (rendered as "—"). */
   pendingReviews?: number | undefined;
   recertification?: { due: number; approaching: number } | undefined;
+  attention?: { total: number; critical: number; warning: number; unavailable: number } | undefined;
   apiHealthy?: boolean | undefined;
   page?: PageChromeInput;
 }) {
@@ -619,6 +622,28 @@ export function renderHome(input: {
             recert !== undefined && recert.due > 0
               ? 'attention'
               : recert !== undefined && recert.approaching > 0
+                ? 'warn'
+                : undefined,
+        })}
+        ${tile({
+          href: '/attention',
+          icon: ICONS.attention,
+          value: input.attention?.total,
+          label: 'Attention inbox',
+          hint:
+            input.attention === undefined
+              ? 'inbox unavailable'
+              : input.attention.critical > 0
+                ? `${input.attention.critical} critical, ${input.attention.warning} warning`
+                : input.attention.unavailable > 0
+                  ? `${input.attention.unavailable} source(s) unavailable`
+                  : input.attention.total === 0
+                    ? 'nothing needs attention'
+                    : `${input.attention.warning} warning, ${input.attention.total - input.attention.warning} info`,
+          tone:
+            input.attention !== undefined && input.attention.critical > 0
+              ? 'attention'
+              : input.attention !== undefined && (input.attention.warning > 0 || input.attention.unavailable > 0)
                 ? 'warn'
                 : undefined,
         })}
@@ -1507,6 +1532,98 @@ export type ReviewQueueItem = {
   action_href: string;
 };
 
+const ATTENTION_CATEGORY_LABELS: Record<string, string> = {
+  trust_roots: 'Trust roots',
+  recertification: 'Recertification',
+  reviews: 'Human reviews',
+  advisories: 'Advisories',
+  transparency: 'Transparency',
+};
+
+// Map an attention item to the operator page where it is acted on; the API
+// href stays visible as the canonical evidence surface.
+function attentionActionHref(item: AttentionInbox['items'][number]): string | null {
+  if (item.category === 'reviews' && item.subject.startsWith('urn:sg:skill-version:')) {
+    const key = item.subject.slice('urn:sg:skill-version:'.length).replace(/@v\d+$/, '');
+    return `/skills/${encodeURIComponent(key)}`;
+  }
+  if (item.category === 'reviews' && item.subject.startsWith('urn:sg:agent-version:')) {
+    const key = item.subject.slice('urn:sg:agent-version:'.length).replace(/@v\d+$/, '');
+    return `/agents/${encodeURIComponent(key)}`;
+  }
+  if (item.category === 'recertification') return '/recertification';
+  if (item.category === 'reviews') return '/reviews';
+  return null;
+}
+
+export function renderAttention(input: {
+  inbox?: AttentionInbox | undefined;
+  error?: string;
+  page?: PageChromeInput;
+}) {
+  const inbox = input.inbox;
+  const totals = inbox?.totals;
+  const summaryChips = totals
+    ? `<div class="graph-meta">
+        <span class="chip${totals.critical > 0 ? ' chip-attention' : ''}">Critical: ${escapeHtml(String(totals.critical))}</span>
+        <span class="chip${totals.warning > 0 ? ' chip-warn' : ''}">Warning: ${escapeHtml(String(totals.warning))}</span>
+        <span class="chip">Info: ${escapeHtml(String(totals.info))}</span>
+        ${totals.unavailable_categories > 0 ? `<span class="chip chip-warn">Unavailable sources: ${escapeHtml(String(totals.unavailable_categories))}</span>` : ''}
+      </div>`
+    : '';
+  const categoryRows = inbox
+    ? renderTable(
+        ['Category', 'Status', 'Critical', 'Warning', 'Info', 'Total'],
+        inbox.categories.map((entry) => [
+          escapeHtml(ATTENTION_CATEGORY_LABELS[entry.category] ?? entry.category),
+          entry.status === 'ok'
+            ? 'ok'
+            : `<span class="error">unavailable${entry.error ? ` — ${escapeHtml(entry.error)}` : ''}</span>`,
+          escapeHtml(String(entry.critical)),
+          escapeHtml(String(entry.warning)),
+          escapeHtml(String(entry.info)),
+          escapeHtml(String(entry.total)),
+        ]),
+      )
+    : '';
+  const items = inbox?.items ?? [];
+  return renderPage(
+    'Attention Inbox',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Attention</p>
+      ${renderError(input.error)}
+      <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
+      ${summaryChips}
+      ${
+        inbox && items.length === 0
+          ? '<div class="empty"><p>Nothing needs attention right now.</p></div>'
+          : items
+              .map((item) => {
+                const actionHref = attentionActionHref(item);
+                return `
+        <section class="panel attention-item attention-${escapeHtml(item.severity)}">
+          <div class="version-head">
+            <h3>${escapeHtml(item.title)}</h3>
+            <span class="chip${item.severity === 'critical' ? ' chip-attention' : item.severity === 'warning' ? ' chip-warn' : ''}">${escapeHtml(item.severity)}</span>
+            <span class="chip">${escapeHtml(ATTENTION_CATEGORY_LABELS[item.category] ?? item.category)}</span>
+          </div>
+          <p>${escapeHtml(item.detail)}</p>
+          <p class="detail-urn">Subject <code>${escapeHtml(item.subject)}</code> ${copyButton(item.subject)}</p>
+          <p class="muted">Reason: <code>${escapeHtml(item.reason)}</code>${item.occurred_at ? ` · ${escapeHtml(item.occurred_at)}` : ''} · evaluated ${escapeHtml(inbox?.evaluated_at ?? '')}</p>
+          <p class="button-row">
+            ${actionHref ? `<a role="button" href="${escapeHtml(actionHref)}">Open operator page</a>` : ''}
+            <a role="button" class="secondary" href="${escapeHtml(item.href)}">Canonical API surface</a>
+          </p>
+        </section>`;
+              })
+              .join('')
+      }
+      ${inbox ? `<details><summary>Category sources</summary>${categoryRows}</details>` : ''}
+    `,
+    input.page,
+  );
+}
+
 export function renderReviews(input: {
   items: ReviewQueueItem[];
   flash?: string;
@@ -2129,6 +2246,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/skills')) return 'skills';
   if (path.startsWith('/reviews')) return 'reviews';
   if (path.startsWith('/recertification')) return 'recertification';
+  if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
   if (path.startsWith('/graph')) return 'graph';
@@ -2162,6 +2280,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/skills', 'Skills', active, 'skills')}
           ${navItem('/reviews', 'Reviews', active, 'reviews')}
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
+          ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}

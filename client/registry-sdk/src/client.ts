@@ -236,6 +236,19 @@ export class RegistryClient {
   }
 
   /**
+   * Operator attention inbox: read-only, fail-soft aggregate of trust-root
+   * posture, recertification, pending reviews, advisories, and transparency
+   * verification. Items link to the canonical surface that produced them.
+   */
+  async getAttention(input?: {
+    category?: 'trust_roots' | 'recertification' | 'reviews' | 'advisories' | 'transparency';
+    severity?: 'critical' | 'warning' | 'info';
+    expiring_within_days?: number;
+  }) {
+    return this.unwrap(await this.client.GET('/v1/attention', { params: { query: input ?? {} } }));
+  }
+
+  /**
    * Fetch content-addressed artifact bytes and verify them locally: the bytes
    * are re-hashed and compared with the requested digest, and with the
    * `content-digest` header when the server sends one. `digest_verified:

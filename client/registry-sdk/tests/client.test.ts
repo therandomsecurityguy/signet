@@ -97,6 +97,25 @@ describe('RegistryClient', () => {
     await expect(client.listPublicKeys()).resolves.toEqual({ keys: [] });
   });
 
+  it('reads the attention inbox with query filters', async () => {
+    let seenUrl = '';
+    const inbox = {
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      items: [],
+      categories: [],
+      totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
+    };
+    const fetchFn = async (input: Request | string) => {
+      seenUrl = typeof input === 'string' ? input : input.url;
+      return jsonResponse(inbox);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.getAttention({ category: 'trust_roots', severity: 'critical' })).resolves.toEqual(inbox);
+    expect(seenUrl).toContain('/v1/attention?');
+    expect(seenUrl).toContain('category=trust_roots');
+    expect(seenUrl).toContain('severity=critical');
+  });
+
   it('exposes typed gate-hints methods for skills and agents', async () => {
     const hints = {
       publication_urn: 'urn:sg:skill-version:skill:demo@v1',
