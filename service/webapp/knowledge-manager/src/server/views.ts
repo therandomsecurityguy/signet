@@ -63,6 +63,9 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
     container,
     elements,
     layout: layoutOptions,
+    // Click-to-select for the export-selected flow (shift-click adds).
+    autounselectify: false,
+    boxSelectionEnabled: false,
     style: [
       {
         selector: 'node',
@@ -114,6 +117,14 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
         selector: 'node[entityType = "HARNESS"]',
         style: { 'background-color': '#f87171' },
       },
+      {
+        selector: 'node.search-hit',
+        style: { 'border-width': 3, 'border-color': '#f59e0b' },
+      },
+      {
+        selector: 'node:selected',
+        style: { 'border-width': 3, 'border-color': '#38bdf8' },
+      },
     ],
   });
 
@@ -142,12 +153,15 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
     });
   }
   function applyFilters() {
+    const q = searchQuery();
     cy.nodes().forEach((node) => {
       const data = node.data();
       const typeVisible = filters.nodeTypes.get(data.entityType) !== false;
       const demoVisible =
         !filters.demoOnly || data.demo === true || DEMO_HIDEABLE.indexOf(data.entityType) === -1;
-      node.style('display', typeVisible && demoVisible ? 'element' : 'none');
+      const visible = typeVisible && demoVisible;
+      node.style('display', visible ? 'element' : 'none');
+      node.toggleClass('search-hit', visible && q.length > 0 && nodeMatches(node, q));
     });
     cy.edges().forEach((edge) => {
       const data = edge.data();
@@ -155,6 +169,7 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
       edge.style('display', visible ? 'element' : 'none');
     });
     updateCounts();
+    updateSelectionChip();
   }
   function updateCounts() {
     const nodeChip = document.getElementById('graph-node-count');
@@ -165,6 +180,129 @@ export const GRAPH_EXPLORER_SCRIPT = `(function () {
     if (edgeChip) {
       edgeChip.textContent = 'Edges: ' + cy.edges().length + ' (visible ' + cy.edges(':visible').length + ')';
     }
+  }
+
+  // --- search (highlight matches over the loaded subgraph) --------------------
+  const searchInput = document.getElementById('graph-search');
+  const searchStatus = document.getElementById('graph-search-status');
+  function searchQuery() {
+    return searchInput ? searchInput.value.trim().toLowerCase() : '';
+  }
+  function nodeMatches(node, q) {
+    const data = node.data();
+    if (String(data.label || '').toLowerCase().indexOf(q) !== -1) return true;
+    if (String(data.urn || '').toLowerCase().indexOf(q) !== -1) return true;
+    if (String(data.entityType || '').toLowerCase().indexOf(q) !== -1) return true;
+    const raw = nodeMap.get(data.urn);
+    const props = raw && raw.properties ? raw.properties : {};
+    return Object.keys(props).some((key) =>
+      (key + ' ' + stringifyValue(props[key])).toLowerCase().indexOf(q) !== -1,
+    );
+  }
+  function updateSearchStatus() {
+    if (!searchStatus) return;
+    const q = searchQuery();
+    if (q.length === 0) {
+      searchStatus.textContent = '';
+      return;
+    }
+    const hits = cy.nodes('.search-hit:visible').length;
+    searchStatus.textContent = hits + ' match(es) highlighted';
+  }
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      applyFilters();
+      updateSearchStatus();
+    });
+    searchInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const first = cy.nodes('.search-hit:visible')[0];
+      if (first) {
+        cy.stop();
+        // Fit the matches plus their immediate neighborhood so the jump keeps
+        // context on screen, then open the first match's detail panel.
+        const hits = cy.nodes('.search-hit:visible');
+        cy.fit(hits.union(hits.neighborhood()), 60);
+        renderDetail(first.data().urn);
+      }
+    });
+  }
+
+  // --- selection + export (visible subgraph or picked nodes) ------------------
+  const selectionChip = document.getElementById('graph-selection-count');
+  const exportStatus = document.getElementById('graph-export-status');
+  function updateSelectionChip() {
+    if (selectionChip) {
+      selectionChip.textContent = 'Selected: ' + cy.nodes(':selected').length;
+    }
+  }
+  cy.on('select unselect', 'node', () => updateSelectionChip());
+  function collectSubgraph(mode) {
+    const picked = mode === 'selected' ? cy.nodes(':selected') : cy.nodes(':visible');
+    const urns = new Set(picked.map((node) => node.data().urn));
+    const nodes = [];
+    urns.forEach((urn) => {
+      const raw = nodeMap.get(urn);
+      if (raw) nodes.push(raw);
+    });
+    const edges = (graph.edges || []).filter(
+      (edge) => urns.has(edge.from_urn) && urns.has(edge.to_urn),
+    );
+    // Include edges merged in by expand-neighbors (not in the initial blob).
+    cy.edges().forEach((edge) => {
+      const data = edge.data();
+      if (!urns.has(data.source) || !urns.has(data.target)) return;
+      if (edges.some((e) => (e.id || e.from_urn + '|' + e.predicate + '|' + e.to_urn) === data.id)) return;
+      edges.push({ id: data.id, from_urn: data.source, to_urn: data.target, predicate: data.predicate, label: data.label });
+    });
+    nodes.sort((a, b) => String(a.urn).localeCompare(String(b.urn)));
+    edges.sort((a, b) =>
+      (a.from_urn + '|' + a.predicate + '|' + a.to_urn).localeCompare(b.from_urn + '|' + b.predicate + '|' + b.to_urn),
+    );
+    return {
+      format: 'signet-graph-subgraph/v1',
+      exported_at: new Date().toISOString(),
+      root_urn: graph.root_urn || null,
+      depth,
+      selection: mode,
+      nodes,
+      edges,
+    };
+  }
+  function exportSubgraph(mode) {
+    const payload = collectSubgraph(mode);
+    if (payload.nodes.length === 0) {
+      if (exportStatus) {
+        exportStatus.textContent = mode === 'selected'
+          ? 'Nothing selected — click nodes on the canvas first (shift-click adds).'
+          : 'Nothing visible to export.';
+      }
+      return;
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'signet-subgraph-' + mode + '-' + new Date().toISOString().split('.')[0].replaceAll(':', '-') + 'Z.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+    if (exportStatus) {
+      exportStatus.textContent = 'Exported ' + payload.nodes.length + ' node(s) and ' + payload.edges.length + ' edge(s).';
+    }
+  }
+  const exportVisibleBtn = document.getElementById('graph-export-visible');
+  if (exportVisibleBtn) exportVisibleBtn.addEventListener('click', () => exportSubgraph('visible'));
+  const exportSelectedBtn = document.getElementById('graph-export-selected');
+  if (exportSelectedBtn) exportSelectedBtn.addEventListener('click', () => exportSubgraph('selected'));
+  const clearSelectionBtn = document.getElementById('graph-clear-selection');
+  if (clearSelectionBtn) {
+    clearSelectionBtn.addEventListener('click', () => {
+      cy.nodes().unselect();
+      updateSelectionChip();
+    });
   }
 
   // --- detail panel ----------------------------------------------------------
@@ -1915,7 +2053,18 @@ export function renderGraphPage(input: {
       <div class="graph-meta">
         <span class="chip" id="graph-node-count">Nodes: ${escapeHtml(String(input.graph.nodes.length))}</span>
         <span class="chip" id="graph-edge-count">Edges: ${escapeHtml(String(input.graph.edges.length))}</span>
+        <span class="chip" id="graph-selection-count">Selected: 0</span>
       </div>
+      <div class="graph-tools">
+        <label class="graph-search-label" for="graph-search">Search nodes</label>
+        <input type="search" id="graph-search" placeholder="Label, URN, type, or property value…" autocomplete="off" />
+        <span class="muted" id="graph-search-status" role="status"></span>
+        <button type="button" id="graph-export-visible" class="secondary">Export visible subgraph</button>
+        <button type="button" id="graph-export-selected" class="secondary">Export selected nodes</button>
+        <button type="button" id="graph-clear-selection" class="secondary">Clear selection</button>
+        <span class="muted" id="graph-export-status" role="status"></span>
+      </div>
+      <p class="muted graph-hint">Search highlights matching nodes (Enter jumps to the first match). Click selects a node; shift-click adds to the selection. Exports download the loaded subgraph as JSON with full node properties.</p>
       <fieldset class="toolbar" id="graph-legend" aria-label="Filter node types">
         <label><input type="checkbox" data-node-type="AGENT" checked /> Agent</label>
         <label><input type="checkbox" data-node-type="SKILL" checked /> Skill</label>

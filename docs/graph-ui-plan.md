@@ -195,10 +195,10 @@ The endpoint can internally query the registry core / graph store and return:
 - breadcrumb/rooted graph navigation
 
 ### Phase 4. Advanced graph UX
-- search (remaining)
+- search (delivered — `#graph-search` highlights matches over label/URN/type/property text; Enter fits the matches + neighborhood and opens the first match)
 - expand neighbors (delivered — double-click a node to expand)
 - graph filters (delivered — node/edge-type and demo filters)
-- export selected subgraph (remaining)
+- export selected subgraph (delivered — "Export visible subgraph" / "Export selected nodes" download `signet-graph-subgraph/v1` JSON with full node properties and induced edges; click selects, shift-click adds, "Clear selection" resets)
 
 ## What not to do first
 
