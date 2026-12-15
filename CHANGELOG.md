@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.1.120](https://github.com/therandomsecurityguy/signet/compare/v0.1.119...v0.1.120) (2026-12-15)
+
+
+### Features
+
+* **api:** operator attention inbox (GET /v1/attention) + webapp surface ([b6cdda4](https://github.com/therandomsecurityguy/signet/commit/b6cdda49ebd5efb8226bcf60ebb0785c15d6aaff))
+* **api:** operator attention inbox (GET /v1/attention) + webapp surface ([c4079c2](https://github.com/therandomsecurityguy/signet/commit/c4079c2bceb618b382260fc2b58a5e0eb95267cf))
+* **ci:** staged npm publishing by default (maintainer 2FA approval gate) ([b0bdcaa](https://github.com/therandomsecurityguy/signet/commit/b0bdcaa03271ac93861ccdc3dab403ea134afab2))
+* **ci:** staged npm publishing by default (maintainer 2FA approval gate) ([664239e](https://github.com/therandomsecurityguy/signet/commit/664239e1947777665aea51a0a353bd6f9237976e))
+* **registry:** certification scope/environment metadata ([a0d1a32](https://github.com/therandomsecurityguy/signet/commit/a0d1a32bf20b735c132fa224efe638a201a7c658))
+* **registry:** certification scope/environment metadata ([632367f](https://github.com/therandomsecurityguy/signet/commit/632367f79925cafcab53adaeabb5bd657f72070a))
+* **registry:** keyless provenance signatures via prepare-then-attach ([2836f5e](https://github.com/therandomsecurityguy/signet/commit/2836f5e637a2157edef1536f78124aefe5fcd6d6))
+* **registry:** keyless provenance signatures via prepare-then-attach ([f734181](https://github.com/therandomsecurityguy/signet/commit/f73418169a7b09d01112c3b5441c6c7a8363ce8d))
+* **registry:** trust-root key-rotation policy + posture report ([e1c8ee5](https://github.com/therandomsecurityguy/signet/commit/e1c8ee598d1d1e49098a6ec0c7915cf8c2d7a247))
+* **registry:** trust-root key-rotation policy + posture report ([549b937](https://github.com/therandomsecurityguy/signet/commit/549b93765e0d795fbf21bb96c5a891153fe09bfa))
+* **tessera-sidecar:** external witness gossip transport (peer checkpoint dialer) ([0c657d1](https://github.com/therandomsecurityguy/signet/commit/0c657d12222305ff0a4991c677639ac910ee09c9))
+* **tessera-sidecar:** external witness gossip transport (peer checkpoint dialer) ([7c692f7](https://github.com/therandomsecurityguy/signet/commit/7c692f7e06d309d0ffe5ffea8f6ba5b2eb30a08f))
+* **webapp:** graph explorer search + subgraph export (Phase 4) ([58db05a](https://github.com/therandomsecurityguy/signet/commit/58db05aa4db6e037a0754c9d994fc1496ec8ca0d))
+* **webapp:** graph explorer search + subgraph export (Phase 4) ([fc274f8](https://github.com/therandomsecurityguy/signet/commit/fc274f8e97ca54e9f3d356093825cf09d2644ddf))
+
+
+### Bug Fixes
+
+* **api:** migrate route metrics label to hono 5 routePath helper ([744bc66](https://github.com/therandomsecurityguy/signet/commit/744bc66a70c1e0b08e5c5b23dde3f4ee5eb2c776))
+* **cli:** fetch signing bytes without the credential in sign provenance-keyless ([4c3e2ba](https://github.com/therandomsecurityguy/signet/commit/4c3e2bab3e47fe13e8def1eea91aebcee10706f8))
+* **cli:** hold the sign provenance-keyless credential inside the API client ([d2c195d](https://github.com/therandomsecurityguy/signet/commit/d2c195de95b0d326e50bfacf33890fe056479bb3))
+* **cli:** print no attach-response content in sign provenance-keyless ([41dc7a2](https://github.com/therandomsecurityguy/signet/commit/41dc7a2ee76634c44f6f8ac8f0de0b7e256d05f9))
+* **cli:** sign provenance-keyless prints no credential-fetched values ([509d606](https://github.com/therandomsecurityguy/signet/commit/509d606d2840947f8d71e2a77c5e03cc1e123264))
+* **cli:** whitelist sign provenance-keyless output fields ([8afae1f](https://github.com/therandomsecurityguy/signet/commit/8afae1f34ca1af179b76a0159a0061bcbe8b21ac))
+* **registry:** record shacl-engine 1.1.6 in the SPARQL engine id ([54cd8c3](https://github.com/therandomsecurityguy/signet/commit/54cd8c333c641fa5ef7f22cbed8dce1e6f4b2dea))
+* **scripts:** verify-npm-provenance takes per-package versions ([eda2cba](https://github.com/therandomsecurityguy/signet/commit/eda2cbae987137b2bd31976fef7d53da584bee3e))
+* **scripts:** verify-npm-provenance takes per-package versions ([ea79da8](https://github.com/therandomsecurityguy/signet/commit/ea79da8b76715b3799262bac13a4c60fbdcc71c4))
+* **tests:** drop unused init param in the gossip dedup test fetch stub ([64d6b07](https://github.com/therandomsecurityguy/signet/commit/64d6b079577b8af9641397e8888cf2e83bd16ddf))
+
 ## [0.1.119](https://github.com/therandomsecurityguy/signet/compare/v0.1.118...v0.1.119) (2026-12-12)
 
 

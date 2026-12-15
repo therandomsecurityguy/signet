@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.28](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.27...registry-sdk-v0.1.28) (2026-12-15)
+
+
+### Features
+
+* **api:** operator attention inbox (GET /v1/attention) + webapp surface ([b6cdda4](https://github.com/therandomsecurityguy/signet/commit/b6cdda49ebd5efb8226bcf60ebb0785c15d6aaff))
+* **api:** operator attention inbox (GET /v1/attention) + webapp surface ([c4079c2](https://github.com/therandomsecurityguy/signet/commit/c4079c2bceb618b382260fc2b58a5e0eb95267cf))
+* **registry:** certification scope/environment metadata ([a0d1a32](https://github.com/therandomsecurityguy/signet/commit/a0d1a32bf20b735c132fa224efe638a201a7c658))
+* **registry:** certification scope/environment metadata ([632367f](https://github.com/therandomsecurityguy/signet/commit/632367f79925cafcab53adaeabb5bd657f72070a))
+* **registry:** keyless provenance signatures via prepare-then-attach ([2836f5e](https://github.com/therandomsecurityguy/signet/commit/2836f5e637a2157edef1536f78124aefe5fcd6d6))
+* **registry:** keyless provenance signatures via prepare-then-attach ([f734181](https://github.com/therandomsecurityguy/signet/commit/f73418169a7b09d01112c3b5441c6c7a8363ce8d))
+* **registry:** trust-root key-rotation policy + posture report ([e1c8ee5](https://github.com/therandomsecurityguy/signet/commit/e1c8ee598d1d1e49098a6ec0c7915cf8c2d7a247))
+* **registry:** trust-root key-rotation policy + posture report ([549b937](https://github.com/therandomsecurityguy/signet/commit/549b93765e0d795fbf21bb96c5a891153fe09bfa))
+
 ## [0.1.26](https://github.com/therandomsecurityguy/signet/compare/registry-sdk-v0.1.25...registry-sdk-v0.1.26) (2026-12-09)
 
 
