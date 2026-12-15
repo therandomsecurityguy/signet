@@ -492,6 +492,42 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     );
   }
 
+  async prepareSkillProvenanceSignature(skillKey: string, version: number, apiToken: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/skills/${encodeURIComponent(skillKey)}/versions/${version}/provenance/prepare-signature`,
+      { method: 'POST' },
+      apiToken,
+    );
+  }
+
+  async prepareAgentProvenanceSignature(agentKey: string, version: number, apiToken: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/provenance/prepare-signature`,
+      { method: 'POST' },
+      apiToken,
+    );
+  }
+
+  async createProvenanceSignature(
+    target: { skill_key: string; version: number } | { agent_key: string; version: number },
+    input: {
+      signer: string;
+      key_ref?: string;
+      algorithm?: string;
+      signature?: string;
+      provenance_sha256?: string;
+      keyless_bundle?: Record<string, unknown>;
+      prepared_provenance_urn?: string;
+    },
+    apiToken: string,
+  ): Promise<Record<string, unknown>> {
+    const path =
+      'skill_key' in target
+        ? `/v1/skills/${encodeURIComponent(target.skill_key)}/versions/${target.version}/provenance/signatures`
+        : `/v1/agents/${encodeURIComponent(target.agent_key)}/versions/${target.version}/provenance/signatures`;
+    return await this.fetchJson(path, { method: 'POST', body: JSON.stringify(input) }, apiToken);
+  }
+
   async getAgentProvenance(agentKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(
       `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/provenance`,

@@ -77,3 +77,39 @@ steps:
 - The registry also re-verifies at certify, so `require_signature` policies
   accept keyless signatures whenever certification happens (not only inside
   the certificate's 10-minute window).
+
+## Keyless provenance signatures
+
+`registry-operator sign provenance-keyless` signs the canonical PROV-O
+provenance export with the same CI identity — useful for audit trails where
+the provenance itself (not only the publication envelope) must carry a
+verifiable signature:
+
+```yaml
+steps:
+  - name: Sign the provenance export keylessly
+    run: |
+      npx @signet-registry/operator sign provenance-keyless \
+        --skill skill:registry-search --version 2 \
+        --api-token "$REGISTRY_API_TOKEN"
+```
+
+The flow is prepare → sign → attach:
+
+1. `POST .../provenance/prepare-signature` pins the current canonical export
+   digest (30-minute TTL). The canonical N-Quads bytes are already immutable
+   in the CAS; the prepared record pins WHICH digest the signature must bind.
+2. The CLI fetches those bytes, re-hashes them locally, and signs them via
+   Fulcio (same `--fulcio-url` / `--rekor-url` / `--oidc-token` options).
+3. The bundle is attached with `prepared_provenance_urn`. The registry
+   verifies it over exactly the pinned bytes with live-clock certificate
+   validity; if the provenance trail grew since prepare (any lifecycle
+   operation appends to it), attach fail-closes with
+   `*_PROVENANCE_SIGNATURE_PREPARED_STALE` — run the command again.
+
+Reads re-verify keyless provenance rows against the stored bundle anchored at
+the registry-witnessed attach time; `registry-operator verify provenance
+--strict` accepts them (the bundle verdict is delegated to the server's
+`keyless` block; the digest re-hash stays local). Provenance signatures do
+not participate in certification gates — they are audit evidence, and a
+`stale` verdict is expected once the trail grows.

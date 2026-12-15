@@ -88,7 +88,8 @@ const verification = await client.getSkillVerification('skill:example', 1);
 | GET | `/v1/agents/{agentKey}/versions/{version}/verification` | Publication verification |
 | GET | `/v1/agents/{agentKey}/versions/{version}/gate-hints` | Publish/certify gate hints (read-only) |
 | GET | `/v1/agents/{agentKey}/versions/{version}/provenance` | PROV-O provenance (structured or `?format=jsonld`) |
-| POST | `/v1/agents/{agentKey}/versions/{version}/provenance/signatures` | Attach a detached provenance signature |
+| POST | `/v1/agents/{agentKey}/versions/{version}/provenance/signatures` | Attach a detached provenance signature (trusted key or prepared keyless bundle) |
+| POST | `/v1/agents/{agentKey}/versions/{version}/provenance/prepare-signature` | Pin the canonical export digest for keyless sign-then-attach |
 | GET | `/v1/agents/{agentKey}/versions/{version}/report-signatures` | Validation-report signatures, re-verified on read |
 | POST | `/v1/agents/{agentKey}/versions/{version}/report-signatures` | Attach a signature over a report's canonical RDF |
 | POST | `/v1/agents/{agentKey}/drafts` | Create draft version |
@@ -119,7 +120,8 @@ const verification = await client.getSkillVerification('skill:example', 1);
 | GET | `/v1/skills/{skillKey}/versions/{version}/verification` | Publication verification |
 | GET | `/v1/skills/{skillKey}/versions/{version}/gate-hints` | Publish/certify gate hints (read-only) |
 | GET | `/v1/skills/{skillKey}/versions/{version}/provenance` | PROV-O provenance (structured or `?format=jsonld`) |
-| POST | `/v1/skills/{skillKey}/versions/{version}/provenance/signatures` | Attach a detached provenance signature |
+| POST | `/v1/skills/{skillKey}/versions/{version}/provenance/signatures` | Attach a detached provenance signature (trusted key or prepared keyless bundle) |
+| POST | `/v1/skills/{skillKey}/versions/{version}/provenance/prepare-signature` | Pin the canonical export digest for keyless sign-then-attach |
 | GET | `/v1/skills/{skillKey}/versions/{version}/report-signatures` | Validation-report signatures, re-verified on read |
 | POST | `/v1/skills/{skillKey}/versions/{version}/report-signatures` | Attach a signature over a report's canonical RDF |
 | POST | `/v1/skills/{skillKey}/drafts` | Create draft version |
@@ -277,6 +279,28 @@ Detached signatures over the canonical export are attached at
   earlier export that the trail has since outgrown; the signed export stays
   retrievable at its digest), plus `all_provenance_signatures_verified`
   (at least one signature, none invalid) and `current_provenance_signed`.
+
+Keyless (sigstore/Fulcio) provenance signatures use a prepare-then-attach
+seam, mirroring `prepare-publication`:
+
+1. `POST .../versions/:v/provenance/prepare-signature` pins the current
+   canonical export digest and returns `{ prepared_provenance_urn,
+   provenance_sha256, canonical_rdf_artifact_urn, expires_at }` (30-minute
+   TTL). Sign exactly the canonical N-Quads bytes at `provenance_sha256`.
+2. `POST .../versions/:v/provenance/signatures` with `{ signer,
+   keyless_bundle, prepared_provenance_urn }`: the bundle is verified over
+   the pinned bytes against the configured keyless trust policy, with
+   live-clock certificate validity at attach. Fail-closed codes:
+   `..._PROVENANCE_SIGNATURE_PREPARED_REQUIRED` (bundle without a prepared
+   record), `..._PREPARED_NOT_FOUND` / `..._PREPARED_EXPIRED`,
+   `..._PROVENANCE_SIGNATURE_PREPARED_STALE` (the export grew since prepare
+   — prepare again and re-sign), `..._KEYLESS_SIGNATURE_INVALID`.
+3. Reads re-verify keyless rows against the stored bundle anchored at the
+   registry-witnessed attach time (`keyless.validity_evaluated_at`), never
+   the wall clock; rows carry a `keyless` block (identity, issuer, verified,
+   tlog evidence). Bundle verification is server-side; the SDK/CLI reproduce
+   the verdict from the server's `keyless` block plus a local digest re-hash
+   (`registry-operator sign provenance-keyless` runs the whole CI flow).
 
 Validation report artifacts (linked via `sg:validatedBy`) carry an `rdf`
 block: `format: "jsonld"`, a `sh:ValidationReport` document mapping each

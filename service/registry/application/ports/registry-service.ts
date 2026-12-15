@@ -1131,15 +1131,34 @@ export type RegistryProvenanceEvidence = {
 
 export type RegistryProvenanceSignatureInput = {
   signer: string;
-  key_ref: string;
-  algorithm: string;
-  signature: string;
+  /** Required for trusted-key signatures; keyless records derive it from the certificate identity. */
+  key_ref?: string;
+  algorithm?: string;
+  signature?: string;
   /**
    * Optional explicit digest the signature was produced over. When present it
    * must equal the current canonical digest; stale payloads are rejected at
    * attach time (re-fetch the export and re-sign).
    */
   provenance_sha256?: string;
+  /**
+   * Keyless (sigstore/Fulcio) bundle. Requires `prepared_provenance_urn` from
+   * `prepare-provenance-signature`: the bundle is verified over exactly the
+   * pinned canonical N-Quads bytes, with live-clock certificate validity at
+   * attach (Fulcio certificates live minutes).
+   */
+  keyless_bundle?: unknown;
+  prepared_provenance_urn?: string;
+};
+
+export type RegistryPreparedProvenanceSignature = {
+  prepared_provenance_urn: string;
+  publication_urn: string;
+  expires_at: string;
+  /** SHA-256 over the pinned RDFC-1.0 canonical N-Quads — sign exactly these bytes. */
+  provenance_sha256: string;
+  /** Fetch the pinned canonical bytes via `GET /v1/artifacts/{sha256}`. */
+  canonical_rdf_artifact_urn: string;
 };
 
 export type RegistryProvenanceSignatureRecord = {
@@ -1151,6 +1170,8 @@ export type RegistryProvenanceSignatureRecord = {
   signed_at: string;
   provenance_sha256: string;
   signature: string;
+  /** Present for keyless signatures: the certificate identity and OIDC issuer. */
+  keyless?: { identity: string; issuer: string };
 };
 
 export type RegistryProvenanceSignatureVerification = {
@@ -1165,6 +1186,28 @@ export type RegistryProvenanceSignatureVerification = {
   /** Key-rotation posture; see RegistryDetachedSignatureVerification. */
   key_trusted_at_signing?: boolean;
   key_trust_status?: string;
+  /** Present for keyless signatures; bundle verification is server-side (see security/verification-vectors/MAPPING.md). */
+  keyless?: {
+    identity?: string;
+    issuer?: string;
+    verified: boolean;
+    failure_kind?: string;
+    error?: string;
+    certificate_chain_pem?: string;
+    // Anchored at the registry-witnessed attach time (signed_at) or the
+    // attested Rekor integratedTime — never audit time.
+    validity_evaluated_at?: string;
+    tlog?: {
+      present: boolean;
+      verified: boolean;
+      body_bound: boolean;
+      integrated_time_verified: boolean;
+      log_index?: number;
+      integrated_time?: string;
+      failure_kind?: string;
+      error?: string;
+    };
+  };
   cryptographic_verification_passed: boolean;
   digest_matches_current: boolean;
   /**
@@ -1693,6 +1736,10 @@ export interface RegistryService {
   createAgentProvenanceSignature(
     input: { agent_key: string; version: number } & RegistryProvenanceSignatureInput,
   ): Promise<CreateResult<RegistryProvenanceSignatureRecord>>;
+  prepareAgentProvenanceSignature(input: {
+    agent_key: string;
+    version: number;
+  }): Promise<RegistryPreparedProvenanceSignature>;
   createAgentReportSignature(
     input: { agent_key: string; version: number } & RegistryReportSignatureInput,
   ): Promise<CreateResult<RegistryReportSignatureRecord>>;
@@ -1815,6 +1862,10 @@ export interface RegistryService {
   createSkillProvenanceSignature(
     input: { skill_key: string; version: number } & RegistryProvenanceSignatureInput,
   ): Promise<CreateResult<RegistryProvenanceSignatureRecord>>;
+  prepareSkillProvenanceSignature(input: {
+    skill_key: string;
+    version: number;
+  }): Promise<RegistryPreparedProvenanceSignature>;
   createSkillReportSignature(
     input: { skill_key: string; version: number } & RegistryReportSignatureInput,
   ): Promise<CreateResult<RegistryReportSignatureRecord>>;

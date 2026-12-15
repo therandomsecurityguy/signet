@@ -3864,6 +3864,70 @@
                               "key_trust_status": {
                                 "type": "string"
                               },
+                              "keyless": {
+                                "type": "object",
+                                "properties": {
+                                  "identity": {
+                                    "type": "string"
+                                  },
+                                  "issuer": {
+                                    "type": "string"
+                                  },
+                                  "verified": {
+                                    "type": "boolean"
+                                  },
+                                  "failure_kind": {
+                                    "type": "string"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "certificate_chain_pem": {
+                                    "type": "string"
+                                  },
+                                  "validity_evaluated_at": {
+                                    "type": "string"
+                                  },
+                                  "tlog": {
+                                    "type": "object",
+                                    "properties": {
+                                      "present": {
+                                        "type": "boolean"
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "body_bound": {
+                                        "type": "boolean"
+                                      },
+                                      "integrated_time_verified": {
+                                        "type": "boolean"
+                                      },
+                                      "log_index": {
+                                        "type": "number"
+                                      },
+                                      "integrated_time": {
+                                        "type": "string"
+                                      },
+                                      "failure_kind": {
+                                        "type": "string"
+                                      },
+                                      "error": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "present",
+                                      "verified",
+                                      "body_bound",
+                                      "integrated_time_verified"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "verified"
+                                ]
+                              },
                               "cryptographic_verification_passed": {
                                 "type": "boolean"
                               },
@@ -4031,13 +4095,21 @@
                   "provenance_sha256": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "keyless_bundle": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    }
+                  },
+                  "prepared_provenance_urn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
                   }
                 },
                 "required": [
-                  "signer",
-                  "key_ref",
-                  "algorithm",
-                  "signature"
+                  "signer"
                 ]
               }
             }
@@ -4116,6 +4188,187 @@
           },
           "409": {
             "description": "Stale digest, untrusted key, invalid signature, or conflicting duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{agentKey}/versions/{version}/provenance/prepare-signature": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9:._/-]*$"
+            },
+            "required": true,
+            "name": "agentKey",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "version",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pinned canonical provenance export digest for sign-then-attach (keyless): sign exactly the canonical N-Quads bytes at provenance_sha256, then attach with prepared_provenance_urn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "prepared_provenance_urn": {
+                      "type": "string"
+                    },
+                    "publication_urn": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string"
+                    },
+                    "provenance_sha256": {
+                      "type": "string"
+                    },
+                    "canonical_rdf_artifact_urn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "prepared_provenance_urn",
+                    "publication_urn",
+                    "expires_at",
+                    "provenance_sha256",
+                    "canonical_rdf_artifact_urn"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid prepare request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Provenance not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -19376,6 +19629,70 @@
                               "key_trust_status": {
                                 "type": "string"
                               },
+                              "keyless": {
+                                "type": "object",
+                                "properties": {
+                                  "identity": {
+                                    "type": "string"
+                                  },
+                                  "issuer": {
+                                    "type": "string"
+                                  },
+                                  "verified": {
+                                    "type": "boolean"
+                                  },
+                                  "failure_kind": {
+                                    "type": "string"
+                                  },
+                                  "error": {
+                                    "type": "string"
+                                  },
+                                  "certificate_chain_pem": {
+                                    "type": "string"
+                                  },
+                                  "validity_evaluated_at": {
+                                    "type": "string"
+                                  },
+                                  "tlog": {
+                                    "type": "object",
+                                    "properties": {
+                                      "present": {
+                                        "type": "boolean"
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "body_bound": {
+                                        "type": "boolean"
+                                      },
+                                      "integrated_time_verified": {
+                                        "type": "boolean"
+                                      },
+                                      "log_index": {
+                                        "type": "number"
+                                      },
+                                      "integrated_time": {
+                                        "type": "string"
+                                      },
+                                      "failure_kind": {
+                                        "type": "string"
+                                      },
+                                      "error": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "present",
+                                      "verified",
+                                      "body_bound",
+                                      "integrated_time_verified"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "verified"
+                                ]
+                              },
                               "cryptographic_verification_passed": {
                                 "type": "boolean"
                               },
@@ -19543,13 +19860,21 @@
                   "provenance_sha256": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "keyless_bundle": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    }
+                  },
+                  "prepared_provenance_urn": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
                   }
                 },
                 "required": [
-                  "signer",
-                  "key_ref",
-                  "algorithm",
-                  "signature"
+                  "signer"
                 ]
               }
             }
@@ -19628,6 +19953,187 @@
           },
           "409": {
             "description": "Stale digest, untrusted key, invalid signature, or conflicting duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/skills/{skillKey}/versions/{version}/provenance/prepare-signature": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9:._/-]*$"
+            },
+            "required": true,
+            "name": "skillKey",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "version",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pinned canonical provenance export digest for sign-then-attach (keyless): sign exactly the canonical N-Quads bytes at provenance_sha256, then attach with prepared_provenance_urn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "prepared_provenance_urn": {
+                      "type": "string"
+                    },
+                    "publication_urn": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string"
+                    },
+                    "provenance_sha256": {
+                      "type": "string"
+                    },
+                    "canonical_rdf_artifact_urn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "prepared_provenance_urn",
+                    "publication_urn",
+                    "expires_at",
+                    "provenance_sha256",
+                    "canonical_rdf_artifact_urn"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid prepare request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Skill version not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Provenance not available",
             "content": {
               "application/json": {
                 "schema": {

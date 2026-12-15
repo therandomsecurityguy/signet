@@ -76,14 +76,20 @@ export class SkillLifecycleUseCase {
     return await this.registry.createSkillDetachedSignature(input);
   }
 
+  async prepareProvenanceSignature(input: { skill_key: string; version: number }) {
+    return await this.registry.prepareSkillProvenanceSignature(input);
+  }
+
   async createProvenanceSignature(input: {
     skill_key: string;
     version: number;
     signer: string;
-    key_ref: string;
-    algorithm: string;
-    signature: string;
+    key_ref?: string;
+    algorithm?: string;
+    signature?: string;
     provenance_sha256?: string;
+    keyless_bundle?: Record<string, unknown>;
+    prepared_provenance_urn?: string;
   }) {
     return await this.registry.createSkillProvenanceSignature(input);
   }

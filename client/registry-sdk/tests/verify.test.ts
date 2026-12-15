@@ -82,6 +82,44 @@ describe('verifyProvenanceSignature', () => {
       verifyProvenanceSignature({ canonicalRdfBytes: canonicalBytes, signature, resolvePublicKey: () => undefined }),
     ).toMatchObject({ signature_valid: false, verdict: 'invalid' });
   });
+
+  it('delegates keyless provenance verdicts to the server block (digest re-hash stays local)', () => {
+    const canonicalBytes = '<urn:a> <urn:b> <urn:c> .\n';
+    const signedDigest = sha256Hex(canonicalBytes);
+    const signature = {
+      key_ref: 'https://github.com/example/repo/.github/workflows/release.yaml@refs/tags/v1',
+      algorithm: 'ecdsa-p256-sha256',
+      provenance_sha256: signedDigest,
+      signature: 'base64:bundle-signature',
+      keyless: { verified: true, identity: 'https://github.com/example/repo/.github/workflows/release.yaml@refs/tags/v1' },
+    };
+    const resolvePublicKey = () => undefined; // keyless identities are not registered keys
+
+    expect(
+      verifyProvenanceSignature({ canonicalRdfBytes: canonicalBytes, currentProvenanceSha256: signedDigest, signature, resolvePublicKey }),
+    ).toMatchObject({ verdict: 'valid', signature_valid: true, keyless: { verified: true } });
+
+    expect(
+      verifyProvenanceSignature({
+        canonicalRdfBytes: canonicalBytes,
+        currentProvenanceSha256: sha256Hex(`${canonicalBytes}<urn:d> <urn:e> <urn:f> .\n`),
+        signature,
+        resolvePublicKey,
+      }).verdict,
+    ).toBe('stale');
+
+    expect(
+      verifyProvenanceSignature({ canonicalRdfBytes: `${canonicalBytes}#tampered`, signature, resolvePublicKey }).verdict,
+    ).toBe('invalid');
+
+    expect(
+      verifyProvenanceSignature({
+        canonicalRdfBytes: canonicalBytes,
+        signature: { ...signature, keyless: { verified: false } },
+        resolvePublicKey,
+      }).verdict,
+    ).toBe('invalid');
+  });
 });
 
 describe('verifyEnvelopeSignatures', () => {

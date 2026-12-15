@@ -160,6 +160,12 @@ export type ProvenanceSignatureCheck = {
    * `invalid`: digest mismatch or bad crypto.
    */
   verdict: ProvenanceSignatureVerdict;
+  /**
+   * Keyless rows only: bundle verification is server-side (see
+   * security/verification-vectors/MAPPING.md); this echoes the registry's
+   * re-verified verdict from the provenance response, never a local check.
+   */
+  keyless?: { verified: boolean; identity?: string; issuer?: string };
 };
 
 /**
@@ -179,6 +185,12 @@ export function verifyProvenanceSignature(input: {
     algorithm: string;
     provenance_sha256: string;
     signature: string;
+    /**
+     * Keyless rows carry the SERVER's re-verified keyless block from the
+     * provenance response. Bundle verification is server-only; the client
+     * reproduces the verdict from that block plus the local digest re-hash.
+     */
+    keyless?: { verified: boolean; identity?: string; issuer?: string };
   };
   resolvePublicKey: (keyRef: string) => string | undefined;
 }): ProvenanceSignatureCheck {
@@ -187,16 +199,23 @@ export function verifyProvenanceSignature(input: {
       ? Buffer.from(input.canonicalRdfBytes, 'utf8')
       : input.canonicalRdfBytes;
   const digest_matches = sha256Hex(bytes) === input.signature.provenance_sha256;
-  const publicKeyPem = input.resolvePublicKey(input.signature.key_ref);
-  const signature_valid =
-    digest_matches && publicKeyPem !== undefined
-      ? verifyDetachedSignature({
-          algorithm: input.signature.algorithm,
-          publicKeyPem,
-          message: bytes,
-          signature: input.signature.signature,
-        })
-      : false;
+  let signature_valid: boolean;
+  if (input.signature.keyless) {
+    // Delegate the bundle verdict to the server (keyless verification is
+    // server-only in the conformance corpus); the digest re-hash stays local.
+    signature_valid = digest_matches && input.signature.keyless.verified;
+  } else {
+    const publicKeyPem = input.resolvePublicKey(input.signature.key_ref);
+    signature_valid =
+      digest_matches && publicKeyPem !== undefined
+        ? verifyDetachedSignature({
+            algorithm: input.signature.algorithm,
+            publicKeyPem,
+            message: bytes,
+            signature: input.signature.signature,
+          })
+        : false;
+  }
   const verdict: ProvenanceSignatureVerdict =
     !digest_matches || !signature_valid
       ? 'invalid'
@@ -210,6 +229,7 @@ export function verifyProvenanceSignature(input: {
     digest_matches,
     signature_valid,
     verdict,
+    ...(input.signature.keyless ? { keyless: input.signature.keyless } : {}),
   };
 }
 

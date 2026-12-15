@@ -15,7 +15,12 @@ import {
 } from '../../contracts/publication/envelope.js';
 import { PublicationGateHintsSchema } from '../../contracts/gates.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
-import { ProvenanceJsonLdSchema, ProvenanceOutputSchema, CreateProvenanceSignatureInputSchema } from '../../contracts/provenance.js';
+import {
+  ProvenanceJsonLdSchema,
+  ProvenanceOutputSchema,
+  CreateProvenanceSignatureInputSchema,
+  PreparedProvenanceSignatureSchema,
+} from '../../contracts/provenance.js';
 import {
   CreateReportSignatureInputSchema,
   ReportSignaturesOutputSchema,
@@ -117,6 +122,25 @@ const createAgentProvenanceSignatureRoute = createRoute({
       content: { 'application/json': { schema: ErrorResponseSchema } },
       description: 'Stale digest, untrusted key, invalid signature, or conflicting duplicate',
     },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const prepareAgentProvenanceSignatureRoute = createRoute({
+  method: 'post',
+  path: '/v1/agents/{agentKey}/versions/{version}/provenance/prepare-signature',
+  request: {
+    params: z.object({ agentKey: entityKeySchema, version: z.string() }),
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: PreparedProvenanceSignatureSchema } },
+      description:
+        'Pinned canonical provenance export digest for sign-then-attach (keyless): sign exactly the canonical N-Quads bytes at provenance_sha256, then attach with prepared_provenance_urn',
+    },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid prepare request' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Agent version not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Provenance not available' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -276,14 +300,30 @@ export function registerAgentPublicationRoutes(
           agent_key: data.agent_key,
           version: data.version,
           signer: data.signer,
-          key_ref: data.key_ref,
-          algorithm: data.algorithm,
-          signature: data.signature,
+          ...(data.key_ref ? { key_ref: data.key_ref } : {}),
+          ...(data.algorithm ? { algorithm: data.algorithm } : {}),
+          ...(data.signature ? { signature: data.signature } : {}),
           ...(data.provenance_sha256 ? { provenance_sha256: data.provenance_sha256 } : {}),
+          ...(data.keyless_bundle ? { keyless_bundle: data.keyless_bundle } : {}),
+          ...(data.prepared_provenance_urn ? { prepared_provenance_urn: data.prepared_provenance_urn } : {}),
         });
         return { provenance_signature: created.value, created: created.created };
       },
       validationMessage: 'Invalid provenance signature payload.',
+    });
+  });
+
+  app.openapi(prepareAgentProvenanceSignatureRoute, async (c) => {
+    const agentKey = c.req.param('agentKey');
+    const version = parseVersion(c.req.param('version'));
+    return await handlePublicationWrite({
+      c,
+      deps,
+      raw: {},
+      parsedSuccess: Boolean(version) && Boolean(agentKey),
+      parsedData: version && agentKey ? { agent_key: agentKey, version } : undefined,
+      action: async (data) => await deps.publication.prepareProvenanceSignature(data),
+      validationMessage: 'Invalid prepare provenance signature request.',
     });
   });
 

@@ -19,20 +19,53 @@ export const ProvenanceEvidenceSchema = z.object({
   canonical_rdf_artifact_urn: z.string(),
 });
 
-export const CreateProvenanceSignatureInputSchema = z.object({
-  signer: z.string().min(1).max(200),
-  key_ref: z.string().min(1).max(500),
-  algorithm: z.string().min(1).max(100),
-  signature: z.string().min(1).max(20_000),
-  /**
-   * Optional explicit digest the signature was produced over; must equal the
-   * current canonical export digest (stale payloads are rejected — re-fetch
-   * the provenance and re-sign).
-   */
-  provenance_sha256: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .optional(),
+export const CreateProvenanceSignatureInputSchema = z
+  .object({
+    signer: z.string().min(1).max(200),
+    // Trusted-key signatures carry key_ref/algorithm/signature; keyless
+    // (sigstore) signatures carry a bundle plus a prepared record instead.
+    key_ref: z.string().min(1).max(500).optional(),
+    algorithm: z.string().min(1).max(100).optional(),
+    signature: z.string().min(1).max(20_000).optional(),
+    /**
+     * Optional explicit digest the signature was produced over; must equal the
+     * current canonical export digest (stale payloads are rejected — re-fetch
+     * the provenance and re-sign).
+     */
+    provenance_sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    /**
+     * Keyless (sigstore/Fulcio) bundle over the pinned canonical N-Quads.
+     * Requires `prepared_provenance_urn` from `prepare-provenance-signature`.
+     */
+    keyless_bundle: z.record(z.string(), z.unknown()).optional(),
+    prepared_provenance_urn: z.string().min(1).max(1_000).optional(),
+  })
+  .superRefine((input, ctx) => {
+    const keyed = Boolean(input.key_ref && input.algorithm && input.signature);
+    if (!keyed && input.keyless_bundle === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Provenance signatures require key_ref, algorithm, and signature, or a keyless_bundle.',
+      });
+    }
+    if (input.keyless_bundle !== undefined && !input.prepared_provenance_urn) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Keyless provenance signatures require prepared_provenance_urn from prepare-provenance-signature.',
+      });
+    }
+  });
+
+// Pinned canonical provenance export digest for sign-then-attach (keyless).
+export const PreparedProvenanceSignatureSchema = z.object({
+  prepared_provenance_urn: z.string(),
+  publication_urn: z.string(),
+  expires_at: z.string(),
+  provenance_sha256: z.string(),
+  canonical_rdf_artifact_urn: z.string(),
 });
 
 export const ProvenanceSignatureRecordSchema = z.object({
@@ -44,6 +77,7 @@ export const ProvenanceSignatureRecordSchema = z.object({
   signed_at: z.string(),
   provenance_sha256: z.string(),
   signature: z.string(),
+  keyless: z.object({ identity: z.string(), issuer: z.string() }).optional(),
 });
 
 export const CreateProvenanceSignatureOutputSchema = z.object({
@@ -62,6 +96,30 @@ export const ProvenanceSignatureVerificationSchema = z.object({
   trusted_public_key_resolved: z.boolean(),
   key_trusted_at_signing: z.boolean().optional(),
   key_trust_status: z.string().optional(),
+  /** Keyless signatures: server-side bundle verification anchored at the registry-witnessed attach time. */
+  keyless: z
+    .object({
+      identity: z.string().optional(),
+      issuer: z.string().optional(),
+      verified: z.boolean(),
+      failure_kind: z.string().optional(),
+      error: z.string().optional(),
+      certificate_chain_pem: z.string().optional(),
+      validity_evaluated_at: z.string().optional(),
+      tlog: z
+        .object({
+          present: z.boolean(),
+          verified: z.boolean(),
+          body_bound: z.boolean(),
+          integrated_time_verified: z.boolean(),
+          log_index: z.number().optional(),
+          integrated_time: z.string().optional(),
+          failure_kind: z.string().optional(),
+          error: z.string().optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   cryptographic_verification_passed: z.boolean(),
   digest_matches_current: z.boolean(),
   /** `stale` = verified over an earlier, still-retrievable export (provenance grew since). */

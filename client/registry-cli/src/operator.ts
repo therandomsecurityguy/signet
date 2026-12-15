@@ -63,7 +63,7 @@ type CliCommand =
   | { group: 'bootstrap'; action: 'test'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'lock'; action: 'write'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'pull'; action: 'run'; args: Record<string, string | boolean | string[] | undefined> }
-  | { group: 'sign'; action: 'keyless'; args: Record<string, string | boolean | string[] | undefined> };
+  | { group: 'sign'; action: 'keyless' | 'provenance-keyless'; args: Record<string, string | boolean | string[] | undefined> };
 
 export type ResolveBootstrapOptions = {
   profile?: string;
@@ -116,6 +116,7 @@ export async function runCli(argv: string[]) {
     case 'bootstrap':
       return await runBootstrapTest(env, command.args);
     case 'sign':
+      if (command.action === 'provenance-keyless') return await runSignProvenanceKeyless(env, command.args);
       return await runSignKeyless(env, command.args);
   }
 }
@@ -156,7 +157,7 @@ export function parseArgs(argv: string[]): CliCommand {
   if (group === 'bootstrap' && action === 'test') {
     return { group: 'bootstrap', action, args };
   }
-  if (group === 'sign' && action === 'keyless') {
+  if (group === 'sign' && (action === 'keyless' || action === 'provenance-keyless')) {
     return { group: 'sign', action, args };
   }
 
@@ -859,14 +860,16 @@ async function runVerifyProvenance(env: Env, args: Record<string, string | boole
         algorithm?: string;
         provenance_sha256?: string;
         artifact_present?: boolean;
+        keyless?: { verified?: boolean; identity?: string; issuer?: string };
       }>)
     : [];
 
   // Resolve every trusted signing key to its PEM, enforcing the same trust
-  // status + validity window as the registry.
+  // status + validity window as the registry. Keyless rows carry certificate
+  // identities, not registered keys — their bundle verdict is server-side.
   const publicKeys = await loadTrustedPublicKeyPems(
     api,
-    servedSignatures.map((row) => row.key_ref).filter((keyRef): keyRef is string => Boolean(keyRef)),
+    servedSignatures.filter((row) => !row.keyless).map((row) => row.key_ref).filter((keyRef): keyRef is string => Boolean(keyRef)),
     apiToken,
   );
 
@@ -908,7 +911,21 @@ async function runVerifyProvenance(env: Env, args: Record<string, string | boole
       verifyProvenanceSignature({
         canonicalRdfBytes: signedBytes,
         currentProvenanceSha256: currentSha,
-        signature: { key_ref, algorithm, provenance_sha256, signature },
+        signature: {
+          key_ref,
+          algorithm,
+          provenance_sha256,
+          signature,
+          ...(row.keyless
+            ? {
+                keyless: {
+                  verified: row.keyless.verified === true,
+                  ...(row.keyless.identity ? { identity: row.keyless.identity } : {}),
+                  ...(row.keyless.issuer ? { issuer: row.keyless.issuer } : {}),
+                },
+              }
+            : {}),
+        },
         resolvePublicKey: (ref) => publicKeys.get(ref),
       }),
     );
@@ -2061,6 +2078,72 @@ async function runSignKeyless(env: Env, args: Record<string, string | boolean | 
         prepared_publication_urn: preparedPublicationUrn,
         published: true,
         certified,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+// Keyless provenance signing: prepare pins the current canonical export
+// digest, the CI OIDC identity is exchanged at Fulcio for a short-lived
+// certificate, the exact canonical N-Quads bytes are signed, and the bundle
+// is attached with the prepared record (the registry fail-closes if the
+// export grew in between).
+async function runSignProvenanceKeyless(env: Env, args: Record<string, string | boolean | string[] | undefined>) {
+  const skillKey = asString(args['skill']);
+  const agentKey = asString(args['agent']);
+  const version = Number(asString(args['version']));
+  const apiToken = requireStringArg(args, 'api-token');
+  const fulcioUrl = asString(args['fulcio-url']);
+  const rekorUrl = asString(args['rekor-url']);
+  const oidcToken = asString(args['oidc-token']);
+  if ((!skillKey && !agentKey) || (skillKey && agentKey)) {
+    throw new Error('Missing required --skill or --agent argument (exactly one).');
+  }
+  if (!Number.isInteger(version) || version <= 0) {
+    throw new Error('Missing required --version argument (positive integer).');
+  }
+  const target = skillKey ? `skill ${skillKey}` : `agent ${agentKey}`;
+  const api = new HttpRegistryOperatorApiClient({ apiOrigin: env.API_ORIGIN, extraHeaders: cfAccessHeaders(env) });
+  const prepared = skillKey
+    ? await api.prepareSkillProvenanceSignature(skillKey, version, apiToken)
+    : await api.prepareAgentProvenanceSignature(agentKey as string, version, apiToken);
+  const provenanceSha256 = prepared['provenance_sha256'];
+  const preparedUrn = prepared['prepared_provenance_urn'];
+  if (typeof provenanceSha256 !== 'string' || typeof preparedUrn !== 'string') {
+    throw new Error(`Prepared provenance unavailable for keyless signing ${target}@v${version}.`);
+  }
+  const { bytes } = await api.getArtifactBytes(provenanceSha256, apiToken);
+  if (sha256Hex(bytes) !== provenanceSha256) {
+    throw new Error('Canonical provenance artifact failed the local digest re-hash; refusing to sign.');
+  }
+  const signed = await buildKeylessBundle({
+    data: Buffer.from(bytes),
+    ...(oidcToken ? { oidcToken } : {}),
+    ...(fulcioUrl ? { fulcioBaseURL: fulcioUrl } : {}),
+    ...(rekorUrl ? { rekorBaseURL: rekorUrl } : {}),
+  });
+  const attached = await api.createProvenanceSignature(
+    skillKey ? { skill_key: skillKey, version } : { agent_key: agentKey as string, version },
+    {
+      signer: signed.identity,
+      keyless_bundle: signed.bundle,
+      prepared_provenance_urn: preparedUrn,
+    },
+    apiToken,
+  );
+  console.log(
+    JSON.stringify(
+      {
+        ...(skillKey ? { skill_key: skillKey } : { agent_key: agentKey }),
+        version,
+        identity: signed.identity,
+        issuer: signed.issuer,
+        prepared_provenance_urn: preparedUrn,
+        provenance_sha256: provenanceSha256,
+        provenance_signature: attached['provenance_signature'] ?? null,
+        created: attached['created'] ?? null,
       },
       null,
       2,

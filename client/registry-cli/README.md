@@ -65,6 +65,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify browser-session`
 - `registry-operator sign keyless` — sign-then-publish in CI (Fulcio via
   OIDC; optional Rekor upload)
+- `registry-operator sign provenance-keyless` — keyless provenance signing
+  in CI: prepare pins the canonical export digest, the exact N-Quads bytes
+  are re-hashed locally and signed via Fulcio, and the bundle is attached
+  with the prepared record (fail-closed if the trail grew in between)
 - `registry-operator bootstrap test`
 
 ### Install / use as a CLI
