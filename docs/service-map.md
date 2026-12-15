@@ -68,6 +68,9 @@ Current responsibilities:
 - D1 graph store (Cloudflare-native lane, binding or REST)
 - filesystem CAS artifact store (local default) and S3/R2 CAS with WORM reporting
 - ingest logic and URN conventions
+- Signet TUF-style root/targets profile: strict canonical verification,
+  threshold/expiry/version enforcement, pinned bootstrap, and immutable
+  CAS-backed acceptance claims (`docs/tuf-metadata.md`)
 
 Important boundaries:
 - this area is not the main user-facing HTTP runtime
@@ -128,6 +131,7 @@ Current responsibilities:
   - internal governance Merkle log (`/v1/governance-log*`)
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
+- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap and public metadata/target verification routes (`docs/tuf-metadata.md`)
 
 Planned responsibilities:
 - broader non-agent system-client integration surfaces (the deterministic

@@ -1,0 +1,4 @@
+from: TUF_METADATA
+to: ARTIFACT
+predicate: sg:definedBy
+doc: Exact signed root/targets document bytes accepted by this immutable metadata version claim.

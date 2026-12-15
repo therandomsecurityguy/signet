@@ -1,0 +1,356 @@
+import {
+  createHash,
+  createPublicKey,
+  verify as verifySignature,
+  type KeyObject,
+} from 'node:crypto';
+
+import { RegistryCoreError } from '../errors/registry-core-error.js';
+import type {
+  TufEnvelope,
+  TufKey,
+  TufRole,
+  TufRoleDefinition,
+  TufRootSigned,
+  TufSignature,
+  TufSignatureVerdict,
+  TufTargetsSigned,
+  TufThresholdVerdict,
+} from '../ports/tuf-metadata.js';
+import { canonicalJsonString } from './canonical-json.js';
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const CANONICAL_HEX = /^[0-9a-f]+$/;
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+const P256_CURVE_NAME = 'prime256v1';
+const P256_SIGNATURE_MAX_BYTES = 72;
+const MAX_ROLE_KEYS = 64;
+const MAX_SIGNATURES = 64;
+
+export type TufParsedKeyMaterial = {
+  keyid: string;
+  material_id: string;
+  public_key: KeyObject;
+  algorithm: 'ed25519' | 'ecdsa';
+};
+
+/**
+ * TUF key identity hashes the complete canonical key object, including
+ * extension fields. It is deliberately not a hash of public material alone.
+ */
+export function computeTufKeyId(key: TufKey): string {
+  return createHash('sha256').update(canonicalJsonString(key), 'utf8').digest('hex');
+}
+
+/** Validate algorithm/scheme/material binding and derive public-material identity. */
+export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
+  if (!isRecord(key) || !isRecord(key['keyval'])) {
+    throw new RegistryCoreError('TUF_KEY_INVALID', 'TUF key must contain a keyval object.');
+  }
+
+  const keytype = key['keytype'];
+  const scheme = key['scheme'];
+  const publicValue = key['keyval']['public'];
+  let publicKey: KeyObject;
+  let algorithm: TufParsedKeyMaterial['algorithm'];
+
+  if (keytype === 'ed25519') {
+    if (scheme !== 'ed25519') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'An Ed25519 TUF key must use the ed25519 scheme.');
+    }
+    if (typeof publicValue !== 'string' || !SHA256_HEX.test(publicValue) || publicValue.length !== 64) {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'Ed25519 public keys must be 32 bytes encoded as lowercase hex.');
+    }
+    try {
+      publicKey = createPublicKey({
+        key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(publicValue, 'hex')]),
+        format: 'der',
+        type: 'spki',
+      });
+      if (publicKey.asymmetricKeyType !== 'ed25519') {
+        throw new Error('not an Ed25519 key');
+      }
+    } catch {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'Ed25519 public key material is invalid.');
+    }
+    algorithm = 'ed25519';
+  } else if (keytype === 'ecdsa') {
+    if (scheme !== 'ecdsa-sha2-nistp256') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'An ECDSA TUF key must use the ecdsa-sha2-nistp256 scheme.');
+    }
+    if (typeof publicValue !== 'string') {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public keys must be SPKI PEM strings.');
+    }
+    const pem = publicValue.replace(/\r\n/g, '\n');
+    if (!/^-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n?$/.test(pem)) {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public keys must contain exactly one SPKI PUBLIC KEY PEM block.');
+    }
+    const derBase64 = pem
+      .replace('-----BEGIN PUBLIC KEY-----\n', '')
+      .replace(/\n?-----END PUBLIC KEY-----\n?$/, '')
+      .replace(/\n/g, '');
+    const der = Buffer.from(derBase64, 'base64');
+    if (der.toString('base64') !== derBase64) {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public key PEM does not contain canonical base64.');
+    }
+    try {
+      publicKey = createPublicKey({ key: pem, format: 'pem' });
+      const exportedDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+      if (
+        publicKey.asymmetricKeyType !== 'ec' ||
+        publicKey.asymmetricKeyDetails?.namedCurve !== P256_CURVE_NAME ||
+        !exportedDer.equals(der)
+      ) {
+        throw new Error('not a canonical P-256 public key');
+      }
+    } catch {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public key material must be a valid P-256 SPKI key.');
+    }
+    algorithm = 'ecdsa';
+  } else {
+    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256 TUF keys are supported.');
+  }
+
+  const materialDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+  return {
+    keyid: computeTufKeyId(key as unknown as TufKey),
+    material_id: createHash('sha256').update(materialDer).digest('hex'),
+    public_key: publicKey,
+    algorithm,
+  };
+}
+
+/**
+ * Decode a canonical lowercase-hex signature and enforce the algorithm's
+ * encoding. The caller must validate the key material separately.
+ */
+export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffer {
+  const bytes = decodeCanonicalHexSignature(signature);
+  if (key.keytype === 'ed25519') {
+    if (key.scheme !== 'ed25519') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Ed25519 key scheme mismatch.');
+    }
+    if (bytes.length !== 64) {
+      throw new RegistryCoreError('TUF_SIGNATURE_INVALID', 'Ed25519 signatures must be exactly 64 bytes.');
+    }
+    return bytes;
+  }
+  if (key.keytype === 'ecdsa') {
+    if (key.scheme !== 'ecdsa-sha2-nistp256') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
+    }
+    assertStrictEcdsaDer(bytes);
+    return bytes;
+  }
+  throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
+}
+
+/**
+ * Verify a root or targets signature threshold over the exact JCS canonical
+ * signed bytes. Root keys default to root.signed.keys; targets verification
+ * MUST receive the trusted root key map as the fifth argument. Unknown or
+ * unauthorized key IDs never count. An invalid recognized signature makes the
+ * entire verdict fail closed, even when other signatures meet the threshold.
+ */
+export function verifyTufThreshold(
+  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned>,
+  signed: TufRootSigned | TufTargetsSigned,
+  roleDefinition: TufRoleDefinition,
+  role: TufRole,
+  keys?: Record<string, TufKey>,
+): TufThresholdVerdict {
+  assertRole(role);
+  if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
+    throw new RegistryCoreError('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
+  }
+  if (envelope.signed !== signed) {
+    throw new RegistryCoreError('TUF_ENVELOPE_MISMATCH', 'The envelope and signed argument refer to different metadata objects.');
+  }
+  if (signed._type !== role) {
+    throw new RegistryCoreError('TUF_ROLE_MISMATCH', `Expected ${role} metadata, received ${String(signed._type)}.`);
+  }
+  // Never learn targets trust from the targets document itself: its unknown
+  // fields are attacker-controlled until authenticated by the trusted root.
+  const requestedKeys = role === 'root'
+    ? keys ?? (signed as TufRootSigned).keys
+    : keys;
+  if (!isRecord(requestedKeys)) {
+    throw new RegistryCoreError(
+      'TUF_KEYS_REQUIRED',
+      role === 'targets'
+        ? 'Targets threshold verification requires the explicitly supplied trusted root key map.'
+        : 'Root threshold verification requires its root key map.',
+    );
+  }
+  const trustedKeys = requestedKeys;
+  if (envelope.signatures.length > MAX_SIGNATURES) {
+    throw new RegistryCoreError('TUF_SIGNATURE_COUNT_EXCEEDED', `At most ${MAX_SIGNATURES} signatures are allowed.`);
+  }
+
+  const roleAuthorization = parseRoleAuthorization(roleDefinition, trustedKeys);
+  const signedBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  const materialByKeyId = new Map<string, TufParsedKeyMaterial>();
+  const materialIdByKeyId = new Map<string, string>();
+  for (const keyid of roleAuthorization.keyids) {
+    const material = parseTufKeyMaterial(trustedKeys[keyid]);
+    if (material.keyid !== keyid) {
+      throw new RegistryCoreError('TUF_KEY_ID_MISMATCH', `TUF key ID does not match its complete canonical key object: ${keyid}.`);
+    }
+    if (materialIdByKeyId.has(material.material_id)) {
+      throw new RegistryCoreError('TUF_ROLE_KEY_REUSE', 'A TUF role cannot count multiple key IDs with identical public material toward its threshold.');
+    }
+    materialIdByKeyId.set(material.material_id, keyid);
+    materialByKeyId.set(keyid, material);
+  }
+
+  const signatures: TufSignatureVerdict[] = [];
+  const validKeyIds: string[] = [];
+  const seenSignatureIds = new Set<string>();
+
+  for (const signature of envelope.signatures) {
+    const parsedSignature = validateSignatureEnvelope(signature);
+    if (seenSignatureIds.has(parsedSignature.keyid)) {
+      throw new RegistryCoreError('TUF_SIGNATURE_DUPLICATE', `Duplicate TUF signature key ID: ${parsedSignature.keyid}.`);
+    }
+    seenSignatureIds.add(parsedSignature.keyid);
+
+    // Syntax is enforced even for unknown signers, but cryptographic material
+    // can only be checked for keys authorized by this role.
+    decodeCanonicalHexSignature(parsedSignature.sig);
+    const material = materialByKeyId.get(parsedSignature.keyid);
+    if (!material) {
+      signatures.push({
+        keyid: parsedSignature.keyid,
+        status: 'unknown',
+        reason: roleAuthorization.keyIdSet.has(parsedSignature.keyid)
+          ? 'authorized_key_material_unavailable'
+          : 'keyid_not_authorized',
+      });
+      continue;
+    }
+
+    try {
+      const key = trustedKeys[parsedSignature.keyid]!;
+      const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
+      const valid = material.algorithm === 'ed25519'
+        ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
+        : verifySignature('sha256', signedBytes, material.public_key, signatureBytes);
+      if (valid) {
+        validKeyIds.push(parsedSignature.keyid);
+        signatures.push({ keyid: parsedSignature.keyid, status: 'valid' });
+      } else {
+        signatures.push({ keyid: parsedSignature.keyid, status: 'invalid', reason: 'signature_verification_failed' });
+      }
+    } catch (error) {
+      signatures.push({
+        keyid: parsedSignature.keyid,
+        status: 'invalid',
+        reason: error instanceof RegistryCoreError ? error.code : 'signature_verification_failed',
+      });
+    }
+  }
+
+  const hasInvalidSignature = signatures.some((signature) => signature.status === 'invalid');
+  return {
+    role,
+    threshold: roleAuthorization.threshold,
+    valid_key_ids: validKeyIds,
+    signatures,
+    verified: !hasInvalidSignature && validKeyIds.length >= roleAuthorization.threshold,
+  };
+}
+
+function parseRoleAuthorization(
+  roleDefinition: TufRoleDefinition,
+  keys: Record<string, TufKey>,
+): { keyids: string[]; keyIdSet: Set<string>; threshold: number } {
+  if (!isRecord(roleDefinition) || !Array.isArray(roleDefinition.keyids)) {
+    throw new RegistryCoreError('TUF_ROLE_DEFINITION_INVALID', 'TUF role definition must contain a keyids array.');
+  }
+  if (roleDefinition.keyids.length === 0 || roleDefinition.keyids.length > MAX_ROLE_KEYS) {
+    throw new RegistryCoreError('TUF_ROLE_KEYS_INVALID', `A TUF role must authorize between 1 and ${MAX_ROLE_KEYS} keys.`);
+  }
+  const threshold = roleDefinition.threshold;
+  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > roleDefinition.keyids.length) {
+    throw new RegistryCoreError('TUF_THRESHOLD_INVALID', 'TUF role threshold must be a positive integer no greater than its key count.');
+  }
+
+  const keyidSet = new Set<string>();
+  const keyids: string[] = [];
+  for (const keyid of roleDefinition.keyids) {
+    if (typeof keyid !== 'string' || !SHA256_HEX.test(keyid)) {
+      throw new RegistryCoreError('TUF_KEY_ID_INVALID', 'TUF role key IDs must be canonical lowercase SHA-256 hex strings.');
+    }
+    if (keyidSet.has(keyid)) {
+      throw new RegistryCoreError('TUF_ROLE_KEY_DUPLICATE', `Duplicate key ID in TUF role definition: ${keyid}.`);
+    }
+    if (!Object.prototype.hasOwnProperty.call(keys, keyid)) {
+      throw new RegistryCoreError('TUF_ROLE_KEY_UNDEFINED', `TUF role references an undefined key ID: ${keyid}.`);
+    }
+    keyidSet.add(keyid);
+    keyids.push(keyid);
+  }
+  return { keyids, keyIdSet: keyidSet, threshold };
+}
+
+function validateSignatureEnvelope(value: unknown): TufSignature {
+  if (!isRecord(value) || typeof value['keyid'] !== 'string' || typeof value['sig'] !== 'string') {
+    throw new RegistryCoreError('TUF_SIGNATURE_INVALID', 'TUF signature must contain keyid and sig strings.');
+  }
+  if (!SHA256_HEX.test(value['keyid'])) {
+    throw new RegistryCoreError('TUF_KEY_ID_INVALID', 'TUF signature key IDs must be canonical lowercase SHA-256 hex strings.');
+  }
+  return value as unknown as TufSignature;
+}
+
+function decodeCanonicalHexSignature(value: unknown): Buffer {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > P256_SIGNATURE_MAX_BYTES * 2 ||
+    value.length % 2 !== 0 ||
+    !CANONICAL_HEX.test(value)
+  ) {
+    throw new RegistryCoreError(
+      'TUF_SIGNATURE_INVALID',
+      `TUF signatures must be nonempty lowercase hex of at most ${P256_SIGNATURE_MAX_BYTES} bytes.`,
+    );
+  }
+  return Buffer.from(value, 'hex');
+}
+
+/** Accept only DER, never BER: exact lengths, positive canonical integers. */
+function assertStrictEcdsaDer(signature: Buffer): void {
+  const invalid = (): never => {
+    throw new RegistryCoreError('TUF_SIGNATURE_INVALID', 'ECDSA signature must be canonical DER-encoded (r, s).');
+  };
+  if (signature.length < 8 || signature.length > P256_SIGNATURE_MAX_BYTES) invalid();
+  if (signature[0] !== 0x30 || signature[1] !== signature.length - 2) invalid();
+
+  let offset = 2;
+  for (let index = 0; index < 2; index += 1) {
+    if (signature[offset] !== 0x02) invalid();
+    const length = signature[offset + 1]!;
+    if (length < 1 || length > 33 || offset + 2 + length > signature.length) invalid();
+    const first = signature[offset + 2]!;
+    const second = signature[offset + 3];
+    // INTEGERs are positive and minimally encoded. A leading zero is valid
+    // only when required to keep a high-bit-set positive integer positive.
+    if (
+      (first & 0x80) !== 0 ||
+      (first === 0 && (length === 1 || second === undefined || (second & 0x80) === 0))
+    ) invalid();
+    offset += 2 + length;
+  }
+  if (offset !== signature.length) invalid();
+}
+
+function assertRole(role: unknown): asserts role is TufRole {
+  if (role !== 'root' && role !== 'targets') {
+    throw new RegistryCoreError('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}

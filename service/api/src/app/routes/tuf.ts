@@ -1,0 +1,355 @@
+import { createHash } from 'node:crypto';
+import type { Context, MiddlewareHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute } from '@hono/zod-openapi';
+import { z } from 'zod';
+
+import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
+import type { TufMetadataAccepted, TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
+import { TUF_METADATA_LIMITS } from '../../../../registry/application/services/tuf-metadata-format.js';
+import type { AuditPublisher } from '../../application/ports/audit-publisher.js';
+import { ErrorResponseSchema } from '../../contracts/error.js';
+import {
+  TufMetadataAcceptedSchema,
+  TufMetadataVersionParamsSchema,
+  TufRepositoryParamsSchema,
+  TufRepositoryStatusSchema,
+  TufTargetContentParamsSchema,
+  TufTargetVerificationSchema,
+  TufVerifyTargetParamsSchema,
+} from '../../contracts/tuf.js';
+import type { AppEnv } from '../server.js';
+import { auditApiWrite } from './audit.js';
+
+const acceptedResponse = {
+  content: { 'application/json': { schema: TufMetadataAcceptedSchema } },
+  description: 'TUF metadata accepted or identically replayed',
+};
+const readErrorResponses = {
+  400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid TUF metadata or parameters' },
+  404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Repository, metadata, or target not found' },
+  409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF threshold, version, expiry, root-binding, or digest conflict' },
+  503: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF is disabled or not bootstrapped' },
+  413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF metadata exceeds the request-body byte limit' },
+  500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+};
+const errorResponses = {
+  ...readErrorResponses,
+  401: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Authentication required' },
+  403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'tuf:write scope required' },
+};
+
+function metadataResponse() {
+  return {
+    content: { 'application/json': { schema: z.any() } },
+    description: 'Exact digest-verified TUF metadata bytes (JSON document)',
+  };
+}
+
+/**
+ * TUF bootstrap/version identity is pinned to wire bytes. Capture a bounded
+ * raw body before Hono's JSON validator runs, then expose those exact bytes to
+ * the core through the normal request cache. The OpenAPI validator may still
+ * parse JSON for the documented object shape, but its lossy text decoding is
+ * never used for hashing, UTF-8 validation, or storage.
+ */
+function cacheTufRequestBody(c: Context<AppEnv>, body: ArrayBuffer): void {
+  // Hono's runtime cache stores promises (while its public type describes the
+  // resolved values). Cache the raw ArrayBuffer so both its JSON validator and
+  // the byte-preserving handler can consume the request without re-reading it.
+  const cache = c.req.bodyCache as unknown as { arrayBuffer?: Promise<ArrayBuffer> };
+  cache.arrayBuffer = Promise.resolve(body);
+}
+
+const captureTufRequestBody: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const reader = c.req.raw.body?.getReader();
+  if (!reader) {
+    cacheTufRequestBody(c, new ArrayBuffer(0));
+    await next();
+    return;
+  }
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > TUF_METADATA_LIMITS.max_document_bytes) {
+        await reader.cancel();
+        throw new HTTPException(413, { message: 'TUF metadata request body exceeds the byte limit.' });
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  cacheTufRequestBody(c, bytes.buffer);
+  await next();
+};
+
+const bootstrapRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/bootstrap',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
+const rootWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/root',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
+const targetsWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/targets',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
+const statusRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/status',
+  request: { params: TufRepositoryParamsSchema },
+  responses: {
+    200: { content: { 'application/json': { schema: TufRepositoryStatusSchema } }, description: 'Current TUF metadata posture (read-only)' },
+    ...readErrorResponses,
+  },
+});
+
+const rootLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/root',
+  request: { params: TufRepositoryParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const rootVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/root/{version}',
+  request: { params: TufMetadataVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const targetsLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/targets',
+  request: { params: TufRepositoryParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const targetsVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/targets/{version}',
+  request: { params: TufMetadataVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const targetBytesRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}',
+  request: { params: TufTargetContentParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const verifyTargetRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/verify/{targetPath}',
+  request: { params: TufVerifyTargetParamsSchema },
+  responses: {
+    200: { content: { 'application/json': { schema: TufTargetVerificationSchema } }, description: 'Opt-in TUF target verification verdict (read-only)' },
+    ...readErrorResponses,
+  },
+});
+
+export function registerTufRoutes(
+  app: OpenAPIHono<AppEnv>,
+  deps: { tuf: TufMetadataService; audit: AuditPublisher },
+) {
+  app.openapi(bootstrapRoute, (c) => handleWrite(c, deps, 'bootstrap'));
+  app.openapi(rootWriteRoute, (c) => handleWrite(c, deps, 'root'));
+  app.openapi(targetsWriteRoute, (c) => handleWrite(c, deps, 'targets'));
+
+  app.openapi(statusRoute, async (c) => {
+    try {
+      return c.json(await deps.tuf.getStatus(c.req.valid('param').repositoryId), 200);
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+
+  app.openapi(rootLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'root',
+  }));
+  app.openapi(rootVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'root',
+    version: c.req.valid('param').version,
+  }));
+  app.openapi(targetsLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'targets',
+  }));
+  app.openapi(targetsVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'targets',
+    version: c.req.valid('param').version,
+  }));
+
+  app.openapi(targetBytesRoute, async (c) => {
+    const { repositoryId, targetPath } = c.req.valid('param');
+    try {
+      const target = await deps.tuf.getTargetBytes({ repository_id: repositoryId, target_path: targetPath });
+      return metadataBytes(c, target.text, target.target_sha256, target.length);
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+
+  app.openapi(verifyTargetRoute, async (c) => {
+    const { repositoryId, targetPath } = c.req.valid('param');
+    try {
+      return c.json(await deps.tuf.verifyTarget({ repository_id: repositoryId, target_path: targetPath }), 200);
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+}
+
+async function handleWrite(
+  c: Context<AppEnv>,
+  deps: { tuf: TufMetadataService; audit: AuditPublisher },
+  action: 'bootstrap' | 'root' | 'targets',
+) {
+  const repositoryId = c.req.param('repositoryId')!;
+  const document = new Uint8Array(await c.req.arrayBuffer().catch(() => new ArrayBuffer(0)));
+  const documentSha256 = createHash('sha256').update(document).digest('hex');
+  const auditInput = { repository_id: repositoryId, document_sha256: documentSha256, document_length: document.byteLength };
+  const principal = c.get('principal');
+  if (!principal) {
+    return c.json({ error: { code: 'AUTH_UNAUTHENTICATED', message: 'Authentication is required.' } }, 401);
+  }
+  const input = { repository_id: repositoryId, document, actor: principal.id, request_id: c.get('requestId') };
+  let result: TufMetadataAccepted;
+  try {
+    result = action === 'bootstrap'
+      ? await deps.tuf.bootstrap(input)
+      : action === 'root'
+        ? await deps.tuf.submitRoot(input)
+        : await deps.tuf.submitTargets(input);
+  } catch (err) {
+    const mapped = mapTufError(err);
+    await auditApiWrite({
+      audit: deps.audit,
+      request_id: c.get('requestId'),
+      client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+      principal,
+      path: c.req.path,
+      method: 'POST',
+      raw_input: auditInput,
+      policy_effect: 'deny',
+      policy_reason: mapped.code,
+      error_code: mapped.code,
+    });
+    return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.status);
+  }
+
+  // Once the immutable claim is accepted, an audit-delivery failure must not
+  // be misreported as a rejected trust mutation. The claim itself records the
+  // actor/request ID, and an exact retry is safe and idempotent.
+  try {
+    await auditApiWrite({
+      audit: deps.audit,
+      request_id: c.get('requestId'),
+      client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+      principal,
+      path: c.req.path,
+      method: 'POST',
+      raw_input: auditInput,
+      policy_effect: 'allow',
+      policy_reason: result.created ? 'created' : 'idempotent',
+    });
+  } catch {
+    return c.json({
+      error: {
+        code: 'TUF_AUDIT_DELIVERY_FAILED',
+        message: 'TUF metadata was accepted, but audit delivery failed. Retrying this exact request is safe and idempotent.',
+      },
+    }, 500);
+  }
+  return c.json(result, result.created ? 201 : 200);
+}
+
+async function handleMetadataRead(
+  c: Context<AppEnv>,
+  deps: { tuf: TufMetadataService; audit: AuditPublisher },
+  input: { repository_id: string; role: 'root' | 'targets'; version?: number },
+) {
+  try {
+    const metadata = await deps.tuf.getMetadata(input);
+    return metadataBytes(c, metadata.text, metadata.details.document_sha256, metadata.details.length);
+  } catch (err) {
+    return errorResponse(c, err);
+  }
+}
+
+function metadataBytes(c: Context<AppEnv>, text: string, sha256: string, length: number) {
+  c.header('content-type', 'application/json');
+  c.header('content-digest', `sha-256=:${Buffer.from(sha256, 'hex').toString('base64')}:`);
+  c.header('x-signet-digest-verified', 'true');
+  c.header('content-length', String(length));
+  // This is a byte-preserving JSON transport, not Hono's reserializing JSON
+  // responder (which would change the CAS bytes).
+  return c.body(text, 200) as never;
+}
+
+function errorResponse(c: Context<AppEnv>, err: unknown) {
+  const mapped = mapTufError(err);
+  return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.status);
+}
+
+function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503; code: string; message: string } {
+  if (err instanceof RegistryCoreError) {
+    if (err.code === 'TUF_DISABLED' || err.code === 'TUF_BOOTSTRAP_NOT_CONFIGURED' || err.code === 'TUF_REPOSITORY_NOT_BOOTSTRAPPED') {
+      return { status: 503, code: err.code, message: err.message };
+    }
+    if (err.code === 'TUF_METADATA_NOT_FOUND' || err.code === 'TUF_TARGET_NOT_FOUND' || err.code === 'TUF_PUBLICATION_NOT_FOUND') {
+      return { status: 404, code: err.code, message: err.message };
+    }
+    if (err.code === 'TUF_STATE_INVALID') return { status: 500, code: err.code, message: 'TUF repository state is invalid.' };
+    if (err.code === 'TUF_DOCUMENT_TOO_LARGE') return { status: 413, code: err.code, message: err.message };
+    if (
+      err.code === 'TUF_REPOSITORY_ALREADY_BOOTSTRAPPED' ||
+      err.code.startsWith('TUF_THRESHOLD_') ||
+      err.code.startsWith('TUF_VERSION_') ||
+      err.code === 'TUF_TARGETS_ROOT_MISMATCH' ||
+      err.code === 'TUF_TARGETS_EXPIRY_INVALID' ||
+      err.code === 'TUF_TARGET_LENGTH_MISMATCH' ||
+      err.code === 'TUF_TARGET_DIGEST_MISMATCH' ||
+      err.code.startsWith('TUF_ARTIFACT_') ||
+      err.code.startsWith('TUF_PUBLICATION_') ||
+      err.code === 'TUF_BOOTSTRAP_DIGEST_MISMATCH' ||
+      err.code === 'TUF_ROOT_EXPIRED' ||
+      err.code === 'TUF_METADATA_EXPIRED' ||
+      err.code === 'TUF_ROOT_EXPIRY_REGRESSION'
+    ) {
+      return { status: 409, code: err.code, message: err.message };
+    }
+    if (err.code.startsWith('TUF_')) return { status: 400, code: err.code, message: err.message };
+    return { status: 500, code: err.code, message: err.message };
+  }
+  return { status: 500, code: 'INTERNAL_ERROR', message: 'Internal error.' };
+}

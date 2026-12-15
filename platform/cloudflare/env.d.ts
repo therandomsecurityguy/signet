@@ -100,6 +100,8 @@ declare namespace Cloudflare {
     AUTH_MODE: string;
     REGISTRY_NAMESPACE_ENFORCEMENT: string;
     REGISTRY_NAMESPACES: string;
+    TUF_ENABLED: string;
+    TUF_ROOT_BOOTSTRAP: string;
     OKTA_MODE: string;
     API_KEY_PEPPER: string;
   }

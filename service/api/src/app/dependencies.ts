@@ -7,6 +7,7 @@ import { SqliteAuditPublisher } from '../infrastructure/audit/sqlite-audit-publi
 import { SqliteApiKeyStore } from '../infrastructure/auth/sqlite-api-key-store.js';
 import { buildLogger } from '../infrastructure/logging/pino.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
+import { parseTufBootstrapRoots } from '../../../registry/application/services/tuf-metadata-service.js';
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
@@ -191,6 +192,10 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     ...(env.TRANSPARENCY_APPEND_LOG_ID ? { transparency_append_log_id: env.TRANSPARENCY_APPEND_LOG_ID } : {}),
     ...(env.TESSERA_LOG_PUBLIC_KEY ? { tessera_log_public_key_pem: env.TESSERA_LOG_PUBLIC_KEY } : {}),
     ...(env.TESSERA_LOG_NOTE_VERIFIER ? { tessera_log_note_verifier: env.TESSERA_LOG_NOTE_VERIFIER } : {}),
+    tuf: {
+      enabled: env.TUF_ENABLED,
+      bootstrap_root_sha256: parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP),
+    },
     webhooks: {
       enabled: env.WEBHOOKS_ENABLED,
       allowed_origins: (env.WEBHOOK_ALLOWED_ORIGINS ?? '')
@@ -235,6 +240,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     graph: registryCore.graph,
     registryCas: registryCore.cas,
     registryCore: registryCore.service,
+    tuf: registryCore.tuf,
     timeAwareCas,
     timeAwareCore: timeAwareCore.service,
     agentRegistry,

@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import type { Logger } from 'pino';
+import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { swaggerUI } from '@hono/swagger-ui';
 import { cors } from 'hono/cors';
@@ -41,10 +43,12 @@ import { registerTimeAwareRoutes } from './routes/time-aware.js';
 import { registerRevalidationRoutes } from './routes/revalidation.js';
 import { registerGraphRoutes } from './routes/graph.js';
 import { registerPublicKeyRoutes } from './routes/public-keys.js';
+import { registerTufRoutes } from './routes/tuf.js';
 import { registerTransparencyLogRoutes } from './routes/transparency-logs.js';
 import { buildAuthMiddleware, buildWriteAuthMiddleware, buildApiKeyPrincipalGuard, buildAdminAuth } from './middleware/auth.js';
 import { buildRateLimitMiddleware } from './middleware/rate-limit.js';
 import { buildNamespaceWriteMiddleware } from './middleware/namespace.js';
+import { auditApiWrite } from './routes/audit.js';
 
 const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
@@ -73,14 +77,75 @@ function metricsAuthorized(expectedToken: string | undefined, header: string | u
   return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
+async function auditValidationDenial(
+  c: Context<AppEnv>,
+  deps: AppDependencies,
+  raw_input: Record<string, unknown>,
+  error: { code: string; reason: string } = { code: 'VALIDATION_ERROR', reason: 'validation_error' },
+): Promise<void> {
+  const principal = c.get('principal');
+  const method = c.req.method;
+  if (!principal || !isWriteMethod(method)) return;
+  await auditApiWrite({
+    audit: deps.audit,
+    request_id: c.get('requestId'),
+    client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+    principal,
+    path: c.req.path,
+    method,
+    raw_input,
+    policy_effect: 'deny',
+    policy_reason: error.reason,
+    error_code: error.code,
+  });
+}
+
+function isWriteMethod(method: string): method is 'POST' | 'PUT' | 'PATCH' | 'DELETE' {
+  return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+}
+
 export function buildApp(deps: AppDependencies) {
   const app = new OpenAPIHono<AppEnv>({
-    defaultHook: (result, c) => {
+    defaultHook: async (result, c) => {
       if (!result.success) {
+        // Route-handler validation is audited there; central OpenAPI
+        // validation short-circuits before the handler, so record authenticated
+        // write denials here as well rather than silently losing them.
+        await auditValidationDenial(c, deps, { validation_error_count: result.error.issues.length });
         return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request.' } }, 400);
       }
       return undefined;
     },
+  });
+
+  app.onError(async (err, c) => {
+    // Hono's JSON/FormData validators throw before the OpenAPI default hook.
+    // Normalize malformed-body responses to the same public error envelope as
+    // schema validation and preserve the audit trail for authenticated writes.
+    if (
+      err instanceof HTTPException &&
+      err.status === 400 &&
+      (err.message === 'Malformed JSON in request body' || err.message.startsWith('Malformed FormData request.'))
+    ) {
+      await auditValidationDenial(c, deps, { malformed_request_body: true });
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid request.' } }, 400);
+    }
+    if (err instanceof HTTPException && err.status === 413 && c.req.path.startsWith('/v1/tuf/')) {
+      await auditValidationDenial(
+        c,
+        deps,
+        { request_body_too_large: true },
+        { code: 'TUF_DOCUMENT_TOO_LARGE', reason: 'request_body_too_large' },
+      );
+      return c.json({ error: { code: 'TUF_DOCUMENT_TOO_LARGE', message: 'TUF metadata request body exceeds the byte limit.' } }, 413);
+    }
+    // Preserve Hono's default behavior for every other error.
+    if (err instanceof HTTPException) {
+      const response = err.getResponse();
+      return c.newResponse(response.body, response);
+    }
+    console.error(err);
+    return c.text('Internal Server Error', 500);
   });
 
   app.use('*', requestId());
@@ -166,6 +231,8 @@ export function buildApp(deps: AppDependencies) {
   app.use('/v1/attestations', writeAuth);
   app.use('/v1/public-keys', writeAuth);
   app.use('/v1/public-keys/*', writeAuth);
+  app.use('/v1/tuf', writeAuth);
+  app.use('/v1/tuf/*', writeAuth);
   app.use('/v1/skills', writeAuth);
   app.use('/v1/skills/*', writeAuth);
   app.use('/v1/transparency-logs', writeAuth);
@@ -259,6 +326,7 @@ export function buildApp(deps: AppDependencies) {
   registerTaskRoutes(app, {
     tasks: deps.tasks,
   });
+  registerTufRoutes(app, { tuf: deps.tuf, audit: deps.audit });
   registerPublicKeyRoutes(app, {
     listPublicKeys: deps.listPublicKeys,
     getPublicKey: deps.getPublicKey,

@@ -286,6 +286,23 @@
         }
       }
     },
+    "tuf": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in Signet TUF-style root/targets profile with out-of-band bootstrap digests.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "bootstrapRoots": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
     "d1": {
       "type": "object",
       "additionalProperties": false,

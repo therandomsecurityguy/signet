@@ -215,6 +215,16 @@ an optional public `namespace_id` filter applied before limits. Private-read
 tenancy, tenant CAS authorization, and per-user webapp identity remain explicit
 non-goals; see `docs/namespaces.md`.
 
+## TUF-style trust metadata (delivered)
+
+The opt-in `signet-root-targets-v1` profile now supports threshold-signed root
+and targets documents, out-of-band digest-pinned bootstrap, monotonic immutable
+versions, dual-threshold root rotation, expiry/root-binding checks, and signed
+allowlisting of exact frozen publication envelopes. Existing `PUBLIC_KEY` and
+publication verification semantics are unchanged. Snapshot/timestamp, full
+updater interoperability, and SDK/CLI/MCP consumer surfaces remain follow-up
+work; see `docs/tuf-metadata.md`.
+
 ## Recommended future worksessions
 
 These are proposed worksessions for future implementation. They are not yet completed.
