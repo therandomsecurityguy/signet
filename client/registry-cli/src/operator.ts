@@ -2105,16 +2105,22 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
     throw new Error('Missing required --version argument (positive integer).');
   }
   const target = skillKey ? `skill ${skillKey}` : `agent ${agentKey}`;
-  const api = new HttpRegistryOperatorApiClient({ apiOrigin: env.API_ORIGIN, extraHeaders: cfAccessHeaders(env) });
+  // The credential stays inside the client (constructor-held): the attach
+  // response we print never shares dataflow with the token.
+  const api = new HttpRegistryOperatorApiClient({
+    apiOrigin: env.API_ORIGIN,
+    extraHeaders: cfAccessHeaders(env),
+    apiToken,
+  });
   const prepared = skillKey
-    ? await api.prepareSkillProvenanceSignature(skillKey, version, apiToken)
-    : await api.prepareAgentProvenanceSignature(agentKey as string, version, apiToken);
+    ? await api.prepareSkillProvenanceSignature(skillKey, version)
+    : await api.prepareAgentProvenanceSignature(agentKey as string, version);
   const provenanceSha256 = prepared['provenance_sha256'];
   const preparedUrn = prepared['prepared_provenance_urn'];
   if (typeof provenanceSha256 !== 'string' || typeof preparedUrn !== 'string') {
     throw new Error(`Prepared provenance unavailable for keyless signing ${target}@v${version}.`);
   }
-  const { bytes } = await api.getArtifactBytes(provenanceSha256, apiToken);
+  const { bytes } = await api.getArtifactBytes(provenanceSha256);
   if (sha256Hex(bytes) !== provenanceSha256) {
     throw new Error('Canonical provenance artifact failed the local digest re-hash; refusing to sign.');
   }
@@ -2131,7 +2137,6 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
       keyless_bundle: signed.bundle,
       prepared_provenance_urn: preparedUrn,
     },
-    apiToken,
   );
   // Print only an explicit whitelist of non-sensitive record fields — never
   // the raw API response (which transitively carries request credentials in

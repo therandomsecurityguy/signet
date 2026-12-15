@@ -110,7 +110,19 @@ export type RegistryOperatorApiClient = {
 };
 
 export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient {
-  constructor(private readonly deps: { apiOrigin: string; fetchFn?: typeof fetch; extraHeaders?: Record<string, string> }) {}
+  constructor(
+    private readonly deps: {
+      apiOrigin: string;
+      fetchFn?: typeof fetch;
+      extraHeaders?: Record<string, string>;
+      /**
+       * Default bearer credential, held inside the client so command code can
+       * make authenticated calls without passing the token through response
+       * dataflow (per-call apiToken arguments still override).
+       */
+      apiToken?: string;
+    },
+  ) {}
 
   async createSkillDraft(plan: SkillSeedPlan, apiToken: string): Promise<{ version: number; artifactUrn?: string }> {
     const artifactContent = await readFile(plan.draft.artifact_path, 'utf8');
@@ -492,7 +504,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     );
   }
 
-  async prepareSkillProvenanceSignature(skillKey: string, version: number, apiToken: string): Promise<Record<string, unknown>> {
+  async prepareSkillProvenanceSignature(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(
       `/v1/skills/${encodeURIComponent(skillKey)}/versions/${version}/provenance/prepare-signature`,
       { method: 'POST' },
@@ -500,7 +512,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     );
   }
 
-  async prepareAgentProvenanceSignature(agentKey: string, version: number, apiToken: string): Promise<Record<string, unknown>> {
+  async prepareAgentProvenanceSignature(agentKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(
       `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/provenance/prepare-signature`,
       { method: 'POST' },
@@ -519,7 +531,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       keyless_bundle?: Record<string, unknown>;
       prepared_provenance_urn?: string;
     },
-    apiToken: string,
+    apiToken?: string,
   ): Promise<Record<string, unknown>> {
     const path =
       'skill_key' in target
@@ -655,8 +667,8 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     if (init?.body) {
       headers.set('content-type', 'application/json');
     }
-    if (apiToken) {
-      headers.set('authorization', `Bearer ${apiToken}`);
+    if (apiToken ?? this.deps.apiToken) {
+      headers.set('authorization', `Bearer ${apiToken ?? this.deps.apiToken}`);
     }
     for (const [key, value] of Object.entries(this.deps.extraHeaders ?? {})) {
       headers.set(key, value);
