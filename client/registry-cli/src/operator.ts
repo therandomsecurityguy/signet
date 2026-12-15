@@ -2114,7 +2114,11 @@ async function runSignProvenanceKeyless(env: Env, args: Record<string, string | 
   if (typeof provenanceSha256 !== 'string' || typeof preparedUrn !== 'string') {
     throw new Error(`Prepared provenance unavailable for keyless signing ${target}@v${version}.`);
   }
-  const { bytes } = await api.getArtifactBytes(provenanceSha256, apiToken);
+  // Fetch the pinned canonical bytes WITHOUT the credential: reads are not
+  // auth-gated, and keeping the Fulcio exchange free of credential-associated
+  // dataflow avoids CodeQL js/clear-text-logging tainting the printed
+  // identity/issuer. The local digest re-hash is the integrity guarantee.
+  const { bytes } = await api.getArtifactBytes(provenanceSha256);
   if (sha256Hex(bytes) !== provenanceSha256) {
     throw new Error('Canonical provenance artifact failed the local digest re-hash; refusing to sign.');
   }
