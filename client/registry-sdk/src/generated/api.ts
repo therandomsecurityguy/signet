@@ -4094,6 +4094,8 @@ export interface paths {
                                 artifact_urn: string;
                                 sha256: string;
                                 ontology_version: string;
+                                supersedes_ontology_version?: string;
+                                superseded_by_ontology_versions: string[];
                                 /** @enum {string} */
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
@@ -4136,6 +4138,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         ontology_version: string;
+                        supersedes_ontology_version?: string;
                         author: string;
                         ontology?: unknown;
                         /** @enum {string} */
@@ -4153,7 +4156,26 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            ontology_package: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                supersedes_ontology_version?: string;
+                                superseded_by_ontology_versions: string[];
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                                canonical_rdf_artifact_urn: string;
+                                created_by: string;
+                                created_at: string;
+                                description?: string;
+                                ontology?: unknown;
+                            };
+                            created: boolean;
+                        };
                     };
                 };
                 /** @description Ontology package created */
@@ -4162,7 +4184,26 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            ontology_package: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                supersedes_ontology_version?: string;
+                                superseded_by_ontology_versions: string[];
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                                canonical_rdf_artifact_urn: string;
+                                created_by: string;
+                                created_at: string;
+                                description?: string;
+                                ontology?: unknown;
+                            };
+                            created: boolean;
+                        };
                     };
                 };
                 /** @description Invalid ontology package payload */
@@ -4257,6 +4298,8 @@ export interface paths {
                             artifact_urn: string;
                             sha256: string;
                             ontology_version: string;
+                            supersedes_ontology_version?: string;
+                            superseded_by_ontology_versions: string[];
                             /** @enum {string} */
                             ontology_kind: "registry_shape" | "skill_area";
                             /** @enum {string} */

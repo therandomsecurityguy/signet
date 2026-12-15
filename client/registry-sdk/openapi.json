@@ -10194,6 +10194,15 @@
                           "ontology_version": {
                             "type": "string"
                           },
+                          "supersedes_ontology_version": {
+                            "type": "string"
+                          },
+                          "superseded_by_ontology_versions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "ontology_kind": {
                             "type": "string",
                             "enum": [
@@ -10231,6 +10240,7 @@
                           "artifact_urn",
                           "sha256",
                           "ontology_version",
+                          "superseded_by_ontology_versions",
                           "ontology_kind",
                           "ontology_format",
                           "canonical_rdf_sha256",
@@ -10292,6 +10302,11 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "supersedes_ontology_version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
                   "author": {
                     "type": "string",
                     "minLength": 1,
@@ -10333,7 +10348,83 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "ontology_package": {
+                      "type": "object",
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "supersedes_ontology_version": {
+                          "type": "string"
+                        },
+                        "superseded_by_ontology_versions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        },
+                        "canonical_rdf_artifact_urn": {
+                          "type": "string"
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "ontology": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "superseded_by_ontology_versions",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256",
+                        "canonical_rdf_artifact_urn",
+                        "created_by",
+                        "created_at"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ontology_package",
+                    "created"
+                  ]
                 }
               }
             }
@@ -10343,7 +10434,83 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "ontology_package": {
+                      "type": "object",
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "supersedes_ontology_version": {
+                          "type": "string"
+                        },
+                        "superseded_by_ontology_versions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        },
+                        "canonical_rdf_artifact_urn": {
+                          "type": "string"
+                        },
+                        "created_by": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "ontology": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "superseded_by_ontology_versions",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256",
+                        "canonical_rdf_artifact_urn",
+                        "created_by",
+                        "created_at"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ontology_package",
+                    "created"
+                  ]
                 }
               }
             }
@@ -10500,6 +10667,15 @@
                     "ontology_version": {
                       "type": "string"
                     },
+                    "supersedes_ontology_version": {
+                      "type": "string"
+                    },
+                    "superseded_by_ontology_versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "ontology_kind": {
                       "type": "string",
                       "enum": [
@@ -10537,6 +10713,7 @@
                     "artifact_urn",
                     "sha256",
                     "ontology_version",
+                    "superseded_by_ontology_versions",
                     "ontology_kind",
                     "ontology_format",
                     "canonical_rdf_sha256",

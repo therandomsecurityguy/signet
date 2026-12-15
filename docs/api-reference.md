@@ -454,7 +454,36 @@ Ontology packages come in two authoring formats:
 Details include `ontology_format`, `canonical_rdf_sha256` (RDFC-1.0 digest
 over the format-independent semantic projection — equivalent JSON and OWL
 documents digest identically) and `canonical_rdf_artifact_urn` (fetch via
-`GET /v1/artifacts/{sha256}`). De-facto promotion
+`GET /v1/artifacts/{sha256}`).
+
+New packages may also set `supersedes_ontology_version` (1–200 characters) to
+identify an existing immediate predecessor of the same `ontology_kind`. The
+declaration is stored in the content-addressed package envelope and represented
+by a forward-only `sg:supersedesOntologyVersion` edge from the successor
+package envelope artifact to the predecessor. Package details include optional
+`supersedes_ontology_version` and always include
+`superseded_by_ontology_versions`, a sorted, de-duplicated list of immediate
+successors (empty for leaves). Adding a successor does not mutate the
+predecessor's package bytes, semantic digest, creation metadata, or its own
+predecessor field. Lineage fields are derived only after the CAS envelope,
+allocation/artifact identity, predecessor identity, and graph edge agree; corrupt
+or unverifiable evidence is omitted rather than exposed (successors then read
+as `[]`), while ordinary package metadata remains available. Creation still
+validates the complete ancestor chain, including transitive format downgrades.
+
+Self-supersession returns `ONTOLOGY_PACKAGE_INVALID` (400); a missing predecessor
+returns `ONTOLOGY_PACKAGE_NOT_FOUND` (404). Cross-kind predecessors, corrupt
+predecessor chains, cycles, and authored-OWL → legacy downgrades return
+`ONTOLOGY_PACKAGE_INVALID` (400). Replaying a version with different content or
+a different predecessor returns `ONTOLOGY_PACKAGE_CONFLICT` (409), while exact
+and author/description-only replays remain idempotent with first-writer metadata
+unchanged. An internal `ONTOLOGY_PACKAGE_VERSION` claim makes allocation atomic
+without changing the existing envelope `ARTIFACT` URN/SHA-256 identity.
+
+Lineage is historical evidence only. It does not designate a current ontology,
+change validation or certification, alter trust ranking/publication digests, or
+trigger drift/recertification. Existing global namespace semantics are
+unchanged. De-facto promotion
 (`POST /v1/de-facto-terms/{term}/review`, `action: "promote"`) appends the
 term to a NEW version of the source package: within the source's format by
 default (authored-OWL sources keep their class IRIs via the deterministic

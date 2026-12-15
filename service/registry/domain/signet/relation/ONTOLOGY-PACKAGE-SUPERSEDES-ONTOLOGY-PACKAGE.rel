@@ -1,0 +1,7 @@
+name: ONTOLOGY-PACKAGE-SUPERSEDES-ONTOLOGY-PACKAGE
+doc: Immutable forward edge from an ontology-package envelope artifact to the immediate predecessor envelope artifact it explicitly supersedes. Never writes a reverse pointer to the predecessor.
+from: ARTIFACT
+to: ARTIFACT
+predicate: "sg:supersedesOntologyVersion"
+inverse: "ONTOLOGY-PACKAGE-SUPERSEDED-BY-ONTOLOGY-PACKAGE"
+cardinality: "N:1"

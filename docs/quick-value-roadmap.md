@@ -233,8 +233,20 @@ validate the publication. The gate is certify-only in hints, rejects a
 different certification-time ontology rebind, and records package URN plus
 package and semantic digests in certification evidence. Existing policies and
 ontology rebinding behavior remain unchanged when the field is absent.
-Ontology lineage, operator-approved currency declarations, and advisory drift
-analysis remain follow-up work.
+Operator-approved currency declarations and advisory drift analysis remain
+follow-up work; immutable supersession lineage is delivered separately below.
+
+## Immutable ontology supersession lineage (delivered)
+
+New ontology packages may declare `supersedes_ontology_version`. The package
+CAS envelope records the exact predecessor, a forward-only graph edge links the
+successor and predecessor artifacts, and package details expose sorted immediate
+successors. Atomic per-version allocation claims prevent concurrent creation
+from selecting different artifacts for one version. Promotion through de-facto
+term review now records its source package as predecessor. Existing packages,
+publication digests, validation, certification, trust ranking, and namespaces
+are unchanged. There is still no current/head pointer, transitive public
+traversal, drift scoring, or automatic recertification.
 
 ## Recommended future worksessions
 

@@ -7,6 +7,9 @@ export class OntologyPackageUseCase {
   async create(input: CreateOntologyPackageInput) {
     return await this.registry.createOntologyPackage({
       ontology_version: input.ontology_version,
+      ...(input.supersedes_ontology_version
+        ? { supersedes_ontology_version: input.supersedes_ontology_version }
+        : {}),
       author: input.author,
       ontology: input.ontology,
       ...(input.ontology_format ? { ontology_format: input.ontology_format } : {}),

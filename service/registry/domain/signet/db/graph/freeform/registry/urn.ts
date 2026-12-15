@@ -25,6 +25,7 @@ export type WebhookDeliveryUrn = `urn:sg:webhook-delivery:${string}`;
 export type UsageFeedbackReportUrn = `urn:sg:usage-feedback-report:${string}`;
 export type TufRepositoryUrn = `urn:sg:tuf-repository:${string}`;
 export type TufMetadataUrn = `urn:sg:tuf-metadata:${string}`;
+export type OntologyPackageVersionUrn = `urn:sg:ontology-package-version:${string}`;
 
 export function agentUrn(agent_key: string): AgentUrn {
   return `urn:sg:agent:${agent_key}` as const;
@@ -138,6 +139,10 @@ export function tufRepositoryUrn(repository_id: string): TufRepositoryUrn {
 
 export function tufMetadataUrn(repository_id: string, role: 'root' | 'targets', version: number): TufMetadataUrn {
   return `urn:sg:tuf-metadata:${repository_id}:${role}:v${version}` as const;
+}
+
+export function ontologyPackageVersionUrn(ontology_version: string): OntologyPackageVersionUrn {
+  return `urn:sg:ontology-package-version:${encodeUrnSegment(ontology_version)}` as const;
 }
 
 export function transparencyLogUrn(log_id: string): TransparencyLogUrn {
