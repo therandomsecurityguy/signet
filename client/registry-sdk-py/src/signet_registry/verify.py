@@ -222,6 +222,9 @@ class ProvenanceSignatureCheck:
     digest_matches: bool
     signature_valid: bool
     verdict: ProvenanceSignatureVerdict
+    # Keyless rows only: the SERVER's re-verified bundle verdict (never a
+    # local check; keyless verification is server-only in the corpus).
+    keyless: Optional[Mapping[str, Any]] = None
 
 
 def verify_provenance_signature(
@@ -237,21 +240,28 @@ def verify_provenance_signature(
     artifact the signature binds (``provenance_sha256``, via
     ``/v1/artifacts/{sha256}``), pass those bytes here, and pass the current
     export digest as ``current_provenance_sha256`` to distinguish ``valid``
-    from ``stale`` after the provenance has grown.
+    from ``stale`` after the provenance has grown. Keyless rows (a
+    ``keyless`` block from the provenance response) delegate the bundle
+    verdict to the server; the digest re-hash stays local.
     """
     bytes_value = canonical_rdf_bytes.encode("utf-8") if isinstance(canonical_rdf_bytes, str) else canonical_rdf_bytes
     digest_matches = sha256_hex(bytes_value) == signature.get("provenance_sha256")
-    public_key_pem = resolve_public_key(str(signature.get("key_ref") or ""))
-    signature_valid = bool(
-        digest_matches
-        and public_key_pem is not None
-        and verify_detached_signature(
-            algorithm=str(signature.get("algorithm") or ""),
-            public_key_pem=public_key_pem,
-            message=bytes_value,
-            signature=str(signature.get("signature") or ""),
+    keyless = signature.get("keyless")
+    if isinstance(keyless, Mapping):
+        signature_valid = bool(digest_matches and keyless.get("verified") is True)
+    else:
+        keyless = None
+        public_key_pem = resolve_public_key(str(signature.get("key_ref") or ""))
+        signature_valid = bool(
+            digest_matches
+            and public_key_pem is not None
+            and verify_detached_signature(
+                algorithm=str(signature.get("algorithm") or ""),
+                public_key_pem=public_key_pem,
+                message=bytes_value,
+                signature=str(signature.get("signature") or ""),
+            )
         )
-    )
     if not digest_matches or not signature_valid:
         verdict = "invalid"
     elif current_provenance_sha256 is not None and signature.get("provenance_sha256") != current_provenance_sha256:
@@ -264,6 +274,7 @@ def verify_provenance_signature(
         digest_matches=bool(digest_matches),
         signature_valid=signature_valid,
         verdict=verdict,
+        keyless=keyless,
     )
 
 

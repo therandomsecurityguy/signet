@@ -1454,6 +1454,25 @@ export interface paths {
                                 trusted_public_key_resolved: boolean;
                                 key_trusted_at_signing?: boolean;
                                 key_trust_status?: string;
+                                keyless?: {
+                                    identity?: string;
+                                    issuer?: string;
+                                    verified: boolean;
+                                    failure_kind?: string;
+                                    error?: string;
+                                    certificate_chain_pem?: string;
+                                    validity_evaluated_at?: string;
+                                    tlog?: {
+                                        present: boolean;
+                                        verified: boolean;
+                                        body_bound: boolean;
+                                        integrated_time_verified: boolean;
+                                        log_index?: number;
+                                        integrated_time?: string;
+                                        failure_kind?: string;
+                                        error?: string;
+                                    };
+                                };
                                 cryptographic_verification_passed: boolean;
                                 digest_matches_current: boolean;
                                 /** @enum {string} */
@@ -1525,10 +1544,14 @@ export interface paths {
                 content: {
                     "application/json": {
                         signer: string;
-                        key_ref: string;
-                        algorithm: string;
-                        signature: string;
+                        key_ref?: string;
+                        algorithm?: string;
+                        signature?: string;
                         provenance_sha256?: string;
+                        keyless_bundle?: {
+                            [key: string]: unknown;
+                        };
+                        prepared_provenance_urn?: string;
                     };
                 };
             };
@@ -1571,6 +1594,106 @@ export interface paths {
                     };
                 };
                 /** @description Stale digest, untrusted key, invalid signature, or conflicting duplicate */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{agentKey}/versions/{version}/provenance/prepare-signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    agentKey: string;
+                    version: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pinned canonical provenance export digest for sign-then-attach (keyless): sign exactly the canonical N-Quads bytes at provenance_sha256, then attach with prepared_provenance_urn */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            prepared_provenance_urn: string;
+                            publication_urn: string;
+                            expires_at: string;
+                            provenance_sha256: string;
+                            canonical_rdf_artifact_urn: string;
+                        };
+                    };
+                };
+                /** @description Invalid prepare request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Agent version not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Provenance not available */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -8226,6 +8349,25 @@ export interface paths {
                                 trusted_public_key_resolved: boolean;
                                 key_trusted_at_signing?: boolean;
                                 key_trust_status?: string;
+                                keyless?: {
+                                    identity?: string;
+                                    issuer?: string;
+                                    verified: boolean;
+                                    failure_kind?: string;
+                                    error?: string;
+                                    certificate_chain_pem?: string;
+                                    validity_evaluated_at?: string;
+                                    tlog?: {
+                                        present: boolean;
+                                        verified: boolean;
+                                        body_bound: boolean;
+                                        integrated_time_verified: boolean;
+                                        log_index?: number;
+                                        integrated_time?: string;
+                                        failure_kind?: string;
+                                        error?: string;
+                                    };
+                                };
                                 cryptographic_verification_passed: boolean;
                                 digest_matches_current: boolean;
                                 /** @enum {string} */
@@ -8297,10 +8439,14 @@ export interface paths {
                 content: {
                     "application/json": {
                         signer: string;
-                        key_ref: string;
-                        algorithm: string;
-                        signature: string;
+                        key_ref?: string;
+                        algorithm?: string;
+                        signature?: string;
                         provenance_sha256?: string;
+                        keyless_bundle?: {
+                            [key: string]: unknown;
+                        };
+                        prepared_provenance_urn?: string;
                     };
                 };
             };
@@ -8343,6 +8489,106 @@ export interface paths {
                     };
                 };
                 /** @description Stale digest, untrusted key, invalid signature, or conflicting duplicate */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/{skillKey}/versions/{version}/provenance/prepare-signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    skillKey: string;
+                    version: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Pinned canonical provenance export digest for sign-then-attach (keyless): sign exactly the canonical N-Quads bytes at provenance_sha256, then attach with prepared_provenance_urn */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            prepared_provenance_urn: string;
+                            publication_urn: string;
+                            expires_at: string;
+                            provenance_sha256: string;
+                            canonical_rdf_artifact_urn: string;
+                        };
+                    };
+                };
+                /** @description Invalid prepare request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Skill version not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Provenance not available */
                 409: {
                     headers: {
                         [name: string]: unknown;

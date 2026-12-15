@@ -436,4 +436,130 @@ describe('registry-operator sign keyless', () => {
       await rm(tmp, { recursive: true, force: true });
     }
   });
+
+  it('signs provenance keylessly (prepare -> Fulcio -> attach) and verify provenance accepts it', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'registry-operator-keyless-prov-'));
+    const previousEnv = { API_ORIGIN: process.env.API_ORIGIN };
+    try {
+      const apiEnv = loadApiEnv({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        AUTH_MODE: 'api_key',
+        DATABASE_URL: `file:${path.join(tmp, 'api.db')}`,
+        REGISTRY_GRAPH_BACKEND: 'json_file',
+        REGISTRY_GRAPH_STATE_FILE: path.join(tmp, 'graph', 'registry-state.json'),
+        REGISTRY_OBJECTS_DIR: path.join(tmp, 'objects'),
+        TIME_AWARE_GRAPH_BACKEND: 'memory',
+        TIME_AWARE_OBJECTS_DIR: path.join(tmp, 'time-aware-objects'),
+        KEYLESS_TRUSTED_ROOTS: `${FIXTURES}/intermediate.pem,${FIXTURES}/root.pem`,
+        KEYLESS_ALLOWED_ISSUERS: OIDC_ISSUER,
+        KEYLESS_ALLOWED_SUBJECTS: '^https://github\\.com/therandomsecurityguy/signet/',
+      });
+      const apiDeps = buildApiDependencies(apiEnv);
+      await apiDeps.ready();
+      const api = buildApiApp(apiDeps);
+      const apiServer = await startServer(api.fetch as unknown as FetchHandler);
+      process.env.API_ORIGIN = apiServer.baseUrl;
+      const { token } = await apiDeps.apiKeys.create({ owner_label: 'keyless-prov-ci' });
+
+      await createValidatedSkill(apiServer.baseUrl, token, 'skill:keyless-prov');
+      const publish = await fetch(`${apiServer.baseUrl}/v1/skills/${encodeURIComponent('skill:keyless-prov')}/versions/1/publish`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'ci' }),
+      });
+      expect(publish.status).toBe(200);
+      const fulcio = await startFakeFulcio();
+      const oidcToken = makeOidcJwt(OIDC_ISSUER, OIDC_SUBJECT);
+
+      const output: string[] = [];
+      const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        output.push(args.map(String).join(' '));
+      });
+      try {
+        await runCli([
+          'sign',
+          'provenance-keyless',
+          '--skill',
+          'skill:keyless-prov',
+          '--version',
+          '1',
+          '--api-token',
+          token,
+          '--fulcio-url',
+          fulcio.baseUrl,
+          '--oidc-token',
+          oidcToken,
+        ]);
+      } finally {
+        logSpy.mockRestore();
+      }
+      const printed = JSON.parse(output.join('\n')) as {
+        skill_key: string;
+        identity: string;
+        issuer: string;
+        attached: boolean;
+      };
+      expect(printed).toMatchObject({
+        skill_key: 'skill:keyless-prov',
+        identity: OIDC_SUBJECT,
+        issuer: OIDC_ISSUER,
+        attached: true,
+      });
+      expect(fulcio.state.requests).toBe(1);
+
+      const provenance = await fetch(
+        `${apiServer.baseUrl}/v1/skills/${encodeURIComponent('skill:keyless-prov')}/versions/1/provenance`,
+      );
+      const provenanceBody = (await provenance.json()) as {
+        evidence: { canonical_rdf_sha256: string };
+        current_provenance_signed: boolean;
+        provenance_signatures: Array<{ verdict: string; provenance_sha256?: string; keyless?: { verified: boolean; identity?: string } }>;
+      };
+      expect(provenanceBody.current_provenance_signed).toBe(true);
+      expect(provenanceBody.provenance_signatures[0]?.provenance_sha256).toBe(
+        provenanceBody.evidence.canonical_rdf_sha256,
+      );
+      expect(provenanceBody.provenance_signatures[0]).toMatchObject({
+        verdict: 'valid',
+        keyless: { verified: true, identity: OIDC_SUBJECT },
+      });
+
+      // verify provenance must accept the keyless row: the bundle verdict is
+      // delegated to the server; the digest re-hash stays local.
+      const verifyOutput: string[] = [];
+      const verifySpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+        verifyOutput.push(args.map(String).join(' '));
+      });
+      try {
+        await runCli([
+          'verify',
+          'provenance',
+          '--skill',
+          'skill:keyless-prov',
+          '--version',
+          '1',
+          '--api-token',
+          token,
+          '--strict',
+        ]);
+      } finally {
+        verifySpy.mockRestore();
+      }
+      const verifyPrinted = JSON.parse(verifyOutput.join('\n')) as {
+        verdict: string;
+        valid_signatures: number;
+        signatures: Array<{ verdict: string; keyless?: { verified: boolean; identity?: string } }>;
+      };
+      expect(verifyPrinted).toMatchObject({
+        verdict: 'verified',
+        valid_signatures: 1,
+        signatures: [{ verdict: 'valid', keyless: { verified: true, identity: OIDC_SUBJECT } }],
+      });
+    } finally {
+      if (previousEnv.API_ORIGIN === undefined) delete process.env.API_ORIGIN;
+      else process.env.API_ORIGIN = previousEnv.API_ORIGIN;
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
 });

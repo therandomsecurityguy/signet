@@ -9607,13 +9607,138 @@ export class DefaultRegistryService implements RegistryService {
     });
   }
 
+  async prepareAgentProvenanceSignature(input: {
+    agent_key: string;
+    version: number;
+  }): Promise<import('../ports/registry-service.js').RegistryPreparedProvenanceSignature> {
+    const version = await this.getAgentVersion(input);
+    if (!version) {
+      throw new RegistryCoreError('AGENT_VERSION_NOT_FOUND', 'Agent version not found.');
+    }
+    return await this.prepareProvenanceSignatureRecord({
+      publication_urn: version.agent_version.urn,
+      logical_key: input.agent_key,
+      errorPrefix: 'AGENT_VERSION',
+    });
+  }
+
+  async prepareSkillProvenanceSignature(input: {
+    skill_key: string;
+    version: number;
+  }): Promise<import('../ports/registry-service.js').RegistryPreparedProvenanceSignature> {
+    const version = await this.getSkillVersion(input);
+    if (!version) {
+      throw new RegistryCoreError('SKILL_VERSION_NOT_FOUND', 'Skill version not found.');
+    }
+    return await this.prepareProvenanceSignatureRecord({
+      publication_urn: version.skill_version.urn,
+      logical_key: input.skill_key,
+      errorPrefix: 'SKILL_VERSION',
+    });
+  }
+
+  /**
+   * Pin the current canonical provenance export digest for signing. The
+   * canonical N-Quads bytes are already content-addressed and immutable; the
+   * prepare record pins WHICH digest a subsequent signature attach must bind,
+   * so a keyless signer (Fulcio round-trip in between) signs exactly the bytes
+   * the registry will verify against. Attach fail-closes if the export grew
+   * since prepare (`*_PROVENANCE_SIGNATURE_PREPARED_STALE`).
+   */
+  private async prepareProvenanceSignatureRecord(input: {
+    publication_urn: string;
+    logical_key: string;
+    errorPrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
+  }): Promise<import('../ports/registry-service.js').RegistryPreparedProvenanceSignature> {
+    const provenance = await this.getPublicationProvenance({ publication_urn: input.publication_urn });
+    if (!provenance) {
+      throw new RegistryCoreError(
+        `${input.errorPrefix}_PROVENANCE_SIGNATURE_CONFLICT`,
+        'Provenance is not available for this version.',
+      );
+    }
+    const created_at = nowIso();
+    const expires_at = new Date(Date.now() + PREPARED_PROVENANCE_TTL_MS).toISOString();
+    const record: PreparedProvenanceSignatureRecord = {
+      schema: PREPARED_PROVENANCE_SCHEMA,
+      publication_urn: input.publication_urn,
+      logical_key: input.logical_key,
+      created_at,
+      expires_at,
+      provenance_sha256: provenance.evidence.canonical_rdf_sha256,
+    };
+    const artifact = await this.deps.cas.put({
+      bytes: Buffer.from(canonicalJsonString(record), 'utf8'),
+      media_type: 'application/json',
+      original_path: `generated/prepared-provenance-signature/${sanitizePathSegment(input.logical_key)}.json`,
+    });
+    const preparedUrn = artifactUrn(artifact.sha256);
+    await this.deps.graph.upsertNode({
+      urn: preparedUrn,
+      entity_type: 'ARTIFACT',
+      properties: {
+        sha256: artifact.sha256,
+        size_bytes: artifact.size_bytes,
+        media_type: artifact.media_type,
+        original_path: artifact.original_path,
+        governance_role: 'prepared_provenance_signature',
+        publication_urn: input.publication_urn,
+        expires_at,
+      },
+    });
+    return {
+      prepared_provenance_urn: preparedUrn,
+      publication_urn: input.publication_urn,
+      expires_at,
+      provenance_sha256: record.provenance_sha256,
+      canonical_rdf_artifact_urn: provenance.evidence.canonical_rdf_artifact_urn,
+    };
+  }
+
+  private async loadPreparedProvenanceSignatureRecord(input: {
+    prepared_provenance_urn: string;
+    expected_publication_urn: string;
+    errorPrefix: 'SKILL_VERSION' | 'AGENT_VERSION';
+  }): Promise<PreparedProvenanceSignatureRecord> {
+    const notFound = () =>
+      new RegistryCoreError(
+        `${input.errorPrefix}_PROVENANCE_SIGNATURE_PREPARED_NOT_FOUND`,
+        'Prepared provenance signature not found.',
+      );
+    const sha256 = parseArtifactSha256(input.prepared_provenance_urn);
+    const stored = sha256 ? await this.deps.cas.getBySha256(sha256) : null;
+    if (!stored || !stored.digest_verified) throw notFound();
+    let record: PreparedProvenanceSignatureRecord;
+    try {
+      record = JSON.parse(
+        new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes),
+      ) as PreparedProvenanceSignatureRecord;
+    } catch {
+      throw notFound();
+    }
+    if (record.schema !== PREPARED_PROVENANCE_SCHEMA || record.publication_urn !== input.expected_publication_urn) {
+      throw notFound();
+    }
+    if (Date.parse(record.expires_at) <= Date.now()) {
+      throw new RegistryCoreError(
+        `${input.errorPrefix}_PROVENANCE_SIGNATURE_PREPARED_EXPIRED`,
+        'Prepared provenance signature expired; run prepare again.',
+      );
+    }
+    return record;
+  }
+
   /**
    * Attach a detached signature over the canonical provenance export.
-   * Fail-closed: the key must resolve to a trusted, unexpired key and the
-   * signature must verify over the current canonical N-Quads; an explicit
-   * digest differing from the current export is rejected as stale so
-   * signers re-fetch (provenance grows with every lifecycle operation).
-   * Trusted keys only in v1 — keyless bundles need prepared signed bytes.
+   * Fail-closed: trusted-key signatures must resolve to a trusted, unexpired
+   * key and verify over the current canonical N-Quads; an explicit digest
+   * differing from the current export is rejected as stale so signers
+   * re-fetch (provenance grows with every lifecycle operation).
+   *
+   * Keyless bundles require a prepared record (`prepare-provenance-signature`):
+   * the bundle is verified over exactly the pinned canonical bytes with
+   * live-clock certificate validity at attach, and the pinned digest must
+   * still be current (`*_PROVENANCE_SIGNATURE_PREPARED_STALE` otherwise).
    */
   private async attachProvenanceSignature(input: {
     publication_urn: string;
@@ -9635,13 +9760,6 @@ export class DefaultRegistryService implements RegistryService {
         'The supplied provenance digest is not the current export; re-fetch the provenance and sign the current canonical bytes.',
       );
     }
-    const resolvedKey = await this.resolveTrustedPublicKeyMaterial(input.signature.key_ref);
-    if (!resolvedKey) {
-      throw new RegistryCoreError(
-        `${input.errorPrefix}_PROVENANCE_SIGNATURE_KEY_UNTRUSTED`,
-        'Signature key_ref does not resolve to a trusted, unexpired public key.',
-      );
-    }
     const canonicalArtifact = await this.readCasArtifact(provenance_sha256);
     const canonicalBytes = canonicalArtifact ? Buffer.from(canonicalArtifact.bytes) : null;
     if (!canonicalBytes) {
@@ -9650,17 +9768,87 @@ export class DefaultRegistryService implements RegistryService {
         'Canonical provenance export could not be read.',
       );
     }
-    const verified = verifyDetachedSignatureBytes({
-      algorithm: input.signature.algorithm,
-      public_key_pem: resolvedKey.public_key_pem,
-      message: canonicalBytes.toString('utf8'),
-      signature: input.signature.signature,
-    });
-    if (!verified) {
-      throw new RegistryCoreError(
-        `${input.errorPrefix}_PROVENANCE_SIGNATURE_INVALID`,
-        'Signature does not verify over the canonical provenance bytes for this version.',
-      );
+
+    let signer = input.signature.signer;
+    let key_ref: string;
+    let algorithm: string;
+    let signatureValue: string;
+    let keylessSection:
+      | { identity: string; issuer: string; certificate_chain_pem: string; bundle: unknown }
+      | undefined;
+
+    if (input.signature.keyless_bundle !== undefined) {
+      if (!input.signature.prepared_provenance_urn) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_PROVENANCE_SIGNATURE_PREPARED_REQUIRED`,
+          'Keyless provenance signatures require prepared_provenance_urn from prepare-provenance-signature (the bundle must be verified over pinned canonical bytes).',
+        );
+      }
+      const prepared = await this.loadPreparedProvenanceSignatureRecord({
+        prepared_provenance_urn: input.signature.prepared_provenance_urn,
+        expected_publication_urn: input.publication_urn,
+        errorPrefix: input.errorPrefix,
+      });
+      if (prepared.provenance_sha256 !== provenance_sha256) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_PROVENANCE_SIGNATURE_PREPARED_STALE`,
+          'The provenance export grew since prepare; run prepare again and re-sign the current canonical bytes.',
+        );
+      }
+      const outcome = verifyKeylessBundle({
+        bundle: input.signature.keyless_bundle,
+        signed_bytes: canonicalBytes,
+        policy: this.deps.keyless ?? null,
+        at: new Date(),
+        require_valid_at: new Date(),
+      });
+      if (!outcome.verified || !outcome.identity || !outcome.issuer) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_KEYLESS_SIGNATURE_INVALID`,
+          `Keyless signature rejected: ${outcome.error ?? 'verification failed'}.`,
+        );
+      }
+      const bundle = input.signature.keyless_bundle as Record<string, unknown>;
+      const messageSignature = (bundle['messageSignature'] as Record<string, unknown> | undefined) ?? {};
+      signatureValue =
+        typeof messageSignature['signature'] === 'string' ? `base64:${messageSignature['signature']}` : 'keyless';
+      key_ref = outcome.identity;
+      algorithm = outcome.algorithm ?? 'keyless';
+      keylessSection = {
+        identity: outcome.identity,
+        issuer: outcome.issuer,
+        certificate_chain_pem: outcome.certificate_chain_pem ?? '',
+        bundle: input.signature.keyless_bundle,
+      };
+    } else {
+      if (!input.signature.key_ref || !input.signature.algorithm || !input.signature.signature) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_PROVENANCE_SIGNATURE_INVALID`,
+          'Provenance signatures require key_ref, algorithm, and signature (or a prepared keyless bundle).',
+        );
+      }
+      const resolvedKey = await this.resolveTrustedPublicKeyMaterial(input.signature.key_ref);
+      if (!resolvedKey) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_PROVENANCE_SIGNATURE_KEY_UNTRUSTED`,
+          'Signature key_ref does not resolve to a trusted, unexpired public key.',
+        );
+      }
+      const verified = verifyDetachedSignatureBytes({
+        algorithm: input.signature.algorithm,
+        public_key_pem: resolvedKey.public_key_pem,
+        message: canonicalBytes.toString('utf8'),
+        signature: input.signature.signature,
+      });
+      if (!verified) {
+        throw new RegistryCoreError(
+          `${input.errorPrefix}_PROVENANCE_SIGNATURE_INVALID`,
+          'Signature does not verify over the canonical provenance bytes for this version.',
+        );
+      }
+      key_ref = input.signature.key_ref;
+      algorithm = input.signature.algorithm;
+      signatureValue = input.signature.signature;
     }
 
     // Idempotent for an identical re-attach; conflicting duplicates fail.
@@ -9669,10 +9857,10 @@ export class DefaultRegistryService implements RegistryService {
       const node = await this.deps.graph.getNode(edge.to_urn);
       if (
         node &&
-        stringOrUndefined(node.properties['key_ref']) === input.signature.key_ref &&
+        stringOrUndefined(node.properties['key_ref']) === key_ref &&
         stringOrUndefined(node.properties['provenance_sha256']) === provenance_sha256
       ) {
-        if (stringOrUndefined(node.properties['signature']) === input.signature.signature) {
+        if (stringOrUndefined(node.properties['signature']) === signatureValue) {
           return { created: false, value: this.toProvenanceSignatureRecord(node) };
         }
         throw new RegistryCoreError(
@@ -9685,12 +9873,13 @@ export class DefaultRegistryService implements RegistryService {
     const signed_at = nowIso();
     const content = canonicalJsonString({
       publication_urn: input.publication_urn,
-      signer: input.signature.signer,
-      key_ref: input.signature.key_ref,
-      algorithm: input.signature.algorithm,
+      signer,
+      key_ref,
+      algorithm,
       signed_at,
       provenance_sha256,
-      signature: input.signature.signature,
+      signature: signatureValue,
+      ...(keylessSection ? { keyless: keylessSection } : {}),
     });
     const artifact = await this.deps.cas.put({
       bytes: Buffer.from(content, 'utf8'),
@@ -9707,12 +9896,15 @@ export class DefaultRegistryService implements RegistryService {
         media_type: artifact.media_type,
         original_path: artifact.original_path,
         governance_role: 'provenance_signature',
-        signer: input.signature.signer,
-        key_ref: input.signature.key_ref,
-        algorithm: input.signature.algorithm,
+        signer,
+        key_ref,
+        algorithm,
         signed_at,
         provenance_sha256,
-        signature: input.signature.signature,
+        signature: signatureValue,
+        ...(keylessSection
+          ? { keyless: true, keyless_identity: keylessSection.identity, keyless_issuer: keylessSection.issuer }
+          : {}),
       },
     });
     await this.deps.graph.upsertEdge({
@@ -9735,8 +9927,8 @@ export class DefaultRegistryService implements RegistryService {
       payload: {
         publication_urn: input.publication_urn,
         provenance_sha256,
-        signer: input.signature.signer,
-        key_ref: input.signature.key_ref,
+        signer,
+        key_ref,
       },
     });
     const exportArtifactNodeUrn = artifactUrn(provenance_sha256);
@@ -9781,6 +9973,14 @@ export class DefaultRegistryService implements RegistryService {
       signed_at: String(node.properties['signed_at'] ?? ''),
       provenance_sha256: String(node.properties['provenance_sha256'] ?? ''),
       signature: String(node.properties['signature'] ?? ''),
+      ...(node.properties['keyless'] === true
+        ? {
+            keyless: {
+              identity: String(node.properties['keyless_identity'] ?? ''),
+              issuer: String(node.properties['keyless_issuer'] ?? ''),
+            },
+          }
+        : {}),
     };
   }
 
@@ -10267,6 +10467,54 @@ export class DefaultRegistryService implements RegistryService {
       } catch {
         signedBytes = null; // integrity mismatch reads as a missing artifact
       }
+      const digest_matches_current = provenance_sha256 === currentSha256;
+      if (node.properties['keyless'] === true) {
+        // Keyless re-verification mirrors publication signatures: load the
+        // stored bundle from the signature record artifact and anchor
+        // certificate validity at the registry-witnessed attach time
+        // (signed_at), never at audit time — Fulcio certs live minutes.
+        const document = await this.loadSignatureDocument(node.urn);
+        const keylessSection =
+          document && typeof document['keyless'] === 'object'
+            ? (document['keyless'] as Record<string, unknown>)
+            : undefined;
+        const parsedSignedAt = Date.parse(signed_at);
+        const validityAnchor = Number.isNaN(parsedSignedAt) ? new Date() : new Date(parsedSignedAt);
+        const outcome = verifyKeylessBundle({
+          bundle: keylessSection?.['bundle'],
+          signed_bytes: signedBytes ?? undefined,
+          policy: this.deps.keyless ?? null,
+          at: validityAnchor,
+        });
+        const keylessIdentity = outcome.identity ?? stringOrUndefined(node.properties['keyless_identity']);
+        const keylessIssuer = outcome.issuer ?? stringOrUndefined(node.properties['keyless_issuer']);
+        const verdict: 'valid' | 'invalid' | 'stale' =
+          signedBytes === null || !outcome.verified ? 'invalid' : digest_matches_current ? 'valid' : 'stale';
+        checks.push({
+          artifact_urn: node.urn,
+          signer,
+          key_ref,
+          algorithm,
+          signed_at,
+          provenance_sha256,
+          artifact_present: signedBytes !== null,
+          trusted_public_key_resolved: false,
+          keyless: {
+            ...(keylessIdentity ? { identity: keylessIdentity } : {}),
+            ...(keylessIssuer ? { issuer: keylessIssuer } : {}),
+            verified: outcome.verified,
+            validity_evaluated_at: outcome.validity_evaluated_at ?? validityAnchor.toISOString(),
+            ...(outcome.failure_kind ? { failure_kind: outcome.failure_kind } : {}),
+            ...(outcome.error ? { error: outcome.error } : {}),
+            ...(outcome.certificate_chain_pem ? { certificate_chain_pem: outcome.certificate_chain_pem } : {}),
+            ...(outcome.tlog ? { tlog: outcome.tlog } : {}),
+          },
+          cryptographic_verification_passed: signedBytes !== null && outcome.verified,
+          digest_matches_current,
+          verdict,
+        });
+        continue;
+      }
       const resolvedKey = await this.resolveTrustedPublicKeyMaterialAtSigning(key_ref, signed_at);
       const cryptographic_verification_passed =
         signedBytes !== null && resolvedKey
@@ -10277,7 +10525,6 @@ export class DefaultRegistryService implements RegistryService {
               signature,
             })
           : false;
-      const digest_matches_current = provenance_sha256 === currentSha256;
       const verdict: 'valid' | 'invalid' | 'stale' =
         signedBytes === null || !resolvedKey || !cryptographic_verification_passed
           ? 'invalid'
@@ -12167,6 +12414,24 @@ const PUBLICATION_ENVELOPE_PROP_KEYS: ReadonlySet<string> = new Set([
 // a client signature always covers exactly the frozen payload.
 const PREPARED_PUBLICATION_SCHEMA = 'prepared-publication/v1';
 const PREPARED_PUBLICATION_TTL_MS = 30 * 60 * 1000;
+
+// Prepared provenance signatures (keyless sign-then-attach). Unlike
+// publications, the canonical N-Quads bytes are already immutable in the CAS
+// at their digest — prepare pins WHICH export digest the signature must bind
+// (the export moves with every lifecycle operation), and attach fail-closes
+// unless the pinned digest is still current. Keyless bundles are verified
+// over exactly the pinned bytes with live-clock certificate validity.
+const PREPARED_PROVENANCE_SCHEMA = 'prepared-provenance-signature/v1';
+const PREPARED_PROVENANCE_TTL_MS = 30 * 60 * 1000;
+
+type PreparedProvenanceSignatureRecord = {
+  schema: typeof PREPARED_PROVENANCE_SCHEMA;
+  publication_urn: string;
+  logical_key: string;
+  created_at: string;
+  expires_at: string;
+  provenance_sha256: string;
+};
 const PREPARED_PUBLICATION_EXCLUDED_EDGE_PREDICATES: ReadonlySet<string> = new Set([
   'sg:hasCanonicalRdf',
   'prov:wasGeneratedBy',

@@ -99,14 +99,20 @@ export class AgentPublicationUseCase {
     return await this.registry.createAgentDetachedSignature(input);
   }
 
+  async prepareProvenanceSignature(input: { agent_key: string; version: number }) {
+    return await this.registry.prepareAgentProvenanceSignature(input);
+  }
+
   async createProvenanceSignature(input: {
     agent_key: string;
     version: number;
     signer: string;
-    key_ref: string;
-    algorithm: string;
-    signature: string;
+    key_ref?: string;
+    algorithm?: string;
+    signature?: string;
     provenance_sha256?: string;
+    keyless_bundle?: Record<string, unknown>;
+    prepared_provenance_urn?: string;
   }) {
     return await this.registry.createAgentProvenanceSignature(input);
   }

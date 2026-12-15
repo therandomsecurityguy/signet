@@ -147,7 +147,8 @@ consumer:
   `registry-operator verify provenance (--skill|--agent) --version <n>
   [--strict]` re-checks the canonical provenance export and every detached
   provenance signature locally (transport digest + per-signature crypto;
-  `--strict` requires a signature over the current export),
+  keyless rows delegate the bundle verdict to the server's re-verified
+  `keyless` block; `--strict` requires a signature over the current export),
   `registry-operator verify report-signatures (--skill|--agent) --version <n>
   [--strict]` re-checks signatures over validation-report RDF locally, and
   `registry-operator verify artifact` checks bytes.

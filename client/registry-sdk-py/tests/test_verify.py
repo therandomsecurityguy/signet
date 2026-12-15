@@ -262,6 +262,48 @@ class TestProvenanceVerdicts:
         assert invalid.verdict == "invalid"
         assert not invalid.digest_matches
 
+    def test_keyless_verdicts_delegate_to_the_server_block(self):
+        digest = sha256_hex(b"export")
+        signature = {
+            "key_ref": "https://github.com/example/repo/.github/workflows/release.yaml@refs/tags/v1",
+            "algorithm": "ecdsa-p256-sha256",
+            "provenance_sha256": digest,
+            "signature": "base64:bundle-signature",
+            "keyless": {"verified": True, "identity": "https://github.com/example/repo/.github/workflows/release.yaml@refs/tags/v1"},
+        }
+        resolve = lambda _ref: None  # noqa: E731 — keyless identities are not registered keys
+
+        valid = verify_provenance_signature(
+            canonical_rdf_bytes=b"export",
+            signature=signature,
+            resolve_public_key=resolve,
+            current_provenance_sha256=digest,
+        )
+        assert valid.verdict == "valid"
+        assert valid.keyless == signature["keyless"]
+
+        stale = verify_provenance_signature(
+            canonical_rdf_bytes=b"export",
+            signature=signature,
+            resolve_public_key=resolve,
+            current_provenance_sha256=sha256_hex(b"grown"),
+        )
+        assert stale.verdict == "stale"
+
+        tampered = verify_provenance_signature(
+            canonical_rdf_bytes=b"tampered",
+            signature=signature,
+            resolve_public_key=resolve,
+        )
+        assert tampered.verdict == "invalid"
+
+        unverified = verify_provenance_signature(
+            canonical_rdf_bytes=b"export",
+            signature={**signature, "keyless": {"verified": False}},
+            resolve_public_key=resolve,
+        )
+        assert unverified.verdict == "invalid"
+
 
 class TestInclusionProofs:
     def test_three_leaf_tree_and_tampering(self):
