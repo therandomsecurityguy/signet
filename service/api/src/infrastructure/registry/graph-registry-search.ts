@@ -11,7 +11,9 @@ export class GraphRegistrySearch implements RegistrySearchPort {
     type: 'skill' | 'agent' | 'all';
     mode: 'keyword' | 'semantic';
     sort: 'default' | 'trust';
+    connector?: string;
     limit?: number;
+    namespace_id?: string;
   }) {
     try {
       return await this.service.searchRegistry(input);

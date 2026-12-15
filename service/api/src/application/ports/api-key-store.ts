@@ -3,6 +3,7 @@ import type { ApiKeyPrincipal } from '../../domain/principal/principal.js';
 export type ApiKeyMetadata = {
   key_id: string;
   owner_label: string;
+  namespace_id: string;
   scopes: string[];
   created_at: string;
   expires_at: string | null;
@@ -15,6 +16,7 @@ export interface ApiKeyStore {
   resolve(token: string): Promise<ApiKeyPrincipal | null>;
   create(input: {
     owner_label: string;
+    namespace_id?: string;
     scopes?: string[];
     expires_at?: string | null;
     created_by?: string | null;

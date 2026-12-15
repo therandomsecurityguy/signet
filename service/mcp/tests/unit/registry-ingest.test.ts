@@ -24,6 +24,11 @@ describe('registry ingestion', () => {
 
     const cas = new FsCasArtifactStore(objectsDir);
     const graph = new InMemoryGraphStore();
+    await graph.upsertNode({
+      urn: skillUrn('skill:example-skill'),
+      entity_type: 'SKILL',
+      properties: { skill_key: 'skill:example-skill', namespace_id: 'team-red' },
+    });
 
     const res = await ingestRegistry({
       roots: [
@@ -40,9 +45,11 @@ describe('registry ingestion', () => {
 
     const agent = await graph.getNode(agentUrn('cursor:cyborg'));
     expect(agent).not.toBeNull();
+    expect(agent?.properties['namespace_id']).toBe('global');
 
     const skill = await graph.getNode(skillUrn('skill:example-skill'));
     expect(skill).not.toBeNull();
+    expect(skill?.properties['namespace_id']).toBe('team-red');
 
     const definedBy = await graph.listEdgesFrom(agentUrn('cursor:cyborg'), 'sg:definedBy');
     expect(definedBy).toHaveLength(1);

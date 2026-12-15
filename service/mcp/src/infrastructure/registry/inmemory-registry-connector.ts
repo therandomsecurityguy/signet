@@ -3,6 +3,7 @@ import { CasIntegrityError } from '../../../../registry/domain/signet/db/graph/f
 import type { GraphStore } from '../../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
 import { DefaultRegistryService } from '../../../../registry/application/services/default-registry-service.js';
 import { computeFreshness, freshnessInputFromProperties } from '../../../../registry/application/services/freshness.js';
+import { effectiveNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../domain/errors/error-codes.js';
 import type { RegistryConnector } from '../../application/ports/registry-connector.js';
@@ -112,18 +113,19 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   }
 
   async listAgents(input: RegistryListAgentsInput, _ctx: ExecutionContext): Promise<RegistryListAgentsOutput> {
-    const nodes = await this.deps.graph.listNodesByType('AGENT', {
-      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
-      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-    });
-    const filtered = input.harness_name
-      ? nodes.filter((n) => n.properties['harness_name'] === input.harness_name)
-      : nodes;
+    const allNodes = await this.deps.graph.listNodesByType('AGENT');
+    const filtered = allNodes.filter((n) =>
+      (!input.namespace_id || effectiveNamespaceId(n.properties) === input.namespace_id) &&
+      (!input.harness_name || n.properties['harness_name'] === input.harness_name),
+    );
+    const offset = input.offset ?? 0;
+    const paged = filtered.slice(offset, input.limit === undefined ? undefined : offset + input.limit);
 
     return {
-      agents: filtered.map((n) => ({
+      agents: paged.map((n) => ({
         agent_urn: n.urn,
         agent_key: String(n.properties['agent_key'] ?? n.urn),
+        namespace_id: effectiveNamespaceId(n.properties),
         ...(typeof n.properties['harness_name'] === 'string'
           ? { harness_name: n.properties['harness_name'] as string }
           : {}),
@@ -202,14 +204,17 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   }
 
   async listSkills(input: RegistryListSkillsInput, _ctx: ExecutionContext): Promise<RegistryListSkillsOutput> {
-    const nodes = await this.deps.graph.listNodesByType('SKILL', {
-      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
-      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-    });
+    const allNodes = await this.deps.graph.listNodesByType('SKILL');
+    const filtered = allNodes.filter((n) =>
+      !input.namespace_id || effectiveNamespaceId(n.properties) === input.namespace_id,
+    );
+    const offset = input.offset ?? 0;
+    const paged = filtered.slice(offset, input.limit === undefined ? undefined : offset + input.limit);
     return {
-      skills: nodes.map((n) => ({
+      skills: paged.map((n) => ({
         skill_urn: n.urn,
         skill_key: String(n.properties['skill_key'] ?? n.urn),
+        namespace_id: effectiveNamespaceId(n.properties),
         ...(typeof n.properties['source_path'] === 'string'
           ? { source_path: n.properties['source_path'] as string }
           : {}),
@@ -404,6 +409,8 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       type: input.type,
       mode: input.mode,
       ...(input.sort ? { sort: input.sort } : {}),
+      ...(input.connector ? { connector: input.connector } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     });
     return {
@@ -411,6 +418,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       skills: result.skills.map((skill) => ({
         skill_urn: skill.skill_urn,
         skill_key: skill.skill_key,
+        namespace_id: skill.namespace_id,
         ...(skill.display_name ? { display_name: skill.display_name } : {}),
         ...(skill.description ? { description: skill.description } : {}),
         ...(skill.source_path ? { source_path: skill.source_path } : {}),
@@ -423,6 +431,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       agents: result.agents.map((agent) => ({
         agent_urn: agent.agent_urn,
         agent_key: agent.agent_key,
+        namespace_id: agent.namespace_id,
         ...(agent.harness_name ? { harness_name: agent.harness_name } : {}),
         ...(agent.display_name ? { display_name: agent.display_name } : {}),
         ...(agent.description ? { description: agent.description } : {}),

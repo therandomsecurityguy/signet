@@ -36,6 +36,32 @@ describe('RegistryClient', () => {
     expect(result.skills[0].skill_key).toBe('skill:demo');
   });
 
+  it('forwards public namespace filters and returns namespace metadata unchanged', async () => {
+    const seen: URL[] = [];
+    const fetchFn = async (input: Request | string) => {
+      const req = input as Request;
+      const url = new URL(req.url);
+      seen.push(url);
+      if (url.pathname === '/v1/search') return jsonResponse({ query: 'probe', mode: 'keyword', skills: [], agents: [] });
+      if (url.pathname === '/v1/agents') {
+        return jsonResponse({ agents: [{ agent_urn: 'urn:sg:agent:probe', agent_key: 'agent:probe', namespace_id: 'platform' }] });
+      }
+      return jsonResponse({ skills: [{ skill_urn: 'urn:sg:skill:probe', skill_key: 'skill:probe', namespace_id: 'platform' }] });
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    const skills = await client.listSkills({ namespace_id: 'platform', limit: 1, sort: 'default', tag: 'reviewed' });
+    const agents = await client.listAgents({ namespace_id: 'platform', limit: 1 });
+    await client.search({ query: 'probe', namespace_id: 'platform', limit: 1 });
+
+    expect(skills.skills[0]?.namespace_id).toBe('platform');
+    expect(agents.agents[0]?.namespace_id).toBe('platform');
+    expect(seen.map((url) => url.searchParams.get('namespace_id'))).toEqual(['platform', 'platform', 'platform']);
+    expect(seen[0]?.searchParams.get('limit')).toBe('1');
+    expect(seen[0]?.searchParams.get('sort')).toBe('default');
+    expect(seen[0]?.searchParams.get('tag')).toBe('reviewed');
+  });
+
   it('sends configured extra headers (Cloudflare Access service token)', async () => {
     let seen: Headers | undefined;
     const fetchFn = async (input: Request | string) => {

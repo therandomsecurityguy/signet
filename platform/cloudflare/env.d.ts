@@ -98,6 +98,8 @@ declare namespace Cloudflare {
     DATABASE_URL: string;
     REGISTRY_ARTIFACT_INTEGRITY_MODE: string;
     AUTH_MODE: string;
+    REGISTRY_NAMESPACE_ENFORCEMENT: string;
+    REGISTRY_NAMESPACES: string;
     OKTA_MODE: string;
     API_KEY_PEPPER: string;
   }

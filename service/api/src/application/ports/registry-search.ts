@@ -12,5 +12,6 @@ export interface RegistrySearchPort {
     sort: 'default' | 'trust';
     connector?: string;
     limit?: number;
+    namespace_id?: string;
   }): Promise<RegistrySearchResult>;
 }

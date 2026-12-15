@@ -669,6 +669,13 @@ Current write protections:
 - write routes are authenticated
 - write denials are audited
 - successful lifecycle operations are audited
+- opt-in writer-isolated namespaces (`REGISTRY_NAMESPACE_ENFORCEMENT=true`)
+  cover the complete skill/agent/compile/publication-attestation write plane.
+  Logical roots use an atomic graph-store allocation path. Membership is additive to
+  existing write auth/scopes, lives on logical `SKILL`/`AGENT` roots outside
+  signed version properties, and defaults legacy records/API keys to `global`.
+  Public catalog reads remain anonymous; this is not private-read tenancy.
+  See `docs/namespaces.md` for grants, header behavior, and explicit non-goals.
 
 ### Metadata and bytes are separated
 

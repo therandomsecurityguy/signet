@@ -11,6 +11,7 @@ export class SearchRegistryUseCase {
       mode: input.mode,
       sort: input.sort,
       ...(input.connector ? { connector: input.connector } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
       ...(input.limit !== undefined ? { limit: input.limit } : {}),
     });
     return {
@@ -19,6 +20,7 @@ export class SearchRegistryUseCase {
       skills: result.skills.map((skill) => ({
         skill_urn: skill.skill_urn,
         skill_key: skill.skill_key,
+        namespace_id: skill.namespace_id,
         ...(skill.display_name ? { display_name: skill.display_name } : {}),
         ...(skill.description ? { description: skill.description } : {}),
         ...(skill.source_path ? { source_path: skill.source_path } : {}),
@@ -34,6 +36,7 @@ export class SearchRegistryUseCase {
       agents: result.agents.map((agent) => ({
         agent_urn: agent.agent_urn,
         agent_key: agent.agent_key,
+        namespace_id: agent.namespace_id,
         ...(agent.harness_name ? { harness_name: agent.harness_name } : {}),
         ...(agent.display_name ? { display_name: agent.display_name } : {}),
         ...(agent.description ? { description: agent.description } : {}),

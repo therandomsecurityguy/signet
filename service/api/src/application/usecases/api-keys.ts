@@ -1,5 +1,6 @@
 import type { ApiKeyMetadata, ApiKeyStore } from '../ports/api-key-store.js';
 import { REGISTRY_WRITE_SCOPES } from '../../domain/principal/scopes.js';
+import { isNamespaceId } from '../../domain/principal/namespaces.js';
 
 export const API_KEY_SCOPES = ['read', 'write', 'lifecycle', ...REGISTRY_WRITE_SCOPES] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
@@ -12,12 +13,16 @@ export class ApiKeyUseCase {
 
   async create(input: {
     owner_label: string;
+    namespace_id?: string;
     scopes?: string[];
     ttl_days?: number;
     created_by?: string | null;
   }): Promise<{ token: string; metadata: ApiKeyMetadata }> {
+    const namespaceId = input.namespace_id ?? 'global';
+    if (!isNamespaceId(namespaceId)) throw new Error(`Invalid namespace_id: ${namespaceId}`);
     const { token, metadata } = await this.store.create({
       owner_label: input.owner_label,
+      namespace_id: namespaceId,
       scopes: normalizeScopes(input.scopes),
       expires_at: expiryFromTtlDays(input.ttl_days ?? this.defaultTtlDays),
       created_by: input.created_by ?? null,

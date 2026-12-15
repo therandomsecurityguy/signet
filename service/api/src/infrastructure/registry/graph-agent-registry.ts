@@ -5,6 +5,7 @@ import { ApiError } from '../../domain/errors/api-error.js';
 import type { AgentRegistry } from '../../application/ports/agent-registry.js';
 import type { CreateResult, RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
+import type { RegistryWriteContext } from '../../application/ports/registry-write-context.js';
 
 export class GraphAgentRegistry implements AgentRegistry {
   constructor(private readonly service: RegistryService) {}
@@ -16,6 +17,7 @@ export class GraphAgentRegistry implements AgentRegistry {
       ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
       ...(input.sort ? { sort: input.sort } : {}),
       ...(input.tag ? { tag: input.tag } : {}),
+      ...(input.namespace_id ? { namespace_id: input.namespace_id } : {}),
     });
   }
 
@@ -23,10 +25,11 @@ export class GraphAgentRegistry implements AgentRegistry {
     return await this.service.getAgentByKey(input);
   }
 
-  async createAgent(input: CreateAgentInput): Promise<CreateResult<CreateAgentOutput>> {
+  async createAgent(input: CreateAgentInput, context?: RegistryWriteContext): Promise<CreateResult<CreateAgentOutput>> {
     try {
       return await this.service.createAgent({
         agent_key: input.agent_key,
+        ...(context?.namespace_id ? { namespace_id: context.namespace_id } : {}),
         ...(input.harness_name ? { harness_name: input.harness_name } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
@@ -77,6 +80,8 @@ function mapRegistryError(err: unknown): ApiError {
         return new ApiError('SKILL_REFERENCE_INVALID', 400, err.message);
       case 'AGENT_CREATE_CONFLICT':
         return new ApiError('AGENT_CREATE_CONFLICT', 409, err.message);
+      case 'NAMESPACE_INVALID':
+        return new ApiError(err.code, 400, err.message);
       case 'AGENT_CREATE_FAILED':
         return new ApiError('AGENT_CREATE_FAILED', 500, err.message);
       default:

@@ -73,6 +73,7 @@ import { computeMerkleRoot, generateInclusionProof } from './merkle-log.js';
 import { summarizeGovernanceTransparencyComparison } from './governance-transparency-comparison.js';
 import { computeWitnessTrustScoring } from './witness-trust-scoring.js';
 import { computeCanonicalRdf, projectPublicationGraphToNQuads } from './rdf-projection.js';
+import { effectiveNamespaceId, isNamespaceId, namespaceIdOrDefault } from '../../domain/signet/db/graph/freeform/registry/namespaces.js';
 import { verifyKeylessBundle, type KeylessTrustPolicy } from './keyless-verification.js';
 import {
   keyHintForPublicKeyPem,
@@ -2148,9 +2149,12 @@ export class DefaultRegistryService implements RegistryService {
     offset?: number;
     sort?: 'default' | 'trust';
     tag?: string;
+    namespace_id?: string;
   }): Promise<{ agents: import('../ports/registry-service.js').RegistryAgentSummary[] }> {
     if ((input.sort ?? 'default') === 'trust') {
-      const ranked = await this.rankedAgentCandidates(input.harness_name);
+      const ranked = await this.rankedAgentCandidates(input.harness_name, {
+        ...(input.namespace_id !== undefined ? { namespace_id: input.namespace_id } : {}),
+      });
       const tag = input.tag;
       const filtered = tag ? ranked.filter((candidate) => hasTag(candidate.summary.tags, tag)) : ranked;
       const offset = input.offset ?? 0;
@@ -2158,28 +2162,25 @@ export class DefaultRegistryService implements RegistryService {
       return { agents: filtered.slice(offset, offset + limit).map((candidate) => candidate.summary) };
     }
 
-    if (input.tag) {
-      // Tag filtering pages after matching, not before.
-      const tag = input.tag;
-      const allNodes = await this.deps.graph.listNodesByType('AGENT');
-      const harnessFiltered = input.harness_name
-        ? allNodes.filter((node) => node.properties['harness_name'] === input.harness_name)
-        : allNodes;
-      const matched = harnessFiltered.filter((node) => hasTag(stringArrayField(node.properties, 'tags'), tag));
-      const offset = input.offset ?? 0;
-      const limit = input.limit ?? matched.length;
-      return { agents: matched.slice(offset, offset + limit).map((node) => summarizeAgentNode(node)) };
+    if (input.namespace_id === undefined && !input.tag && !input.harness_name) {
+      const nodes = await this.deps.graph.listNodesByType('AGENT', {
+        ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+        ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+      });
+      return { agents: nodes.map((node) => summarizeAgentNode(node)) };
     }
 
-    const nodes = await this.deps.graph.listNodesByType('AGENT', {
-      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
-      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-    });
-    const filtered = input.harness_name
-      ? nodes.filter((n) => n.properties['harness_name'] === input.harness_name)
-      : nodes;
-
-    return { agents: filtered.map((node) => summarizeAgentNode(node)) };
+    // Apply every predicate before pagination so namespace/tag/harness pages
+    // are full and deterministic across all graph backends.
+    const allNodes = await this.deps.graph.listNodesByType('AGENT');
+    const matched = allNodes.filter((node) =>
+      (input.namespace_id === undefined || effectiveNamespaceId(node.properties) === input.namespace_id) &&
+      (!input.harness_name || node.properties['harness_name'] === input.harness_name) &&
+      (!input.tag || hasTag(stringArrayField(node.properties, 'tags'), input.tag)),
+    );
+    const offset = input.offset ?? 0;
+    const limit = input.limit ?? matched.length;
+    return { agents: matched.slice(offset, offset + limit).map((node) => summarizeAgentNode(node)) };
   }
 
   async getAgentByKey(input: { agent_key: string }): Promise<RegistryAgentDetails | null> {
@@ -2329,6 +2330,7 @@ export class DefaultRegistryService implements RegistryService {
   }
 
   async createAgent(input: CreateAgentInput): Promise<CreateResult<RegistryAgentDetails>> {
+    requestedNamespaceId(input.namespace_id);
     const agentNodeUrn = agentUrn(input.agent_key);
     const existing = await this.deps.graph.getNode(agentNodeUrn);
     if (existing) {
@@ -2349,17 +2351,21 @@ export class DefaultRegistryService implements RegistryService {
         })
       : undefined;
 
-    await this.deps.graph.upsertNode({
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
       urn: agentNodeUrn,
       entity_type: 'AGENT',
       properties: {
         agent_key: input.agent_key,
+        namespace_id: requestedNamespaceId(input.namespace_id),
         ...(input.harness_name ? { harness_name: input.harness_name } : {}),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(resolveAgentSourcePath(input) ? { source_path: resolveAgentSourcePath(input) } : {}),
       },
     });
+    if (!allocation.created) {
+      throw new RegistryCoreError('AGENT_CREATE_CONFLICT', 'Agent already exists with different state.');
+    }
 
     if (input.harness_name) {
       const harnessNodeUrn = harnessUrn(input.harness_name);
@@ -2516,11 +2522,17 @@ export class DefaultRegistryService implements RegistryService {
     return { value: created, created: true };
   }
 
-  async listSkills(input: { limit?: number; offset?: number; sort?: 'default' | 'trust'; tag?: string }): Promise<{ skills: import('../ports/registry-service.js').RegistrySkillSummary[] }> {
+  async listSkills(input: {
+    limit?: number;
+    offset?: number;
+    sort?: 'default' | 'trust';
+    tag?: string;
+    namespace_id?: string;
+  }): Promise<{ skills: import('../ports/registry-service.js').RegistrySkillSummary[] }> {
     if ((input.sort ?? 'default') === 'trust') {
-      // Trust ranking needs the global order before paging: rank all skills,
-      // then slice.
-      const ranked = await this.rankedSkillCandidates();
+      const ranked = await this.rankedSkillCandidates({
+        ...(input.namespace_id !== undefined ? { namespace_id: input.namespace_id } : {}),
+      });
       const tag = input.tag;
       const filtered = tag ? ranked.filter((candidate) => hasTag(candidate.summary.tags, tag)) : ranked;
       const offset = input.offset ?? 0;
@@ -2528,21 +2540,23 @@ export class DefaultRegistryService implements RegistryService {
       return { skills: filtered.slice(offset, offset + limit).map((candidate) => candidate.summary) };
     }
 
-    if (input.tag) {
-      // Tag filtering pages after matching, not before.
-      const tag = input.tag;
-      const allNodes = await this.deps.graph.listNodesByType('SKILL');
-      const matched = allNodes.filter((node) => hasTag(stringArrayField(node.properties, 'tags'), tag));
-      const offset = input.offset ?? 0;
-      const limit = input.limit ?? matched.length;
-      return { skills: matched.slice(offset, offset + limit).map((node) => summarizeSkillNode(node)) };
+    if (input.namespace_id === undefined && !input.tag) {
+      const nodes = await this.deps.graph.listNodesByType('SKILL', {
+        ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+        ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+      });
+      return { skills: nodes.map((node) => summarizeSkillNode(node)) };
     }
 
-    const nodes = await this.deps.graph.listNodesByType('SKILL', {
-      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
-      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
-    });
-    return { skills: nodes.map((node) => summarizeSkillNode(node)) };
+    // Filter before limiting, including the legacy-global fallback.
+    const allNodes = await this.deps.graph.listNodesByType('SKILL');
+    const matched = allNodes.filter((node) =>
+      (input.namespace_id === undefined || effectiveNamespaceId(node.properties) === input.namespace_id) &&
+      (!input.tag || hasTag(stringArrayField(node.properties, 'tags'), input.tag)),
+    );
+    const offset = input.offset ?? 0;
+    const limit = input.limit ?? matched.length;
+    return { skills: matched.slice(offset, offset + limit).map((node) => summarizeSkillNode(node)) };
   }
 
   async updateTags(input: {
@@ -2571,6 +2585,7 @@ export class DefaultRegistryService implements RegistryService {
     sort?: 'default' | 'trust';
     connector?: string;
     limit?: number;
+    namespace_id?: string;
   }): Promise<import('../ports/registry-service.js').RegistrySearchResult> {
     const limit = Math.min(Math.max(input.limit ?? 20, 1), 50);
     const needle = input.query.toLowerCase();
@@ -2604,7 +2619,10 @@ export class DefaultRegistryService implements RegistryService {
 
     const skills: import('../ports/registry-service.js').RegistrySearchSkillResult[] = [];
     if (wantSkills) {
-      for (const candidate of await this.rankedSkillCandidates({ sort: trustFirst || input.mode === 'semantic' })) {
+      for (const candidate of await this.rankedSkillCandidates({
+        sort: trustFirst || input.mode === 'semantic',
+        ...(input.namespace_id !== undefined ? { namespace_id: input.namespace_id } : {}),
+      })) {
         const boundOntology =
           input.mode === 'semantic'
             ? stringOrUndefined(candidate.versionProperties['ontology_version'])
@@ -2666,7 +2684,10 @@ export class DefaultRegistryService implements RegistryService {
 
     const agents: import('../ports/registry-service.js').RegistrySearchAgentResult[] = [];
     if (wantAgents) {
-      for (const candidate of await this.rankedAgentCandidates(undefined, { sort: trustFirst || input.mode === 'semantic' })) {
+      for (const candidate of await this.rankedAgentCandidates(undefined, {
+        sort: trustFirst || input.mode === 'semantic',
+        ...(input.namespace_id !== undefined ? { namespace_id: input.namespace_id } : {}),
+      })) {
         const match =
           input.mode === 'keyword'
             ? keywordMatch(needle, [
@@ -2714,7 +2735,7 @@ export class DefaultRegistryService implements RegistryService {
   // summary + trust + the active version's properties (claims, interfaces).
   // `sort: false` skips the trust ordering (natural scan order for
   // keyword search with sort=default).
-  private async rankedSkillCandidates(options: { sort?: boolean } = {}): Promise<
+  private async rankedSkillCandidates(options: { sort?: boolean; namespace_id?: string } = {}): Promise<
     Array<{
       summary: import('../ports/registry-service.js').RegistrySkillSummary & {
         trust: import('../ports/registry-service.js').RegistryTrustScore;
@@ -2722,7 +2743,10 @@ export class DefaultRegistryService implements RegistryService {
       versionProperties: Record<string, unknown>;
     }>
   > {
-    const nodes = await this.deps.graph.listNodesByType('SKILL');
+    const allNodes = await this.deps.graph.listNodesByType('SKILL');
+    const nodes = options.namespace_id === undefined
+      ? allNodes
+      : allNodes.filter((node) => effectiveNamespaceId(node.properties) === options.namespace_id);
     const now = new Date();
     const ranked = [];
     for (const node of nodes) {
@@ -2759,7 +2783,7 @@ export class DefaultRegistryService implements RegistryService {
 
   private async rankedAgentCandidates(
     harnessName?: string,
-    options: { sort?: boolean } = {},
+    options: { sort?: boolean; namespace_id?: string } = {},
   ): Promise<
     Array<{
       summary: import('../ports/registry-service.js').RegistryAgentSummary & {
@@ -2769,7 +2793,10 @@ export class DefaultRegistryService implements RegistryService {
     }>
   > {
     const allNodes = await this.deps.graph.listNodesByType('AGENT');
-    const nodes = harnessName ? allNodes.filter((node) => node.properties['harness_name'] === harnessName) : allNodes;
+    const nodes = allNodes.filter((node) =>
+      (options.namespace_id === undefined || effectiveNamespaceId(node.properties) === options.namespace_id) &&
+      (!harnessName || node.properties['harness_name'] === harnessName),
+    );
     const now = new Date();
     const ranked = [];
     for (const node of nodes) {
@@ -2917,6 +2944,7 @@ export class DefaultRegistryService implements RegistryService {
   }
 
   async createSkill(input: CreateSkillInput): Promise<CreateResult<RegistrySkillDetails>> {
+    requestedNamespaceId(input.namespace_id);
     const skillNodeUrn = skillUrn(input.skill_key);
     const existing = await this.deps.graph.getNode(skillNodeUrn);
     if (existing) {
@@ -2936,16 +2964,20 @@ export class DefaultRegistryService implements RegistryService {
         })
       : undefined;
 
-    await this.deps.graph.upsertNode({
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
       urn: skillNodeUrn,
       entity_type: 'SKILL',
       properties: {
         skill_key: input.skill_key,
+        namespace_id: requestedNamespaceId(input.namespace_id),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(resolveSkillSourcePath(input) ? { source_path: resolveSkillSourcePath(input) } : {}),
       },
     });
+    if (!allocation.created) {
+      throw new RegistryCoreError('SKILL_CREATE_CONFLICT', 'Skill already exists with different state.');
+    }
 
     if (artifactRecord) {
       const artifactNodeUrn = artifactUrn(artifactRecord.sha256);
@@ -5204,30 +5236,32 @@ export class DefaultRegistryService implements RegistryService {
 
   private async ensureLogicalAgent(input: {
     agent_key: string;
+    namespace_id?: string;
     display_name?: string;
     description?: string;
     source_path?: string;
   }) {
+    requestedNamespaceId(input.namespace_id);
     const agentNodeUrn = agentUrn(input.agent_key);
-    const existing = await this.deps.graph.getNode(agentNodeUrn);
-    if (existing) return existing;
-
-    await this.deps.graph.upsertNode({
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
       urn: agentNodeUrn,
       entity_type: 'AGENT',
       properties: {
         agent_key: input.agent_key,
+        namespace_id: namespaceIdOrDefault(input.namespace_id),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.source_path ? { source_path: input.source_path } : {}),
       },
     });
-
-    const created = await this.deps.graph.getNode(agentNodeUrn);
-    if (!created) {
-      throw new RegistryCoreError('AGENT_CREATE_FAILED', 'Failed to create logical agent.');
+    if (
+      !allocation.created &&
+      input.namespace_id !== undefined &&
+      effectiveNamespaceId(allocation.node.properties) !== input.namespace_id
+    ) {
+      throw new RegistryCoreError('AGENT_CREATE_CONFLICT', 'Agent already exists with different state.');
     }
-    return created;
+    return allocation.node;
   }
 
   private async setActiveAgentVersion(agentKey: string, versionUrn: string): Promise<void> {
@@ -7966,6 +8000,7 @@ export class DefaultRegistryService implements RegistryService {
 
     return (
       String(properties['agent_key'] ?? '') === input.agent_key &&
+      (input.namespace_id === undefined || effectiveNamespaceId(properties) === input.namespace_id) &&
       stringOrUndefined(properties['harness_name']) === input.harness_name &&
       stringOrUndefined(properties['display_name']) === input.display_name &&
       stringOrUndefined(properties['description']) === input.description &&
@@ -7984,6 +8019,7 @@ export class DefaultRegistryService implements RegistryService {
 
     return (
       String(properties['skill_key'] ?? '') === input.skill_key &&
+      (input.namespace_id === undefined || effectiveNamespaceId(properties) === input.namespace_id) &&
       stringOrUndefined(properties['display_name']) === input.display_name &&
       stringOrUndefined(properties['description']) === input.description &&
       stringOrUndefined(properties['source_path']) === resolveSkillSourcePath(input) &&
@@ -7993,30 +8029,32 @@ export class DefaultRegistryService implements RegistryService {
 
   private async ensureLogicalSkill(input: {
     skill_key: string;
+    namespace_id?: string;
     display_name?: string;
     description?: string;
     source_path?: string;
   }) {
+    requestedNamespaceId(input.namespace_id);
     const skillNodeUrn = skillUrn(input.skill_key);
-    const existing = await this.deps.graph.getNode(skillNodeUrn);
-    if (existing) return existing;
-
-    await this.deps.graph.upsertNode({
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
       urn: skillNodeUrn,
       entity_type: 'SKILL',
       properties: {
         skill_key: input.skill_key,
+        namespace_id: namespaceIdOrDefault(input.namespace_id),
         ...(input.display_name ? { display_name: input.display_name } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.source_path ? { source_path: input.source_path } : {}),
       },
     });
-
-    const created = await this.deps.graph.getNode(skillNodeUrn);
-    if (!created) {
-      throw new RegistryCoreError('SKILL_CREATE_FAILED', 'Failed to create logical skill.');
+    if (
+      !allocation.created &&
+      input.namespace_id !== undefined &&
+      effectiveNamespaceId(allocation.node.properties) !== input.namespace_id
+    ) {
+      throw new RegistryCoreError('SKILL_CREATE_CONFLICT', 'Skill already exists with different state.');
     }
-    return created;
+    return allocation.node;
   }
 
   private async getSkillVersionByUrn(skillVersionUrnValue: string): Promise<RegistrySkillVersionDetails | null> {
@@ -12382,6 +12420,13 @@ function compareLogicalKeys(left: string, right: string): number {
   return left < right ? -1 : 1;
 }
 
+function requestedNamespaceId(value: string | undefined): string {
+  if (value !== undefined && !isNamespaceId(value)) {
+    throw new RegistryCoreError('NAMESPACE_INVALID', 'Invalid namespace_id.');
+  }
+  return namespaceIdOrDefault(value);
+}
+
 function summarizeSkillNode(node: {
   urn: string;
   properties: Record<string, unknown>;
@@ -12390,6 +12435,7 @@ function summarizeSkillNode(node: {
   return {
     skill_urn: node.urn,
     skill_key: String(node.properties['skill_key'] ?? node.urn),
+    namespace_id: effectiveNamespaceId(node.properties),
     ...(typeof node.properties['display_name'] === 'string'
       ? { display_name: node.properties['display_name'] }
       : {}),
@@ -12411,6 +12457,7 @@ function summarizeAgentNode(node: {
   return {
     agent_urn: node.urn,
     agent_key: String(node.properties['agent_key'] ?? node.urn),
+    namespace_id: effectiveNamespaceId(node.properties),
     ...(typeof node.properties['harness_name'] === 'string'
       ? { harness_name: node.properties['harness_name'] }
       : {}),

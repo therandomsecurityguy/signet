@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { normalizeNamespaceIds } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
+
 const EnvSchema = z.object({
   NODE_ENV: z.string().optional(),
   HOST: z.string().default('0.0.0.0'),
@@ -74,6 +76,20 @@ const EnvSchema = z.object({
   // key lacks the required fine-grained scope with 403 INSUFFICIENT_SCOPE;
   // `warn` records scope_warning auth events and allows (compat/migration mode).
   SCOPE_ENFORCEMENT: z.enum(['warn', 'enforce']).default('enforce'),
+  // Opt-in writer isolation for the skill/agent publication plane. Public
+  // catalog reads remain anonymous; namespace metadata lives on logical
+  // roots, never inside signed version properties.
+  REGISTRY_NAMESPACE_ENFORCEMENT: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+  REGISTRY_NAMESPACES: z
+    .string()
+    .default('global')
+    .refine((value) => {
+      const entries = value.split(',').map((entry) => entry.trim()).filter(Boolean);
+      return entries.length > 0 && entries.every((entry) => normalizeNamespaceIds([entry]).length === 1);
+    }, { message: 'REGISTRY_NAMESPACES must be a comma-separated list of valid namespace IDs.' }),
   KEYLESS_TRUSTED_ROOTS: z.string().optional(),
   KEYLESS_ALLOWED_ISSUERS: z.string().optional(),
   KEYLESS_ALLOWED_SUBJECTS: z.string().optional(),

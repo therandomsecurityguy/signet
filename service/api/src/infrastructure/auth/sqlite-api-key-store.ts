@@ -10,6 +10,7 @@ type ApiKeyRow = {
   key_id: string;
   key_hash: string;
   owner_label: string;
+  namespace_id: string;
   scopes: string | null;
   created_at: string;
   expires_at: string | null;
@@ -19,7 +20,7 @@ type ApiKeyRow = {
 };
 
 const SELECT_COLUMNS =
-  'key_id, key_hash, owner_label, scopes, created_at, expires_at, last_used_at, created_by, revoked_at';
+  'key_id, key_hash, owner_label, namespace_id, scopes, created_at, expires_at, last_used_at, created_by, revoked_at';
 
 export class SqliteApiKeyStore implements ApiKeyStore {
   constructor(
@@ -66,6 +67,7 @@ export class SqliteApiKeyStore implements ApiKeyStore {
 
   async create(input: {
     owner_label: string;
+    namespace_id?: string;
     scopes?: string[];
     expires_at?: string | null;
     created_by?: string | null;
@@ -78,14 +80,16 @@ export class SqliteApiKeyStore implements ApiKeyStore {
     // pre-scopes behavior); callers may pass a narrower list explicitly.
     const scopes = input.scopes ?? [...REGISTRY_WRITE_SCOPES];
     const expiresAt = input.expires_at ?? null;
+    const namespaceId = input.namespace_id ?? 'global';
 
     const db = await this.dbProvider.getDb();
     await db.run(
-      `INSERT INTO api_keys (key_id, key_hash, owner_label, scopes, created_at, expires_at, last_used_at, created_by, revoked_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+      `INSERT INTO api_keys (key_id, key_hash, owner_label, namespace_id, scopes, created_at, expires_at, last_used_at, created_by, revoked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
       keyId,
       await hashSecret(secret, this.options.pepper),
       input.owner_label,
+      namespaceId,
       JSON.stringify(scopes),
       createdAt,
       expiresAt,
@@ -95,6 +99,7 @@ export class SqliteApiKeyStore implements ApiKeyStore {
     const metadata: ApiKeyMetadata = {
       key_id: keyId,
       owner_label: input.owner_label,
+      namespace_id: namespaceId,
       scopes,
       created_at: createdAt,
       expires_at: expiresAt,
@@ -109,6 +114,7 @@ export class SqliteApiKeyStore implements ApiKeyStore {
         type: 'api_key',
         id: keyId,
         displayName: input.owner_label,
+        namespace_id: namespaceId,
         scopes,
         groups: [],
         claims: {},
@@ -161,6 +167,7 @@ function toMetadata(row: ApiKeyRow): ApiKeyMetadata {
   return {
     key_id: row.key_id,
     owner_label: row.owner_label,
+    namespace_id: row.namespace_id,
     scopes: parseScopes(row.scopes),
     created_at: row.created_at,
     expires_at: row.expires_at,
@@ -175,6 +182,7 @@ function toPrincipal(row: ApiKeyRow, keyId: string): ApiKeyPrincipal {
     type: 'api_key',
     id: keyId,
     displayName: row.owner_label,
+    namespace_id: row.namespace_id,
     scopes: parseScopes(row.scopes),
     groups: [],
     claims: {},

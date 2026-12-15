@@ -40,6 +40,12 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_attestations` — list attached DSSE/in-toto attestations (build
   provenance, SBOMs, scan results) with their verification status
 
+`registry.search`, `registry.list_skills`, and `registry.list_agents` accept an
+optional public `namespace_id` discovery filter and return `namespace_id` on
+summaries. This does not make reads private: omitting the filter returns the
+cross-namespace public catalog subject to the existing read gates. See
+`docs/namespaces.md` for the writer-isolation boundary.
+
 ### Resources
 
 Harnesses can attach registry content natively instead of copying bodies out of

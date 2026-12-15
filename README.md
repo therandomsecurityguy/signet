@@ -107,6 +107,9 @@ Publication and lifecycle:
   payload), provenance/revocation/supersession references, and
   multi-algorithm cryptographic verification
 - authenticated/audited writes
+- opt-in writer-isolated namespaces for every skill/agent mutation, with
+  immutable logical-root ownership outside signed payloads, legacy `global`
+  compatibility, and unchanged anonymous public reads; see `docs/namespaces.md`
 
 Canonicalization and signatures:
 - RFC 8785 (JCS) canonical JSON for publication envelopes and governance

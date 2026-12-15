@@ -46,8 +46,19 @@ export type ListOptions = {
   offset?: number;
 };
 
+export type InsertNodeResult = {
+  created: boolean;
+  node: GraphNode;
+};
+
 export interface GraphStore {
   upsertNode(node: GraphNode): Promise<void>;
+  /**
+   * Atomically allocate a logical identity. Returns the existing node without
+   * replacing it when the URN is already present; callers use this to keep
+   * immutable root ownership stable under concurrent first-creation.
+   */
+  insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult>;
   getNode(urn: string): Promise<GraphNode | null>;
   listNodesByType(entity_type: EntityType, opts?: ListOptions): Promise<GraphNode[]>;
 
@@ -64,6 +75,14 @@ export class InMemoryGraphStore implements GraphStore {
 
   async upsertNode(node: GraphNode): Promise<void> {
     this.nodes.set(node.urn, { ...node, properties: { ...node.properties } });
+  }
+
+  async insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult> {
+    const existing = this.nodes.get(node.urn);
+    if (existing) return { created: false, node: cloneNode(existing) };
+    const inserted = cloneNode(node);
+    this.nodes.set(node.urn, inserted);
+    return { created: true, node: cloneNode(inserted) };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {
@@ -110,6 +129,10 @@ export class InMemoryGraphStore implements GraphStore {
     }
     return out;
   }
+}
+
+function cloneNode(node: GraphNode): GraphNode {
+  return { urn: node.urn, entity_type: node.entity_type, properties: { ...node.properties } };
 }
 
 function edgeKey(e: GraphEdge): string {

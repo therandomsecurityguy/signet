@@ -14,6 +14,7 @@ import { ErrorResponseSchema } from '../../contracts/error.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 import { entityKeySchema } from '../../contracts/keys.js';
+import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 
 const listSkillsRoute = createRoute({
   method: 'get',
@@ -39,11 +40,15 @@ const getSkillRoute = createRoute({
 const createSkillRoute = createRoute({
   method: 'post',
   path: '/v1/skills',
-  request: { body: { content: { 'application/json': { schema: CreateSkillInputSchema } } } },
+  request: {
+    headers: NamespaceHeadersSchema,
+    body: { content: { 'application/json': { schema: CreateSkillInputSchema } } },
+  },
   responses: {
     200: { content: { 'application/json': { schema: CreateSkillOutputSchema } }, description: 'Skill already exists (idempotent)' },
     201: { content: { 'application/json': { schema: CreateSkillOutputSchema } }, description: 'Skill created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid skill payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Skill conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
@@ -82,9 +87,11 @@ export function registerSkillRoutes(
   app.openapi(createSkillRoute, async (c) => {
     const data = c.req.valid('json');
     const principal = c.get('principal');
+    const namespace = c.get('namespace');
+    const auditInput = namespace ? { ...data, namespace_id: namespace } : data;
 
     try {
-      const created = await deps.createSkill.execute(data);
+      const created = await deps.createSkill.execute(data, namespace ? { namespace_id: namespace } : undefined);
       if (principal) {
         await auditApiWrite({
           audit: deps.audit,
@@ -93,7 +100,7 @@ export function registerSkillRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: data,
+          raw_input: auditInput,
           policy_effect: 'allow',
           policy_reason: created.created ? 'created' : 'idempotent',
         });
@@ -109,7 +116,7 @@ export function registerSkillRoutes(
             principal,
             path: c.req.path,
             method: 'POST',
-            raw_input: data,
+            raw_input: auditInput,
             policy_effect: 'deny',
             policy_reason: err.code,
             error_code: err.code,
@@ -130,7 +137,7 @@ return c.json(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: data,
+          raw_input: auditInput,
           policy_effect: 'deny',
           policy_reason: 'internal_error',
           error_code: 'INTERNAL_ERROR',

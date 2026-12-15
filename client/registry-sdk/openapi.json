@@ -36,6 +36,9 @@
                           "owner_label": {
                             "type": "string"
                           },
+                          "namespace_id": {
+                            "type": "string"
+                          },
                           "scopes": {
                             "type": "array",
                             "items": {
@@ -65,6 +68,7 @@
                         "required": [
                           "key_id",
                           "owner_label",
+                          "namespace_id",
                           "scopes",
                           "created_at",
                           "expires_at",
@@ -126,6 +130,10 @@
                     "minLength": 1,
                     "maxLength": 200
                   },
+                  "namespace_id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                  },
                   "scopes": {
                     "type": "array",
                     "items": {
@@ -184,6 +192,9 @@
                         "owner_label": {
                           "type": "string"
                         },
+                        "namespace_id": {
+                          "type": "string"
+                        },
                         "scopes": {
                           "type": "array",
                           "items": {
@@ -213,6 +224,7 @@
                       "required": [
                         "key_id",
                         "owner_label",
+                        "namespace_id",
                         "scopes",
                         "created_at",
                         "expires_at",
@@ -323,6 +335,9 @@
                         "owner_label": {
                           "type": "string"
                         },
+                        "namespace_id": {
+                          "type": "string"
+                        },
                         "scopes": {
                           "type": "array",
                           "items": {
@@ -352,6 +367,7 @@
                       "required": [
                         "key_id",
                         "owner_label",
+                        "namespace_id",
                         "scopes",
                         "created_at",
                         "expires_at",
@@ -464,6 +480,9 @@
                         "owner_label": {
                           "type": "string"
                         },
+                        "namespace_id": {
+                          "type": "string"
+                        },
                         "scopes": {
                           "type": "array",
                           "items": {
@@ -493,6 +512,7 @@
                       "required": [
                         "key_id",
                         "owner_label",
+                        "namespace_id",
                         "scopes",
                         "created_at",
                         "expires_at",
@@ -629,6 +649,15 @@
             "required": false,
             "name": "tag",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": false,
+            "name": "namespace_id",
+            "in": "query"
           }
         ],
         "responses": {
@@ -648,6 +677,9 @@
                             "type": "string"
                           },
                           "agent_key": {
+                            "type": "string"
+                          },
+                          "namespace_id": {
                             "type": "string"
                           },
                           "harness_name": {
@@ -764,7 +796,8 @@
                         },
                         "required": [
                           "agent_urn",
-                          "agent_key"
+                          "agent_key",
+                          "namespace_id"
                         ]
                       }
                     }
@@ -809,6 +842,16 @@
         }
       },
       "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-signet-namespace",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1441,6 +1484,36 @@
           },
           "400": {
             "description": "Invalid agent payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Write scope or namespace denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -5156,6 +5229,14 @@
             "required": true,
             "name": "agentKey",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-signet-namespace",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -5350,6 +5431,36 @@
           },
           "400": {
             "description": "Invalid agent draft payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Write scope or namespace denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -13641,6 +13752,16 @@
     },
     "/v1/compile/skill": {
       "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-signet-namespace",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -13700,6 +13821,36 @@
           },
           "400": {
             "description": "Invalid compile payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Write scope or namespace denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -18454,6 +18605,15 @@
             "required": false,
             "name": "tag",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": false,
+            "name": "namespace_id",
+            "in": "query"
           }
         ],
         "responses": {
@@ -18473,6 +18633,9 @@
                             "type": "string"
                           },
                           "skill_key": {
+                            "type": "string"
+                          },
+                          "namespace_id": {
                             "type": "string"
                           },
                           "display_name": {
@@ -18586,7 +18749,8 @@
                         },
                         "required": [
                           "skill_urn",
-                          "skill_key"
+                          "skill_key",
+                          "namespace_id"
                         ]
                       }
                     }
@@ -18631,6 +18795,16 @@
         }
       },
       "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-signet-namespace",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -19115,6 +19289,36 @@
               }
             }
           },
+          "403": {
+            "description": "Write scope or namespace denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "409": {
             "description": "Skill conflict",
             "content": {
@@ -19516,6 +19720,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": false,
+            "name": "namespace_id",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 0,
               "exclusiveMinimum": true,
@@ -19553,6 +19766,9 @@
                             "type": "string"
                           },
                           "skill_key": {
+                            "type": "string"
+                          },
+                          "namespace_id": {
                             "type": "string"
                           },
                           "display_name": {
@@ -19821,6 +20037,7 @@
                         "required": [
                           "skill_urn",
                           "skill_key",
+                          "namespace_id",
                           "trust",
                           "match"
                         ]
@@ -19835,6 +20052,9 @@
                             "type": "string"
                           },
                           "agent_key": {
+                            "type": "string"
+                          },
+                          "namespace_id": {
                             "type": "string"
                           },
                           "harness_name": {
@@ -20097,6 +20317,7 @@
                         "required": [
                           "agent_urn",
                           "agent_key",
+                          "namespace_id",
                           "trust",
                           "match"
                         ]
@@ -23697,6 +23918,14 @@
             "required": true,
             "name": "skillKey",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "x-signet-namespace",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -24018,6 +24247,36 @@
           },
           "400": {
             "description": "Invalid skill draft payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Write scope or namespace denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -29529,6 +29788,36 @@
           },
           "400": {
             "description": "Invalid attestation payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Write scope or namespace denied",
             "content": {
               "application/json": {
                 "schema": {

@@ -30,6 +30,7 @@ const createAttestationRoute = createRoute({
       description: 'Attestation verified and attached',
     },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid attestation payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Publication version not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Attestation rejected' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
@@ -70,6 +71,7 @@ export function registerAttestationRoutes(
     const raw = await c.req.json().catch(() => undefined);
     const parsed = CreateAttestationInputSchema.safeParse(raw);
     const principal = c.get('principal');
+    const namespace = c.get('namespace');
 
     if (!parsed.success) {
       if (principal) {
@@ -101,7 +103,7 @@ export function registerAttestationRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: parsed.data,
+          raw_input: namespace ? { ...parsed.data, namespace_id: namespace } : parsed.data,
           policy_effect: 'allow',
           policy_reason: 'attestation_attached',
         });
@@ -117,7 +119,7 @@ export function registerAttestationRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: parsed.data,
+          raw_input: namespace ? { ...parsed.data, namespace_id: namespace } : parsed.data,
           policy_effect: 'deny',
           policy_reason: 'attestation_rejected',
           error_code: mapped.code,

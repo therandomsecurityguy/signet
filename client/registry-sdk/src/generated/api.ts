@@ -30,6 +30,7 @@ export interface paths {
                             api_keys: {
                                 key_id: string;
                                 owner_label: string;
+                                namespace_id: string;
                                 scopes: string[];
                                 created_at: string;
                                 expires_at: string | null;
@@ -68,6 +69,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         owner_label: string;
+                        namespace_id?: string;
                         scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write" | "usage-feedback:write")[];
                         ttl_days?: number;
                     };
@@ -85,6 +87,7 @@ export interface paths {
                             api_key: {
                                 key_id: string;
                                 owner_label: string;
+                                namespace_id: string;
                                 scopes: string[];
                                 created_at: string;
                                 expires_at: string | null;
@@ -162,6 +165,7 @@ export interface paths {
                             api_key: {
                                 key_id: string;
                                 owner_label: string;
+                                namespace_id: string;
                                 scopes: string[];
                                 created_at: string;
                                 expires_at: string | null;
@@ -238,6 +242,7 @@ export interface paths {
                             api_key: {
                                 key_id: string;
                                 owner_label: string;
+                                namespace_id: string;
                                 scopes: string[];
                                 created_at: string;
                                 expires_at: string | null;
@@ -299,6 +304,7 @@ export interface paths {
                     offset?: number | null;
                     sort?: "default" | "trust";
                     tag?: string;
+                    namespace_id?: string;
                 };
                 header?: never;
                 path?: never;
@@ -316,6 +322,7 @@ export interface paths {
                             agents: {
                                 agent_urn: string;
                                 agent_key: string;
+                                namespace_id: string;
                                 harness_name?: string;
                                 display_name?: string;
                                 description?: string;
@@ -366,7 +373,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-signet-namespace"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -538,6 +547,20 @@ export interface paths {
                 };
                 /** @description Invalid agent payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2050,7 +2073,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-signet-namespace"?: string;
+                };
                 path: {
                     agentKey: string;
                 };
@@ -2110,6 +2135,20 @@ export interface paths {
                 };
                 /** @description Invalid agent draft payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -5732,7 +5771,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-signet-namespace"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -5761,6 +5802,20 @@ export interface paths {
                 };
                 /** @description Invalid compile payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7980,6 +8035,7 @@ export interface paths {
                     offset?: number | null;
                     sort?: "default" | "trust";
                     tag?: string;
+                    namespace_id?: string;
                 };
                 header?: never;
                 path?: never;
@@ -7997,6 +8053,7 @@ export interface paths {
                             skills: {
                                 skill_urn: string;
                                 skill_key: string;
+                                namespace_id: string;
                                 display_name?: string;
                                 description?: string;
                                 source_path?: string;
@@ -8046,7 +8103,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-signet-namespace"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -8179,6 +8238,20 @@ export interface paths {
                 };
                 /** @description Invalid skill payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8351,6 +8424,7 @@ export interface paths {
                     mode?: "keyword" | "semantic";
                     sort?: "default" | "trust";
                     connector?: string;
+                    namespace_id?: string;
                     limit?: number;
                 };
                 header?: never;
@@ -8372,6 +8446,7 @@ export interface paths {
                             skills: {
                                 skill_urn: string;
                                 skill_key: string;
+                                namespace_id: string;
                                 display_name?: string;
                                 description?: string;
                                 source_path?: string;
@@ -8436,6 +8511,7 @@ export interface paths {
                             agents: {
                                 agent_urn: string;
                                 agent_key: string;
+                                namespace_id: string;
                                 harness_name?: string;
                                 display_name?: string;
                                 description?: string;
@@ -10014,7 +10090,9 @@ export interface paths {
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "x-signet-namespace"?: string;
+                };
                 path: {
                     skillKey: string;
                 };
@@ -10107,6 +10185,20 @@ export interface paths {
                 };
                 /** @description Invalid skill draft payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -12123,6 +12215,20 @@ export interface paths {
                 };
                 /** @description Invalid attestation payload */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Write scope or namespace denied */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };

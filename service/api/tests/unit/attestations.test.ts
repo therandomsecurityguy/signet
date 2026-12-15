@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
+import { NAMESPACE_HEADER } from '../../src/domain/principal/namespaces.js';
 
 const tempDirs: string[] = [];
 
@@ -16,7 +17,7 @@ afterEach(async () => {
   }
 });
 
-async function buildTestApp() {
+async function buildTestApp(overrides: NodeJS.ProcessEnv = {}) {
   const objectsDir = await mkdtemp(path.join(os.tmpdir(), 'signet-attestations-'));
   tempDirs.push(objectsDir);
   const env = loadEnv({
@@ -25,11 +26,14 @@ async function buildTestApp() {
     DATABASE_URL: ':memory:',
     REGISTRY_GRAPH_BACKEND: 'memory',
     REGISTRY_OBJECTS_DIR: objectsDir,
+    ...overrides,
   });
   const deps = buildAppDependencies(env);
   await deps.ready();
   const { token } = await deps.apiKeys.create({ owner_label: 'Attestation Writer' });
-  return { app: buildApp(deps), token };
+  const red = await deps.apiKeys.create({ owner_label: 'Red Writer', namespace_id: 'team-red' });
+  const blue = await deps.apiKeys.create({ owner_label: 'Blue Writer', namespace_id: 'team-blue' });
+  return { app: buildApp(deps), deps, token, redToken: red.token, blueToken: blue.token };
 }
 
 type TestAppLike = {
@@ -109,6 +113,53 @@ function slsaStatement(artifactSha256: string) {
 }
 
 describe('publication attestations', () => {
+  it('enforces the publication logical-root namespace before attaching evidence', async () => {
+    const { app, deps, token, redToken, blueToken } = await buildTestApp({
+      REGISTRY_NAMESPACE_ENFORCEMENT: 'true',
+      REGISTRY_NAMESPACES: 'global,team-red,team-blue',
+    });
+    const skillKey = 'skill:namespace-attested';
+    const publicationUrn = `urn:sg:skill-version:${skillKey}@v1`;
+    const artifactSha = await publishSkill(app, redToken, skillKey);
+    const { privateKey } = await registerTrustedEd25519Key(app, token, 'kms://build/namespace-key');
+    const body = JSON.stringify({
+      publication_urn: publicationUrn,
+      signer: 'build-bot',
+      key_ref: 'kms://build/namespace-key',
+      algorithm: 'ed25519',
+      envelope: buildDsseEnvelope({ statement: slsaStatement(artifactSha), privateKey }),
+    });
+
+    const denied = await app.request('/v1/attestations', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${blueToken}`,
+        [NAMESPACE_HEADER]: 'team-red',
+      },
+      body,
+    });
+    expect(denied.status).toBe(403);
+    await expect(denied.json()).resolves.toMatchObject({ error: { code: 'NAMESPACE_FORBIDDEN' } });
+    expect(await deps.skillLifecycle.listAttestations({ skill_key: skillKey, version: 1 })).toMatchObject({ attestations: [] });
+
+    // For an existing publication the root decides the namespace; the owner's
+    // spoofed header is ignored.
+    const allowed = await app.request('/v1/attestations', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        Authorization: `Bearer ${redToken}`,
+        [NAMESPACE_HEADER]: 'team-blue',
+      },
+      body,
+    });
+    expect(allowed.status).toBe(200);
+    expect(await deps.skillLifecycle.listAttestations({ skill_key: skillKey, version: 1 })).toMatchObject({
+      attestations: [expect.objectContaining({ subject_bound: true, signature_valid: true })],
+    });
+  });
+
   it('verifies, stores, and surfaces a DSSE in-toto attestation', async () => {
     const { app, token } = await buildTestApp();
     const skillKey = 'skill:attested';

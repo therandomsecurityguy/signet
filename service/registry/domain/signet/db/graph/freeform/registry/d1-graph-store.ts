@@ -1,5 +1,5 @@
 import type { D1ClientLike } from './d1-client.js';
-import type { EntityType, GraphEdge, GraphNode, GraphStore, ListOptions } from './graph-store.js';
+import type { EntityType, GraphEdge, GraphNode, GraphStore, InsertNodeResult, ListOptions } from './graph-store.js';
 
 // Deterministic schema bootstrap, executed once per store instance
 // (`CREATE IF NOT EXISTS`, plus the indexes the read paths rely on).
@@ -40,6 +40,22 @@ export class D1GraphStore implements GraphStore {
          properties = excluded.properties`,
       [node.urn, node.entity_type, serializeProperties(node.properties)],
     );
+  }
+
+  async insertNodeIfAbsent(node: GraphNode): Promise<InsertNodeResult> {
+    await this.ensureSchema();
+    // A single INSERT ... ON CONFLICT DO NOTHING RETURNING statement is the
+    // allocation primitive; no read/check/write race is possible on D1.
+    const rows = await this.client.query(
+      `INSERT INTO graph_nodes (urn, entity_type, properties)
+       VALUES (?, ?, ?)
+       ON CONFLICT(urn) DO NOTHING
+       RETURNING urn`,
+      [node.urn, node.entity_type, serializeProperties(node.properties)],
+    );
+    const existing = await this.getNode(node.urn);
+    if (!existing) throw new Error('Graph node allocation did not produce a readable node.');
+    return { created: rows.length > 0, node: existing };
   }
 
   async getNode(urn: string): Promise<GraphNode | null> {

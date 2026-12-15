@@ -81,6 +81,10 @@ spec:
               value: {{ .Values.auth.oktaAdminGroups | quote }}
             - name: CORS_ALLOWED_ORIGINS
               value: {{ .Values.auth.corsAllowedOrigins | quote }}
+            - name: REGISTRY_NAMESPACE_ENFORCEMENT
+              value: {{ .Values.registryNamespaces.enabled | quote }}
+            - name: REGISTRY_NAMESPACES
+              value: {{ .Values.registryNamespaces.configured | quote }}
             {{- if eq .Values.registryGraph.backend "d1" }}
             - name: REGISTRY_GRAPH_BACKEND
               value: d1

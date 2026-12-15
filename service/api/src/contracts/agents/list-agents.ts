@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { AgentSummarySchema } from './common.js';
+import { NamespaceIdSchema } from '../namespace.js';
 
 export const ListAgentsInputSchema = z.object({
   harness_name: z.string().min(1).optional(),
@@ -14,6 +15,8 @@ export const ListAgentsInputSchema = z.object({
   sort: z.enum(['default', 'trust']).default('default'),
   /** Filter to entities carrying this tag (case-insensitive exact match). */
   tag: z.string().min(1).max(40).optional(),
+  /** Public catalog filter; applied before pagination. */
+  namespace_id: NamespaceIdSchema.optional(),
 });
 
 export const ListAgentsOutputSchema = z.object({

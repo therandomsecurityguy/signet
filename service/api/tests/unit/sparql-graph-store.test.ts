@@ -35,6 +35,39 @@ describe('SparqlGraphStore', () => {
     });
   });
 
+  it('conditionally allocates a node with an ASK ownership marker and cleans it up', async () => {
+    const bodies: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = String(init?.body ?? '');
+      bodies.push(body);
+      if (body.trimStart().startsWith('ASK')) return Response.json({ boolean: true });
+      if (body.includes('SELECT ?entity_type')) {
+        return Response.json({
+          results: {
+            bindings: [{
+              entity_type: { value: 'AGENT' },
+              properties: { value: '{"namespace_id":"team-red"}' },
+            }],
+          },
+        });
+      }
+      return new Response(null, { status: 204 });
+    });
+    const store = new SparqlGraphStore({ query_url: 'http://localhost:3030/registry/sparql' });
+    const result = await store.insertNodeIfAbsent({
+      urn: 'urn:sg:agent:cursor:race',
+      entity_type: 'AGENT',
+      properties: { namespace_id: 'team-red' },
+    });
+
+    expect(result).toMatchObject({ created: true, node: { properties: { namespace_id: 'team-red' } } });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(bodies[0]).toContain('FILTER NOT EXISTS');
+    expect(bodies[1]).toContain('ASK');
+    expect(bodies[2]).toContain('DELETE DATA');
+    expect(bodies[3]).toContain('SELECT ?entity_type');
+  });
+
   it('parses node results from SPARQL JSON responses', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

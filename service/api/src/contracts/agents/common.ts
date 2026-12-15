@@ -6,6 +6,8 @@ import { TrustScoreSchema } from '../trust.js';
 export const AgentSummarySchema = z.object({
   agent_urn: z.string(),
   agent_key: z.string(),
+  /** Logical-root namespace; legacy records report global. */
+  namespace_id: z.string(),
   harness_name: z.string().optional(),
   display_name: z.string().optional(),
   description: z.string().optional(),

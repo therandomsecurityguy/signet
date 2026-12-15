@@ -1,12 +1,14 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import type { CreateAgentDraftInput, AgentVersionOperationInput } from '../../contracts/agents/lifecycle.js';
+import type { RegistryWriteContext } from '../ports/registry-write-context.js';
 
 export class AgentLifecycleUseCase {
   constructor(private readonly registry: RegistryService) {}
 
-  async createDraft(input: { agent_key: string } & CreateAgentDraftInput) {
+  async createDraft(input: { agent_key: string } & CreateAgentDraftInput, context?: RegistryWriteContext) {
     return await this.registry.createAgentDraft({
       agent_key: input.agent_key,
+      ...(context?.namespace_id ? { namespace_id: context.namespace_id } : {}),
       artifact: {
         content: input.artifact.content,
         encoding: input.artifact.encoding,

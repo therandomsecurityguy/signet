@@ -6,6 +6,8 @@ import { TrustScoreSchema } from '../trust.js';
 export const SkillSummarySchema = z.object({
   skill_urn: z.string(),
   skill_key: z.string(),
+  /** Logical-root namespace; legacy records report global. */
+  namespace_id: z.string(),
   display_name: z.string().optional(),
   description: z.string().optional(),
   source_path: z.string().optional(),

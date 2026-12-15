@@ -8,16 +8,21 @@ import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import { CompileSkillInputSchema, ReviewDeFactoTermInputSchema } from '../../contracts/compile.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
+import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 
 const compileSkillRoute = createRoute({
   method: 'post',
   path: '/v1/compile/skill',
-  request: { body: { content: { 'application/json': { schema: CompileSkillInputSchema } } } },
+  request: {
+    headers: NamespaceHeadersSchema,
+    body: { content: { 'application/json': { schema: CompileSkillInputSchema } } },
+  },
   responses: {
     200: { content: { 'application/json': { schema: z.any() } }, description: 'Compiled skill' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid compile payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Write scope or namespace denied' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
@@ -100,8 +105,10 @@ export function registerCompileRoutes(
       return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid compile payload.' } }, 400);
     }
 
+    const namespace = c.get('namespace');
+    const auditInput = namespace ? { ...parsed.data, namespace_id: namespace } : parsed.data;
     try {
-      const result = await deps.compile.compileSkill(parsed.data);
+      const result = await deps.compile.compileSkill(parsed.data, namespace ? { namespace_id: namespace } : undefined);
       if (principal) {
         await auditApiWrite({
           audit: deps.audit,
@@ -110,7 +117,7 @@ export function registerCompileRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: parsed.data,
+          raw_input: auditInput,
           policy_effect: 'allow',
           policy_reason: 'operation_completed',
         });
@@ -126,7 +133,7 @@ export function registerCompileRoutes(
           principal,
           path: c.req.path,
           method: 'POST',
-          raw_input: parsed.data,
+          raw_input: auditInput,
           policy_effect: 'deny',
           policy_reason: apiError.code,
           error_code: apiError.code,
@@ -217,6 +224,7 @@ function toCompileApiError(err: unknown): ApiError {
   if (err instanceof RegistryCoreError) {
     switch (err.code) {
       case 'SEMANTIC_COMPILE_INVALID':
+      case 'NAMESPACE_INVALID':
       case 'DEFACTO_TERM_PROMOTE_INVALID':
         return new ApiError(err.code, 400, err.message);
       case 'DEFACTO_TERM_NOT_FOUND':
@@ -224,6 +232,7 @@ function toCompileApiError(err: unknown): ApiError {
         return new ApiError(err.code, 404, err.message);
       case 'DEFACTO_TERM_REVIEW_CONFLICT':
       case 'DEFACTO_TERM_PROMOTE_CONFLICT':
+      case 'SKILL_CREATE_CONFLICT':
       case 'ONTOLOGY_PACKAGE_CONFLICT':
         return new ApiError(err.code, 409, err.message);
       default:

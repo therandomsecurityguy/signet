@@ -63,6 +63,18 @@ Current URN conventions:
 - tool:
   - `urn:sg:tool:<tool_name>`
 
+### Writer-isolated namespace metadata
+
+With `REGISTRY_NAMESPACE_ENFORCEMENT=true`, logical `SKILL` and `AGENT` roots
+carry an immutable `namespace_id`. All versions inherit ownership from their
+logical root; the ID is never inserted into signed version properties, URNs,
+canonical publication JSON/RDF, or governance-event payloads. Legacy roots
+without the field resolve to the reserved `global` namespace.
+
+Namespaces authorize writers only. Public catalog reads remain anonymous and
+accept an optional `namespace_id` discovery filter applied before pagination.
+See `docs/namespaces.md` for the complete v1 contract and non-goals.
+
 ### Relationship model
 Current relationships include:
 - agent defined by artifact
