@@ -196,11 +196,12 @@ Certification is now operationally meaningful, not a boolean flag:
 - validation reports as standardized RDF: `sh:ValidationReport` JSON-LD with its own canonical digest and artifact; report artifacts are signable by trusted keys over that canonical RDF and re-verified (`valid`/`invalid` — reports are immutable), with provenance exports, provenance signatures, report RDF, and report signatures all covered by Tessera append intents + reconciliation
 - first-class RDF/OWL vocabularies: ontology packages can be authored as OWL Turtle (tight, totally-projected subset with registration-time refusals) alongside legacy JSON; every package carries an RDFC-1.0 format-independent canonical semantic digest + artifact recorded on details and the validation report; claim validation rejects disjoint combinations transitively through the subclass hierarchy (with the disjoint ancestor pair as evidence); bound skill-area ontologies are exposed to SHACL execution (claim concept IRIs + subclass taxonomy for `sh:class` hierarchy semantics), and de-facto promotion defaults to the source's format (authored-OWL sources keep class IRIs via a deterministic writer) with a one-way cross-format legacy JSON → authored OWL conversion (`target_ontology_format`; the reverse direction is refused)
 
-Examples of remaining certification metadata:
-- certification scope
-- environment verified
-- trust tier
-- supported connectors / systems
+Implemented scope/environment metadata (delivered): `certification_scope`,
+`certification_environment`, `certification_trust_tier` (operator-declared
+label), and normalized `certification_systems` (supported
+connectors/systems) — recorded on certification evidence + version
+properties at certify/recertify and surfaced on every read surface; see
+`docs/governance-model.md` (certification policy dimensions).
 
 ## Recommended future worksessions
 

@@ -1672,12 +1672,21 @@ function buildCreateSkillDraftInput(values: Record<string, string>): CreateSkill
 
 function buildSkillVersionOperationInput(values: Record<string, string>): SkillVersionOperationInput {
   const certificationExpiresAt = (values.certification_expires_at ?? '').trim();
+  const certificationScope = (values.certification_scope ?? '').trim();
+  const certificationEnvironment = (values.certification_environment ?? '').trim();
+  const certificationTrustTier = (values.certification_trust_tier ?? '').trim();
+  const certificationSystems = splitLines(values.certification_systems);
+  const governance = {
+    ...(certificationExpiresAt ? { certification_expires_at: certificationExpiresAt } : {}),
+    ...(certificationScope ? { certification_scope: certificationScope } : {}),
+    ...(certificationEnvironment ? { certification_environment: certificationEnvironment } : {}),
+    ...(certificationTrustTier ? { certification_trust_tier: certificationTrustTier } : {}),
+    ...(certificationSystems.length > 0 ? { certification_systems: certificationSystems } : {}),
+  };
   return {
     author: (values.author ?? '').trim(),
     ...optionalField('note', values.note),
-    ...(certificationExpiresAt
-      ? { governance: { certification_expires_at: certificationExpiresAt } }
-      : {}),
+    ...(Object.keys(governance).length > 0 ? { governance } : {}),
   };
 }
 

@@ -46,6 +46,16 @@ const GovernanceInputSchema = z.object({
   approver: z.string().min(1).max(200).optional(),
   approver_role: z.string().min(1).max(200).optional(),
   certification_expires_at: z.string().min(1).max(100).optional(),
+  /**
+   * Certification scope/environment metadata: descriptive declarations
+   * recorded on certification evidence + version properties (never read by
+   * trust ranking or gates). `certification_trust_tier` is an operator label,
+   * distinct from the computed lifecycle tier_weight.
+   */
+  certification_scope: z.string().min(1).max(2_000).optional(),
+  certification_environment: z.string().min(1).max(500).optional(),
+  certification_trust_tier: z.string().min(1).max(100).optional(),
+  certification_systems: z.array(z.string().min(1).max(300)).max(50).optional(),
 });
 
 export { GovernanceInputSchema };

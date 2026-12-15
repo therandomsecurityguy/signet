@@ -2365,6 +2365,16 @@ function renderSkillVersionSummary(version: SkillVersionDetails) {
   const certifiedAt = stringProperty(version.skill_version.properties, 'certified_at');
   if (certifiedBy) tags.push(`certified_by:${certifiedBy}`);
   if (certifiedAt) tags.push(`certified_at:${certifiedAt}`);
+  const certScope = stringProperty(version.skill_version.properties, 'certification_scope');
+  const certEnvironment = stringProperty(version.skill_version.properties, 'certification_environment');
+  const certTrustTier = stringProperty(version.skill_version.properties, 'certification_trust_tier');
+  if (certScope) tags.push(`certification_scope:${certScope}`);
+  if (certEnvironment) tags.push(`certification_environment:${certEnvironment}`);
+  if (certTrustTier) tags.push(`certification_trust_tier:${certTrustTier}`);
+  const certSystems = version.skill_version.properties['certification_systems'];
+  if (Array.isArray(certSystems) && certSystems.length > 0) {
+    tags.push(`certification_systems:${certSystems.filter((entry) => typeof entry === 'string').join(', ')}`);
+  }
 
   const freshness = version.freshness ? `<li>${renderFreshnessChip(version.freshness)}</li>` : '';
   return `<ul class="summary-list">${tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}${freshness}</ul>`;
@@ -2380,6 +2390,15 @@ function renderLifecycleActionForm(input: {
   const expiryField = input.actions.includes('recertify')
     ? renderTextInput('certification_expires_at', 'New certification expiry (optional)', '', 'date')
     : '';
+  const scopeFields =
+    input.actions.includes('certify') || input.actions.includes('recertify')
+      ? `
+        ${renderTextInput('certification_scope', 'Certification scope (optional)', '', 'text')}
+        ${renderTextInput('certification_environment', 'Environment verified (optional)', '', 'text')}
+        ${renderTextInput('certification_trust_tier', 'Trust tier (optional)', '', 'text')}
+        ${renderTextArea('certification_systems', 'Supported connectors / systems (optional, one per line)', '')}
+      `
+      : '';
   return `
     <form class="lifecycle-form" method="post" action="/skills/${encodeURIComponent(input.skillKey)}/versions/${input.versionNumber}/${input.actions[0]}">
       ${csrfHiddenField(input.page)}
@@ -2387,6 +2406,7 @@ function renderLifecycleActionForm(input: {
         ${renderTextInput('author', 'Author', input.defaults.author ?? '', 'text', true)}
         ${renderTextArea('note', 'Note', input.defaults.note ?? '')}
         ${expiryField}
+        ${scopeFields}
       </div>
       <div class="button-row">
         ${input.actions

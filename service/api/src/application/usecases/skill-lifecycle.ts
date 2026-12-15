@@ -323,6 +323,10 @@ function compactGovernanceInput(input: NonNullable<CreateSkillDraftInput['govern
     ...(input.approver ? { approver: input.approver } : {}),
     ...(input.approver_role ? { approver_role: input.approver_role } : {}),
     ...(input.certification_expires_at ? { certification_expires_at: input.certification_expires_at } : {}),
+    ...(input.certification_scope ? { certification_scope: input.certification_scope } : {}),
+    ...(input.certification_environment ? { certification_environment: input.certification_environment } : {}),
+    ...(input.certification_trust_tier ? { certification_trust_tier: input.certification_trust_tier } : {}),
+    ...(input.certification_systems ? { certification_systems: input.certification_systems } : {}),
   };
 }
 

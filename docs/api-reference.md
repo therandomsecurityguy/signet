@@ -670,6 +670,18 @@ Versions move through: `draft → validated → published → certified`, with
 `rejected`, `deprecated`, `revoked`, and `archived` as terminal/alternate
 states. Certification is bound to concrete policy and ontology versions.
 
+Certify/recertify accept optional scope/environment metadata under
+`governance`: `certification_scope` (what the certification covers),
+`certification_environment` (environment verified), `certification_trust_tier`
+(operator-declared tier label, distinct from the computed lifecycle
+`tier_weight`), and `certification_systems` (supported connectors/systems;
+normalized — trimmed, case-insensitively deduped, sorted). Declarations are
+recorded on the certification-evidence artifact and as `certification_*`
+version properties (visible on every read surface); they are descriptive
+evidence, never read by trust ranking or gates. Recertification carries an
+unchanged declaration forward; supplied fields replace, and an explicit
+empty `certification_systems` list clears the systems declaration.
+
 ## Related
 
 - `service/api/README.md` — operator guide and local setup
