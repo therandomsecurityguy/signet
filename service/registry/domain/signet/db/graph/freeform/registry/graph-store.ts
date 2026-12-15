@@ -28,7 +28,8 @@ export type EntityType =
   | 'WEBHOOK_DELIVERY'
   | 'USAGE_FEEDBACK_REPORT'
   | 'TUF_REPOSITORY'
-  | 'TUF_METADATA';
+  | 'TUF_METADATA'
+  | 'ONTOLOGY_PACKAGE_VERSION';
 
 export type GraphNode = {
   urn: string;

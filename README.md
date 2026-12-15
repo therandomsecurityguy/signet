@@ -208,7 +208,10 @@ Validation (five layers):
   legacy JSON documents and authored OWL Turtle (`ontology_format:
   "owl-turtle"`, a totally-projected subset with registration-time
   refusals); every package carries an RDFC-1.0 canonical semantic
-  projection (format-independent digest + artifact)
+  projection (format-independent digest + artifact); new packages may declare
+  `supersedes_ontology_version`, preserving immutable predecessor evidence in
+  their CAS envelope and a forward-only `sg:supersedesOntologyVersion` edge,
+  with sorted immediate successors on package reads
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;
@@ -319,7 +322,8 @@ Ingestion and vocabulary:
   normative ontology versions (`/v1/de-facto-terms*`): within the source's
   authoring format (authored-OWL sources promote into new authored-OWL
   versions via the deterministic writer) or one-way cross-format legacy
-  JSON → authored OWL via `target_ontology_format`; read-only corpus
+  JSON → authored OWL via `target_ontology_format`, with the source package
+  recorded as an immutable predecessor; read-only corpus
   mining (`GET /v1/de-facto-terms/analysis`) classifies every claim across
   version snapshots as bound/unbound with occurrence and drift stats
 

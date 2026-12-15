@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { createPublicKey, randomUUID, verify as verifySignature } from 'node:crypto';
 
 import { CasIntegrityError, type ArtifactStore } from '../../domain/signet/db/graph/freeform/registry/artifact-store.js';
-import type { GraphStore } from '../../domain/signet/db/graph/freeform/registry/graph-store.js';
+import type { GraphNode, GraphStore } from '../../domain/signet/db/graph/freeform/registry/graph-store.js';
 import {
   agentUrn,
   agentVersionUrn,
   artifactUrn,
   deFactoTermUrn,
   harnessUrn,
+  ontologyPackageVersionUrn,
   provAgentUrn,
   publicKeyUrn,
   revalidationJobUrn,
@@ -126,12 +127,21 @@ import type {
   RegistryPublicationVerification,
   RegistrySkillVersionDetails,
   RegistryService,
+  OntologyPackageFormat,
   RegistrySkillDetails,
   RegistrySkillRefInput,
   SkillVersionOperationInput,
   AgentVersionOperationInput,
   RegistryTaskDetails,
 } from '../ports/registry-service.js';
+
+type OntologyPackageLineageEnvelope = {
+  ontology_version: string;
+  ontology_kind: 'registry_shape' | 'skill_area';
+  ontology_format: OntologyPackageFormat;
+  ontology: unknown;
+  supersedes_ontology_version?: string;
+};
 
 type ResolvedSkillAreaOntology = {
   version: string | null;
@@ -679,6 +689,24 @@ export class DefaultRegistryService implements RegistryService {
   async createOntologyPackage(
     input: import('../ports/registry-service.js').CreateOntologyPackageInput,
   ): Promise<CreateResult<import('../ports/registry-service.js').RegistryOntologyPackageDetails>> {
+    if (
+      typeof input.supersedes_ontology_version !== 'undefined' &&
+      (typeof input.supersedes_ontology_version !== 'string' ||
+        input.supersedes_ontology_version.length < 1 ||
+        input.supersedes_ontology_version.length > 200)
+    ) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        'supersedes_ontology_version must be a string between 1 and 200 characters.',
+      );
+    }
+    if (input.supersedes_ontology_version === input.ontology_version) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        'An ontology package cannot supersede itself.',
+      );
+    }
+
     let document: OntologyDocument;
     let envelope: Record<string, unknown>;
     if (input.ontology_format === 'owl-turtle') {
@@ -707,6 +735,9 @@ export class DefaultRegistryService implements RegistryService {
         ontology_version: input.ontology_version,
         ontology_format: 'owl-turtle',
         ontology_kind: input.ontology_kind,
+        ...(input.supersedes_ontology_version
+          ? { supersedes_ontology_version: input.supersedes_ontology_version }
+          : {}),
         ontology: input.ontology,
       };
     } else {
@@ -724,69 +755,671 @@ export class DefaultRegistryService implements RegistryService {
           err instanceof Error ? err.message : 'Ontology package document is invalid.',
         );
       }
-      // Legacy envelope stays byte-frozen (content-addressed idempotency).
-      envelope = { ontology_version: input.ontology_version, ontology: document };
+      // Absent lineage preserves the historical envelope bytes exactly.
+      envelope = {
+        ontology_version: input.ontology_version,
+        ...(input.supersedes_ontology_version
+          ? { supersedes_ontology_version: input.supersedes_ontology_version }
+          : {}),
+        ontology: document,
+      };
     }
+    const ontologyFormat: OntologyPackageFormat =
+      input.ontology_format === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
 
-    // Canonical semantic projection (format-independent): equivalent JSON and
-    // OWL documents digest identically. Stored as a CAS artifact either way.
     const canonical = await canonicalizeOntologyDocument(document);
-    await this.deps.cas.put({
+    const content = canonicalJsonString(envelope);
+    const contentSha256 = sha256Hex(Buffer.from(content, 'utf8'));
+    const canonicalArtifact = {
       bytes: Buffer.from(canonical.nquads, 'utf8'),
       media_type: 'application/n-quads',
       original_path: `ontology-packages/${sanitizePathSegment(input.ontology_version)}.nq`,
-    });
-
-    const content = canonicalJsonString(envelope);
-    const artifact = await this.deps.cas.put({
+    } as const;
+    const envelopeArtifact = {
       bytes: Buffer.from(content, 'utf8'),
       media_type: 'application/json',
       original_path: `ontology-packages/${sanitizePathSegment(input.ontology_version)}.json`,
-    });
+    } as const;
 
-    const existing = await this.findOntologyPackageNode(input.ontology_version);
-    if (existing) {
-      if (stringOrUndefined(existing.properties['sha256']) === artifact.sha256) {
-        return { value: await this.toOntologyPackageDetails(existing), created: false };
+    let claimUrn: string;
+    try {
+      claimUrn = ontologyPackageVersionUrn(input.ontology_version);
+    } catch {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'ontology_version must be valid Unicode.');
+    }
+    const allocated = await this.deps.graph.getNode(claimUrn);
+    if (allocated && allocated.entity_type !== 'ONTOLOGY_PACKAGE_VERSION') {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package version claim has the wrong entity type.');
+    }
+    const claim = allocated?.entity_type === 'ONTOLOGY_PACKAGE_VERSION' ? allocated : null;
+    const existing = claim
+      ? this.ontologyArtifactNodeFromClaim(claim)
+      : await this.findOntologyPackageNode(input.ontology_version);
+    if (claim && !existing) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package allocation claim has an invalid identity.');
+    }
+    const validationInput = {
+      ontology_version: input.ontology_version,
+      ontology_kind: document.kind,
+      ontology_format: ontologyFormat,
+      canonical_rdf_sha256: canonical.sha256,
+      supersedes_ontology_version: input.supersedes_ontology_version,
+    };
+    if (allocated || existing) {
+      const existingSha = claim
+        ? stringOrUndefined(claim.properties['sha256'])
+        : stringOrUndefined(existing?.properties['sha256']);
+      if (existingSha !== contentSha256 || existing!.urn !== artifactUrn(contentSha256)) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_CONFLICT',
+          `Ontology package already exists with different content, lineage, or identity: ${input.ontology_version}`,
+        );
       }
-      throw new RegistryCoreError(
-        'ONTOLOGY_PACKAGE_CONFLICT',
-        `Ontology package already exists with different content: ${input.ontology_version}`,
-      );
+
+      const predecessor = await this.resolveOntologyLineagePredecessor(validationInput);
+      if (!claim) {
+        // Migrate an unclaimed historical artifact only after every identity,
+        // envelope, predecessor, and edge has passed preflight. First-writer
+        // metadata remains authoritative and its envelope bytes stay unchanged.
+        await this.validateOntologyPackageClaim({
+          urn: claimUrn,
+          entity_type: 'ONTOLOGY_PACKAGE_VERSION',
+          properties: {
+            ontology_version: input.ontology_version,
+            artifact_urn: existing!.urn,
+            sha256: contentSha256,
+            size_bytes: Buffer.byteLength(content, 'utf8'),
+            media_type: 'application/json',
+            original_path: `ontology-packages/${sanitizePathSegment(input.ontology_version)}.json`,
+            ontology_kind: document.kind,
+            ontology_format: ontologyFormat,
+            canonical_rdf_sha256: canonical.sha256,
+            created_by: stringOrUndefined(existing!.properties['created_by']) ?? input.author,
+            created_at: stringOrUndefined(existing!.properties['created_at']) ?? nowIso(),
+            ...(stringOrUndefined(existing!.properties['description'])
+              ? { description: String(existing!.properties['description']) }
+              : {}),
+            ...(predecessor
+              ? {
+                  supersedes_ontology_version: predecessor.version,
+                  supersedes_ontology_artifact_urn: predecessor.artifact_urn,
+                  supersedes_ontology_sha256: predecessor.sha256,
+                }
+              : {}),
+          },
+        }, validationInput, { allowMissingEnvelope: true });
+      } else {
+        await this.validateOntologyPackageClaim(claim, validationInput, { allowMissingEnvelope: true });
+      }
+
+      // Exact replay repairs CAS/materialization only after preflight has
+      // established that doing so cannot conceal conflicting graph state.
+      await this.deps.cas.put(canonicalArtifact);
+      const artifact = await this.deps.cas.put(envelopeArtifact);
+      if (artifact.sha256 !== contentSha256) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_CREATE_FAILED', 'Ontology package CAS returned an unexpected digest.');
+      }
+      if (!claim) {
+        const allocation = await this.deps.graph.insertNodeIfAbsent({
+          urn: claimUrn,
+          entity_type: 'ONTOLOGY_PACKAGE_VERSION',
+          properties: {
+            ontology_version: input.ontology_version,
+            artifact_urn: existing!.urn,
+            sha256: artifact.sha256,
+            size_bytes: artifact.size_bytes,
+            ...(artifact.media_type ? { media_type: artifact.media_type } : {}),
+            ...(artifact.original_path ? { original_path: artifact.original_path } : {}),
+            ontology_kind: document.kind,
+            ontology_format: ontologyFormat,
+            canonical_rdf_sha256: canonical.sha256,
+            created_by: stringOrUndefined(existing!.properties['created_by']) ?? input.author,
+            created_at: stringOrUndefined(existing!.properties['created_at']) ?? nowIso(),
+            ...(stringOrUndefined(existing!.properties['description'])
+              ? { description: String(existing!.properties['description']) }
+              : {}),
+            ...(predecessor
+              ? {
+                  supersedes_ontology_version: predecessor.version,
+                  supersedes_ontology_artifact_urn: predecessor.artifact_urn,
+                  supersedes_ontology_sha256: predecessor.sha256,
+                }
+              : {}),
+          },
+        });
+        if (
+          allocation.node.urn !== claimUrn ||
+          stringOrUndefined(allocation.node.properties['sha256']) !== contentSha256
+        ) {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_CONFLICT',
+            `Ontology package allocation raced with different content: ${input.ontology_version}`,
+          );
+        }
+        const node = await this.materializeOntologyPackageClaim(allocation.node);
+        return { value: await this.toOntologyPackageDetails(node), created: false };
+      }
+
+      const node = await this.materializeOntologyPackageClaim(claim);
+      return { value: await this.toOntologyPackageDetails(node), created: false };
     }
 
-    const artifactNodeUrn = artifactUrn(artifact.sha256);
-    await this.deps.graph.upsertNode({
-      urn: artifactNodeUrn,
-      entity_type: 'ARTIFACT',
+    const predecessor = await this.resolveOntologyLineagePredecessor(validationInput);
+    const proposedClaim: GraphNode = {
+      urn: claimUrn,
+      entity_type: 'ONTOLOGY_PACKAGE_VERSION',
       properties: {
-        sha256: artifact.sha256,
-        size_bytes: artifact.size_bytes,
-        media_type: artifact.media_type,
-        original_path: artifact.original_path,
-        governance_role: 'ontology_package',
         ontology_version: input.ontology_version,
+        artifact_urn: artifactUrn(contentSha256),
+        sha256: contentSha256,
+        size_bytes: Buffer.byteLength(content, 'utf8'),
+        media_type: 'application/json',
+        original_path: `ontology-packages/${sanitizePathSegment(input.ontology_version)}.json`,
         ontology_kind: document.kind,
-        ontology_format: input.ontology_format === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1',
+        ontology_format: ontologyFormat,
         canonical_rdf_sha256: canonical.sha256,
         created_by: input.author,
         created_at: nowIso(),
         ...(input.description ? { description: input.description } : {}),
+        ...(predecessor
+          ? {
+              supersedes_ontology_version: predecessor.version,
+              supersedes_ontology_artifact_urn: predecessor.artifact_urn,
+              supersedes_ontology_sha256: predecessor.sha256,
+            }
+          : {}),
       },
-    });
-    const node = await this.deps.graph.getNode(artifactNodeUrn);
-    if (!node) {
-      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CREATE_FAILED', 'Failed to create ontology package.');
+    };
+    // Includes orphan/forged edges at the prospective artifact URN. No mutation
+    // occurs until the entire proposed package passes preflight.
+    await this.validateOntologyPackageClaim(proposedClaim, validationInput, { allowMissingEnvelope: true });
+
+    // Allocate before CAS so a losing concurrent writer never writes its
+    // alternate bytes. The claim remains internal until CAS and artifact
+    // materialization complete; an exact retry repairs a crash in between.
+    const allocation = await this.deps.graph.insertNodeIfAbsent(proposedClaim);
+    if (stringOrUndefined(allocation.node.properties['sha256']) !== contentSha256) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_CONFLICT',
+        `Ontology package allocation raced with different content: ${input.ontology_version}`,
+      );
     }
-    return { value: await this.toOntologyPackageDetails(node), created: true };
+    await this.deps.cas.put(canonicalArtifact);
+    const artifact = await this.deps.cas.put(envelopeArtifact);
+    if (artifact.sha256 !== contentSha256) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CREATE_FAILED', 'Ontology package CAS returned an unexpected digest.');
+    }
+    const node = await this.materializeOntologyPackageClaim(allocation.node);
+    return { value: await this.toOntologyPackageDetails(node), created: allocation.created };
+  }
+
+  private ontologyArtifactNodeFromClaim(claim: GraphNode | null): GraphNode | null {
+    if (
+      !claim ||
+      claim.entity_type !== 'ONTOLOGY_PACKAGE_VERSION' ||
+      !stringOrUndefined(claim.properties['ontology_version']) ||
+      !stringOrUndefined(claim.properties['sha256']) ||
+      !stringOrUndefined(claim.properties['artifact_urn'])
+    ) {
+      return null;
+    }
+    const sha256 = String(claim.properties['sha256']);
+    if (claim.properties['artifact_urn'] !== artifactUrn(sha256)) return null;
+    return {
+      urn: String(claim.properties['artifact_urn']),
+      entity_type: 'ARTIFACT',
+      properties: {
+        ...claim.properties,
+        governance_role: 'ontology_package',
+      },
+    };
+  }
+
+  private async resolveOntologyClaimArtifactNode(claim: GraphNode): Promise<GraphNode | null> {
+    const node = this.ontologyArtifactNodeFromClaim(claim);
+    if (!node) return null;
+    const persisted = await this.deps.graph.getNode(node.urn);
+    // A claim can briefly precede materialization after a crash. It is not
+    // public package evidence until an exact retry has installed the artifact.
+    if (!persisted) return null;
+    const immutableKeys = [
+      'sha256',
+      'governance_role',
+      'ontology_version',
+      'ontology_kind',
+      'ontology_format',
+      'canonical_rdf_sha256',
+      'supersedes_ontology_version',
+      'supersedes_ontology_artifact_urn',
+      'supersedes_ontology_sha256',
+    ];
+    if (
+      persisted.entity_type !== 'ARTIFACT' ||
+      immutableKeys.some((key) => persisted.properties[key] !== node.properties[key])
+    ) {
+      return null;
+    }
+    return persisted;
+  }
+
+  private async validateOntologyPackageClaim(
+    claim: GraphNode,
+    input: {
+      ontology_version: string;
+      ontology_kind: 'registry_shape' | 'skill_area';
+      ontology_format: OntologyPackageFormat;
+      canonical_rdf_sha256: string;
+      supersedes_ontology_version?: string | undefined;
+    },
+    options?: { allowMissingEnvelope?: boolean },
+  ): Promise<GraphNode> {
+    const node = this.ontologyArtifactNodeFromClaim(claim);
+    if (
+      !node ||
+      claim.urn !== ontologyPackageVersionUrn(input.ontology_version) ||
+      claim.properties['ontology_version'] !== input.ontology_version ||
+      claim.properties['ontology_kind'] !== input.ontology_kind ||
+      claim.properties['ontology_format'] !== input.ontology_format ||
+      stringOrUndefined(claim.properties['canonical_rdf_sha256']) !== input.canonical_rdf_sha256 ||
+      stringOrUndefined(claim.properties['supersedes_ontology_version']) !== input.supersedes_ontology_version
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package allocation claim is inconsistent.');
+    }
+
+    const predecessor = await this.resolveOntologyLineagePredecessor({
+      ontology_version: input.ontology_version,
+      ontology_kind: input.ontology_kind,
+      ontology_format: input.ontology_format,
+      supersedes_ontology_version: input.supersedes_ontology_version,
+    });
+    const predecessorUrn = stringOrUndefined(claim.properties['supersedes_ontology_artifact_urn']);
+    const predecessorSha = stringOrUndefined(claim.properties['supersedes_ontology_sha256']);
+    if (
+      (!predecessor && (predecessorUrn || predecessorSha)) ||
+      (predecessor &&
+        (predecessorUrn !== predecessor.artifact_urn || predecessorSha !== predecessor.sha256))
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package predecessor identity is invalid.');
+    }
+
+    // An exact replay may repair a missing CAS object, but it must never
+    // overwrite bytes that are present and disagree with their content address.
+    const stored = await this.deps.cas.getBySha256(String(node.properties['sha256']));
+    if (stored || !options?.allowMissingEnvelope) {
+      const envelope = await this.readOntologyLineageEnvelope(node);
+      if (
+        envelope.ontology_version !== input.ontology_version ||
+        envelope.ontology_kind !== input.ontology_kind ||
+        envelope.ontology_format !== input.ontology_format ||
+        envelope.supersedes_ontology_version !== input.supersedes_ontology_version
+      ) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package envelope disagrees with its allocation claim.');
+      }
+    }
+
+    const persisted = await this.deps.graph.getNode(node.urn);
+    if (persisted) {
+      const requiredKeys = ['sha256', 'governance_role', 'ontology_version', 'ontology_kind'];
+      const optionalKeys = [
+        'canonical_rdf_sha256',
+        'ontology_format',
+        'supersedes_ontology_version',
+        'supersedes_ontology_artifact_urn',
+        'supersedes_ontology_sha256',
+      ];
+      if (
+        persisted.entity_type !== 'ARTIFACT' ||
+        requiredKeys.some((key) => persisted.properties[key] !== node.properties[key]) ||
+        optionalKeys.some(
+          (key) =>
+            persisted.properties[key] !== undefined && persisted.properties[key] !== node.properties[key],
+        )
+      ) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package artifact disagrees with its allocation claim.');
+      }
+    }
+
+    const existingEdges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:supersedesOntologyVersion');
+    if (!predecessor) {
+      if (existingEdges.length > 0) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package already has different lineage.');
+      }
+    } else if (
+      existingEdges.length !== 0 &&
+      (existingEdges.length !== 1 ||
+        existingEdges[0]!.to_urn !== predecessor.artifact_urn ||
+        existingEdges[0]!.properties['supersedes_ontology_version'] !== predecessor.version ||
+        existingEdges[0]!.properties['supersedes_ontology_sha256'] !== predecessor.sha256)
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package already has different lineage.');
+    }
+    return node;
+  }
+
+  private async materializeOntologyPackageClaim(claim: GraphNode): Promise<GraphNode> {
+    // Validate every identity and edge before the first mutation. A rejected
+    // replay must not leave a claim/artifact/edge combination that it cannot
+    // subsequently repair.
+    const node = await this.validateOntologyPackageClaim(claim, {
+      ontology_version: String(claim.properties['ontology_version']),
+      ontology_kind: claim.properties['ontology_kind'] as 'registry_shape' | 'skill_area',
+      ontology_format: claim.properties['ontology_format'] as OntologyPackageFormat,
+      canonical_rdf_sha256: String(claim.properties['canonical_rdf_sha256']),
+      supersedes_ontology_version: stringOrUndefined(claim.properties['supersedes_ontology_version']),
+    });
+    await this.deps.graph.upsertNode(node);
+    const predecessorVersion = stringOrUndefined(claim.properties['supersedes_ontology_version']);
+    const predecessorUrn = stringOrUndefined(claim.properties['supersedes_ontology_artifact_urn']);
+    const predecessorSha = stringOrUndefined(claim.properties['supersedes_ontology_sha256']);
+    if (predecessorVersion) {
+      await this.deps.graph.upsertEdge({
+        from_urn: node.urn,
+        to_urn: predecessorUrn!,
+        predicate: 'sg:supersedesOntologyVersion',
+        properties: {
+          supersedes_ontology_version: predecessorVersion,
+          supersedes_ontology_sha256: predecessorSha!,
+        },
+      });
+    }
+    const materialized = await this.deps.graph.getNode(node.urn);
+    if (!materialized) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_CREATE_FAILED', 'Failed to materialize ontology package.');
+    }
+    return materialized;
+  }
+
+  private async readOntologyLineageEnvelope(node: GraphNode): Promise<OntologyPackageLineageEnvelope> {
+    const ontologyVersion = stringOrUndefined(node.properties['ontology_version']);
+    const sha256 = stringOrUndefined(node.properties['sha256']);
+    if (!ontologyVersion || !sha256 || node.urn !== artifactUrn(sha256)) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology package artifact identity is invalid.');
+    }
+    const stored = await this.deps.cas.getBySha256(sha256);
+    if (!stored || !stored.digest_verified || stored.computed_sha256 !== sha256) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid CAS bytes.`);
+    }
+    let parsed: Record<string, unknown>;
+    try {
+      const decoded: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(stored.bytes));
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+        throw new Error('Envelope is not an object.');
+      }
+      parsed = decoded as Record<string, unknown>;
+    } catch {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid envelope.`);
+    }
+    if (parsed['ontology_version'] !== ontologyVersion) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} envelope version does not match.`);
+    }
+    const envelopeFormat = parsed['ontology_format'];
+    if (envelopeFormat !== undefined && envelopeFormat !== 'legacy-json-v1' && envelopeFormat !== 'owl-turtle') {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid format.`);
+    }
+    const ontologyFormat: OntologyPackageFormat =
+      envelopeFormat === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
+    let ontologyKind: 'registry_shape' | 'skill_area';
+    if (ontologyFormat === 'owl-turtle') {
+      if (parsed['ontology_kind'] !== 'registry_shape' && parsed['ontology_kind'] !== 'skill_area') {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid kind.`);
+      }
+      ontologyKind = parsed['ontology_kind'];
+      if (typeof parsed['ontology'] !== 'string') {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
+      }
+      try {
+        parseOwlOntologyTurtle(parsed['ontology']);
+      } catch {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
+      }
+    } else {
+      try {
+        ontologyKind = parseOntologyDocument(parsed['ontology']).kind;
+      } catch {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid document.`);
+      }
+    }
+    const recordedFormat = stringOrUndefined(node.properties['ontology_format']);
+    if (
+      node.properties['ontology_kind'] !== ontologyKind ||
+      (recordedFormat !== undefined && recordedFormat !== ontologyFormat)
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} format or kind does not match.`);
+    }
+    const predecessor = parsed['supersedes_ontology_version'];
+    if (predecessor !== undefined) {
+      if (typeof predecessor !== 'string' || predecessor.length < 1 || predecessor.length > 200) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid lineage.`);
+      }
+      if (predecessor === ontologyVersion) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} supersedes itself.`);
+      }
+    }
+    const recordedPredecessor = stringOrUndefined(node.properties['supersedes_ontology_version']);
+    const recordedPredecessorUrn = stringOrUndefined(node.properties['supersedes_ontology_artifact_urn']);
+    const recordedPredecessorSha = stringOrUndefined(node.properties['supersedes_ontology_sha256']);
+    if (
+      predecessor === undefined
+        ? recordedPredecessor !== undefined || recordedPredecessorUrn !== undefined || recordedPredecessorSha !== undefined
+        : recordedPredecessor !== undefined && recordedPredecessor !== predecessor
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} lineage metadata disagrees with its envelope.`);
+    }
+    return {
+      ontology_version: ontologyVersion,
+      ontology_kind: ontologyKind,
+      ontology_format: ontologyFormat,
+      ontology: parsed['ontology'],
+      ...(predecessor !== undefined ? { supersedes_ontology_version: predecessor } : {}),
+    };
+  }
+
+  private async validateOntologyPackageOutgoingLineage(
+    node: GraphNode,
+    predecessor: { version: string; artifact_urn: string; sha256: string } | null,
+  ): Promise<void> {
+    const edges = await this.deps.graph.listEdgesFrom(node.urn, 'sg:supersedesOntologyVersion');
+    const recordedVersion = stringOrUndefined(node.properties['supersedes_ontology_version']);
+    const recordedUrn = stringOrUndefined(node.properties['supersedes_ontology_artifact_urn']);
+    const recordedSha = stringOrUndefined(node.properties['supersedes_ontology_sha256']);
+    if (!predecessor) {
+      if (
+        edges.length > 0 ||
+        recordedVersion !== undefined ||
+        recordedUrn !== undefined ||
+        recordedSha !== undefined
+      ) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology package has inconsistent lineage.');
+      }
+      return;
+    }
+    if (
+      edges.length !== 1 ||
+      edges[0]!.to_urn !== predecessor.artifact_urn ||
+      edges[0]!.properties['supersedes_ontology_version'] !== predecessor.version ||
+      edges[0]!.properties['supersedes_ontology_sha256'] !== predecessor.sha256 ||
+      (recordedVersion !== undefined && recordedVersion !== predecessor.version) ||
+      (recordedUrn !== undefined && recordedUrn !== predecessor.artifact_urn) ||
+      (recordedSha !== undefined && recordedSha !== predecessor.sha256)
+    ) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology package has inconsistent lineage.');
+    }
+  }
+
+  private async resolveOntologyLineagePredecessor(input: {
+    ontology_version: string;
+    ontology_kind: 'registry_shape' | 'skill_area';
+    ontology_format: OntologyPackageFormat;
+    supersedes_ontology_version?: string | undefined;
+  }): Promise<{ version: string; artifact_urn: string; sha256: string } | null> {
+    if (!input.supersedes_ontology_version) return null;
+    const predecessor = await this.findOntologyPackageNode(input.supersedes_ontology_version, {
+      strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID',
+    });
+    if (!predecessor) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Ontology package not found: ${input.supersedes_ontology_version}`);
+    }
+    const immediate = await this.readOntologyLineageEnvelope(predecessor);
+
+    // The CAS envelope and graph edge are authoritative for every hop. Validate
+    // the whole ancestor chain before allowing a successor to allocate storage.
+    const visited = new Set<string>([input.ontology_version]);
+    let current = immediate;
+    let currentNode: GraphNode = predecessor;
+    let legacyInChain = input.ontology_format === 'legacy-json-v1';
+    while (true) {
+      if (visited.has(current.ontology_version)) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology supersession lineage contains a cycle.');
+      }
+      visited.add(current.ontology_version);
+      if (visited.size > 1000) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology supersession lineage is too deep.');
+      }
+      if (current.ontology_kind !== input.ontology_kind) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology lineage changes ontology_kind.');
+      }
+      if (current.ontology_format === 'legacy-json-v1') {
+        legacyInChain = true;
+      } else if (legacyInChain) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          'Cannot downgrade an authored OWL ontology to a legacy JSON successor; authored class IRIs would be dropped.',
+        );
+      }
+      if (!current.supersedes_ontology_version) {
+        await this.validateOntologyPackageOutgoingLineage(currentNode, null);
+        break;
+      }
+      const ancestor = await this.findOntologyPackageNode(current.supersedes_ontology_version, {
+        strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID',
+      });
+      if (!ancestor) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology supersession lineage has a missing ancestor.');
+      }
+      const ancestorEnvelope = await this.readOntologyLineageEnvelope(ancestor);
+      const ancestorSha = stringOrUndefined(ancestor.properties['sha256']);
+      if (!ancestorSha) {
+        throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology supersession lineage has an invalid ancestor digest.');
+      }
+      await this.validateOntologyPackageOutgoingLineage(currentNode, {
+        version: current.supersedes_ontology_version,
+        artifact_urn: ancestor.urn,
+        sha256: ancestorSha,
+      });
+      current = ancestorEnvelope;
+      currentNode = ancestor;
+    }
+    const predecessorSha = stringOrUndefined(predecessor.properties['sha256']);
+    if (!predecessorSha) {
+      throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', 'Ontology package predecessor digest is missing.');
+    }
+    return {
+      version: input.supersedes_ontology_version,
+      artifact_urn: predecessor.urn,
+      sha256: predecessorSha,
+    };
+  }
+
+  private async readOntologyPackageLineageEvidence(
+    node: GraphNode,
+    envelope: OntologyPackageLineageEnvelope,
+  ): Promise<{ supersedes_ontology_version?: string; superseded_by_ontology_versions: string[] }> {
+    const targetSha = stringOrUndefined(node.properties['sha256']);
+    if (!targetSha) return { superseded_by_ontology_versions: [] };
+    const successors = new Set<string>();
+    const edges = await this.deps.graph.listEdgesTo(node.urn, 'sg:supersedesOntologyVersion');
+    for (const edge of edges) {
+      try {
+        const source = await this.deps.graph.getNode(edge.from_urn);
+        if (!source || source.entity_type !== 'ARTIFACT' || source.properties['governance_role'] !== 'ontology_package') {
+          continue;
+        }
+        const version = stringOrUndefined(source.properties['ontology_version']);
+        if (!version) continue;
+        const claimed = await this.findOntologyPackageNode(version, { strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID' });
+        if (!claimed || claimed.urn !== source.urn) continue;
+        const sourceEnvelope = await this.readOntologyLineageEnvelope(claimed);
+        if (sourceEnvelope.supersedes_ontology_version !== envelope.ontology_version) continue;
+        if (
+          edge.properties['supersedes_ontology_version'] !== envelope.ontology_version ||
+          edge.properties['supersedes_ontology_sha256'] !== targetSha
+        ) {
+          continue;
+        }
+        if (
+          sourceEnvelope.ontology_kind !== envelope.ontology_kind ||
+          (sourceEnvelope.ontology_format === 'legacy-json-v1' && envelope.ontology_format === 'owl-turtle')
+        ) {
+          continue;
+        }
+        // Read projections validate the direct evidence only. Full ancestor
+        // traversal is enforced when a new successor is created; repeating it
+        // for every package would make list reads quadratic in chain length.
+        await this.validateOntologyPackageOutgoingLineage(claimed, {
+          version: envelope.ontology_version,
+          artifact_urn: node.urn,
+          sha256: targetSha,
+        });
+        successors.add(version);
+      } catch {
+        // Invalid edges are not lineage evidence. Reads stay available, but no
+        // unverified successor is projected into the public response.
+      }
+    }
+
+    let predecessorVersion: string | undefined;
+    if (envelope.supersedes_ontology_version) {
+      try {
+        const predecessor = await this.findOntologyPackageNode(envelope.supersedes_ontology_version, {
+          strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID',
+        });
+        if (predecessor) {
+          const predecessorEnvelope = await this.readOntologyLineageEnvelope(predecessor);
+          const predecessorSha = stringOrUndefined(predecessor.properties['sha256']);
+          if (
+            predecessorSha &&
+            predecessorEnvelope.ontology_kind === envelope.ontology_kind &&
+            !(envelope.ontology_format === 'legacy-json-v1' && predecessorEnvelope.ontology_format === 'owl-turtle')
+          ) {
+            const verifiedPredecessor = {
+              version: envelope.supersedes_ontology_version,
+              artifact_urn: predecessor.urn,
+              sha256: predecessorSha,
+            };
+            await this.validateOntologyPackageOutgoingLineage(node, verifiedPredecessor);
+            predecessorVersion = envelope.supersedes_ontology_version;
+          }
+        }
+      } catch {
+        predecessorVersion = undefined;
+      }
+    }
+    return {
+      ...(predecessorVersion ? { supersedes_ontology_version: predecessorVersion } : {}),
+      superseded_by_ontology_versions: [...successors].sort((left, right) => left.localeCompare(right)),
+    };
   }
 
   async listOntologyPackages(): Promise<{ ontology_packages: import('../ports/registry-service.js').RegistryOntologyPackageDetails[] }> {
     const nodes = await this.deps.graph.listNodesByType('ARTIFACT');
+    const claims = await this.deps.graph.listNodesByType('ONTOLOGY_PACKAGE_VERSION');
+    const claimedVersions = new Set<string>();
     const packages = [];
+    for (const claim of claims) {
+      const version = stringOrUndefined(claim.properties['ontology_version']);
+      if (!version) continue;
+      claimedVersions.add(version);
+      const node = await this.resolveOntologyClaimArtifactNode(claim);
+      if (node) {
+        packages.push(await this.toOntologyPackageDetails(node));
+      }
+    }
+    // Legacy packages remain readable without mutating them or requiring a
+    // migration pass. A claim-shadowed legacy artifact is never listed twice.
     for (const node of nodes) {
       if (node.properties['governance_role'] !== 'ontology_package') continue;
-      if (!stringOrUndefined(node.properties['ontology_version'])) continue;
+      const version = stringOrUndefined(node.properties['ontology_version']);
+      if (!version || claimedVersions.has(version)) continue;
       packages.push(await this.toOntologyPackageDetails(node));
     }
     packages.sort((left, right) => left.ontology_version.localeCompare(right.ontology_version));
@@ -798,11 +1431,34 @@ export class DefaultRegistryService implements RegistryService {
     return node ? await this.toOntologyPackageDetails(node) : null;
   }
 
-  private async findOntologyPackageNode(ontologyVersion: string) {
+  private async findOntologyPackageNode(
+    ontologyVersion: string,
+    options?: { strictErrorCode?: string | undefined },
+  ): Promise<GraphNode | null> {
+    let claimUrn: string | null = null;
+    try {
+      claimUrn = ontologyPackageVersionUrn(ontologyVersion);
+    } catch {
+      // Legacy versions that cannot be represented as claim URNs remain readable.
+    }
+    if (claimUrn) {
+      const claim = await this.deps.graph.getNode(claimUrn);
+      if (claim) {
+        const node = await this.resolveOntologyClaimArtifactNode(claim);
+        if (!node && options?.strictErrorCode) {
+          throw new RegistryCoreError(
+            options.strictErrorCode,
+            `Ontology package ${ontologyVersion} claim does not match its materialized artifact.`,
+          );
+        }
+        return node;
+      }
+    }
     const nodes = await this.deps.graph.listNodesByType('ARTIFACT');
     return (
       nodes.find(
         (node) =>
+          node.entity_type === 'ARTIFACT' &&
           node.properties['governance_role'] === 'ontology_package' &&
           node.properties['ontology_version'] === ontologyVersion,
       ) ?? null
@@ -814,26 +1470,38 @@ export class DefaultRegistryService implements RegistryService {
   ): Promise<import('../ports/registry-service.js').RegistryOntologyPackageDetails> {
     const sha256 = stringOrUndefined(node.properties['sha256']) ?? parseArtifactSha256(node.urn) ?? '';
     const kind = node.properties['ontology_kind'];
-    const ontology_kind = kind === 'registry_shape' ? 'registry_shape' : 'skill_area';
+    let ontology_kind: 'registry_shape' | 'skill_area' = kind === 'registry_shape' ? 'registry_shape' : 'skill_area';
+    let ontology_format: OntologyPackageFormat =
+      node.properties['ontology_format'] === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
     let ontology: unknown = null;
-    let envelopeFormat: string | undefined;
-    const stored = await this.deps.cas.getBySha256(sha256);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)) as {
-          ontology?: unknown;
-          ontology_format?: unknown;
-        };
-        envelopeFormat = typeof parsed.ontology_format === 'string' ? parsed.ontology_format : undefined;
-        ontology = parsed.ontology ?? null;
-      } catch {
-        ontology = null;
+    let lineage: { supersedes_ontology_version?: string; superseded_by_ontology_versions: string[] } = {
+      superseded_by_ontology_versions: [],
+    };
+    const artifactNode: GraphNode = { urn: node.urn, entity_type: 'ARTIFACT', properties: node.properties };
+    try {
+      // Lineage is projected only from a digest-verified envelope and fully
+      // verified graph identity. Historical package reads remain available if
+      // the envelope is corrupt, but no lineage field is exposed in that case.
+      const envelope = await this.readOntologyLineageEnvelope(artifactNode);
+      ontology = envelope.ontology;
+      ontology_kind = envelope.ontology_kind;
+      ontology_format = envelope.ontology_format;
+      lineage = await this.readOntologyPackageLineageEvidence(artifactNode, envelope);
+    } catch {
+      const stored = await this.deps.cas.getBySha256(sha256);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)) as {
+            ontology?: unknown;
+            ontology_format?: unknown;
+          };
+          if (parsed.ontology_format === 'owl-turtle') ontology_format = 'owl-turtle';
+          ontology = parsed.ontology ?? null;
+        } catch {
+          ontology = null;
+        }
       }
     }
-    const ontology_format: import('../ports/registry-service.js').OntologyPackageFormat =
-      node.properties['ontology_format'] === 'owl-turtle' || envelopeFormat === 'owl-turtle'
-        ? 'owl-turtle'
-        : 'legacy-json-v1';
 
     // Canonical semantic digest: recorded at registration; computed on read
     // for packages registered before the digest existed.
@@ -853,10 +1521,11 @@ export class DefaultRegistryService implements RegistryService {
       }
     }
 
+    const ontologyVersion = stringOrUndefined(node.properties['ontology_version']) ?? '';
     return {
       artifact_urn: node.urn,
       sha256,
-      ontology_version: stringOrUndefined(node.properties['ontology_version']) ?? '',
+      ontology_version: ontologyVersion,
       ontology_kind,
       ontology_format,
       canonical_rdf_sha256: canonicalSha ?? '',
@@ -866,6 +1535,7 @@ export class DefaultRegistryService implements RegistryService {
       ...(stringOrUndefined(node.properties['description'])
         ? { description: String(node.properties['description']) }
         : {}),
+      ...lineage,
       ontology,
     };
   }
@@ -4174,7 +4844,10 @@ export class DefaultRegistryService implements RegistryService {
       node_urn: null,
     };
     if (!ontologyVersion) return empty;
-    const node = await this.findOntologyPackageNode(ontologyVersion);
+    const node = await this.findOntologyPackageNode(
+      ontologyVersion,
+      options?.strict ? { strictErrorCode: options.errorCode } : undefined,
+    );
     if (!node) {
       if (options?.strict) {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Ontology package not found: ${ontologyVersion}`);
@@ -9634,6 +10307,12 @@ export class DefaultRegistryService implements RegistryService {
           'Promotion requires source_ontology_version and target_ontology_version.',
         );
       }
+      if (input.source_ontology_version === input.target_ontology_version) {
+        throw new RegistryCoreError(
+          'DEFACTO_TERM_PROMOTE_INVALID',
+          'Promotion target must differ from the source ontology version.',
+        );
+      }
       const sourceNode = await this.findOntologyPackageNode(input.source_ontology_version);
       if (!sourceNode || sourceNode.properties['ontology_kind'] !== 'skill_area') {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Skill-area ontology package not found: ${input.source_ontology_version}`);
@@ -9700,6 +10379,7 @@ export class DefaultRegistryService implements RegistryService {
         await this.createOntologyPackage({
           ontology_version: input.target_ontology_version,
           author: input.author,
+          supersedes_ontology_version: input.source_ontology_version,
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
           ontology: turtle,
@@ -9709,6 +10389,7 @@ export class DefaultRegistryService implements RegistryService {
         await this.createOntologyPackage({
           ontology_version: input.target_ontology_version,
           author: input.author,
+          supersedes_ontology_version: input.source_ontology_version,
           ontology: {
             kind: 'skill_area',
             concepts: [...document.concepts, { id: input.term }],

@@ -5,6 +5,7 @@ import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { parseOwlOntologyTurtle } from '../../../registry/application/services/owl-ontology.js';
 import { canonicalizeOntologyDocument } from '../../../registry/application/services/ontology-projection.js';
+import type { RegistryOntologyPackageDetails } from '../../../registry/application/ports/registry-service.js';
 
 async function buildTestApp() {
   const env = loadEnv({
@@ -228,16 +229,78 @@ describe('semantic compiler ingestion', () => {
     // The new package version contains the promoted concept; the source is unchanged.
     const v2 = await app.request('/v1/ontology-packages/skill-area%2Fv2');
     expect(v2.status).toBe(200);
-    const v2Body = (await v2.json()) as { ontology: { concepts: Array<{ id: string }> } };
-    expect(v2Body.ontology.concepts.map((c) => c.id)).toContain('teleportation');
+    const v2Body = (await v2.json()) as RegistryOntologyPackageDetails;
+    expect(v2Body.ontology).toMatchObject({ concepts: expect.arrayContaining([{ id: 'teleportation' }]) });
+    expect(v2Body.supersedes_ontology_version).toBe('skill-area/v1');
+    expect(v2Body.superseded_by_ontology_versions).toEqual([]);
     const v1 = await app.request('/v1/ontology-packages/skill-area%2Fv1');
-    const v1Body = (await v1.json()) as { ontology: { concepts: Array<{ id: string }> } };
-    expect(v1Body.ontology.concepts.map((c) => c.id)).not.toContain('teleportation');
+    const v1Body = (await v1.json()) as RegistryOntologyPackageDetails;
+    expect(v1Body.ontology).toMatchObject({ concepts: expect.not.arrayContaining([{ id: 'teleportation' }]) });
+    expect(v1Body.superseded_by_ontology_versions).toEqual(['skill-area/v2']);
+
+    const listed = await app.request('/v1/ontology-packages');
+    expect(listed.status).toBe(200);
+    const listedBody = (await listed.json()) as { ontology_packages: RegistryOntologyPackageDetails[] };
+    expect(listedBody.ontology_packages.find((item) => item.ontology_version === 'skill-area/v1')).toEqual(v1Body);
+    expect(listedBody.ontology_packages.find((item) => item.ontology_version === 'skill-area/v2')).toEqual(v2Body);
 
     // Status filters work.
     const promoted = await app.request('/v1/de-facto-terms?status=promoted');
     const promotedBody = (await promoted.json()) as { terms: Array<{ term: string }> };
     expect(promotedBody.terms.map((t) => t.term)).toEqual(['teleportation']);
+  });
+
+  it('rejects promoting into the source version before creating another package', async () => {
+    const { app, token } = await buildTestApp();
+    await registerOntology(app, token);
+    const sourceResponse = await app.request('/v1/ontology-packages/skill-area%2Fv1');
+    expect(sourceResponse.status).toBe(200);
+    const sourceBefore = (await sourceResponse.json()) as RegistryOntologyPackageDetails;
+
+    const compile = await app.request('/v1/compile/skill', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        source_type: 'markdown',
+        content: '---\nname: skill:same-version\ncapabilities: [teleportation]\n---\n# X\n',
+        author: 'pablo',
+        ontology_version: 'skill-area/v1',
+        create_draft: true,
+      }),
+    });
+    expect(compile.status).toBe(200);
+    const validate = await app.request('/v1/skills/skill%3Asame-version/versions/1/validate', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ author: 'pablo' }),
+    });
+    expect(validate.status).toBe(200);
+
+    const promote = await app.request('/v1/de-facto-terms/teleportation/review', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        action: 'promote',
+        author: 'dana',
+        source_ontology_version: 'skill-area/v1',
+        target_ontology_version: 'skill-area/v1',
+      }),
+    });
+    expect(promote.status).toBe(400);
+    await expect(promote.json()).resolves.toMatchObject({
+      error: { code: 'DEFACTO_TERM_PROMOTE_INVALID' },
+    });
+
+    const listed = await app.request('/v1/ontology-packages');
+    expect(listed.status).toBe(200);
+    const listedBody = (await listed.json()) as { ontology_packages: RegistryOntologyPackageDetails[] };
+    expect(listedBody.ontology_packages).toEqual([sourceBefore]);
+    const sourceAfterResponse = await app.request('/v1/ontology-packages/skill-area%2Fv1');
+    expect(sourceAfterResponse.status).toBe(200);
+    const sourceAfter = (await sourceAfterResponse.json()) as RegistryOntologyPackageDetails;
+    expect(sourceAfter).toEqual(sourceBefore);
+    expect(sourceAfter.supersedes_ontology_version).toBeUndefined();
+    expect(sourceAfter.superseded_by_ontology_versions).toEqual([]);
   });
 
   it('promotes a legacy JSON candidate into a NEW authored-OWL version (one-way conversion)', async () => {
@@ -290,8 +353,16 @@ describe('semantic compiler ingestion', () => {
       ontology_format: string;
       ontology: string;
       canonical_rdf_sha256: string;
+      supersedes_ontology_version?: string;
+      superseded_by_ontology_versions: string[];
     };
     expect(targetBody.ontology_format).toBe('owl-turtle');
+    expect(targetBody.supersedes_ontology_version).toBe('skill-area/v1');
+    expect(targetBody.superseded_by_ontology_versions).toEqual([]);
+    const source = await app.request('/v1/ontology-packages/skill-area%2Fv1');
+    expect(source.status).toBe(200);
+    const sourceBody = (await source.json()) as RegistryOntologyPackageDetails;
+    expect(sourceBody.superseded_by_ontology_versions).toEqual(['skill-area-owl/v1']);
     const projected = parseOwlOntologyTurtle(targetBody.ontology);
     expect(projected.concepts.map((concept) => concept.id).sort()).toEqual([
       'data-processing',

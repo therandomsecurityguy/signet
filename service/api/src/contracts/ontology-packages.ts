@@ -5,6 +5,7 @@ export const OntologyPackageFormatSchema = z.enum(['legacy-json-v1', 'owl-turtle
 export const CreateOntologyPackageInputSchema = z
   .object({
     ontology_version: z.string().min(1).max(200),
+    supersedes_ontology_version: z.string().min(1).max(200).optional(),
     author: z.string().min(1).max(200),
     ontology: z.unknown(),
     /**
@@ -45,6 +46,8 @@ export const OntologyPackageDetailsSchema = z.object({
   artifact_urn: z.string(),
   sha256: z.string(),
   ontology_version: z.string(),
+  supersedes_ontology_version: z.string().optional(),
+  superseded_by_ontology_versions: z.array(z.string()),
   ontology_kind: z.enum(['registry_shape', 'skill_area']),
   ontology_format: OntologyPackageFormatSchema,
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */

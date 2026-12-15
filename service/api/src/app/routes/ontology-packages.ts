@@ -35,13 +35,18 @@ const getOntologyPackageRoute = createRoute({
   },
 });
 
+const createOntologyPackageOutputSchema = z.object({
+  ontology_package: OntologyPackageDetailsSchema,
+  created: z.boolean(),
+});
+
 const createOntologyPackageRoute = createRoute({
   method: 'post',
   path: '/v1/ontology-packages',
   request: { body: { content: { 'application/json': { schema: CreateOntologyPackageInputSchema } } } },
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'Ontology package already exists (idempotent)' },
-    201: { content: { 'application/json': { schema: z.any() } }, description: 'Ontology package created' },
+    200: { content: { 'application/json': { schema: createOntologyPackageOutputSchema } }, description: 'Ontology package already exists (idempotent)' },
+    201: { content: { 'application/json': { schema: createOntologyPackageOutputSchema } }, description: 'Ontology package created' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid ontology package payload' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology package not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology package conflict' },

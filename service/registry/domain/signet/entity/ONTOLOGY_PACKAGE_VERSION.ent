@@ -1,0 +1,40 @@
+name: ONTOLOGY_PACKAGE_VERSION
+doc: Internal immutable allocation claim for one globally unique ontology package version. The public package identity remains its content-addressed envelope ARTIFACT.
+urn_template: "urn:sg:ontology-package-version:{percent_encoded_ontology_version}"
+fields:
+  - name: ontology_version
+    type: string
+  - name: artifact_urn
+    type: string
+  - name: sha256
+    type: string
+  - name: size_bytes
+    type: integer
+  - name: media_type
+    type: string
+    optional: true
+  - name: original_path
+    type: string
+    optional: true
+  - name: ontology_kind
+    type: string
+  - name: ontology_format
+    type: string
+  - name: canonical_rdf_sha256
+    type: string
+  - name: created_by
+    type: string
+  - name: created_at
+    type: string
+  - name: description
+    type: string
+    optional: true
+  - name: supersedes_ontology_version
+    type: string
+    optional: true
+  - name: supersedes_ontology_artifact_urn
+    type: string
+    optional: true
+  - name: supersedes_ontology_sha256
+    type: string
+    optional: true

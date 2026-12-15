@@ -13,6 +13,7 @@ import {
   canonicalizeOntologyDocument,
 } from '../../../registry/application/services/ontology-projection.js';
 import { validateCapabilityClaims } from '../../../registry/application/services/ontology-validator.js';
+import type { RegistryOntologyPackageDetails } from '../../../registry/application/ports/registry-service.js';
 
 async function buildTestApp() {
   const env = loadEnv({
@@ -356,13 +357,21 @@ describe('OWL ontology packages end to end', () => {
 
     const promotedPackage = await app.request(`/v1/ontology-packages/${encodeURIComponent('owl-area/v2')}`);
     expect(promotedPackage.status).toBe(200);
-    const promotedPackageBody = (await promotedPackage.json()) as {
-      ontology_format: string;
-      canonical_rdf_sha256: string;
-      ontology: unknown;
-    };
+    const promotedPackageBody = (await promotedPackage.json()) as RegistryOntologyPackageDetails;
     expect(promotedPackageBody.ontology_format).toBe('owl-turtle');
     expect(promotedPackageBody.canonical_rdf_sha256).toBeTruthy();
+    expect(promotedPackageBody.supersedes_ontology_version).toBe('owl-area/v1');
+    expect(promotedPackageBody.superseded_by_ontology_versions).toEqual([]);
+
+    const sourcePackage = await app.request('/v1/ontology-packages/owl-area%2Fv1');
+    expect(sourcePackage.status).toBe(200);
+    const sourcePackageBody = (await sourcePackage.json()) as RegistryOntologyPackageDetails;
+    expect(sourcePackageBody.superseded_by_ontology_versions).toEqual(['owl-area/v2']);
+    const listed = await app.request('/v1/ontology-packages');
+    expect(listed.status).toBe(200);
+    const listedBody = (await listed.json()) as { ontology_packages: RegistryOntologyPackageDetails[] };
+    expect(listedBody.ontology_packages.find((item) => item.ontology_version === 'owl-area/v1')).toEqual(sourcePackageBody);
+    expect(listedBody.ontology_packages.find((item) => item.ontology_version === 'owl-area/v2')).toEqual(promotedPackageBody);
 
     // A claim that was unmapped against v1 binds against the promoted v2.
     const promotedDraft = await app.request('/v1/skills/owl-promoted/drafts', {

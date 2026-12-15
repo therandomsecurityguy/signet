@@ -1773,6 +1773,7 @@ export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
 
 export type CreateOntologyPackageInput = {
   ontology_version: string;
+  supersedes_ontology_version?: string;
   author: string;
   /** Legacy JSON ontology document, or authored OWL Turtle when ontology_format is "owl-turtle". */
   ontology: unknown;
@@ -1787,6 +1788,8 @@ export type RegistryOntologyPackageDetails = {
   artifact_urn: string;
   sha256: string;
   ontology_version: string;
+  supersedes_ontology_version?: string;
+  superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: OntologyPackageFormat;
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */
