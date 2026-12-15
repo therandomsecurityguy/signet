@@ -129,6 +129,12 @@ each against its own wrangler config, covering:
 - **Workers-safe metrics.** `process`-level default metrics are skipped where
   the runtime cannot provide them (`process.cpuUsage` probe in the shared
   telemetry module); the service's own counters/histograms work everywhere.
+- **Signed webhook cron.** The API scheduled handler also drains the durable
+  management-plane webhook outbox through the same core seam as
+  `POST /v1/webhook-deliveries/drain`. It is a no-op until
+  `WEBHOOKS_ENABLED=true`, `WEBHOOK_ALLOWED_ORIGINS`, and a deployment-managed
+  `WEBHOOK_SIGNING_SECRET` are configured; see
+  `docs/webhook-delivery.md`. No MCP write tools are introduced.
 
 ## Shims: Node-only packages made inert
 

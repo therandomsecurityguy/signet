@@ -23,7 +23,9 @@ export type EntityType =
   | 'DEFACTO_TERM'
   | 'TRANSPARENCY_LOG'
   | 'TRANSPARENCY_WITNESS'
-  | 'TRANSPARENCY_GOSSIP_EVENT';
+  | 'TRANSPARENCY_GOSSIP_EVENT'
+  | 'WEBHOOK_SUBSCRIPTION'
+  | 'WEBHOOK_DELIVERY';
 
 export type GraphNode = {
   urn: string;

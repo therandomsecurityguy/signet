@@ -718,6 +718,27 @@
         }
       }
     },
+    "webhookDelivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "schedule": { "type": "string" },
+        "allowedOrigins": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "batchSize": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "retryBaseMs": { "type": "integer", "minimum": 1 },
+        "retryMaxMs": { "type": "integer", "minimum": 1 },
+        "signingSecretRef": { "type": "string" },
+        "signingSecretKey": { "type": "string" },
+        "apiKeySecretRef": { "type": "string" },
+        "apiKeySecretKey": { "type": "string" }
+      }
+    },
     "witnessGossip": {
       "type": "object",
       "additionalProperties": false,

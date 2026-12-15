@@ -1,0 +1,7 @@
+name: WEBHOOK_SUBSCRIPTION-HAS-DELIVERY
+doc: A webhook subscription owns all durable delivery generations produced for its matched governance events.
+from: WEBHOOK_SUBSCRIPTION
+to: WEBHOOK_DELIVERY
+predicate: "sg:hasWebhookDelivery"
+inverse: "WEBHOOK_DELIVERY-OF-SUBSCRIPTION"
+cardinality: "1:M"

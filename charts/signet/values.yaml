@@ -180,6 +180,25 @@ revalidation:
 # in deployment secrets, never in committed values. apiTokenSecretKey names
 # the key in the runtime Secret holding a transparency-scoped operator API
 # key for the registry.
+# Signed webhook delivery over the canonical governance event feed. Disabled
+# by default. Enabling requires an exact HTTPS origin allowlist plus two
+# operator-seeded Secrets (never values): one holding the >=32-character
+# signing secret (`webhook-signing-secret`) and one holding an API key with
+# `webhooks:write` scope (`webhook-api-key`) for the drain CronJob.
+webhookDelivery:
+  enabled: false
+  schedule: "*/5 * * * *"
+  allowedOrigins: []
+  batchSize: 50
+  timeoutMs: 5000
+  maxAttempts: 8
+  retryBaseMs: 1000
+  retryMaxMs: 60000
+  signingSecretRef: ""
+  signingSecretKey: webhook-signing-secret
+  apiKeySecretRef: ""
+  apiKeySecretKey: webhook-api-key
+
 witnessGossip:
   enabled: false
   schedule: "*/15 * * * *"

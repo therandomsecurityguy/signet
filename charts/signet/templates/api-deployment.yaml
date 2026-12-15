@@ -184,6 +184,35 @@ spec:
               value: {{ .Values.keyless.rekorLogId | quote }}
             {{- end }}
             {{- end }}
+            {{- if .Values.webhookDelivery.enabled }}
+            # Signed webhook delivery: only non-secret policy arrives through
+            # values; the HMAC root is mounted from the operator-seeded Secret.
+            - name: WEBHOOKS_ENABLED
+              value: "true"
+            - name: WEBHOOK_ALLOWED_ORIGINS
+              value: {{ join "," .Values.webhookDelivery.allowedOrigins | quote }}
+            - name: WEBHOOK_DRAIN_BATCH_SIZE
+              value: {{ .Values.webhookDelivery.batchSize | quote }}
+            - name: WEBHOOK_TIMEOUT_MS
+              value: {{ .Values.webhookDelivery.timeoutMs | quote }}
+            - name: WEBHOOK_MAX_ATTEMPTS
+              value: {{ .Values.webhookDelivery.maxAttempts | quote }}
+            - name: WEBHOOK_RETRY_BASE_MS
+              value: {{ .Values.webhookDelivery.retryBaseMs | quote }}
+            - name: WEBHOOK_RETRY_MAX_MS
+              value: {{ .Values.webhookDelivery.retryMaxMs | quote }}
+            - name: WEBHOOK_SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.webhookDelivery.signingSecretRef | quote }}
+                  key: {{ .Values.webhookDelivery.signingSecretKey | quote }}
+            {{- end }}
+            {{- if and .Values.webhookDelivery.enabled (not .Values.webhookDelivery.allowedOrigins) }}
+            {{- fail "webhookDelivery.enabled requires webhookDelivery.allowedOrigins (exact HTTPS origins)" }}
+            {{- end }}
+            {{- if and .Values.webhookDelivery.enabled (not .Values.webhookDelivery.signingSecretRef) }}
+            {{- fail "webhookDelivery.enabled requires webhookDelivery.signingSecretRef" }}
+            {{- end }}
             {{- range $k, $v := .Values.api.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}

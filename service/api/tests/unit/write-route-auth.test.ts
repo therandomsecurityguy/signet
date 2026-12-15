@@ -21,12 +21,19 @@ const POLICY_BODY = { policy_version: 'test-policy/v1', author: 'tester', shapes
 const ONTOLOGY_BODY = { kind: 'skill_area', version: 'test/v1', concepts: [], disjoint: [] };
 const COMPILE_BODY = { content: '# skill', content_format: 'markdown' };
 const REVIEW_BODY = { action: 'promote' };
+const WEBHOOK_BODY = {
+  subscription_id: 'unauth-check',
+  endpoint_url: 'https://hooks.example.test/signet',
+  event_types: ['revoke'],
+};
 
 const UNAUTHENTICATED_WRITES: ReadonlyArray<[path: string, body: unknown]> = [
   ['/v1/policy-packages', POLICY_BODY],
   ['/v1/ontology-packages', ONTOLOGY_BODY],
   ['/v1/compile/skill', COMPILE_BODY],
   ['/v1/de-facto-terms/some-term/review', REVIEW_BODY],
+  ['/v1/webhook-subscriptions', WEBHOOK_BODY],
+  ['/v1/webhook-deliveries/drain', {}],
 ];
 
 describe('write route auth coverage', () => {

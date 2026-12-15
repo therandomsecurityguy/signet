@@ -1122,6 +1122,65 @@ export type RegistryGovernanceEventPage = {
   latest_position: number | null;
 };
 
+// Signed webhook delivery: a management-plane push path over the canonical
+// event feed. Subscriptions store no signing secret; requests are signed with
+// a deployment-managed key. Delivery is AT LEAST ONCE — consumers deduplicate
+// on the stable delivery id.
+export type RegistryWebhookSubscriptionInput = {
+  subscription_id: string;
+  endpoint_url: string;
+  event_types: string[];
+  publication_urns?: string[];
+  logical_keys?: string[];
+  enabled?: boolean;
+};
+
+export type RegistryWebhookSubscription = {
+  subscription_id: string;
+  subscription_urn: string;
+  endpoint_url: string;
+  event_types: string[];
+  publication_urns: string[];
+  logical_keys: string[];
+  enabled: boolean;
+  /** Last canonical event position enqueued for this subscription. */
+  cursor_position: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string;
+};
+
+export type RegistryWebhookDelivery = {
+  delivery_id: string;
+  delivery_urn: string;
+  subscription_id: string;
+  subscription_urn: string;
+  /** Deterministic generation: initial = 0; replay generation increments. */
+  generation: number;
+  replay_of_delivery_urn?: string;
+  event: RegistryGovernanceEvent;
+  status: 'pending' | 'retrying' | 'succeeded' | 'dead';
+  attempt_count: number;
+  max_attempts: number;
+  next_attempt_at: string;
+  created_at: string;
+  last_attempt_at?: string;
+  delivered_at?: string;
+  last_http_status?: number;
+  last_error_code?: string;
+};
+
+export type RegistryWebhookDrainResult = {
+  status: 'ok' | 'disabled';
+  subscriptions_scanned: number;
+  events_enqueued: number;
+  deliveries_attempted: number;
+  succeeded: number;
+  retrying: number;
+  dead: number;
+  skipped: number;
+};
+
 export type RegistryProvenanceActivity = {
   task_urn: string;
   operation: string;
@@ -1839,6 +1898,33 @@ export interface RegistryService {
     after_position?: number;
     limit?: number;
   }): Promise<RegistryGovernanceEventPage>;
+  createWebhookSubscription(
+    input: RegistryWebhookSubscriptionInput & { author: string },
+  ): Promise<RegistryWebhookSubscription>;
+  listWebhookSubscriptions(input?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ subscriptions: RegistryWebhookSubscription[] }>;
+  getWebhookSubscription(input: { subscription_id: string }): Promise<RegistryWebhookSubscription | null>;
+  updateWebhookSubscription(input: {
+    subscription_id: string;
+    author: string;
+    endpoint_url?: string;
+    event_types?: string[];
+    publication_urns?: string[];
+    logical_keys?: string[];
+    enabled?: boolean;
+  }): Promise<RegistryWebhookSubscription>;
+  listWebhookDeliveries(input: {
+    subscription_id: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ deliveries: RegistryWebhookDelivery[] }>;
+  replayWebhookDelivery(input: {
+    delivery_urn: string;
+    author: string;
+  }): Promise<RegistryWebhookDelivery>;
+  drainWebhookDeliveries(input?: { limit?: number }): Promise<RegistryWebhookDrainResult>;
   getSkillPublicationVerification(input: { skill_key: string; version: number }): Promise<RegistryPublicationVerification | null>;
   createSkillDraft(input: CreateSkillDraftInput): Promise<RegistryOperationResult<RegistrySkillVersionDetails>>;
   validateSkillVersion(input: SkillVersionOperationInput): Promise<RegistryOperationResult<RegistrySkillVersionDetails>>;

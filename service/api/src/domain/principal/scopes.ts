@@ -13,6 +13,7 @@ export const REGISTRY_WRITE_SCOPES = [
   'time-aware:write',
   'ontologies:write',
   'policies:write',
+  'webhooks:write',
 ] as const;
 
 export type RegistryWriteScope = (typeof REGISTRY_WRITE_SCOPES)[number];
@@ -33,6 +34,10 @@ const PATH_SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: RegistryWriteSc
   // Policy packages gate draft validation and certification, so they are a
   // governance surface with their own scope.
   ['/v1/policy-packages', 'policies:write'],
+  // Webhook configuration controls outbound delivery of registry evidence;
+  // it is a management-plane capability, not a publication write.
+  ['/v1/webhook-subscriptions', 'webhooks:write'],
+  ['/v1/webhook-deliveries', 'webhooks:write'],
   // Semantic compilation feeds skill drafts; it is a skill-surface write.
   ['/v1/compile', 'skills:write'],
 ];

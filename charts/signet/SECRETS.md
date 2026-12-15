@@ -47,10 +47,18 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   `witness-gossip-api-key` (a registry API key with transparency write scope;
   only needed when `witnessGossip.enabled`).
 
-The `revalidation` CronJob is the exception: it reads its operator API key
-from a **separate in-namespace Secret** named by `revalidation.apiKeySecretRef`
-(key `revalidation-api-key`), not the release secret — mint it with
-`npm run create-api-key` and create that Secret directly.
+The `revalidation` and `webhookDelivery` CronJobs are the exceptions: they
+read operator credentials from **separate in-namespace Secrets** named by
+their `apiKeySecretRef` values (keys `revalidation-api-key` /
+`webhook-api-key`), not the release secret. Mint their keys with
+`npm run create-api-key`; the webhook drain key must carry `webhooks:write`.
+Webhook signing also requires a separate Secret referenced by
+`webhookDelivery.signingSecretRef` (default key `webhook-signing-secret`)
+containing a random value of at least 32 characters. The signing secret is
+used for outbound HMAC only and must never be placed in Helm values,
+Terraform state, graph nodes, CAS evidence, or logs. Rotate it out-of-band and
+coordinate the `WEBHOOK_SIGNING_KEY_ID` with receivers; pending retries use the
+currently configured key.
 
 ## Seeding operator secrets
 

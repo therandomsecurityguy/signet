@@ -137,6 +137,26 @@ const EnvSchema = z.object({
   // Trust event feed: the SSE stream polls the shared governance log for new
   // events on this cadence (cross-replica safe; delivery latency = cadence).
   EVENTS_STREAM_POLL_MS: z.coerce.number().int().positive().default(3000),
+  // Signed webhook delivery (management plane only). Disabled by default;
+  // enabling requires an explicit origin allowlist and a deployment-managed
+  // HMAC secret (never stored in graph nodes/CAS or echoed by the API).
+  WEBHOOKS_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+  WEBHOOK_SIGNING_KEY_ID: z.string().min(1).max(100).default('signet-v1'),
+  WEBHOOK_SIGNING_SECRET: z.string().min(32).optional(),
+  WEBHOOK_ALLOWED_ORIGINS: z.string().optional(),
+  WEBHOOK_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
+  WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().positive().max(100).default(8),
+  WEBHOOK_RETRY_BASE_MS: z.coerce.number().int().positive().default(1_000),
+  WEBHOOK_RETRY_MAX_MS: z.coerce.number().int().positive().default(60_000),
+  WEBHOOK_DRAIN_BATCH_SIZE: z.coerce.number().int().positive().max(1_000).default(50),
+  // Development-only escape hatch; production validation rejects it.
+  WEBHOOK_ALLOW_HTTP: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
   // Optional bearer token protecting /metrics. When unset, /metrics stays
   // open and must be restricted at the network layer (the chart's
   // NetworkPolicies allow only ingress-controller and Prometheus namespaces).
@@ -179,7 +199,25 @@ const EnvSchema = z.object({
       message: 'OKTA_MODE=mock is only allowed in test/development or with ALLOW_MOCK_AUTH=true.',
     });
   }
+  if (env.WEBHOOKS_ENABLED && !env.WEBHOOK_ALLOWED_ORIGINS) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'WEBHOOK_ALLOWED_ORIGINS must be set when WEBHOOKS_ENABLED is true.',
+    });
+  }
+  if (env.WEBHOOKS_ENABLED && !env.WEBHOOK_SIGNING_SECRET) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'WEBHOOK_SIGNING_SECRET (>=32 characters) must be set when WEBHOOKS_ENABLED is true.',
+    });
+  }
   if (env.NODE_ENV === 'production') {
+    if (env.WEBHOOK_ALLOW_HTTP === true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'WEBHOOK_ALLOW_HTTP is not allowed in production.',
+      });
+    }
     if (env.OKTA_MODE === 'mock') {
       ctx.addIssue({
         code: 'custom',

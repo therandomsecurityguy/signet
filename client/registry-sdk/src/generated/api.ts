@@ -68,7 +68,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         owner_label: string;
-                        scopes?: ("read" | "write" | "lifecycle")[];
+                        scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write")[];
                         ttl_days?: number;
                     };
                 };
@@ -4688,6 +4688,783 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhook-subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List webhook subscriptions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            subscriptions: {
+                                /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                                subscription_id: string;
+                                subscription_urn: string;
+                                endpoint_url: string;
+                                event_types: string[];
+                                publication_urns: string[];
+                                logical_keys: string[];
+                                enabled: boolean;
+                                cursor_position: number;
+                                created_at: string;
+                                updated_at: string;
+                                created_by: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid pagination */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                        subscription_id: string;
+                        /** Format: uri */
+                        endpoint_url: string;
+                        event_types: string[];
+                        publication_urns?: string[];
+                        logical_keys?: string[];
+                        enabled?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Webhook subscription created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                            subscription_id: string;
+                            subscription_urn: string;
+                            endpoint_url: string;
+                            event_types: string[];
+                            publication_urns: string[];
+                            logical_keys: string[];
+                            enabled: boolean;
+                            cursor_position: number;
+                            created_at: string;
+                            updated_at: string;
+                            created_by: string;
+                        };
+                    };
+                };
+                /** @description Invalid subscription or blocked endpoint */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Subscription already exists */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhook-subscriptions/{subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    subscription_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Get webhook subscription */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                            subscription_id: string;
+                            subscription_urn: string;
+                            endpoint_url: string;
+                            event_types: string[];
+                            publication_urns: string[];
+                            logical_keys: string[];
+                            enabled: boolean;
+                            cursor_position: number;
+                            created_at: string;
+                            updated_at: string;
+                            created_by: string;
+                        };
+                    };
+                };
+                /** @description Invalid subscription id */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Subscription not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    subscription_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Subscription disabled (record retained for audit) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                            subscription_id: string;
+                            subscription_urn: string;
+                            endpoint_url: string;
+                            event_types: string[];
+                            publication_urns: string[];
+                            logical_keys: string[];
+                            enabled: boolean;
+                            cursor_position: number;
+                            created_at: string;
+                            updated_at: string;
+                            created_by: string;
+                        };
+                    };
+                };
+                /** @description Invalid subscription id */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Subscription not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    subscription_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        endpoint_url?: string;
+                        event_types?: string[];
+                        publication_urns?: string[];
+                        logical_keys?: string[];
+                        enabled?: boolean;
+                    };
+                };
+            };
+            responses: {
+                /** @description Webhook subscription updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                            subscription_id: string;
+                            subscription_urn: string;
+                            endpoint_url: string;
+                            event_types: string[];
+                            publication_urns: string[];
+                            logical_keys: string[];
+                            enabled: boolean;
+                            cursor_position: number;
+                            created_at: string;
+                            updated_at: string;
+                            created_by: string;
+                        };
+                    };
+                };
+                /** @description Invalid update or blocked endpoint */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Subscription not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/v1/webhook-subscriptions/{subscription_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    offset?: number | null;
+                };
+                header?: never;
+                path: {
+                    subscription_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List durable delivery attempts for a subscription */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            deliveries: {
+                                delivery_id: string;
+                                delivery_urn: string;
+                                /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                                subscription_id: string;
+                                subscription_urn: string;
+                                generation: number;
+                                replay_of_delivery_urn?: string;
+                                event: {
+                                    position: number;
+                                    event_artifact_urn: string;
+                                    event_sha256: string;
+                                    event_type: string;
+                                    occurred_at: string;
+                                    actor: string;
+                                    logical_urn: string;
+                                    entity_type: string;
+                                    publication_urn: string;
+                                    task_urn: string;
+                                    policy_version?: string;
+                                    ontology_version?: string;
+                                    envelope_sha256?: string;
+                                };
+                                /** @enum {string} */
+                                status: "pending" | "retrying" | "succeeded" | "dead";
+                                attempt_count: number;
+                                max_attempts: number;
+                                next_attempt_at: string;
+                                created_at: string;
+                                last_attempt_at?: string;
+                                delivered_at?: string;
+                                last_http_status?: number;
+                                last_error_code?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Subscription not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhook-deliveries/drain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        limit?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Bounded drain of due deliveries (also invoked by cron) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "ok" | "disabled";
+                            subscriptions_scanned: number;
+                            events_enqueued: number;
+                            deliveries_attempted: number;
+                            succeeded: number;
+                            retrying: number;
+                            dead: number;
+                            skipped: number;
+                        };
+                    };
+                };
+                /** @description Invalid drain input */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webhook-deliveries/{delivery_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    delivery_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Fresh replay delivery generation created (idempotent per original/generation) */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            delivery_id: string;
+                            delivery_urn: string;
+                            /** @description Operator-assigned stable id (letters, digits, dot, underscore, dash; starting alphanumeric). */
+                            subscription_id: string;
+                            subscription_urn: string;
+                            generation: number;
+                            replay_of_delivery_urn?: string;
+                            event: {
+                                position: number;
+                                event_artifact_urn: string;
+                                event_sha256: string;
+                                event_type: string;
+                                occurred_at: string;
+                                actor: string;
+                                logical_urn: string;
+                                entity_type: string;
+                                publication_urn: string;
+                                task_urn: string;
+                                policy_version?: string;
+                                ontology_version?: string;
+                                envelope_sha256?: string;
+                            };
+                            /** @enum {string} */
+                            status: "pending" | "retrying" | "succeeded" | "dead";
+                            attempt_count: number;
+                            max_attempts: number;
+                            next_attempt_at: string;
+                            created_at: string;
+                            last_attempt_at?: string;
+                            delivered_at?: string;
+                            last_http_status?: number;
+                            last_error_code?: string;
+                        };
+                    };
+                };
+                /** @description Invalid delivery id */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Delivery not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

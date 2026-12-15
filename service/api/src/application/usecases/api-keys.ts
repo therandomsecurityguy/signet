@@ -1,6 +1,7 @@
 import type { ApiKeyMetadata, ApiKeyStore } from '../ports/api-key-store.js';
+import { REGISTRY_WRITE_SCOPES } from '../../domain/principal/scopes.js';
 
-export const API_KEY_SCOPES = ['read', 'write', 'lifecycle'] as const;
+export const API_KEY_SCOPES = ['read', 'write', 'lifecycle', ...REGISTRY_WRITE_SCOPES] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
 export class ApiKeyUseCase {

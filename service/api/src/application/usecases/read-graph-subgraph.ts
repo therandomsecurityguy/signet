@@ -6,7 +6,7 @@ export class ReadGraphSubgraphUseCase {
 
   async execute(input: GraphSubgraphInput): Promise<GraphSubgraphOutput | null> {
     const root = await this.graph.getNode(input.root_urn);
-    if (!root) {
+    if (!root || isOperatorOnlyGraphEntity(root.entity_type)) {
       return null;
     }
 
@@ -26,7 +26,7 @@ export class ReadGraphSubgraphUseCase {
       seenDepth.set(current.urn, current.depth);
 
       const node = await this.graph.getNode(current.urn);
-      if (!node) continue;
+      if (!node || isOperatorOnlyGraphEntity(node.entity_type)) continue;
       nodes.set(node.urn, {
         id: node.urn,
         urn: node.urn,
@@ -41,6 +41,10 @@ export class ReadGraphSubgraphUseCase {
 
       const outgoing = await this.graph.listEdgesFrom(current.urn);
       for (const edge of outgoing) {
+        const targetNode = await this.graph.getNode(edge.to_urn);
+        // Operator-only webhook configuration/delivery entities (and their
+        // relation edges) are invisible on the public graph projection.
+        if (targetNode && isOperatorOnlyGraphEntity(targetNode.entity_type)) continue;
         const edgeId = `${edge.from_urn}|${edge.predicate}|${edge.to_urn}`;
         edges.set(edgeId, {
           id: edgeId,
@@ -50,7 +54,6 @@ export class ReadGraphSubgraphUseCase {
           label: edge.predicate,
         });
 
-        const targetNode = await this.graph.getNode(edge.to_urn);
         if (targetNode) {
           nodes.set(targetNode.urn, {
             id: targetNode.urn,
@@ -71,6 +74,10 @@ export class ReadGraphSubgraphUseCase {
       edges: [...edges.values()].sort((left, right) => left.id.localeCompare(right.id)),
     };
   }
+}
+
+function isOperatorOnlyGraphEntity(entityType: string): boolean {
+  return entityType === 'WEBHOOK_SUBSCRIPTION' || entityType === 'WEBHOOK_DELIVERY';
 }
 
 function buildNodeLabel(entityType: string, properties: Record<string, unknown>, urn: string) {

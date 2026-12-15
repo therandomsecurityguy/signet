@@ -90,6 +90,7 @@ import {
   normalizeConnectorRequirement,
 } from './semantic-compiler.js';
 import type { LlmValidationResult, LlmValidator } from './llm-validator.js';
+import type { DefaultWebhookOutbox } from './webhook-delivery.js';
 import type {
   CreateSkillDraftInput,
   CreateAgentDraftInput,
@@ -150,6 +151,8 @@ export class DefaultRegistryService implements RegistryService {
     };
       keyless?: KeylessTrustPolicy;
       llmValidator?: LlmValidator;
+      /** Management-plane webhook outbox. Never initialized on an MCP read-plane path. */
+      webhooks?: DefaultWebhookOutbox;
       /**
        * W3C SHACL execution engine for publication validation; defaults to
        * the in-process rdf-validate-shacl adapter. Injectable so tests can
@@ -202,6 +205,65 @@ export class DefaultRegistryService implements RegistryService {
         ...(toOptionalStringProp('sha256', parseArtifactSha256(edge.to_urn))),
       })),
     };
+  }
+
+  private requireWebhooks(): DefaultWebhookOutbox {
+    if (!this.deps.webhooks) {
+      throw new RegistryCoreError('WEBHOOK_DELIVERY_DISABLED', 'Webhook delivery is not configured for this registry.');
+    }
+    return this.deps.webhooks;
+  }
+
+  async createWebhookSubscription(
+    input: import('../ports/registry-service.js').RegistryWebhookSubscriptionInput & { author: string },
+  ): Promise<import('../ports/registry-service.js').RegistryWebhookSubscription> {
+    return await this.requireWebhooks().createSubscription(input);
+  }
+
+  async listWebhookSubscriptions(input?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ subscriptions: import('../ports/registry-service.js').RegistryWebhookSubscription[] }> {
+    return await this.requireWebhooks().listSubscriptions(input);
+  }
+
+  async getWebhookSubscription(input: {
+    subscription_id: string;
+  }): Promise<import('../ports/registry-service.js').RegistryWebhookSubscription | null> {
+    return await this.requireWebhooks().getSubscription(input.subscription_id);
+  }
+
+  async updateWebhookSubscription(input: {
+    subscription_id: string;
+    author: string;
+    endpoint_url?: string;
+    event_types?: string[];
+    publication_urns?: string[];
+    logical_keys?: string[];
+    enabled?: boolean;
+  }): Promise<import('../ports/registry-service.js').RegistryWebhookSubscription> {
+    return await this.requireWebhooks().updateSubscription(input);
+  }
+
+  async listWebhookDeliveries(input: {
+    subscription_id: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ deliveries: import('../ports/registry-service.js').RegistryWebhookDelivery[] }> {
+    return await this.requireWebhooks().listDeliveries(input);
+  }
+
+  async replayWebhookDelivery(input: {
+    delivery_urn: string;
+    author: string;
+  }): Promise<import('../ports/registry-service.js').RegistryWebhookDelivery> {
+    return await this.requireWebhooks().replayDelivery(input);
+  }
+
+  async drainWebhookDeliveries(
+    input?: { limit?: number },
+  ): Promise<import('../ports/registry-service.js').RegistryWebhookDrainResult> {
+    return await this.requireWebhooks().drain(input);
   }
 
   // Read-only trust-root rotation posture: every PUBLIC_KEY's status, window,

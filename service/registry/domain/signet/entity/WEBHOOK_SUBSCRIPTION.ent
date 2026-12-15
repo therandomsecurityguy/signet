@@ -1,0 +1,9 @@
+name: WEBHOOK_SUBSCRIPTION
+doc: An operator-managed signed webhook subscription over the canonical governance event feed. Stores no signing secret; delivery resumes from cursor_position.
+urn_template: "urn:sg:webhook-subscription:{subscription_id}"
+key_fields:
+  - subscription_id
+aspects:
+  - WebhookSubscriptionProperties
+  - Ownership
+  - Tags

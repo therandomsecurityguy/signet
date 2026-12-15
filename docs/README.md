@@ -28,6 +28,7 @@ These docs are the human-readable overview layer for **Signet**.
 - beta trustability (readiness battery, certification recipe, safe-to-use surfaces): `beta-trustability.md`
 - beta v1 scope and readiness: `beta-v1-readiness.md`
 - supply-chain security model (publish → resolve → execute → operate, PQC posture): `supply-chain-model.md`
+- signed webhook revocation delivery (subscriptions, HMAC verification, durable retries/replay): `webhook-delivery.md`
 - PQC-native signatures decision record: `pqc-native-design.md`
 - verification conformance corpus: `../security/verification-vectors/README.md`
 - policy template library (incl. the recommended `pqc-required` gate): `policy-templates/README.md`

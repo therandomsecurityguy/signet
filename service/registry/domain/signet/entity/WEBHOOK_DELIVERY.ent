@@ -1,0 +1,8 @@
+name: WEBHOOK_DELIVERY
+doc: A durable, at-least-once webhook delivery attempt generation. The event payload is public governance evidence; retry state is monotonic per generation.
+urn_template: "urn:sg:webhook-delivery:{delivery_id}"
+key_fields:
+  - delivery_id
+aspects:
+  - WebhookDeliveryProperties
+  - Ownership

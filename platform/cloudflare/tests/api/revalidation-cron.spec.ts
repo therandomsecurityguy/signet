@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { expect, it } from 'vitest';
 
 import { D1GraphStore } from '../../../../service/registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
-import { runScheduledRevalidation } from '../../api/index.js';
+import { runScheduledRevalidation, runScheduledWebhookDelivery } from '../../api/index.js';
 import { createD1BindingClient } from '../../adapters/d1-binding.js';
 
 // The cron close-out drives the same create → execute flow the k8s CronJob
@@ -29,5 +29,14 @@ it('runs the scheduled revalidation in-process over D1', async () => {
     entity_type: 'all',
     limit: 25,
     status: 'completed',
+  });
+});
+
+it('runs the scheduled webhook drain in-process over D1 (disabled by default)', async () => {
+  const result = await runScheduledWebhookDelivery(env as never);
+  expect(result).toMatchObject({
+    status: 'disabled',
+    subscriptions_scanned: 0,
+    deliveries_attempted: 0,
   });
 });

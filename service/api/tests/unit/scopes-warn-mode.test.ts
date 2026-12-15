@@ -38,6 +38,9 @@ describe('scope mapping', () => {
     expect(requiredWriteScopeForPath('/v1/de-facto-terms/otel/review')).toBe('ontologies:write');
     expect(requiredWriteScopeForPath('/v1/policy-packages')).toBe('policies:write');
     expect(requiredWriteScopeForPath('/v1/compile/skill')).toBe('skills:write');
+    expect(requiredWriteScopeForPath('/v1/webhook-subscriptions')).toBe('webhooks:write');
+    expect(requiredWriteScopeForPath('/v1/webhook-subscriptions/sub-1')).toBe('webhooks:write');
+    expect(requiredWriteScopeForPath('/v1/webhook-deliveries/drain')).toBe('webhooks:write');
     expect(requiredWriteScopeForPath('/v1/openapi.json')).toBeNull();
     expect(requiredWriteScopeForPath('/v1/reviews/pending')).toBeNull();
   });
