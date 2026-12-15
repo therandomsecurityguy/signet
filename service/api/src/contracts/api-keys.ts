@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-export const ApiKeyScopeSchema = z.enum(['read', 'write', 'lifecycle']);
+import { REGISTRY_WRITE_SCOPES } from '../domain/principal/scopes.js';
+
+export const ApiKeyScopeSchema = z.enum(['read', 'write', 'lifecycle', ...REGISTRY_WRITE_SCOPES]);
 
 export const ApiKeySummarySchema = z.object({
   key_id: z.string(),
@@ -15,7 +17,7 @@ export const ApiKeySummarySchema = z.object({
 
 export const CreateApiKeyInputSchema = z.object({
   owner_label: z.string().min(1).max(200),
-  scopes: z.array(ApiKeyScopeSchema).min(1).max(3).optional(),
+  scopes: z.array(ApiKeyScopeSchema).min(1).max(REGISTRY_WRITE_SCOPES.length + 3).optional(),
   ttl_days: z.coerce.number().int().positive().max(3650).optional(),
 });
 

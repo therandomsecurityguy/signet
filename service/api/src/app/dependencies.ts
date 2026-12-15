@@ -84,6 +84,8 @@ export type AppDependencyOverrides = {
    * Durable Object-backed store here; the in-memory fallback still applies.
    */
   rate_limit_store?: RateLimitStore;
+  /** Test seam for the signed webhook transport (production uses fetch). */
+  webhook_fetch_impl?: typeof fetch;
 };
 
 export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides = {}) {
@@ -188,6 +190,24 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     ...(env.TRANSPARENCY_APPEND_LOG_ID ? { transparency_append_log_id: env.TRANSPARENCY_APPEND_LOG_ID } : {}),
     ...(env.TESSERA_LOG_PUBLIC_KEY ? { tessera_log_public_key_pem: env.TESSERA_LOG_PUBLIC_KEY } : {}),
     ...(env.TESSERA_LOG_NOTE_VERIFIER ? { tessera_log_note_verifier: env.TESSERA_LOG_NOTE_VERIFIER } : {}),
+    webhooks: {
+      enabled: env.WEBHOOKS_ENABLED,
+      allowed_origins: (env.WEBHOOK_ALLOWED_ORIGINS ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean),
+      signing_key_id: env.WEBHOOK_SIGNING_KEY_ID,
+      ...(env.WEBHOOK_SIGNING_SECRET ? { signing_secret: env.WEBHOOK_SIGNING_SECRET } : {}),
+      timeout_ms: env.WEBHOOK_TIMEOUT_MS,
+      max_attempts: env.WEBHOOK_MAX_ATTEMPTS,
+      retry_base_ms: env.WEBHOOK_RETRY_BASE_MS,
+      retry_max_ms: env.WEBHOOK_RETRY_MAX_MS,
+      batch_size: env.WEBHOOK_DRAIN_BATCH_SIZE,
+      allow_http: env.WEBHOOK_ALLOW_HTTP,
+    },
+    // Tests inject a fake transport through buildRegistryCore; production
+    // uses the runtime's standard fetch implementation.
+    ...(overrides.webhook_fetch_impl ? { webhook_fetch_impl: overrides.webhook_fetch_impl } : {}),
   });
   const timeAwareCas = new FsCasArtifactStore(path.resolve(env.TIME_AWARE_OBJECTS_DIR));
   const timeAwareCore = buildTimeAwareCore({

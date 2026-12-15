@@ -71,6 +71,8 @@ export type RevalidationRunResult = {
   status: string;
 };
 
+export type WebhookRunResult = Awaited<ReturnType<ReturnType<typeof buildAppDependencies>['registryCore']['drainWebhookDeliveries']>>;
+
 // Scheduled re-validation (the k8s lane runs the same create→execute flow
 // from a CronJob over HTTP; on Workers the handler drives the use case
 // in-process, so no API key or loopback request is involved). Non-destructive
@@ -98,6 +100,16 @@ export async function runScheduledRevalidation(env: Bindings): Promise<Revalidat
   };
 }
 
+// Durable webhook drain: uses the same in-process core seam as the scoped
+// HTTP endpoint. Delivery is disabled (a no-op) unless explicitly configured
+// with an origin allowlist + deployment-managed signing secret.
+export async function runScheduledWebhookDelivery(env: Bindings): Promise<WebhookRunResult> {
+  const deps = await getDeps(env);
+  const rawLimit = Number(env.WEBHOOK_DRAIN_BATCH_SIZE);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+  return await deps.registryCore.drainWebhookDeliveries(limit !== undefined ? { limit } : undefined);
+}
+
 export default {
   async fetch(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
     let app: ReturnType<typeof buildApp>;
@@ -114,10 +126,14 @@ export default {
     // No catch: a failed run rejects the scheduled invocation, which the
     // platform records (and retries per cron semantics) instead of losing the
     // failure in a log line.
-    ctx.waitUntil(
-      runScheduledRevalidation(env).then((result) => {
-        console.log(JSON.stringify({ event: 'revalidation_cron', ...result }));
-      }),
-    );
+    const revalidation = runScheduledRevalidation(env).then((result) => {
+      console.log(JSON.stringify({ event: 'revalidation_cron', ...result }));
+    });
+    const webhooks = runScheduledWebhookDelivery(env).then((result) => {
+      console.log(JSON.stringify({ event: 'webhook_cron', ...result }));
+    });
+    // Promise.all preserves cron-failure visibility: either lane rejecting
+    // rejects the scheduled invocation (the platform can retry it).
+    ctx.waitUntil(Promise.all([revalidation, webhooks]));
   },
 };

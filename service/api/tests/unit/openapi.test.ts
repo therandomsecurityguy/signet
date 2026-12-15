@@ -51,6 +51,9 @@ describe('OpenAPI contract', () => {
       '/v1/time-aware/commits',
       '/v1/graph/subgraph',
       '/v1/attention',
+      '/v1/webhook-subscriptions',
+      '/v1/webhook-subscriptions/{subscription_id}/deliveries',
+      '/v1/webhook-deliveries/drain',
     ]) {
       expect(spec.paths[path], `expected path ${path} to be documented`).toBeDefined();
     }

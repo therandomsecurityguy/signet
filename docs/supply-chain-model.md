@@ -164,6 +164,13 @@ consumer:
   newer-active versions warn — `--strict` escalates warnings and requires a
   `verified` publication. Run it in CI for repos and at session start for
   agents.
+- **Signed webhook revocation delivery** closes the pull-only window: the
+  management plane pushes the canonical `revoke` event to HTTPS subscribers
+  with HMAC-SHA256 signatures, durable retry/dead-letter state, and manual
+  replay. Delivery is at least once (receivers deduplicate by `delivery_id`),
+  and the existing `/v1/events` + `/v1/events/stream` feeds remain the
+  lossless pull/resume recovery path. See
+  [`webhook-delivery.md`](webhook-delivery.md).
 - **`registry-operator pull <target> --out <dir>`** materializes verified
   bytes: revocation, the frozen-envelope digest, detached signatures, and
   every artifact re-hash are checked before anything is written; the output

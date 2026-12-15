@@ -12,6 +12,11 @@ import { SparqlGraphStore } from '../domain/signet/db/graph/freeform/registry/sp
 import { DefaultRegistryService } from './services/default-registry-service.js';
 import { fetchWithRetry } from './services/fetch-with-retry.js';
 import { HeuristicLlmValidator, HttpLlmValidator, OpenAiCompatibleLlmValidator } from './services/llm-validator.js';
+import {
+  DefaultWebhookOutbox,
+  normalizeWebhookConfig,
+  type WebhookDeliveryRuntimeConfig,
+} from './services/webhook-delivery.js';
 
 export type RegistryCoreConfig = {
   graph_backend: 'memory' | 'json_file' | 'sparql' | 'd1';
@@ -71,6 +76,10 @@ export type RegistryCoreConfig = {
   llm_validator_provider?: 'http' | 'openai-compatible';
   llm_validator_api_key?: string;
   llm_validator_json_mode?: boolean;
+  // Management-plane push delivery. Disabled unless explicitly configured;
+  // no delivery timer is started by constructing the registry core.
+  webhooks?: Partial<WebhookDeliveryRuntimeConfig>;
+  webhook_fetch_impl?: typeof fetch;
 };
 
 export function buildRegistryCore(cfg: RegistryCoreConfig) {
@@ -131,10 +140,18 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
           fallback: heuristicValidator,
         })
     : heuristicValidator;
-  const service = new DefaultRegistryService({
+  let service: DefaultRegistryService;
+  const webhookOutbox = new DefaultWebhookOutbox({
+    graph,
+    listEvents: (input) => service.getGovernanceEvents(input),
+    config: normalizeWebhookConfig(cfg.webhooks),
+    ...(cfg.webhook_fetch_impl ? { fetchImpl: cfg.webhook_fetch_impl } : {}),
+  });
+  service = new DefaultRegistryService({
     graph,
     cas,
     llmValidator,
+    webhooks: webhookOutbox,
     ...(cfg.keyless ? { keyless: cfg.keyless } : {}),
     ...(cfg.shacl_runtime_url
       ? {

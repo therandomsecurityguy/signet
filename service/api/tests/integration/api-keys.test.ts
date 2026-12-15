@@ -88,6 +88,24 @@ describe('self-serve API keys', () => {
     }
   });
 
+  it('mints fine-grained webhook scope keys through the public management endpoint', async () => {
+    const { app, deps, tmp } = await buildTestApp();
+    try {
+      const created = await app.request('/v1/api-keys', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ owner_label: 'webhook-drain', scopes: ['webhooks:write'] }),
+      });
+      expect(created.status).toBe(201);
+      const body = (await created.json()) as { token: string; api_key: { scopes: string[] } };
+      expect(body.api_key.scopes).toEqual(['webhooks:write']);
+      const resolved = await deps.apiKeys.resolve(body.token);
+      expect(resolved?.scopes).toEqual(['webhooks:write']);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('enforces write scope and expiry', async () => {
     const { app, deps, tmp } = await buildTestApp({
       API_KEY_DEFAULT_TTL_DAYS: '1',

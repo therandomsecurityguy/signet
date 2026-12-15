@@ -590,6 +590,38 @@ verification payload (`attestations`,
 | DELETE | `/v1/api-keys/{keyId}` | Revoke an API key (admin) |
 | POST | `/v1/api-keys/{keyId}/rotate` | Rotate an API key (admin) |
 
+### Signed webhook delivery
+| Method | Path | Description |
+|---|---|---|
+| POST | `/v1/webhook-subscriptions` | Create a signed webhook subscription (`webhooks:write`) |
+| GET | `/v1/webhook-subscriptions` | List subscriptions (authenticated) |
+| GET | `/v1/webhook-subscriptions/{subscription_id}` | Get one subscription + resume cursor |
+| PATCH | `/v1/webhook-subscriptions/{subscription_id}` | Update endpoint/filters/enabled (`webhooks:write`) |
+| DELETE | `/v1/webhook-subscriptions/{subscription_id}` | Disable a subscription, retaining audit history |
+| GET | `/v1/webhook-subscriptions/{subscription_id}/deliveries` | Durable delivery history for a subscription |
+| POST | `/v1/webhook-deliveries/drain` | Bounded due-delivery drain (`webhooks:write`; cron seam) |
+| POST | `/v1/webhook-deliveries/{delivery_id}/replay` | Create a fresh replay generation (`webhooks:write`) |
+
+All webhook routes require authentication; mutations require
+`webhooks:write`. Subscriptions persist endpoint/filter configuration and a
+canonical event cursor — never the HMAC signing secret. Delivery pulls the
+same governance events exposed by `/v1/events`, including `revoke` and
+threat-intel-generated revocations. Each outbox row is deterministic per
+(subscription, event position, event digest, generation); retries preserve the
+delivery id, persist attempt/status/backoff evidence, and become `dead` at the
+configured maximum. Delivery is **at least once**; receivers deduplicate by
+`delivery_id`.
+
+Requests are HMAC-SHA256 signed over
+`timestamp.delivery_id.event_sha256.attempt.raw_body`, with `X-Signet-Webhook-*`
+headers and a 300-second receiver timestamp window. Delivery is disabled by
+default and requires `WEBHOOKS_ENABLED`, an exact HTTPS
+`WEBHOOK_ALLOWED_ORIGINS` allowlist, and a deployment-managed
+`WEBHOOK_SIGNING_SECRET` (>=32 chars). Redirects and direct private/loopback/link-
+local targets are refused; no receiver response body is retained. See
+[`webhook-delivery.md`](webhook-delivery.md) for the complete contract,
+configuration, chart setup, and scheduling.
+
 ### Recertification / revalidation
 | Method | Path | Description |
 |---|---|---|
@@ -703,9 +735,12 @@ returned once.
 **Write scopes** are fine-grained per area: `skills:write`, `agents:write`,
 `advisories:write`, `attestations:write`, `public-keys:write`,
 `transparency-logs:write`, `time-aware:write`, `ontologies:write`,
-`policies:write`. A write requires the scope for
+`policies:write`, `webhooks:write`. A write requires the scope for
 its area; the legacy coarse scopes `write`/`lifecycle` (and keys stored
-without any scopes) grant full write access. Reads are not scope-gated.
+without any scopes) grant full write access. Reads are not scope-gated by
+default; **webhook subscription and delivery reads are the exception** and
+require an authenticated principal because endpoint configuration and
+delivery diagnostics are operator-sensitive.
 
 Enforcement is controlled by `SCOPE_ENFORCEMENT`: `enforce` (default) rejects
 writes from keys missing the required scope with `403 INSUFFICIENT_SCOPE`;

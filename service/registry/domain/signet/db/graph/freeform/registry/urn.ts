@@ -20,6 +20,8 @@ export type PublicKeyUrn = `urn:sg:public-key:${string}`;
 export type TransparencyLogUrn = `urn:sg:transparency-log:${string}`;
 export type TransparencyWitnessUrn = `urn:sg:transparency-witness:${string}`;
 export type TransparencyGossipEventUrn = `urn:sg:transparency-gossip-event:${string}`;
+export type WebhookSubscriptionUrn = `urn:sg:webhook-subscription:${string}`;
+export type WebhookDeliveryUrn = `urn:sg:webhook-delivery:${string}`;
 
 export function agentUrn(agent_key: string): AgentUrn {
   return `urn:sg:agent:${agent_key}` as const;
@@ -137,5 +139,13 @@ export function transparencyWitnessUrn(witness_id: string): TransparencyWitnessU
 
 export function transparencyGossipEventUrn(event_id: string): TransparencyGossipEventUrn {
   return `urn:sg:transparency-gossip-event:${event_id}` as const;
+}
+
+export function webhookSubscriptionUrn(subscription_id: string): WebhookSubscriptionUrn {
+  return `urn:sg:webhook-subscription:${encodeUrnSegment(subscription_id)}` as const;
+}
+
+export function webhookDeliveryUrn(delivery_id: string): WebhookDeliveryUrn {
+  return `urn:sg:webhook-delivery:${encodeUrnSegment(delivery_id)}` as const;
 }
 
