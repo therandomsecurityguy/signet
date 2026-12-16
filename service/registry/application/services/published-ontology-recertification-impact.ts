@@ -45,8 +45,9 @@ export class PublishedOntologyRecertificationImpact {
   constructor(private readonly deps: PublishedOntologyRecertificationImpactDependencies) {}
 
   async get(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact> {
+    const explicitTargetVersion = input.target_ontology_version;
+    const targetSource: 'current' | 'explicit' = explicitTargetVersion ? 'explicit' : 'current';
     const current = await this.deps.getCurrent('skill_area');
-    const posture = currentPosture(current);
     const notEvaluated = (
       reason?: string,
       invalidCurrent = false,
@@ -60,6 +61,8 @@ export class PublishedOntologyRecertificationImpact {
       evidence_kind: 'validation_report',
       evaluated: false,
       ontology_kind: 'skill_area',
+      target_source: targetSource,
+      target_ontology: null,
       current: invalidCurrent
         ? {
             ontology_kind: 'skill_area',
@@ -76,26 +79,40 @@ export class PublishedOntologyRecertificationImpact {
       drift_reports: [],
     });
 
-    if (current.status === 'undeclared' || current.status === 'cleared' || current.status === 'invalid') {
-      return notEvaluated(current.reason, current.status === 'invalid');
-    }
-    const declarationSha = current.current_declaration?.declaration_sha256;
-    if (!declarationSha || !current.current_ontology) {
-      return notEvaluated('Current ontology declaration has no verified target.', true);
-    }
-
-    const currentOntologyVersion = current.current_ontology.ontology_version;
+    let currentOntologyVersion: string;
+    let declarationSha: string | null;
     let target: OntologyDriftPackageSnapshot;
-    try {
-      target = await this.deps.resolvePackage(currentOntologyVersion);
-      if (
-        target.package.ontology_kind !== 'skill_area' ||
-        canonicalJsonString(target.package) !== canonicalJsonString(current.current_ontology)
-      ) {
-        return notEvaluated('Current ontology target no longer matches the declaration.', true);
+    if (explicitTargetVersion) {
+      target = await this.deps.resolvePackage(explicitTargetVersion);
+      if (target.package.ontology_kind !== 'skill_area') {
+        throw new RegistryCoreError(
+          'ONTOLOGY_DRIFT_INVALID',
+          'Explicit target ontology must be a skill_area package.',
+        );
       }
-    } catch {
-      return notEvaluated('Current ontology target is unreadable.', true);
+      currentOntologyVersion = target.package.ontology_version;
+      declarationSha = null;
+    } else {
+      if (current.status === 'undeclared' || current.status === 'cleared' || current.status === 'invalid') {
+        return notEvaluated(current.reason, current.status === 'invalid');
+      }
+      const declaration = current.current_declaration?.declaration_sha256;
+      if (!declaration || !current.current_ontology) {
+        return notEvaluated('Current ontology declaration has no verified target.', true);
+      }
+      declarationSha = declaration;
+      currentOntologyVersion = current.current_ontology.ontology_version;
+      try {
+        target = await this.deps.resolvePackage(currentOntologyVersion);
+        if (
+          target.package.ontology_kind !== 'skill_area' ||
+          canonicalJsonString(target.package) !== canonicalJsonString(current.current_ontology)
+        ) {
+          return notEvaluated('Current ontology target no longer matches the declaration.', true);
+        }
+      } catch {
+        return notEvaluated('Current ontology target is unreadable.', true);
+      }
     }
 
     // The report is an explicit operator selection, never inferred from a
@@ -183,7 +200,7 @@ export class PublishedOntologyRecertificationImpact {
         });
       } else {
         const drift = buildOntologyDriftReport(resolvedBase, target, {
-          target_source: 'current',
+          target_source: targetSource,
           current_declaration_sha256: declarationSha,
         });
         if (drift.drift_detected) {
@@ -192,7 +209,11 @@ export class PublishedOntologyRecertificationImpact {
           }
           item = impactItem(input, versionEntityType, evidence, {
             assessment: 'drift_detected',
-            reasons: ['operator_current_ontology_differs'],
+            reasons: [
+              targetSource === 'explicit'
+                ? 'explicit_target_ontology_differs'
+                : 'operator_current_ontology_differs',
+            ],
             drift_ref: {
               bound_ontology_version: evidence.ontology_version,
               changes_sha256: drift.changes_sha256,
@@ -205,15 +226,35 @@ export class PublishedOntologyRecertificationImpact {
 
     const latest = await this.deps.getCurrent('skill_area');
     if (
-      latest.status !== current.status ||
-      latest.current_declaration?.declaration_sha256 !== declarationSha ||
-      canonicalJsonString(latest.current_ontology) !== canonicalJsonString(current.current_ontology)
+      targetSource === 'current' &&
+      (latest.status !== current.status ||
+        latest.current_declaration?.declaration_sha256 !== declarationSha ||
+        canonicalJsonString(latest.current_ontology) !== canonicalJsonString(current.current_ontology))
     ) {
       return notEvaluated(
         'Current ontology declaration changed during impact evaluation.',
         false,
         latest,
       );
+    }
+    if (targetSource === 'explicit') {
+      let latestTarget: OntologyDriftPackageSnapshot | null = null;
+      try {
+        latestTarget = await this.deps.resolvePackage(target.package.ontology_version);
+      } catch {
+        latestTarget = null;
+      }
+      if (
+        !latestTarget ||
+        latestTarget.package.ontology_kind !== 'skill_area' ||
+        canonicalJsonString(latestTarget.package) !== canonicalJsonString(target.package)
+      ) {
+        return notEvaluated(
+          'Explicit ontology target changed during impact evaluation.',
+          false,
+          latest,
+        );
+      }
     }
 
     let latestIdentity: ObservedValidationReportIdentity | null = null;
@@ -242,7 +283,9 @@ export class PublishedOntologyRecertificationImpact {
       evidence_kind: 'validation_report',
       evaluated: true,
       ontology_kind: 'skill_area',
-      current: posture,
+      target_source: targetSource,
+      target_ontology: target.package,
+      current: currentPosture(latest),
       item,
       drift_reports: driftReports,
     };

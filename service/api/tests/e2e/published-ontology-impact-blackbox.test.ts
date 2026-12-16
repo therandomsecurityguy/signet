@@ -18,6 +18,7 @@ const AUTHOR = 'published-ontology-impact-blackbox';
 const POLICY_VERSION = 'published-impact-blackbox/policy-v1';
 const OLD_ONTOLOGY_VERSION = 'published-impact-blackbox/skill-area-v1';
 const NEW_ONTOLOGY_VERSION = 'published-impact-blackbox/skill-area-v2';
+const V3_ONTOLOGY_VERSION = 'published-impact-blackbox/skill-area-v3';
 const IMPACT_PATH = '/v1/recertification/published-ontology-impact';
 const CERTIFIED_IMPACT_PATH = '/v1/recertification/ontology-impact?ontology_kind=skill_area';
 
@@ -90,7 +91,7 @@ describe('published validation report ontology impact blackbox', () => {
     root = undefined;
   });
 
-  it('assesses the exact operator-selected public report across a json_file HTTP restart', async () => {
+  it('assesses the exact operator-selected public report across explicit target preflight and a json_file HTTP restart', async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'signet-published-report-impact-blackbox-'));
     const graphStateFile = path.join(root, 'graph', 'state.json');
     const objectsDir = path.join(root, 'objects');
@@ -101,6 +102,12 @@ describe('published validation report ontology impact blackbox', () => {
     const oldOntology = await createOntology(first, OLD_ONTOLOGY_VERSION);
     const newOntology = await createOntology(first, NEW_ONTOLOGY_VERSION, OLD_ONTOLOGY_VERSION);
     const declaration = await declareCurrent(first, newOntology);
+    const v3Ontology = await createOntology(
+      first,
+      V3_ONTOLOGY_VERSION,
+      NEW_ONTOLOGY_VERSION,
+      ['v3-only'],
+    );
 
     await createEntityRoot(first, 'skill', 'skill:selected-report-impact');
     const skillPublication = await createValidatedPublished(
@@ -126,9 +133,14 @@ describe('published validation report ontology impact blackbox', () => {
       const stateBeforeReads = await capturePersistentState(graphStateFile, objectsDir);
       const skillImpact = await getSelectedImpact(first.baseUrl, skill);
       const agentImpact = await getSelectedImpact(first.baseUrl, agent);
+      const explicitSkillImpact = await getSelectedImpact(
+        first.baseUrl,
+        skill,
+        v3Ontology.ontology_version,
+      );
       const certified = await getCertifiedImpact(first.baseUrl);
       expect(await capturePersistentState(graphStateFile, objectsDir)).toEqual(stateBeforeReads);
-      return { skill, agent, skillImpact, agentImpact, certified };
+      return { skill, agent, skillImpact, agentImpact, explicitSkillImpact, certified };
     });
 
     for (const impact of [reads.skillImpact, reads.agentImpact]) {
@@ -141,6 +153,8 @@ describe('published validation report ontology impact blackbox', () => {
         evidence_kind: 'validation_report',
         evaluated: true,
         ontology_kind: 'skill_area',
+        target_source: 'current',
+        target_ontology: ontologyReference(newOntology),
         current: {
           ontology_kind: 'skill_area',
           status: 'declared',
@@ -149,8 +163,56 @@ describe('published validation report ontology impact blackbox', () => {
         },
       });
     }
-    expectSelectedDrift(reads.skillImpact, reads.skill, policy, oldOntology, newOntology, declaration.declaration_sha256);
-    expectSelectedDrift(reads.agentImpact, reads.agent, policy, oldOntology, newOntology, declaration.declaration_sha256);
+    expectSelectedDrift(
+      reads.skillImpact,
+      reads.skill,
+      policy,
+      oldOntology,
+      newOntology,
+      'current',
+      declaration.declaration_sha256,
+      { added: ['new-only'], removed: ['old-only'] },
+    );
+    expectSelectedDrift(
+      reads.agentImpact,
+      reads.agent,
+      policy,
+      oldOntology,
+      newOntology,
+      'current',
+      declaration.declaration_sha256,
+      { added: ['new-only'], removed: ['old-only'] },
+    );
+
+    // Preflight the candidate v3 target while v2 remains operator-current.
+    expect(reads.explicitSkillImpact).toMatchObject({
+      advisory: true,
+      read_only: true,
+      automatic_recertification: false,
+      automatic_certification: false,
+      assessment_scope: 'published_validation_report',
+      evidence_kind: 'validation_report',
+      evaluated: true,
+      ontology_kind: 'skill_area',
+      target_source: 'explicit',
+      target_ontology: ontologyReference(v3Ontology),
+      current: {
+        ontology_kind: 'skill_area',
+        status: 'declared',
+        declaration_sha256: declaration.declaration_sha256,
+        ontology_package: ontologyReference(newOntology),
+      },
+    });
+    expectSelectedDrift(
+      reads.explicitSkillImpact,
+      reads.skill,
+      policy,
+      oldOntology,
+      v3Ontology,
+      'explicit',
+      null,
+      { added: ['v3-only'], removed: ['old-only'] },
+    );
     expect(reads.certified).toMatchObject({
       evaluated: true,
       counts: { scanned_count: 3, skipped_count: 3, aligned_count: 0, impacted_count: 0 },
@@ -161,6 +223,81 @@ describe('published validation report ontology impact blackbox', () => {
     expect(reads.certified).not.toHaveProperty('assessment_scope');
     expect(reads.certified).not.toHaveProperty('evidence_kind');
 
+    const declarationV3 = await declareCurrent(first, v3Ontology, {
+      expected: declaration.declaration_sha256,
+      declarationId: 'published-report-impact-current-v3',
+    });
+    const afterDeclaration = await withNoWrites(first.deps, async () => {
+      const stateBeforeReads = await capturePersistentState(graphStateFile, objectsDir);
+      const skillImpact = await getSelectedImpact(first.baseUrl, reads.skill);
+      const agentImpact = await getSelectedImpact(first.baseUrl, reads.agent);
+      const explicitSkillImpact = await getSelectedImpact(
+        first.baseUrl,
+        reads.skill,
+        v3Ontology.ontology_version,
+      );
+      const certified = await getCertifiedImpact(first.baseUrl);
+      expect(await capturePersistentState(graphStateFile, objectsDir)).toEqual(stateBeforeReads);
+      return { skillImpact, agentImpact, explicitSkillImpact, certified };
+    });
+
+    for (const impact of [afterDeclaration.skillImpact, afterDeclaration.agentImpact]) {
+      expect(impact).toMatchObject({
+        evaluated: true,
+        target_source: 'current',
+        target_ontology: ontologyReference(v3Ontology),
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          declaration_sha256: declarationV3.declaration_sha256,
+          ontology_package: ontologyReference(v3Ontology),
+        },
+      });
+    }
+    expectSelectedDrift(
+      afterDeclaration.skillImpact,
+      reads.skill,
+      policy,
+      oldOntology,
+      v3Ontology,
+      'current',
+      declarationV3.declaration_sha256,
+      { added: ['v3-only'], removed: ['old-only'] },
+    );
+    expectSelectedDrift(
+      afterDeclaration.agentImpact,
+      reads.agent,
+      policy,
+      oldOntology,
+      v3Ontology,
+      'current',
+      declarationV3.declaration_sha256,
+      { added: ['v3-only'], removed: ['old-only'] },
+    );
+    expect(afterDeclaration.explicitSkillImpact).toMatchObject({
+      evaluated: true,
+      target_source: 'explicit',
+      target_ontology: ontologyReference(v3Ontology),
+      current: {
+        ontology_kind: 'skill_area',
+        status: 'declared',
+        declaration_sha256: declarationV3.declaration_sha256,
+        ontology_package: ontologyReference(v3Ontology),
+      },
+    });
+    expectSelectedDrift(
+      afterDeclaration.explicitSkillImpact,
+      reads.skill,
+      policy,
+      oldOntology,
+      v3Ontology,
+      'explicit',
+      null,
+      { added: ['v3-only'], removed: ['old-only'] },
+    );
+    expect(afterDeclaration.explicitSkillImpact.drift_reports[0]?.report.changes_sha256)
+      .toBe(afterDeclaration.skillImpact.drift_reports[0]?.report.changes_sha256);
+
     await closeServer(first.server, servers);
     await first.deps.db.close();
     dependencies.splice(dependencies.indexOf(first.deps), 1);
@@ -170,13 +307,19 @@ describe('published validation report ontology impact blackbox', () => {
       const stateBeforeReads = await capturePersistentState(graphStateFile, objectsDir);
       const skillImpact = await getSelectedImpact(second.baseUrl, reads.skill);
       const agentImpact = await getSelectedImpact(second.baseUrl, reads.agent);
+      const explicitSkillImpact = await getSelectedImpact(
+        second.baseUrl,
+        reads.skill,
+        v3Ontology.ontology_version,
+      );
       const certified = await getCertifiedImpact(second.baseUrl);
       expect(await capturePersistentState(graphStateFile, objectsDir)).toEqual(stateBeforeReads);
-      return { skillImpact, agentImpact, certified };
+      return { skillImpact, agentImpact, explicitSkillImpact, certified };
     });
-    expect(restartedReads.skillImpact).toEqual(reads.skillImpact);
-    expect(restartedReads.agentImpact).toEqual(reads.agentImpact);
-    expect(restartedReads.certified).toEqual(reads.certified);
+    expect(restartedReads.skillImpact).toEqual(afterDeclaration.skillImpact);
+    expect(restartedReads.agentImpact).toEqual(afterDeclaration.agentImpact);
+    expect(restartedReads.explicitSkillImpact).toEqual(afterDeclaration.explicitSkillImpact);
+    expect(restartedReads.certified).toEqual(afterDeclaration.certified);
   });
 });
 
@@ -272,7 +415,9 @@ async function createOntology(
   server: StartedServer,
   ontologyVersion: string,
   predecessor?: string,
+  concepts?: string[],
 ): Promise<OntologyPackage> {
+  const conceptIds = concepts ?? [predecessor ? 'new-only' : 'old-only'];
   const body = await postJson<{ ontology_package: OntologyPackage; created: boolean }>(
     server.baseUrl,
     server.token,
@@ -283,7 +428,7 @@ async function createOntology(
       ...(predecessor ? { supersedes_ontology_version: predecessor } : {}),
       ontology: {
         kind: 'skill_area',
-        concepts: [{ id: predecessor ? 'new-only' : 'old-only' }],
+        concepts: conceptIds.map((id) => ({ id })),
         disjoint: [],
       },
     },
@@ -293,7 +438,11 @@ async function createOntology(
   return body.ontology_package;
 }
 
-async function declareCurrent(server: StartedServer, ontology: OntologyPackage) {
+async function declareCurrent(
+  server: StartedServer,
+  ontology: OntologyPackage,
+  options: { expected?: string | null; declarationId?: string } = {},
+) {
   const body = await postJson<{
     declaration: { declaration_sha256: string; action: string };
     created: boolean;
@@ -302,10 +451,10 @@ async function declareCurrent(server: StartedServer, ontology: OntologyPackage) 
     server.token,
     '/v1/ontology-current',
     {
-      declaration_id: 'published-report-impact-current',
+      declaration_id: options.declarationId ?? 'published-report-impact-current',
       ontology_kind: 'skill_area',
       action: 'declare',
-      expected_current_declaration_sha256: null,
+      expected_current_declaration_sha256: options.expected ?? null,
       rationale: 'Select the exact current package for the blackbox fixture.',
       ontology_version: ontology.ontology_version,
     },
@@ -542,11 +691,18 @@ function requiredString(properties: JsonObject, key: string): string {
   return value;
 }
 
-async function getSelectedImpact(baseUrl: string, fixture: SelectedFixture): Promise<ImpactReport> {
+async function getSelectedImpact(
+  baseUrl: string,
+  fixture: SelectedFixture,
+  targetOntologyVersion?: string,
+): Promise<ImpactReport> {
   const query = new URLSearchParams({
     ontology_kind: 'skill_area',
     publication_urn: fixture.urn,
     validation_report_artifact_urn: fixture.report.artifact_urn,
+    ...(targetOntologyVersion !== undefined
+      ? { target_ontology_version: targetOntologyVersion }
+      : {}),
   });
   const response = await fetch(`${baseUrl}${IMPACT_PATH}?${query.toString()}`);
   expect(response.status, await response.clone().text()).toBe(200);
@@ -580,9 +736,14 @@ function expectSelectedDrift(
   fixture: SelectedFixture,
   policy: PolicyPackage,
   oldOntology: OntologyPackage,
-  newOntology: OntologyPackage,
-  declarationSha256: string,
+  targetOntology: OntologyPackage,
+  targetSource: 'current' | 'explicit',
+  declarationSha256: string | null,
+  changes: { added: string[]; removed: string[] },
 ) {
+  expect(report.evaluated).toBe(true);
+  expect(report.target_source).toBe(targetSource);
+  expect(report.target_ontology).toEqual(ontologyReference(targetOntology));
   expect(report.item).not.toBeNull();
   expect(report.item).toEqual({
     publication_urn: fixture.urn,
@@ -602,7 +763,11 @@ function expectSelectedDrift(
     validation_evidence_sha256: fixture.report.sha256,
     binding_source: 'exact_validation_report_snapshot',
     assessment: 'drift_detected',
-    reasons: ['operator_current_ontology_differs'],
+    reasons: [
+      targetSource === 'explicit'
+        ? 'explicit_target_ontology_differs'
+        : 'operator_current_ontology_differs',
+    ],
     drift_ref: {
       bound_ontology_version: oldOntology.ontology_version,
       changes_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -626,15 +791,15 @@ function expectSelectedDrift(
       ontology_kind: 'skill_area',
       status: 'compared',
       base_ontology: ontologyReference(oldOntology),
-      target_ontology: ontologyReference(newOntology),
-      target_source: 'current',
+      target_ontology: ontologyReference(targetOntology),
+      target_source: targetSource,
       current_declaration_sha256: declarationSha256,
       authoring_format_changed: false,
       semantic_digest_changed: true,
       drift_detected: true,
       changes: {
-        added_concepts: ['new-only'],
-        removed_concepts: ['old-only'],
+        added_concepts: changes.added,
+        removed_concepts: changes.removed,
         label_changes: [],
         added_parent_relationships: [],
         removed_parent_relationships: [],
@@ -643,8 +808,8 @@ function expectSelectedDrift(
       },
       changes_truncated: false,
       change_counts: {
-        added_concepts: 1,
-        removed_concepts: 1,
+        added_concepts: changes.added.length,
+        removed_concepts: changes.removed.length,
         label_changes: 0,
         added_parent_relationships: 0,
         removed_parent_relationships: 0,

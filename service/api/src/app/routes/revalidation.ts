@@ -26,6 +26,7 @@ import {
   PublishedOntologyImpactQuerySchema,
 } from '../../contracts/published-ontology-recertification-impact.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
+import { CasIntegrityError } from '../../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
 
@@ -62,10 +63,10 @@ const getPublishedOntologyImpactRoute = createRoute({
   responses: {
     200: {
       content: { 'application/json': { schema: PublishedOntologyImpactOutputSchema } },
-      description: 'Read-only advisory impact of operator-current on one selected published validation report',
+      description: 'Read-only advisory impact of operator-current or an explicit target on one selected published validation report',
     },
-    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid published ontology impact query parameters' },
-    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published version or selected validation report not found' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid published ontology impact query or explicit target ontology' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published version, selected validation report, or explicit target ontology not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
     422: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Selected validation report is invalid for a published version' },
     413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published ontology impact evaluation scope is too large' },
@@ -170,6 +171,9 @@ export function registerRevalidationRoutes(
       const report = await deps.revalidation.getPublishedOntologyImpact({
         publication_urn: parsed.publication_urn,
         validation_report_artifact_urn: parsed.validation_report_artifact_urn,
+        ...(parsed.target_ontology_version !== undefined
+          ? { target_ontology_version: parsed.target_ontology_version }
+          : {}),
       });
       return c.json(report, 200);
     } catch (err) {
@@ -337,10 +341,17 @@ function toRevalidationApiError(err: unknown): ApiError {
 }
 
 function toOntologyImpactApiError(err: unknown): ApiError {
+  if (err instanceof CasIntegrityError) {
+    return new ApiError('ONTOLOGY_PACKAGE_INVALID', 400, 'Ontology package CAS integrity check failed.');
+  }
   if (err instanceof RegistryCoreError) {
     switch (err.code) {
       case 'ONTOLOGY_CURRENT_INVALID':
+      case 'ONTOLOGY_DRIFT_INVALID':
+      case 'ONTOLOGY_PACKAGE_INVALID':
         return new ApiError(err.code, 400, err.message);
+      case 'ONTOLOGY_PACKAGE_NOT_FOUND':
+        return new ApiError(err.code, 404, err.message);
       case 'ONTOLOGY_CURRENT_CONFLICT':
         return new ApiError(err.code, 409, err.message);
       case 'PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND':

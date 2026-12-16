@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { OntologyDriftPackageSchema } from './ontology-drift.js';
 import {
   OntologyRecertificationImpactCurrentSchema,
   OntologyRecertificationImpactDriftRefSchema,
@@ -14,6 +15,7 @@ export const PublishedOntologyImpactQuerySchema = z.object({
     .regex(/^urn:sg:(?:skill|agent)-version:\S+@v[1-9][0-9]*$/),
   validation_report_artifact_urn: z.string()
     .regex(/^urn:sg:artifact:sha256:[0-9a-f]{64}$/),
+  target_ontology_version: z.string().min(1).max(200).optional(),
 }).strict();
 
 export const PublishedOntologyImpactItemSchema = z.object({
@@ -48,6 +50,8 @@ export const PublishedOntologyImpactOutputSchema = z.object({
   evidence_kind: z.literal('validation_report'),
   evaluated: z.boolean(),
   ontology_kind: z.literal('skill_area'),
+  target_source: z.enum(['current', 'explicit']),
+  target_ontology: OntologyDriftPackageSchema.nullable(),
   current: OntologyRecertificationImpactCurrentSchema,
   item: PublishedOntologyImpactItemSchema.nullable(),
   drift_reports: z.array(OntologyRecertificationImpactDriftReportSchema),

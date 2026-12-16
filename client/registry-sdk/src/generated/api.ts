@@ -16460,6 +16460,7 @@ export interface paths {
                     ontology_kind: "skill_area";
                     publication_urn: string;
                     validation_report_artifact_urn: string;
+                    target_ontology_version?: string;
                 };
                 header?: never;
                 path?: never;
@@ -16467,7 +16468,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Read-only advisory impact of operator-current on one selected published validation report */
+                /** @description Read-only advisory impact of operator-current or an explicit target on one selected published validation report */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -16489,6 +16490,18 @@ export interface paths {
                             evaluated: boolean;
                             /** @enum {string} */
                             ontology_kind: "skill_area";
+                            /** @enum {string} */
+                            target_source: "current" | "explicit";
+                            target_ontology: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                            } | null;
                             current: {
                                 /** @enum {string} */
                                 ontology_kind: "skill_area";
@@ -16609,7 +16622,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Invalid published ontology impact query parameters */
+                /** @description Invalid published ontology impact query or explicit target ontology */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -16623,7 +16636,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Published version or selected validation report not found */
+                /** @description Published version, selected validation report, or explicit target ontology not found */
                 404: {
                     headers: {
                         [name: string]: unknown;
