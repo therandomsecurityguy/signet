@@ -1851,6 +1851,64 @@ export type CreateOntologyCurrentDeclarationInput = {
   ontology_kind: OntologyCurrentKind;
 };
 
+export type OntologyDriftPackage = {
+  artifact_urn: string;
+  sha256: string;
+  ontology_version: string;
+  ontology_kind: OntologyCurrentKind;
+  ontology_format: OntologyPackageFormat;
+  canonical_rdf_sha256: string;
+};
+
+export type OntologyDriftChanges = {
+  added_concepts: string[];
+  removed_concepts: string[];
+  label_changes: Array<{
+    concept_id: string;
+    base_label: string | null;
+    target_label: string | null;
+  }>;
+  added_parent_relationships: Array<{
+    concept_id: string;
+    parent_id: string;
+  }>;
+  removed_parent_relationships: Array<{
+    concept_id: string;
+    parent_id: string;
+  }>;
+  added_disjoint_pairs: Array<[string, string]>;
+  removed_disjoint_pairs: Array<[string, string]>;
+};
+
+export type OntologyDriftChangeCounts = {
+  added_concepts: number;
+  removed_concepts: number;
+  label_changes: number;
+  added_parent_relationships: number;
+  removed_parent_relationships: number;
+  added_disjoint_pairs: number;
+  removed_disjoint_pairs: number;
+};
+
+export type RegistryOntologyDriftReport = {
+  advisory: true;
+  read_only: true;
+  ontology_kind: OntologyCurrentKind;
+  status: 'compared' | 'undeclared' | 'cleared' | 'invalid';
+  base_ontology: OntologyDriftPackage;
+  target_ontology: OntologyDriftPackage | null;
+  target_source: 'explicit' | 'current' | null;
+  current_declaration_sha256: string | null;
+  authoring_format_changed: boolean | null;
+  semantic_digest_changed: boolean | null;
+  drift_detected: boolean | null;
+  changes: OntologyDriftChanges | null;
+  changes_truncated: boolean;
+  change_counts: OntologyDriftChangeCounts | null;
+  changes_sha256: string | null;
+  reason?: string;
+};
+
 export type CreateTransparencyLogInput = {
   log_id: string;
   origin: string;
@@ -1945,6 +2003,10 @@ export interface RegistryService {
     declaration: OntologyCurrentDeclaration;
     created: boolean;
   }>;
+  getOntologyDrift(input: {
+    base_ontology_version: string;
+    target_ontology_version?: string;
+  }): Promise<RegistryOntologyDriftReport>;
 
   listTransparencyLogs(input: {
     limit?: number;

@@ -233,9 +233,9 @@ validate the publication. The gate is certify-only in hints, rejects a
 different certification-time ontology rebind, and records package URN plus
 package and semantic digests in certification evidence. Existing policies and
 ontology rebinding behavior remain unchanged when the field is absent.
-Advisory drift analysis and automatic recertification remain follow-up work;
-immutable supersession lineage and operator-approved currency declarations are
-delivered separately below.
+Automatic recertification remains follow-up work; immutable supersession
+lineage, operator-approved currency declarations, and advisory drift analysis
+are delivered separately below.
 
 ## Immutable ontology supersession lineage (delivered)
 
@@ -259,7 +259,17 @@ an expected previous digest makes concurrent transitions deterministic, and
 corrupt evidence fails closed. Creation, supersession, and de-facto promotion do
 not imply currency. Validation, certification gates, trust ranking, publication
 digests, and namespaces still resolve only the exact version they are given.
-Advisory drift analysis and automatic recertification remain deferred.
+
+## Advisory ontology drift analysis (delivered)
+
+`GET /v1/ontology-drift/{baseOntologyVersion}` now produces deterministic,
+read-only structural differences against an optional exact target or, by
+default, the verified operator-current package. Reports include sorted concept,
+label, parent, and disjoint-pair changes plus exact package/semantic digests.
+Undeclared, cleared, and invalid current postures never fall back to “latest”.
+The endpoint writes nothing, scores nothing, and changes no validation,
+certification, trust, or publication behavior. Automatic recertification
+remains deferred.
 
 ## Recommended future worksessions
 

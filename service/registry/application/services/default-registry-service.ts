@@ -62,6 +62,11 @@ import {
 import { canonicalizeProvenance } from './provenance-export.js';
 import { canonicalizeOntologyDocument } from './ontology-projection.js';
 import { OntologyCurrentDeclarations } from './ontology-current-declarations.js';
+import {
+  diffOntologyDocuments,
+  hasOntologyDriftChanges,
+  summarizeOntologyDriftChanges,
+} from './ontology-drift.js';
 import { parseOwlOntologyTurtle } from './owl-ontology.js';
 import { serializeOwlOntologyTurtle } from './owl-ontology-writer.js';
 import {
@@ -125,10 +130,12 @@ import type {
   RegistryLifecycleStatus,
   RegistryOperationKind,
   RegistryOperationResult,
+  RegistryOntologyDriftReport,
   RegistryPublicationVerification,
   RegistrySkillVersionDetails,
   RegistryService,
   OntologyCurrentTarget,
+  OntologyDriftPackage,
   OntologyPackageFormat,
   RegistrySkillDetails,
   RegistrySkillRefInput,
@@ -136,6 +143,11 @@ import type {
   AgentVersionOperationInput,
   RegistryTaskDetails,
 } from '../ports/registry-service.js';
+
+type ResolvedOntologyPackageSnapshot = {
+  package: OntologyDriftPackage;
+  document: OntologyDocument;
+};
 
 type OntologyPackageLineageEnvelope = {
   ontology_version: string;
@@ -1455,7 +1467,104 @@ export class DefaultRegistryService implements RegistryService {
     return await this.ontologyCurrent.declare(input);
   }
 
+  async getOntologyDrift(input: {
+    base_ontology_version: string;
+    target_ontology_version?: string | undefined;
+  }): Promise<RegistryOntologyDriftReport> {
+    const base = await this.resolveOntologyPackageSnapshot(input.base_ontology_version);
+    const posture = (
+      status: 'undeclared' | 'cleared' | 'invalid',
+      currentDeclarationSha: string | null,
+      reason?: string,
+    ): RegistryOntologyDriftReport => ({
+      advisory: true,
+      read_only: true,
+      ontology_kind: base.package.ontology_kind,
+      status,
+      base_ontology: base.package,
+      target_ontology: null,
+      target_source: null,
+      current_declaration_sha256: currentDeclarationSha,
+      authoring_format_changed: null,
+      semantic_digest_changed: null,
+      drift_detected: null,
+      changes: null,
+      changes_truncated: false,
+      change_counts: null,
+      changes_sha256: null,
+      ...(reason ? { reason } : {}),
+    });
+
+    let targetVersion = input.target_ontology_version;
+    let targetSource: 'explicit' | 'current' = 'explicit';
+    let currentDeclarationSha: string | null = null;
+    let currentTarget: OntologyDriftPackage | null = null;
+    if (targetVersion === undefined) {
+      targetSource = 'current';
+      const current = await this.ontologyCurrent.get(base.package.ontology_kind);
+      if (current.status === 'undeclared') return posture('undeclared', null);
+      if (current.status === 'invalid') {
+        return posture('invalid', null, current.reason ?? 'Current ontology declaration evidence is invalid.');
+      }
+      currentDeclarationSha = current.current_declaration?.declaration_sha256 ?? null;
+      if (current.status === 'cleared') return posture('cleared', currentDeclarationSha);
+      if (current.status !== 'declared' || !current.current_ontology || !currentDeclarationSha) {
+        return posture('invalid', null, 'Current ontology declaration has no verified target.');
+      }
+      targetVersion = current.current_ontology.ontology_version;
+      currentTarget = current.current_ontology;
+    }
+
+    let target: ResolvedOntologyPackageSnapshot;
+    try {
+      target = await this.resolveOntologyPackageSnapshot(targetVersion!);
+    } catch (err) {
+      if (
+        currentTarget &&
+        (err instanceof CasIntegrityError ||
+          (err instanceof RegistryCoreError &&
+            (err.code === 'ONTOLOGY_PACKAGE_NOT_FOUND' || err.code === 'ONTOLOGY_PACKAGE_INVALID')))
+      ) {
+        return posture('invalid', null, 'Current ontology target is no longer readable.');
+      }
+      throw err;
+    }
+    if (target.package.ontology_kind !== base.package.ontology_kind) {
+      if (currentTarget) {
+        return posture('invalid', null, 'Current ontology target no longer matches the declared kind.');
+      }
+      throw new RegistryCoreError('ONTOLOGY_DRIFT_INVALID', 'Ontology drift requires the same ontology_kind.');
+    }
+    if (currentTarget && canonicalJsonString(currentTarget) !== canonicalJsonString(target.package)) {
+      return posture('invalid', null, 'Current ontology declaration target no longer matches.');
+    }
+    const changes = diffOntologyDocuments(base.document, target.document);
+    const summary = summarizeOntologyDriftChanges(changes);
+    const semanticDigestChanged = base.package.canonical_rdf_sha256 !== target.package.canonical_rdf_sha256;
+    return {
+      advisory: true,
+      read_only: true,
+      ontology_kind: base.package.ontology_kind,
+      status: 'compared',
+      base_ontology: base.package,
+      target_ontology: target.package,
+      target_source: targetSource,
+      current_declaration_sha256: currentDeclarationSha,
+      authoring_format_changed: base.package.ontology_format !== target.package.ontology_format,
+      semantic_digest_changed: semanticDigestChanged,
+      drift_detected: semanticDigestChanged || hasOntologyDriftChanges(changes),
+      changes: summary.changes,
+      changes_truncated: summary.changes_truncated,
+      change_counts: summary.change_counts,
+      changes_sha256: summary.changes_sha256,
+    };
+  }
+
   private async resolveOntologyCurrentTarget(ontologyVersion: string): Promise<OntologyCurrentTarget> {
+    return (await this.resolveOntologyPackageSnapshot(ontologyVersion)).package;
+  }
+
+  private async resolveOntologyPackageSnapshot(ontologyVersion: string): Promise<ResolvedOntologyPackageSnapshot> {
     const node = await this.findOntologyPackageNode(ontologyVersion, {
       strictErrorCode: 'ONTOLOGY_PACKAGE_INVALID',
     });
@@ -1484,12 +1593,15 @@ export class DefaultRegistryService implements RegistryService {
       throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid canonical RDF bytes.`);
     }
     return {
-      artifact_urn: node.urn,
-      sha256: stringOrUndefined(node.properties['sha256'])!,
-      ontology_version: envelope.ontology_version,
-      ontology_kind: envelope.ontology_kind,
-      ontology_format: envelope.ontology_format,
-      canonical_rdf_sha256: canonical.sha256,
+      package: {
+        artifact_urn: node.urn,
+        sha256: stringOrUndefined(node.properties['sha256'])!,
+        ontology_version: envelope.ontology_version,
+        ontology_kind: envelope.ontology_kind,
+        ontology_format: envelope.ontology_format,
+        canonical_rdf_sha256: canonical.sha256,
+      },
+      document,
     };
   }
 

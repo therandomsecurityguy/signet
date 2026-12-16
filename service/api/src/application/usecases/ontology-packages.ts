@@ -31,6 +31,13 @@ export class OntologyPackageUseCase {
     return await this.registry.listOntologyCurrentDeclarations();
   }
 
+  async drift(input: { base_ontology_version: string; target_ontology_version?: string }) {
+    return await this.registry.getOntologyDrift({
+      base_ontology_version: input.base_ontology_version,
+      ...(input.target_ontology_version ? { target_ontology_version: input.target_ontology_version } : {}),
+    });
+  }
+
   async declareCurrent(input: CreateOntologyCurrentInput, actor: { id: string; type: string }) {
     return await this.registry.declareOntologyCurrent({
       declaration_id: input.declaration_id,

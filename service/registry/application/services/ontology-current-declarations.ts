@@ -70,6 +70,10 @@ export class OntologyCurrentDeclarations {
     return { ontology_current: statuses.map((chain) => chain.status) };
   }
 
+  async get(kind: OntologyCurrentKind): Promise<RegistryOntologyCurrentStatus> {
+    return (await this.readChain(kind)).status;
+  }
+
   async declare(input: CreateOntologyCurrentDeclarationInput): Promise<{
     ontology_current: RegistryOntologyCurrentStatus[];
     declaration: OntologyCurrentDeclaration;

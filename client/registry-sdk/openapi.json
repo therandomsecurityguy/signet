@@ -12220,6 +12220,447 @@
         }
       }
     },
+    "/v1/ontology-drift/{baseOntologyVersion}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "baseOntologyVersion",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "target_ontology_version",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only advisory ontology drift report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "advisory": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "read_only": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "ontology_kind": {
+                      "type": "string",
+                      "enum": [
+                        "registry_shape",
+                        "skill_area"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "compared",
+                        "undeclared",
+                        "cleared",
+                        "invalid"
+                      ]
+                    },
+                    "base_ontology": {
+                      "type": "object",
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256"
+                      ]
+                    },
+                    "target_ontology": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256"
+                      ]
+                    },
+                    "target_source": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        "explicit",
+                        "current",
+                        null
+                      ]
+                    },
+                    "current_declaration_sha256": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "authoring_format_changed": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "semantic_digest_changed": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "drift_detected": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "changes": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "added_concepts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "removed_concepts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "label_changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "concept_id": {
+                                "type": "string"
+                              },
+                              "base_label": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "target_label": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "concept_id",
+                              "base_label",
+                              "target_label"
+                            ]
+                          }
+                        },
+                        "added_parent_relationships": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "concept_id": {
+                                "type": "string"
+                              },
+                              "parent_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "concept_id",
+                              "parent_id"
+                            ]
+                          }
+                        },
+                        "removed_parent_relationships": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "concept_id": {
+                                "type": "string"
+                              },
+                              "parent_id": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "concept_id",
+                              "parent_id"
+                            ]
+                          }
+                        },
+                        "added_disjoint_pairs": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        },
+                        "removed_disjoint_pairs": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "minItems": 2,
+                            "maxItems": 2
+                          }
+                        }
+                      },
+                      "required": [
+                        "added_concepts",
+                        "removed_concepts",
+                        "label_changes",
+                        "added_parent_relationships",
+                        "removed_parent_relationships",
+                        "added_disjoint_pairs",
+                        "removed_disjoint_pairs"
+                      ]
+                    },
+                    "changes_truncated": {
+                      "type": "boolean"
+                    },
+                    "change_counts": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "added_concepts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_concepts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "label_changes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_parent_relationships": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_parent_relationships": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_disjoint_pairs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_disjoint_pairs": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "added_concepts",
+                        "removed_concepts",
+                        "label_changes",
+                        "added_parent_relationships",
+                        "removed_parent_relationships",
+                        "added_disjoint_pairs",
+                        "removed_disjoint_pairs"
+                      ]
+                    },
+                    "changes_sha256": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "advisory",
+                    "read_only",
+                    "ontology_kind",
+                    "status",
+                    "base_ontology",
+                    "target_ontology",
+                    "target_source",
+                    "current_declaration_sha256",
+                    "authoring_format_changed",
+                    "semantic_digest_changed",
+                    "drift_detected",
+                    "changes",
+                    "changes_truncated",
+                    "change_counts",
+                    "changes_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ontology drift request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ontology package not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/governance-log": {
       "get": {
         "responses": {
