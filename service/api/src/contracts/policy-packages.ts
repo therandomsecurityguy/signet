@@ -48,6 +48,17 @@ export const CreatePolicyPackageInputSchema = z
     }
   });
 
+export const PolicyPackageGatesSchema = z.object({
+  require_human_review: z.boolean(),
+  require_validation: z.boolean(),
+  require_signature: z.boolean(),
+  require_trusted_publisher: z.boolean(),
+  require_build_provenance: z.boolean(),
+  require_sbom: z.boolean(),
+  require_pqc_signature: z.boolean(),
+  required_ontology_version: z.string().nullable(),
+});
+
 export const PolicyPackageDetailsSchema = z.object({
   artifact_urn: z.string(),
   sha256: z.string(),
@@ -57,6 +68,7 @@ export const PolicyPackageDetailsSchema = z.object({
   description: z.string().optional(),
   shapes_format: PolicyShapesFormatSchema,
   shapes: z.unknown(),
+  gates: PolicyPackageGatesSchema.nullable(),
 });
 
 export const ListPolicyPackagesOutputSchema = z.object({

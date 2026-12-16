@@ -188,6 +188,9 @@ Validation (five layers):
   lifecycle side effects** — no reports, artifacts, tasks, events, or node
   writes; the execution path is the exact one validation uses, so a
   simulation verdict matches what `validate` would decide for the shapes
+- policy package list/get/create responses expose normalized `gates` parsed
+  from digest-verified policy envelopes (`null` when unreadable) for
+  audit/readiness without executing gates
 - publish-time gate hints: `GET /v1/{skills|agents}/{key}/versions/{v}/gate-hints`
   is a non-throwing, read-only mirror of the policy-driven gate enforcement —
   each configured gate (`require_human_review`, `require_validation`,

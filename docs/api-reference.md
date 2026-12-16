@@ -395,6 +395,19 @@ and used-entity sets. The webapp `/activity` surface reads this directly.
 | GET | `/v1/ontology-current` | Read operator-approved current ontology declarations and history |
 | POST | `/v1/ontology-current` | Declare or explicitly clear the current ontology for a kind |
 
+Policy packages:
+
+- `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`, and
+  create responses expose a normalized `gates` object parsed from the
+  digest-verified policy CAS envelope (authored Turtle top-level fields or
+  legacy JSON document fields): the seven boolean gates default to `false` when
+  undeclared and `required_ontology_version` is the exact string or `null`.
+  `gates` is `null` when the CAS envelope is missing, corrupt, or fails its
+  digest check, so unreadable policies never appear gate-free. This is declared
+  policy configuration for audit/readiness only; it does not execute gates or
+  replace per-version `gate-hints`. Every listed field is present in the
+  normalized shape.
+
 Policy dry-run and publish-time hints:
 
 - `POST /v1/policy-packages/{policyVersion}/simulate` executes the

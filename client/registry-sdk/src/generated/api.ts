@@ -3747,6 +3747,16 @@ export interface paths {
                                 /** @enum {string} */
                                 shapes_format: "legacy-json-v1" | "shacl-turtle";
                                 shapes?: unknown;
+                                gates: {
+                                    require_human_review: boolean;
+                                    require_validation: boolean;
+                                    require_signature: boolean;
+                                    require_trusted_publisher: boolean;
+                                    require_build_provenance: boolean;
+                                    require_sbom: boolean;
+                                    require_pqc_signature: boolean;
+                                    required_ontology_version: string | null;
+                                } | null;
                             }[];
                         };
                     };
@@ -3912,6 +3922,16 @@ export interface paths {
                             /** @enum {string} */
                             shapes_format: "legacy-json-v1" | "shacl-turtle";
                             shapes?: unknown;
+                            gates: {
+                                require_human_review: boolean;
+                                require_validation: boolean;
+                                require_signature: boolean;
+                                require_trusted_publisher: boolean;
+                                require_build_provenance: boolean;
+                                require_sbom: boolean;
+                                require_pqc_signature: boolean;
+                                required_ontology_version: string | null;
+                            } | null;
                         };
                     };
                 };
