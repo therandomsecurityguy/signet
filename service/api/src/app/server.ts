@@ -33,6 +33,7 @@ import { registerWebhookRoutes } from './routes/webhooks.js';
 import { registerUsageFeedbackRoutes } from './routes/usage-feedback.js';
 import { registerOntologyPackageRoutes } from './routes/ontology-packages.js';
 import { registerOntologyCurrentRoutes } from './routes/ontology-current.js';
+import { registerOntologyDriftRoutes } from './routes/ontology-drift.js';
 import { registerPolicyPackageRoutes } from './routes/policy-packages.js';
 import { registerAgentPublicationRoutes } from './routes/agent-publication.js';
 import { registerApiKeyRoutes } from './routes/api-keys.js';
@@ -299,6 +300,9 @@ export function buildApp(deps: AppDependencies) {
   registerOntologyCurrentRoutes(app, {
     ontologyPackages: deps.ontologyPackages,
     audit: deps.audit,
+  });
+  registerOntologyDriftRoutes(app, {
+    ontologyPackages: deps.ontologyPackages,
   });
   registerGovernanceLogRoutes(app, {
     governanceLog: deps.governanceLog,

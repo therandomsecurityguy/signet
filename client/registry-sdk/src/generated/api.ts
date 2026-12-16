@@ -4775,6 +4775,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ontology-drift/{baseOntologyVersion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    target_ontology_version?: string;
+                };
+                header?: never;
+                path: {
+                    baseOntologyVersion: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Read-only advisory ontology drift report */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            advisory: true;
+                            /** @enum {boolean} */
+                            read_only: true;
+                            /** @enum {string} */
+                            ontology_kind: "registry_shape" | "skill_area";
+                            /** @enum {string} */
+                            status: "compared" | "undeclared" | "cleared" | "invalid";
+                            base_ontology: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                            };
+                            target_ontology: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                            } | null;
+                            /** @enum {string|null} */
+                            target_source: "explicit" | "current" | null;
+                            current_declaration_sha256: string | null;
+                            authoring_format_changed: boolean | null;
+                            semantic_digest_changed: boolean | null;
+                            drift_detected: boolean | null;
+                            changes: {
+                                added_concepts: string[];
+                                removed_concepts: string[];
+                                label_changes: {
+                                    concept_id: string;
+                                    base_label: string | null;
+                                    target_label: string | null;
+                                }[];
+                                added_parent_relationships: {
+                                    concept_id: string;
+                                    parent_id: string;
+                                }[];
+                                removed_parent_relationships: {
+                                    concept_id: string;
+                                    parent_id: string;
+                                }[];
+                                added_disjoint_pairs: string[][];
+                                removed_disjoint_pairs: string[][];
+                            } | null;
+                            changes_truncated: boolean;
+                            change_counts: {
+                                added_concepts: number;
+                                removed_concepts: number;
+                                label_changes: number;
+                                added_parent_relationships: number;
+                                removed_parent_relationships: number;
+                                added_disjoint_pairs: number;
+                                removed_disjoint_pairs: number;
+                            } | null;
+                            changes_sha256: string | null;
+                            reason?: string;
+                        };
+                    };
+                };
+                /** @description Invalid ontology drift request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Ontology package not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/governance-log": {
         parameters: {
             query?: never;

@@ -217,6 +217,11 @@ Validation (five layers):
   revision head, explicit clear semantics, and fail-closed evidence reads;
   package creation or promotion never implies currency, and validation,
   certification, trust ranking, and publication digests remain exact-version
+- read-only advisory ontology drift reports
+  (`GET /v1/ontology-drift/{baseOntologyVersion}`) comparing exact packages or
+  a package to operator-current, with deterministic concept, label, parent, and
+  disjoint-pair differences plus exact digests; no compatibility score, write,
+  gate, currency inference, or automatic recertification
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;

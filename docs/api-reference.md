@@ -391,6 +391,7 @@ and used-entity sets. The webapp `/activity` surface reads this directly.
 | GET | `/v1/ontology-packages` | List ontology packages |
 | GET | `/v1/ontology-packages/{ontologyVersion}` | Get ontology package |
 | POST | `/v1/ontology-packages` | Create ontology package |
+| GET | `/v1/ontology-drift/{baseOntologyVersion}` | Compare two exact ontology packages or a package to operator-current |
 | GET | `/v1/ontology-current` | Read operator-approved current ontology declarations and history |
 | POST | `/v1/ontology-current` | Declare or explicitly clear the current ontology for a kind |
 
@@ -539,7 +540,53 @@ newer package, changing lineage, or promoting a de-facto term never advances the
 head implicitly. Package reads, validation, certification, exact
 `required_ontology_version` gates, trust ranking, publication digests, and
 namespaces are unchanged. A clear is explicit evidence, not package revocation.
-Advisory drift analysis and automatic recertification remain deferred.
+
+### Advisory ontology drift analysis
+
+`GET /v1/ontology-drift/{baseOntologyVersion}` compares an exact base package
+with either:
+
+- the optional `target_ontology_version` query parameter (`target_source:
+  "explicit"`), or
+- the verified operator-approved current target for the base package's kind
+  (`target_source: "current"`). It never falls back to the newest package or to
+  supersession lineage.
+
+A successful comparison returns `status: "compared"` plus exact base/target
+package URNs, package SHA-256 values, canonical RDF digests, and authoring
+formats. It reports sorted added/removed concepts, per-common-concept label
+changes, added/removed parent relationships, and added/removed symmetric
+disjoint pairs. Concept order, duplicate/reordered parents, duplicate/reversed
+disjoint pairs, and empty-label/absent-label equivalence do not create drift.
+Equivalent legacy JSON and authored OWL packages can therefore report no drift
+while still calling out `authoring_format_changed: true`. Authored class IRIs that resolve to the same
+concept IDs are not semantic drift; the package SHA-256 still distinguishes the
+authoring bytes.
+
+`drift_detected`, `semantic_digest_changed`, and `changes` describe structural
+evidence only. They are not a compatibility judgement, severity score, gate, or
+recertification instruction. Every report carries `advisory: true` and
+`read_only: true`. Display changes are capped at 200 entries per category and
+500 characters per string; `changes_truncated` says whether that cap was hit,
+`change_counts` always contains complete pre-cap counts, and `changes_sha256`
+is SHA-256 over the RFC 8785/JCS canonical JSON encoding of the complete
+deterministic pre-truncation `changes` object. Exact package
+fingerprints allow callers to reproduce the comparison independently. Explicit
+comparisons do not use and therefore do not report a current declaration digest.
+
+When no target query is supplied, valid non-comparison postures are:
+`undeclared` (no operator current), `cleared` (current was explicitly cleared),
+and `invalid` (current evidence failed verification or its target became
+unreadable during the comparison). These return no diff or target rather than
+guessing one; `cleared` retains the clear declaration digest, while `invalid`
+always reports a null current declaration digest.
+Wrong-kind explicit targets return `ONTOLOGY_DRIFT_INVALID` (400), missing
+packages return `ONTOLOGY_PACKAGE_NOT_FOUND` (404), and corrupt packages return
+`ONTOLOGY_PACKAGE_INVALID` (400). This endpoint is anonymous and read-only.
+
+The comparison never writes graph/CAS state, updates declarations, changes
+trust or publication digests, or alters validation/certification behavior.
+Automatic recertification remains deferred.
 
 Policy packages come in two authoring formats, selected with
 `shapes_format`:
