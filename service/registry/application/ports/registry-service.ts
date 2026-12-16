@@ -1909,8 +1909,11 @@ export type RegistryOntologyDriftReport = {
   reason?: string;
 };
 
+export type OntologyImpactLifecycleScope = 'certified' | 'deprecated' | 'all';
+
 export type OntologyRecertificationImpactQuery = {
   ontology_kind: 'skill_area';
+  lifecycle?: OntologyImpactLifecycleScope;
   entity_type?: 'skill' | 'agent' | 'all';
   base_ontology_version?: string;
   limit?: number;
@@ -1951,7 +1954,7 @@ export type OntologyRecertificationImpactItem = {
   entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
   logical_key: string;
   version: number;
-  lifecycle_status: string;
+  lifecycle_status: 'certified' | 'deprecated';
   certified_at: string | null;
   certification_expires_at: string | null;
   version_ontology_version: string | null;
@@ -1973,6 +1976,7 @@ export type RegistryOntologyRecertificationImpact = {
   automatic_recertification: false;
   evaluated: boolean;
   ontology_kind: 'skill_area';
+  lifecycle: OntologyImpactLifecycleScope;
   base_ontology_version: string | null;
   current: OntologyRecertificationImpactCurrent;
   counts: OntologyRecertificationImpactCounts;

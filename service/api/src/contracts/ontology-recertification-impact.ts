@@ -2,8 +2,11 @@ import { z } from 'zod';
 
 import { OntologyDriftPackageSchema, OntologyDriftReportSchema } from './ontology-drift.js';
 
+export const OntologyImpactLifecycleScopeSchema = z.enum(['certified', 'deprecated', 'all']);
+
 export const OntologyRecertificationImpactQuerySchema = z.object({
   ontology_kind: z.literal('skill_area'),
+  lifecycle: OntologyImpactLifecycleScopeSchema.default('certified'),
   entity_type: z.enum(['skill', 'agent', 'all']).default('all'),
   base_ontology_version: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().positive().max(200).optional(),
@@ -44,7 +47,7 @@ export const OntologyRecertificationImpactItemSchema = z.object({
   entity_type: z.enum(['SKILL_VERSION', 'AGENT_VERSION']),
   logical_key: z.string(),
   version: z.number().int(),
-  lifecycle_status: z.string(),
+  lifecycle_status: z.enum(['certified', 'deprecated']),
   certified_at: z.string().nullable(),
   certification_expires_at: z.string().nullable(),
   version_ontology_version: z.string().nullable(),
@@ -66,6 +69,7 @@ export const OntologyRecertificationImpactOutputSchema = z.object({
   automatic_recertification: z.literal(false),
   evaluated: z.boolean(),
   ontology_kind: z.literal('skill_area'),
+  lifecycle: OntologyImpactLifecycleScopeSchema,
   base_ontology_version: z.string().nullable(),
   current: OntologyRecertificationImpactCurrentSchema,
   counts: OntologyRecertificationImpactCountsSchema,

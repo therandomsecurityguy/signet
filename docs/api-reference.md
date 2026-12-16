@@ -852,7 +852,7 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
-| GET | `/v1/recertification/ontology-impact` | Read-only certified-version impact against operator-current skill-area ontology |
+| GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area ontology |
 | GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published validation report |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
 | POST | `/v1/revalidation-jobs` | Create a revalidation job |
@@ -862,12 +862,17 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 #### Advisory ontology recertification impact
 
 `GET /v1/recertification/ontology-impact` requires `ontology_kind=skill_area`
-and accepts `entity_type=skill|agent|all` (default `all`), optional
-`base_ontology_version` to narrow the certified set, `limit` (1–200, default
-25), and `offset`. It is anonymous and explicitly marked
+and accepts `lifecycle=certified|deprecated|all` (default `certified`),
+`entity_type=skill|agent|all` (default `all`), optional `base_ontology_version`
+to narrow the selected set, `limit` (1–200, default 25), and `offset`. The
+response echoes the effective `lifecycle`. It is anonymous and explicitly marked
 `advisory: true`, `read_only: true`, and `automatic_recertification: false`.
+`lifecycle=all` means the two certification-bearing lifecycles, `certified` and
+`deprecated`, never every lifecycle state.
 
-This first slice assesses only lifecycle-`certified` versions with a
+The query assesses lifecycle-`certified` versions by default and can opt in to
+lifecycle-`deprecated` versions, which retain their exact certification pointer
+and may still be recertified through the normal lifecycle. Eligible rows need a
 `certification_ontology_version` and a digest-verified
 `sg:certificationEvidence` artifact carrying exact package URN/package
 SHA/canonical-RDF SHA fingerprints. `certify` and `recertify` atomically record
@@ -877,10 +882,16 @@ exact certification edge, a matching logical/publication identity, policy,
 certifier, expiry, and CAS bytes; historical artifacts are never selected by
 URN ordering or inferred from task chronology. Versions without a current
 pointer or with stale/incomplete evidence are counted as unassessable.
-Published, validated, deprecated, certified-flag-only, hint-only, and legacy
-pre-pointer rows are not guessed into the queue. Counts distinguish skipped,
-unbound, invalid-evidence, evidence-mismatch, aligned, impacted, and unreadable
-rows.
+Published, validated, revoked, archived, draft, rejected, certified-flag-only,
+hint-only, and legacy pre-pointer rows are not guessed into the queue. The
+evidence loader rechecks the selected lifecycle afresh when loading evidence, so
+a version that moved out of the requested scope before that load is not returned
+as a stale row; changes after the load remain outside this best-effort read
+snapshot. Counts distinguish skipped, unbound, invalid-evidence,
+evidence-mismatch, aligned, impacted, and unreadable rows. `scanned_count`
+covers all scanned version nodes; `skipped_count` reflects scan-time lifecycle
+or base-ontology filtering, while a candidate rejected by the fresh lifecycle
+check is counted as invalid evidence.
 
 With a verified operator-current skill-area target, the query groups candidates
 by bound version, resolves each package once, and compares it through the same
@@ -905,18 +916,18 @@ unverified comparison.
 
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
 append intents, gate/trust changes, or current-head changes. Automatic
-recertification, corpus-wide latest-report discovery, deprecated versions,
-`registry_shape` impact, attention integration, and UI/MCP/CLI surfaces remain
-deferred. To
-bound evaluation, requests exceeding 500 certified candidates or 100 distinct
-bound ontology versions are refused as soon as the next candidate crosses the
+recertification, corpus-wide latest-report discovery, `registry_shape` impact,
+attention integration, and UI/MCP/CLI surfaces remain deferred. To
+bound evaluation, requests exceeding 500 selected certification-bearing
+candidates or 100 distinct bound ontology versions are refused as soon as the
+next candidate crosses the
 budget with `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` (413). The generic graph
 backend still materializes each selected version list; evaluation work stops at
 the bound. Distinct drift reports also share a 1 MiB serialized response budget
 rather than being repeated per publication. This is an evaluation-wide budget
 charged before pagination, so an off-page or empty-page request can still be
 refused when the evaluated drift set is too large. Callers can narrow
-`entity_type` and/or `base_ontology_version`.
+`lifecycle`, `entity_type`, and/or `base_ontology_version`.
 
 #### Advisory published validation-report impact
 

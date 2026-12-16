@@ -224,7 +224,8 @@ Validation (five layers):
   gate, currency inference, or automatic recertification
 - read-only advisory ontology recertification impact
   (`GET /v1/recertification/ontology-impact`) for lifecycle-certified skill/agent
-  versions with atomically selected current-artifact pointers and exact
+  versions (opt-in `lifecycle=deprecated|all` for still-recertifiable deprecated
+  rows) with atomically selected current-artifact pointers and exact
   certification CAS fingerprints, de-duplicated bounded drift reports,
   deterministic pagination, and fail-closed current/evidence postures; it only
   queues review evidence and never runs validation or recertification
