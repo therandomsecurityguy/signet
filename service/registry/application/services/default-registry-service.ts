@@ -67,6 +67,11 @@ import {
   type OntologyDriftPackageSnapshot,
 } from './ontology-drift.js';
 import { OntologyRecertificationImpact } from './ontology-recertification-impact.js';
+import { PublishedOntologyRecertificationImpact } from './published-ontology-recertification-impact.js';
+import {
+  loadPublishedValidationEvidence,
+  readPublishedValidationReportIdentity,
+} from './published-validation-evidence.js';
 import { parseOwlOntologyTurtle } from './owl-ontology.js';
 import { serializeOwlOntologyTurtle } from './owl-ontology-writer.js';
 import {
@@ -142,6 +147,9 @@ import type {
   SkillVersionOperationInput,
   AgentVersionOperationInput,
   RegistryTaskDetails,
+  PublishedValidationEvidence,
+  PublishedValidationEvidenceReadCache,
+  PublishedValidationReportIdentity,
 } from '../ports/registry-service.js';
 
 type OntologyPackageLineageEnvelope = {
@@ -203,6 +211,7 @@ type TransparencyAppendIntentPublisher = {
 export class DefaultRegistryService implements RegistryService {
   private readonly ontologyCurrent: OntologyCurrentDeclarations;
   private readonly ontologyRecertificationImpact: OntologyRecertificationImpact;
+  private readonly publishedOntologyImpact: PublishedOntologyRecertificationImpact;
 
   constructor(
     private readonly deps: {
@@ -251,6 +260,15 @@ export class DefaultRegistryService implements RegistryService {
       resolvePackage: (ontology_version) => this.resolveOntologyPackageSnapshot(ontology_version),
       loadCertificationEvidence: (publication_urn, certification_ontology_version) =>
         this.loadExactOntologyCertificationEvidence(publication_urn, certification_ontology_version),
+    });
+    this.publishedOntologyImpact = new PublishedOntologyRecertificationImpact({
+      graph: deps.graph,
+      getCurrent: (ontology_kind) => this.ontologyCurrent.get(ontology_kind),
+      resolvePackage: (ontology_version) => this.resolveOntologyPackageSnapshot(ontology_version),
+      loadPublishedValidationEvidence: (publication_urn, report_urn, cache) =>
+        this.loadPublishedValidationEvidence(publication_urn, report_urn, cache),
+      getPublishedValidationEvidenceIdentity: (publication_urn, report_urn) =>
+        this.getPublishedValidationEvidenceIdentity(publication_urn, report_urn),
     });
   }
 
@@ -1474,6 +1492,36 @@ export class DefaultRegistryService implements RegistryService {
     input: import('../ports/registry-service.js').OntologyRecertificationImpactQuery,
   ): Promise<import('../ports/registry-service.js').RegistryOntologyRecertificationImpact> {
     return await this.ontologyRecertificationImpact.get(input);
+  }
+
+  async getPublishedOntologyImpact(
+    input: import('../ports/registry-service.js').RegistryValidationReportSelection,
+  ): Promise<import('../ports/registry-service.js').RegistryPublishedOntologyImpact> {
+    return await this.publishedOntologyImpact.get(input);
+  }
+
+  private async loadPublishedValidationEvidence(
+    publicationUrn: string,
+    reportArtifactUrn: string,
+    cache?: PublishedValidationEvidenceReadCache,
+  ): Promise<PublishedValidationEvidence | null> {
+    try {
+      return await loadPublishedValidationEvidence(this.deps, publicationUrn, reportArtifactUrn, cache);
+    } catch (err) {
+      if (err instanceof RegistryCoreError && err.code === 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE') throw err;
+      return null;
+    }
+  }
+
+  async getPublishedValidationEvidenceIdentity(
+    publicationUrn: string,
+    reportArtifactUrn: string,
+  ): Promise<PublishedValidationReportIdentity | null> {
+    try {
+      return await readPublishedValidationReportIdentity(this.deps, publicationUrn, reportArtifactUrn);
+    } catch {
+      return null;
+    }
   }
 
   private async loadExactOntologyCertificationEvidence(
@@ -5449,6 +5497,12 @@ export class DefaultRegistryService implements RegistryService {
       layer: 'policy',
       policy_version: policyVersion,
       policy_package_resolved: policyRun.resolved,
+      ...(policyRun.resolved && policyRun.policyNodeUrn && policyRun.shapesSha256
+        ? {
+            policy_package_artifact_urn: policyRun.policyNodeUrn,
+            policy_package_sha256: policyRun.shapesSha256,
+          }
+        : {}),
       ...(policyRun.shapesFormat ? { shapes_format: policyRun.shapesFormat } : {}),
       ...(policyRun.shapesSha256 ? { shapes_sha256: policyRun.shapesSha256 } : {}),
       ...(policyRun.engineId ? { engine: policyRun.engineId } : {}),
@@ -5477,6 +5531,9 @@ export class DefaultRegistryService implements RegistryService {
       layer: 'ontology',
       ontology_version: ontology.version,
       ontology_package_resolved: Boolean(ontology.document),
+      ...(ontology.document && ontology.node_urn
+        ? { ontology_package_artifact_urn: ontology.node_urn }
+        : {}),
       ...(ontology.format ? { ontology_format: ontology.format } : {}),
       ...(ontology.sha256 ? { ontology_sha256: ontology.sha256 } : {}),
       ...(ontology.canonical_rdf_sha256 ? { ontology_canonical_rdf_sha256: ontology.canonical_rdf_sha256 } : {}),

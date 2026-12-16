@@ -853,6 +853,7 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 |---|---|---|
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
 | GET | `/v1/recertification/ontology-impact` | Read-only certified-version impact against operator-current skill-area ontology |
+| GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published validation report |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
 | POST | `/v1/revalidation-jobs` | Create a revalidation job |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
@@ -904,8 +905,9 @@ unverified comparison.
 
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
 append intents, gate/trust changes, or current-head changes. Automatic
-recertification, published-report impact, deprecated versions, `registry_shape`
-impact, attention integration, and UI/MCP/CLI surfaces remain deferred. To
+recertification, corpus-wide latest-report discovery, deprecated versions,
+`registry_shape` impact, attention integration, and UI/MCP/CLI surfaces remain
+deferred. To
 bound evaluation, requests exceeding 500 certified candidates or 100 distinct
 bound ontology versions are refused as soon as the next candidate crosses the
 budget with `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` (413). The generic graph
@@ -915,6 +917,67 @@ rather than being repeated per publication. This is an evaluation-wide budget
 charged before pagination, so an off-page or empty-page request can still be
 refused when the evaluated drift set is too large. Callers can narrow
 `entity_type` and/or `base_ontology_version`.
+
+#### Advisory published validation-report impact
+
+`GET /v1/recertification/published-ontology-impact` inspects one explicit,
+operator-selected validation report against verified operator-current. It
+requires `ontology_kind=skill_area`, a lifecycle-`published` skill/agent
+`publication_urn`, and a `validation_report_artifact_urn` in
+`urn:sg:artifact:sha256:<64 lowercase hex>` form. The response is marked
+`assessment_scope: "published_validation_report"`,
+`evidence_kind: "validation_report"`, `advisory: true`, `read_only: true`,
+`automatic_certification: false`, and `automatic_recertification: false`.
+
+This drill-down deliberately does not infer the latest report from publication
+hints, historical edge order, timestamps, or mutable current-pointer metadata.
+The operator chooses exactly which published validation evidence to inspect;
+the server proves that evidence but makes no claim that it is the newest or
+currently selected report. New validation reports record exact policy package
+URN/SHA and ontology package URN fields in their normative layers.
+
+The report must be linked to the exact version by `sg:validatedBy` and pass all
+of the following checks: strict version URN/key/number identity; exact report
+artifact role/SHA and digest-verified CAS bytes; wrapper publication/logical
+identity; report focus/entity/version, `validator: "shacl-v1"`,
+`conforms: true`, and validated timestamp; one built-in graph-shape layer with
+the exact document/format/fingerprint and no contradictory blocking violation;
+one resolved policy layer whose graph node, SHA, parsed envelope version/format,
+and report tuple agree; one exact skill-area ontology package tuple; and
+canonical report RDF whose deterministic JSON-LD mapping and canonical N-Quads
+recompute to the recorded digest and bytes. Placeholders, advisory LLM reports,
+unresolved policy/ontology evidence, and legacy reports without explicit package
+URNs are refused rather than guessed.
+
+A verified report produces at most one `item` with `published_at`, raw version
+ontology/policy hints, exact validation report identity, policy/ontology
+fingerprints, `validated_at`, `binding_source:
+"exact_validation_report_snapshot"`, and a compact `drift_ref`. Equivalent
+content is aligned, real structural/semantic drift appears as
+`assessment: "drift_detected"`, and its full report appears once in
+`drift_reports`. Missing/corrupt bound packages return `ontology_unreadable`;
+unsupported kinds or package fingerprint disagreement return
+`evidence_mismatch` without an unverified comparison.
+
+Missing/unreadable versions or reports return
+`PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND` (404); linked evidence that fails a
+strict check returns `PUBLISHED_VALIDATION_EVIDENCE_INVALID` (422). The single
+report's verified CAS reads are capped at 16 MiB including rejected bytes,
+report output is capped at 1 MiB, and exceeding either returns
+`PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE` (413). No corpus scan, mutable report
+pointer, or new backend primitive is involved.
+
+Undeclared, cleared, invalid, or unreadable operator-current state yields
+`evaluated: false`, `item: null`, and no drift reports. After comparison the
+query rechecks operator-current and the selected report/version identity;
+observed changes fail closed. These checks are best-effort snapshot protection,
+not a linearizable cross-writer snapshot; later or unobserved out-and-back
+changes remain outside that boundary.
+
+The GET executes no validation, certification, recertification, revalidation,
+graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
+Corpus-wide current-report discovery, pointer mutation, registry-shape impact,
+deprecated versions, and attention/UI/MCP/CLI integration remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |
@@ -1016,7 +1079,10 @@ Common codes:
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
 - `*_CONFLICT` — conflicting state (409)
-- `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` — impact evaluation budget exceeded (413; narrow scope)
+- `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` — certified impact evaluation budget exceeded (413; narrow scope)
+- `PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND` — publication or report artifact not found (404)
+- `PUBLISHED_VALIDATION_EVIDENCE_INVALID` — selected report is not exact normative published evidence (422)
+- `PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE` — single-report verification/output budget exceeded (413)
 - `INTERNAL_ERROR` — unexpected failure (500)
 
 ## API-key management (self-serve)

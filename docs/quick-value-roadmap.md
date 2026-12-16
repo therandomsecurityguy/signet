@@ -286,8 +286,23 @@ target-race, and post-evaluation declaration-advancement postures fail closed;
 hard candidate/package/report budgets return 413 instead of partial totals or
 amplified responses. Scope can be narrowed by entity type or base ontology.
 Nothing is validated, recertified, revoked, or written by the read.
-Automatic recertification and broader published/deprecated/registry-shape
-coverage remain deferred.
+Automatic recertification plus corpus-wide latest-report discovery and
+deprecated/registry-shape coverage remain deferred.
+
+## Advisory published validation-report impact (delivered)
+
+`GET /v1/recertification/published-ontology-impact` is an operator-selected
+drill-down for lifecycle-published skill and agent versions. The caller supplies
+both the publication URN and the exact validation-report artifact URN; the server
+proves the `sg:validatedBy` link, CAS digest, version/report identity, built-in
+shape fingerprint, policy-envelope tuple, ontology package fingerprints, and
+recomputed canonical report RDF without claiming that the report is the newest.
+It returns one exact-evidence item, a bounded drift reference/report, explicit
+not-found/invalid/too-large errors, and fail-closed operator-current/evidence
+rechecks. No corpus scan, mutable report pointer, or new allocation primitive is
+involved, so the same contract works on JSON-file, D1, and Fuseki. Corpus-wide
+current-report discovery across backend-specific concurrency gaps remains
+deferred; the GET never runs validation, certification, or lifecycle mutations.
 
 ## Recommended future worksessions
 

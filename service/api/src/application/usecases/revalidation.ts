@@ -1,7 +1,9 @@
 import type {
   RegistryOntologyRecertificationImpact,
+  RegistryPublishedOntologyImpact,
   RegistryRecertificationQueue,
   RegistryRevalidationJobSummary,
+  RegistryValidationReportSelection,
 } from '../../../../registry/application/ports/registry-service.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 
@@ -25,6 +27,10 @@ export class RevalidationUseCase {
     offset?: number;
   }): Promise<RegistryOntologyRecertificationImpact> {
     return await this.registry.getOntologyRecertificationImpact(input);
+  }
+
+  async getPublishedOntologyImpact(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact> {
+    return await this.registry.getPublishedOntologyImpact(input);
   }
 
   async createJob(input: {

@@ -90,6 +90,7 @@ leaves behind:
 | Is it revoked / stale / unverified? | `GET .../versions/{v}/verification`, `registry.verify_publication` (verdicts re-computed on read; read gates deny revoked by default) |
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
 | Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact` (read-only, exact CAS fingerprints, bounded scope; review evidence only) |
+| Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
 | Would a release be blocked, and why? | `GET .../gate-hints` (read-only lifecycle-gate mirror); `simulate` separately predicts shape-violation failures |

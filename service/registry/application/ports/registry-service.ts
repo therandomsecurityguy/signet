@@ -1983,6 +1983,87 @@ export type RegistryOntologyRecertificationImpact = {
   offset: number;
 };
 
+export type RegistryValidationReportSelection = {
+  publication_urn: string;
+  validation_report_artifact_urn: string;
+};
+
+export type PublishedOntologyImpactItem = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  version: number;
+  lifecycle_status: 'published';
+  published_at: string | null;
+  version_ontology_version: string | null;
+  version_policy_version: string | null;
+  validation_policy_version: string;
+  validation_policy_package_artifact_urn: string;
+  validation_policy_package_sha256: string;
+  bound_ontology_version: string;
+  validated_at: string;
+  validation_evidence_artifact_urn: string;
+  validation_evidence_sha256: string;
+  binding_source: 'exact_validation_report_snapshot';
+  assessment: 'drift_detected' | 'ontology_unreadable' | 'evidence_mismatch';
+  reasons: string[];
+  drift_ref: OntologyRecertificationImpactDriftRef | null;
+  reason?: string;
+};
+
+export type RegistryPublishedOntologyImpact = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  automatic_certification: false;
+  assessment_scope: 'published_validation_report';
+  evidence_kind: 'validation_report';
+  evaluated: boolean;
+  ontology_kind: 'skill_area';
+  current: OntologyRecertificationImpactCurrent;
+  item: PublishedOntologyImpactItem | null;
+  drift_reports: OntologyRecertificationImpactDriftReport[];
+};
+
+/** Fresh version metadata plus the exact operator-selected report fingerprint. */
+export type PublishedValidationEvidence = {
+  artifact_urn: string;
+  artifact_sha256: string;
+  logical_key: string;
+  version: number;
+  published_at: string | null;
+  version_ontology_version: string | null;
+  version_policy_version: string | null;
+  validated_at: string;
+  ontology_version: string;
+  ontology_package_artifact_urn: string;
+  ontology_package_sha256: string;
+  ontology_canonical_rdf_sha256: string;
+  policy_version: string;
+  policy_package_artifact_urn: string;
+  policy_package_sha256: string;
+  binding_source: 'exact_validation_report_snapshot';
+};
+
+/** Request-local cache with immutable policy identity rechecked on every cache hit. */
+export type PublishedValidationEvidenceReadCache = {
+  policyFormats: Map<string, { policy_version: string; shapes_format: 'legacy-json-v1' | 'shacl-turtle' } | null>;
+  verification_bytes: number;
+};
+
+/** Snapshot used to reject observed report/lifecycle changes during a drill-down read. */
+export type PublishedValidationReportIdentity = {
+  lifecycle_status: string | null;
+  entity_type: string | null;
+  logical_key: string | null;
+  version: number | null;
+  published_at: string | null;
+  version_ontology_version: string | null;
+  version_policy_version: string | null;
+  report_urn: string | null;
+  report_sha256: string | null;
+};
+
 export type CreateTransparencyLogInput = {
   log_id: string;
   origin: string;
@@ -2082,6 +2163,7 @@ export interface RegistryService {
     target_ontology_version?: string;
   }): Promise<RegistryOntologyDriftReport>;
   getOntologyRecertificationImpact(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact>;
+  getPublishedOntologyImpact(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact>;
 
   listTransparencyLogs(input: {
     limit?: number;
