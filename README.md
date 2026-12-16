@@ -233,7 +233,9 @@ Validation (five layers):
   (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
   one operator-selected validation report linked to a published skill/agent
   version after digest, policy-envelope, graph-shape, ontology, and canonical-RDF
-  verification; it never infers a latest report or runs validation/certification
+  verification, with optional exact `target_ontology_version` preflight against
+  a candidate ontology without changing current; it never infers a latest report
+  or runs validation/certification
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;

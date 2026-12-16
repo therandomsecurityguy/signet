@@ -301,8 +301,11 @@ proves the `sg:validatedBy` link, CAS digest, version/report identity, built-in
 shape fingerprint, policy-envelope tuple, ontology package fingerprints, and
 recomputed canonical report RDF without claiming that the report is the newest.
 It returns one exact-evidence item, a bounded drift reference/report, explicit
-not-found/invalid/too-large errors, and fail-closed operator-current/evidence
-rechecks. No corpus scan, mutable report pointer, or new allocation primitive is
+not-found/invalid/too-large errors, and fail-closed target/evidence rechecks.
+An optional `target_ontology_version` runs preflight drift against an exact
+candidate `skill_area` package without requiring or changing operator-current;
+outputs expose `target_source` and the resolved `target_ontology` even for an
+aligned result. No corpus scan, mutable report pointer, or new allocation primitive is
 involved, so the same contract works on JSON-file, D1, and Fuseki. Corpus-wide
 current-report discovery across backend-specific concurrency gaps remains
 deferred; the GET never runs validation, certification, or lifecycle mutations.

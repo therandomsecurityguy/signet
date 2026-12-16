@@ -39823,11 +39823,21 @@
             "required": true,
             "name": "validation_report_artifact_urn",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "target_ontology_version",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "Read-only advisory impact of operator-current on one selected published validation report",
+            "description": "Read-only advisory impact of operator-current or an explicit target on one selected published validation report",
             "content": {
               "application/json": {
                 "schema": {
@@ -39876,6 +39886,53 @@
                       "type": "string",
                       "enum": [
                         "skill_area"
+                      ]
+                    },
+                    "target_source": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "explicit"
+                      ]
+                    },
+                    "target_ontology": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256"
                       ]
                     },
                     "current": {
@@ -40414,6 +40471,8 @@
                     "evidence_kind",
                     "evaluated",
                     "ontology_kind",
+                    "target_source",
+                    "target_ontology",
                     "current",
                     "item",
                     "drift_reports"
@@ -40423,7 +40482,7 @@
             }
           },
           "400": {
-            "description": "Invalid published ontology impact query parameters",
+            "description": "Invalid published ontology impact query or explicit target ontology",
             "content": {
               "application/json": {
                 "schema": {
@@ -40453,7 +40512,7 @@
             }
           },
           "404": {
-            "description": "Published version or selected validation report not found",
+            "description": "Published version, selected validation report, or explicit target ontology not found",
             "content": {
               "application/json": {
                 "schema": {

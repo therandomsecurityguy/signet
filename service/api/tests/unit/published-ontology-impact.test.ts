@@ -40,6 +40,7 @@ import type {
   GraphEdge,
   GraphNode,
 } from '../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
+import { CasIntegrityError } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import {
   agentVersionUrn,
   artifactUrn,
@@ -590,15 +591,27 @@ function selection(node: GraphNode, report: EvidenceFixture): ImpactSelection {
   };
 }
 
+function explicitSelection(
+  node: GraphNode,
+  report: EvidenceFixture,
+  targetOntologyVersion: string,
+): ImpactSelection {
+  return {
+    ...selection(node, report),
+    target_ontology_version: targetOntologyVersion,
+  };
+}
+
 function expectedDrift(
   base: RegistryOntologyPackageDetails,
   target: RegistryOntologyPackageDetails,
-  declarationSha256: string,
+  declarationSha256: string | null,
   changes: OntologyDriftChanges = {
     ...emptyChanges(),
     added_concepts: ['new-only'],
     removed_concepts: ['old-only'],
   },
+  context: { target_source?: 'current' | 'explicit' } = {},
 ): RegistryOntologyDriftReport {
   return {
     advisory: true,
@@ -607,7 +620,7 @@ function expectedDrift(
     status: 'compared',
     base_ontology: ontologyReference(base),
     target_ontology: ontologyReference(target),
-    target_source: 'current',
+    target_source: context.target_source ?? 'current',
     current_declaration_sha256: declarationSha256,
     authoring_format_changed: base.ontology_format !== target.ontology_format,
     semantic_digest_changed: base.canonical_rdf_sha256 !== target.canonical_rdf_sha256,
@@ -739,6 +752,8 @@ describe('operator-selected published validation report ontology impact', () => 
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}&base_ontology_version=old`,
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}&limit=1`,
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}&offset=1`,
+      `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}&target_ontology_version=`,
+      `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}&target_ontology_version=${'t'.repeat(201)}`,
     ];
     for (const path of invalidQueries) {
       const response = await app.request(path);
@@ -762,6 +777,8 @@ describe('operator-selected published validation report ontology impact', () => 
       evidence_kind: 'validation_report',
       evaluated: true,
       ontology_kind: 'skill_area',
+      target_source: 'current',
+      target_ontology: ontologyReference(current),
       current: {
         ontology_kind: 'skill_area',
         status: 'declared',
@@ -795,6 +812,8 @@ describe('operator-selected published validation report ontology impact', () => 
     const selected = selection(seeded.node, seeded.report);
     await expect(getImpact(app, selected)).resolves.toMatchObject({
       evaluated: false,
+      target_source: 'current',
+      target_ontology: null,
       item: null,
       drift_reports: [],
       current: { status: 'undeclared', declaration_sha256: null, ontology_package: null },
@@ -812,6 +831,8 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     await expect(getImpact(app, selected)).resolves.toMatchObject({
       evaluated: false,
+      target_source: 'current',
+      target_ontology: null,
       item: null,
       drift_reports: [],
       current: { status: 'cleared', declaration_sha256: cleared.declaration_sha256, ontology_package: null },
@@ -830,6 +851,8 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     await expect(getImpact(app, selected)).resolves.toMatchObject({
       evaluated: false,
+      target_source: 'current',
+      target_ontology: null,
       item: null,
       drift_reports: [],
       current: {
@@ -891,6 +914,10 @@ describe('operator-selected published validation report ontology impact', () => 
     try {
       for (const fixture of fixtures) {
         const report = await getImpact(app, selection(fixture.node, fixture.report));
+        expect(report).toMatchObject({
+          target_source: 'current',
+          target_ontology: ontologyReference(v2),
+        });
         expect(report.item).toEqual({
           publication_urn: fixture.node.urn,
           entity_type: fixture.node.entity_type,
@@ -968,7 +995,13 @@ describe('operator-selected published validation report ontology impact', () => 
     try {
       for (const fixture of [exactCurrent, semanticEqual]) {
         const report = await getImpact(app, selection(fixture.node, fixture.report));
-        expect(report).toMatchObject({ evaluated: true, item: null, drift_reports: [] });
+        expect(report).toMatchObject({
+          evaluated: true,
+          target_source: 'current',
+          target_ontology: ontologyReference(current),
+          item: null,
+          drift_reports: [],
+        });
       }
     } finally {
       core.resolveOntologyPackageSnapshot = originalResolve;
@@ -1170,6 +1203,8 @@ describe('operator-selected published validation report ontology impact', () => 
     )).toBeNull();
     await expect(getImpact(app, selection(node, older))).resolves.toMatchObject({
       evaluated: true,
+      target_source: 'current',
+      target_ontology: ontologyReference(v3),
       item: {
         publication_urn: node.urn,
         version_ontology_version: 'raw/version-hint',
@@ -1180,6 +1215,8 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     await expect(getImpact(app, selection(node, newer))).resolves.toMatchObject({
       evaluated: true,
+      target_source: 'current',
+      target_ontology: ontologyReference(v3),
       item: {
         publication_urn: node.urn,
         bound_ontology_version: v2.ontology_version,
@@ -1254,6 +1291,8 @@ describe('operator-selected published validation report ontology impact', () => 
       ]) {
         await expect(getImpact(app, selection(fixture.node, fixture.report))).resolves.toMatchObject({
           evaluated: true,
+          target_source: 'current',
+          target_ontology: ontologyReference(v2),
           item: {
             publication_urn: fixture.node.urn,
             ...expectedEvidenceFields(fixture.report),
@@ -1267,6 +1306,8 @@ describe('operator-selected published validation report ontology impact', () => 
       }
       await expect(getImpact(app, selection(kindMismatch.node, kindMismatch.report))).resolves.toMatchObject({
         evaluated: true,
+        target_source: 'current',
+        target_ontology: ontologyReference(v2),
         item: {
           publication_urn: kindMismatch.node.urn,
           ...expectedEvidenceFields(kindMismatch.report),
@@ -1279,6 +1320,8 @@ describe('operator-selected published validation report ontology impact', () => 
       });
       await expect(getImpact(app, selection(fingerprintMismatch.node, fingerprintMismatch.report))).resolves.toMatchObject({
         evaluated: true,
+        target_source: 'current',
+        target_ontology: ontologyReference(v2),
         item: {
           publication_urn: fingerprintMismatch.node.urn,
           ...expectedEvidenceFields(fingerprintMismatch.report),
@@ -1338,6 +1381,8 @@ describe('operator-selected published validation report ontology impact', () => 
       expect(advanced).toBe(true);
       expect(report).toMatchObject({
         evaluated: false,
+        target_source: 'current',
+        target_ontology: null,
         item: null,
         drift_reports: [],
         current: {
@@ -1391,6 +1436,8 @@ describe('operator-selected published validation report ontology impact', () => 
       expect(corrupted).toBe(true);
       expect(report).toMatchObject({
         evaluated: false,
+        target_source: 'current',
+        target_ontology: null,
         item: null,
         drift_reports: [],
         current: {
@@ -1454,6 +1501,8 @@ describe('operator-selected published validation report ontology impact', () => 
         expect(interleaved).toBe(true);
         expect(report).toMatchObject({
           evaluated: false,
+          target_source: 'current',
+          target_ontology: null,
           item: null,
           drift_reports: [],
         });
@@ -1495,12 +1544,17 @@ describe('operator-selected published validation report ontology impact', () => 
     };
     try {
       await withNoWrites(deps, async () => {
-        const response = await requestImpact(app, selection(seeded.node, seeded.report));
-        expect(response.status).toBe(413);
-        await expect(response.json()).resolves.toEqual({
-          error: { code: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE', message: TOO_LARGE_MESSAGE },
-        });
-        expect(loads).toBe(1);
+        for (const selected of [
+          selection(seeded.node, seeded.report),
+          explicitSelection(seeded.node, seeded.report, current.ontology_version),
+        ]) {
+          const response = await requestImpact(app, selected);
+          expect(response.status).toBe(413);
+          await expect(response.json()).resolves.toEqual({
+            error: { code: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE', message: TOO_LARGE_MESSAGE },
+          });
+        }
+        expect(loads).toBe(2);
       });
     } finally {
       core.loadPublishedValidationEvidence = originalLoader;
@@ -1558,19 +1612,27 @@ describe('operator-selected published validation report ontology impact', () => 
       policy_package: policy,
     });
     await withNoWrites(deps, async () => {
-      const response = await requestImpact(app, selection(seeded.node, seeded.report));
-      expect(response.status).toBe(413);
-      await expect(response.json()).resolves.toEqual({
-        error: { code: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE', message: TOO_LARGE_MESSAGE },
-      });
+      for (const selected of [
+        selection(seeded.node, seeded.report),
+        explicitSelection(seeded.node, seeded.report, current.ontology_version),
+      ]) {
+        const response = await requestImpact(app, selected);
+        expect(response.status).toBe(413);
+        await expect(response.json()).resolves.toEqual({
+          error: { code: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE', message: TOO_LARGE_MESSAGE },
+        });
+      }
     });
   }, 30000);
 
   it('performs zero graph/CAS mutations and leaves the certified endpoint contract unchanged', async () => {
     const { app, token, deps, root } = await buildTestApp();
     const current = await createPackage(app, token, packageInput('selected-read-only/current-v1'));
+    const target = await createPackage(app, token, packageInput('selected-read-only/target-v2', {
+      predecessor: current.ontology_version,
+    }));
     const policy = await createPolicy(app, token);
-    await declareCurrent(app, token, {
+    const declared = await declareCurrent(app, token, {
       declaration_id: 'selected-read-only-current',
       action: 'declare',
       ontology_version: current.ontology_version,
@@ -1585,6 +1647,7 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     const graphBefore = await captureImpactGraph(deps);
     const casBefore = await captureCasObjects(root);
+    const currentBefore = await getCurrent(app);
     const certifiedBefore = await getCertifiedImpact(app);
     await withNoWrites(deps, async () => {
       await expect(getImpact(app, selection(seeded.node, seeded.report))).resolves.toMatchObject({
@@ -1595,8 +1658,56 @@ describe('operator-selected published validation report ontology impact', () => 
         assessment_scope: 'published_validation_report',
         evidence_kind: 'validation_report',
         evaluated: true,
+        target_source: 'current',
+        target_ontology: ontologyReference(current),
         item: null,
         drift_reports: [],
+      });
+      await expect(
+        getImpact(app, explicitSelection(seeded.node, seeded.report, target.ontology_version)),
+      ).resolves.toMatchObject({
+        advisory: true,
+        read_only: true,
+        automatic_recertification: false,
+        automatic_certification: false,
+        assessment_scope: 'published_validation_report',
+        evidence_kind: 'validation_report',
+        evaluated: true,
+        target_source: 'explicit',
+        target_ontology: ontologyReference(target),
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          declaration_sha256: declared.declaration_sha256,
+          ontology_package: ontologyReference(current),
+        },
+        item: {
+          publication_urn: seeded.node.urn,
+          assessment: 'drift_detected',
+          reasons: ['explicit_target_ontology_differs'],
+          drift_ref: {
+            bound_ontology_version: current.ontology_version,
+            changes_sha256: changesSha256({
+              ...emptyChanges(),
+              added_concepts: ['selected-read-only-target-v2-concept'],
+              removed_concepts: ['selected-read-only-current-v1-concept'],
+            }),
+          },
+        },
+        drift_reports: [{
+          bound_ontology_version: current.ontology_version,
+          report: expectedDrift(
+            current,
+            target,
+            null,
+            {
+              ...emptyChanges(),
+              added_concepts: ['selected-read-only-target-v2-concept'],
+              removed_concepts: ['selected-read-only-current-v1-concept'],
+            },
+            { target_source: 'explicit' },
+          ),
+        }],
       });
       await expect(getCertifiedImpact(app)).resolves.toEqual(certifiedBefore);
     });
@@ -1610,6 +1721,7 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     expect(certifiedBefore).not.toHaveProperty('assessment_scope');
     expect(certifiedBefore).not.toHaveProperty('evidence_kind');
+    expect(await getCurrent(app)).toEqual(currentBefore);
     expect(await captureImpactGraph(deps)).toEqual(graphBefore);
     expect(await captureCasObjects(root)).toEqual(casBefore);
   });
@@ -1640,4 +1752,577 @@ describe('operator-selected published validation report ontology impact', () => 
     });
     await expect(getCertifiedImpact(app)).resolves.toEqual(certifiedBefore);
   });
+
+  it('evaluates an explicit candidate target against operator-current without writes or summary changes', async () => {
+    const { app, token, deps, root } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('explicit-drift/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('explicit-drift/current-v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'current-only' }], disjoint: [] },
+    }));
+    const v3 = await createPackage(app, token, packageInput('explicit-drift/candidate-v3', {
+      predecessor: v2.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'candidate-only' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'explicit-drift-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:explicit-drift',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+    const changes: OntologyDriftChanges = {
+      ...emptyChanges(),
+      added_concepts: ['candidate-only'],
+      removed_concepts: ['old-only'],
+    };
+    const drift = expectedDrift(v1, v3, null, changes, { target_source: 'explicit' });
+    const certifiedBefore = await getCertifiedImpact(app);
+    const currentBefore = await getCurrent(app);
+    const graphBefore = await captureImpactGraph(deps);
+    const casBefore = await captureCasObjects(root);
+    await withNoWrites(deps, async () => {
+      const report = await getImpact(app, explicitSelection(seeded.node, seeded.report, v3.ontology_version));
+      expect(report).toEqual({
+        advisory: true,
+        read_only: true,
+        automatic_recertification: false,
+        automatic_certification: false,
+        assessment_scope: 'published_validation_report',
+        evidence_kind: 'validation_report',
+        evaluated: true,
+        ontology_kind: 'skill_area',
+        target_source: 'explicit',
+        target_ontology: ontologyReference(v3),
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          declaration_sha256: declared.declaration_sha256,
+          ontology_package: ontologyReference(v2),
+        },
+        item: {
+          publication_urn: seeded.node.urn,
+          entity_type: 'SKILL_VERSION',
+          logical_key: seeded.report.evidence.logical_key,
+          version: 1,
+          lifecycle_status: 'published',
+          published_at: seeded.report.evidence.published_at,
+          version_ontology_version: seeded.report.evidence.version_ontology_version,
+          version_policy_version: seeded.report.evidence.version_policy_version,
+          validation_policy_version: policy.policy_version,
+          validation_policy_package_artifact_urn: policy.artifact_urn,
+          validation_policy_package_sha256: policy.sha256,
+          bound_ontology_version: v1.ontology_version,
+          validated_at: '2025-01-01T00:00:00.000Z',
+          ...expectedEvidenceFields(seeded.report),
+          assessment: 'drift_detected',
+          reasons: ['explicit_target_ontology_differs'],
+          drift_ref: {
+            bound_ontology_version: v1.ontology_version,
+            changes_sha256: changesSha256(changes),
+          },
+        },
+        drift_reports: [{
+          bound_ontology_version: v1.ontology_version,
+          report: drift,
+        }],
+      });
+      expect(report.drift_reports[0]?.report.change_counts).toEqual(changeCounts(changes));
+      expect(report.drift_reports[0]?.report.target_source).toBe('explicit');
+      expect(report.drift_reports[0]?.report.current_declaration_sha256).toBeNull();
+      await expect(getCertifiedImpact(app)).resolves.toEqual(certifiedBefore);
+    });
+    expect(await getCurrent(app)).toEqual(currentBefore);
+    expect(currentStatus(await getCurrent(app)).current_declaration?.declaration_sha256)
+      .toBe(declared.declaration_sha256);
+    expect(await captureImpactGraph(deps)).toEqual(graphBefore);
+    expect(await captureCasObjects(root)).toEqual(casBefore);
+  });
+
+  it('returns an aligned explicit target result while operator-current is a different package', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('explicit-aligned/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'stable' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('explicit-aligned/current-v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'current-only' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'explicit-aligned-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:explicit-aligned',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+    await expect(
+      getImpact(app, explicitSelection(seeded.node, seeded.report, v1.ontology_version)),
+    ).resolves.toEqual({
+      advisory: true,
+      read_only: true,
+      automatic_recertification: false,
+      automatic_certification: false,
+      assessment_scope: 'published_validation_report',
+      evidence_kind: 'validation_report',
+      evaluated: true,
+      ontology_kind: 'skill_area',
+      target_source: 'explicit',
+      target_ontology: ontologyReference(v1),
+      current: {
+        ontology_kind: 'skill_area',
+        status: 'declared',
+        declaration_sha256: declared.declaration_sha256,
+        ontology_package: ontologyReference(v2),
+      },
+      item: null,
+      drift_reports: [],
+    });
+  });
+
+  it('evaluates an explicit target while operator-current is undeclared, cleared, or invalid', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('explicit-postures/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('explicit-postures/target-v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:explicit-postures',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+    const changes: OntologyDriftChanges = {
+      ...emptyChanges(),
+      added_concepts: ['new-only'],
+      removed_concepts: ['old-only'],
+    };
+    const drift = expectedDrift(v1, v2, null, changes, { target_source: 'explicit' });
+    const expectExplicitEvaluation = async (
+      expectedStatus: 'undeclared' | 'cleared' | 'invalid',
+      expectedCurrent: Record<string, unknown>,
+    ) => {
+      await expect(
+        getImpact(app, explicitSelection(seeded.node, seeded.report, v2.ontology_version)),
+      ).resolves.toMatchObject({
+        evaluated: true,
+        target_source: 'explicit',
+        target_ontology: ontologyReference(v2),
+        current: expectedCurrent,
+        item: {
+          publication_urn: seeded.node.urn,
+          assessment: 'drift_detected',
+          reasons: ['explicit_target_ontology_differs'],
+          drift_ref: {
+            bound_ontology_version: v1.ontology_version,
+            changes_sha256: changesSha256(changes),
+          },
+        },
+        drift_reports: [{
+          bound_ontology_version: v1.ontology_version,
+          report: drift,
+        }],
+      });
+      expect(currentStatus(await getCurrent(app)).status).toBe(expectedStatus);
+    };
+
+    await expectExplicitEvaluation('undeclared', {
+      ontology_kind: 'skill_area',
+      status: 'undeclared',
+      declaration_sha256: null,
+      ontology_package: null,
+    });
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'explicit-postures-declare',
+      action: 'declare',
+      ontology_version: v1.ontology_version,
+      expected: null,
+    });
+    const cleared = await declareCurrent(app, token, {
+      declaration_id: 'explicit-postures-clear',
+      action: 'clear',
+      expected: declared.declaration_sha256,
+    });
+    await expectExplicitEvaluation('cleared', {
+      ontology_kind: 'skill_area',
+      status: 'cleared',
+      declaration_sha256: cleared.declaration_sha256,
+      ontology_package: null,
+    });
+    await declareCurrent(app, token, {
+      declaration_id: 'explicit-postures-redeclare',
+      action: 'declare',
+      ontology_version: v1.ontology_version,
+      expected: cleared.declaration_sha256,
+    });
+    const head = await deps.graph.getNode(CURRENT_HEAD_URN);
+    expect(head).not.toBeNull();
+    try {
+      await deps.graph.upsertNode({
+        ...head!,
+        properties: { ...head!.properties, revision: 'not-a-revision' },
+      });
+      await expectExplicitEvaluation('invalid', {
+        ontology_kind: 'skill_area',
+        status: 'invalid',
+        declaration_sha256: null,
+        ontology_package: null,
+        reason: expect.any(String),
+      });
+    } finally {
+      await deps.graph.upsertNode(head!);
+    }
+  });
+
+  it('maps explicit target missing, corrupt, CAS-integrity, and wrong-kind failures to explicit errors', async () => {
+    const { app, token, deps, root } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('explicit-errors/v1'));
+    const v2 = await createPackage(app, token, packageInput('explicit-errors/target-v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const corrupt = await createPackage(app, token, packageInput('explicit-errors/corrupt-v1'));
+    const wrongKind = await createPackage(app, token, packageInput('explicit-errors/registry-v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'explicit-errors-current',
+      action: 'declare',
+      ontology_version: v1.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:explicit-errors',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+
+    const missing = await requestImpact(
+      app,
+      explicitSelection(seeded.node, seeded.report, 'explicit-errors/missing-v1'),
+    );
+    expect(missing.status).toBe(404);
+    await expect(missing.json()).resolves.toEqual({
+      error: {
+        code: 'ONTOLOGY_PACKAGE_NOT_FOUND',
+        message: 'Ontology package not found: explicit-errors/missing-v1',
+      },
+    });
+
+    const wrongKindResponse = await requestImpact(
+      app,
+      explicitSelection(seeded.node, seeded.report, wrongKind.ontology_version),
+    );
+    expect(wrongKindResponse.status).toBe(400);
+    await expect(wrongKindResponse.json()).resolves.toEqual({
+      error: {
+        code: 'ONTOLOGY_DRIFT_INVALID',
+        message: 'Explicit target ontology must be a skill_area package.',
+      },
+    });
+
+    const corruptPath = casPath(root, corrupt.sha256);
+    const original = await readFile(corruptPath);
+    try {
+      await writeFile(corruptPath, '{"tampered":true}\n');
+      const corruptResponse = await requestImpact(
+        app,
+        explicitSelection(seeded.node, seeded.report, corrupt.ontology_version),
+      );
+      expect(corruptResponse.status).toBe(400);
+      await expect(corruptResponse.json()).resolves.toEqual({
+        error: {
+          code: 'ONTOLOGY_PACKAGE_INVALID',
+          message: `Ontology package ${corrupt.ontology_version} has invalid CAS bytes.`,
+        },
+      });
+    } finally {
+      await writeFile(corruptPath, original);
+    }
+
+    const originalGetBySha256 = deps.registryCas.getBySha256;
+    deps.registryCas.getBySha256 = async (sha256) => {
+      if (sha256 === v2.sha256) {
+        throw new CasIntegrityError(v2.sha256, '0'.repeat(64));
+      }
+      return await originalGetBySha256.call(deps.registryCas, sha256);
+    };
+    try {
+      const integrity = await requestImpact(
+        app,
+        explicitSelection(seeded.node, seeded.report, v2.ontology_version),
+      );
+      expect(integrity.status).toBe(400);
+      await expect(integrity.json()).resolves.toEqual({
+        error: {
+          code: 'ONTOLOGY_PACKAGE_INVALID',
+          message: 'Ontology package CAS integrity check failed.',
+        },
+      });
+    } finally {
+      deps.registryCas.getBySha256 = originalGetBySha256;
+    }
+  });
+
+  it.each(['changed', 'unreadable'] as const)(
+    'fails closed when the explicit target becomes %s during final verification',
+    async (interleaving) => {
+      const { app, token, deps } = await buildTestApp();
+      const v1 = await createPackage(app, token, packageInput(`explicit-target-race/${interleaving}/v1`));
+      const v2 = await createPackage(app, token, packageInput(`explicit-target-race/${interleaving}/v2`, {
+        predecessor: v1.ontology_version,
+      }));
+      const other = await createPackage(app, token, packageInput(`explicit-target-race/${interleaving}/other-v3`, {
+        predecessor: v2.ontology_version,
+        document: {
+          kind: 'skill_area',
+          concepts: [{ id: `${interleaving}-other-concept` }],
+          disjoint: [],
+        },
+      }));
+      const policy = await createPolicy(app, token);
+      const declared = await declareCurrent(app, token, {
+        declaration_id: `explicit-target-race-${interleaving}-current`,
+        action: 'declare',
+        ontology_version: v1.ontology_version,
+        expected: null,
+      });
+      const seeded = await seedPublished(deps, {
+        entity_type: 'SKILL_VERSION',
+        logical_key: `skill:explicit-target-race-${interleaving}`,
+        lifecycle_status: 'published',
+        ontology_package: v1,
+        policy_package: policy,
+      });
+      const core = deps.registryCore as unknown as SnapshotResolver;
+      const originalResolve = core.resolveOntologyPackageSnapshot;
+      const otherSnapshot = await originalResolve.call(core, other.ontology_version);
+      let targetReads = 0;
+      core.resolveOntologyPackageSnapshot = async (ontologyVersion) => {
+        if (ontologyVersion === v2.ontology_version) {
+          targetReads += 1;
+          if (targetReads === 2) {
+            if (interleaving === 'changed') return otherSnapshot;
+            throw new Error('Injected unreadable explicit target.');
+          }
+        }
+        return await originalResolve.call(core, ontologyVersion);
+      };
+      try {
+        await withNoWrites(deps, async () => {
+          const response = await requestImpact(
+            app,
+            explicitSelection(seeded.node, seeded.report, v2.ontology_version),
+          );
+          expect(response.status).toBe(200);
+          const report = PublishedOntologyImpactOutputSchema.parse(await response.json());
+          expect(targetReads).toBe(2);
+          expect(report).toEqual({
+            advisory: true,
+            read_only: true,
+            automatic_recertification: false,
+            automatic_certification: false,
+            assessment_scope: 'published_validation_report',
+            evidence_kind: 'validation_report',
+            evaluated: false,
+            ontology_kind: 'skill_area',
+            target_source: 'explicit',
+            target_ontology: null,
+            current: {
+              ontology_kind: 'skill_area',
+              status: 'declared',
+              declaration_sha256: declared.declaration_sha256,
+              ontology_package: ontologyReference(v1),
+              reason: 'Explicit ontology target changed during impact evaluation.',
+            },
+            item: null,
+            drift_reports: [],
+          });
+        });
+      } finally {
+        core.resolveOntologyPackageSnapshot = originalResolve;
+      }
+    },
+  );
+
+  it('does not abort explicit target evaluation when operator-current advances after report verification', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('explicit-current-race/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('explicit-current-race/current-v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'current-only' }], disjoint: [] },
+    }));
+    const v3 = await createPackage(app, token, packageInput('explicit-current-race/next-v3', {
+      predecessor: v2.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'next-only' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const initial = await declareCurrent(app, token, {
+      declaration_id: 'explicit-current-race-v2',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:explicit-current-race',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+    const changes: OntologyDriftChanges = {
+      ...emptyChanges(),
+      added_concepts: ['next-only'],
+      removed_concepts: ['old-only'],
+    };
+    const originalGetBySha256 = deps.registryCas.getBySha256;
+    let advanced = false;
+    let latest!: OntologyCurrentDeclaration;
+    deps.registryCas.getBySha256 = async (sha256) => {
+      const stored = await originalGetBySha256.call(deps.registryCas, sha256);
+      if (!advanced && sha256 === seeded.report.sha256) {
+        advanced = true;
+        latest = await declareCurrent(app, token, {
+          declaration_id: 'explicit-current-race-v3',
+          action: 'declare',
+          ontology_version: v3.ontology_version,
+          expected: initial.declaration_sha256,
+        });
+      }
+      return stored;
+    };
+    try {
+      const report = await getImpact(
+        app,
+        explicitSelection(seeded.node, seeded.report, v3.ontology_version),
+      );
+      expect(advanced).toBe(true);
+      expect(report).toMatchObject({
+        evaluated: true,
+        target_source: 'explicit',
+        target_ontology: ontologyReference(v3),
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          declaration_sha256: latest.declaration_sha256,
+          ontology_package: ontologyReference(v3),
+        },
+        item: {
+          publication_urn: seeded.node.urn,
+          assessment: 'drift_detected',
+          reasons: ['explicit_target_ontology_differs'],
+          drift_ref: {
+            bound_ontology_version: v1.ontology_version,
+            changes_sha256: changesSha256(changes),
+          },
+        },
+        drift_reports: [{
+          bound_ontology_version: v1.ontology_version,
+          report: expectedDrift(v1, v3, null, changes, { target_source: 'explicit' }),
+        }],
+      });
+      expect(currentStatus(await getCurrent(app)).current_declaration?.declaration_sha256)
+        .toBe(latest.declaration_sha256);
+    } finally {
+      deps.registryCas.getBySha256 = originalGetBySha256;
+    }
+  });
+
+  it.each(['lifecycle', 'missing node', 'unresolved report'] as const)(
+    'rejects an explicit target result when its observed evidence state changes to %s after verification',
+    async (interleaving) => {
+      const { app, token, deps } = await buildTestApp();
+      const raceId = interleaving.replaceAll(' ', '-');
+      const v1 = await createPackage(app, token, packageInput(`explicit-identity-race/${raceId}/v1`));
+      const v2 = await createPackage(app, token, packageInput(`explicit-identity-race/${raceId}/target-v2`, {
+        predecessor: v1.ontology_version,
+      }));
+      const policy = await createPolicy(app, token);
+      const declared = await declareCurrent(app, token, {
+        declaration_id: `explicit-identity-race-${raceId}-current`,
+        action: 'declare',
+        ontology_version: v1.ontology_version,
+        expected: null,
+      });
+      const seeded = await seedPublished(deps, {
+        entity_type: 'SKILL_VERSION',
+        logical_key: `skill:explicit-identity-${raceId}`,
+        lifecycle_status: 'published',
+        ontology_package: v1,
+        policy_package: policy,
+      });
+      const originalGetBySha256 = deps.registryCas.getBySha256;
+      const originalGetNode = deps.graph.getNode;
+      let interleaved = false;
+      deps.registryCas.getBySha256 = async (sha256) => {
+        const stored = await originalGetBySha256.call(deps.registryCas, sha256);
+        if (!interleaved && sha256 === seeded.report.rdfSha256) {
+          interleaved = true;
+          if (interleaving === 'lifecycle') {
+            await deps.graph.upsertNode({
+              ...seeded.node,
+              properties: { ...seeded.node.properties, lifecycle_status: 'certified' },
+            });
+          } else {
+            const missingUrn = interleaving === 'missing node'
+              ? seeded.node.urn
+              : seeded.report.artifact_urn;
+            deps.graph.getNode = async (urn) => urn === missingUrn
+              ? null
+              : await originalGetNode.call(deps.graph, urn);
+          }
+        }
+        return stored;
+      };
+      try {
+        const report = await getImpact(
+          app,
+          explicitSelection(seeded.node, seeded.report, v2.ontology_version),
+        );
+        expect(interleaved).toBe(true);
+        expect(report).toMatchObject({
+          evaluated: false,
+          target_source: 'explicit',
+          target_ontology: null,
+          item: null,
+          drift_reports: [],
+          current: {
+            ontology_kind: 'skill_area',
+            status: 'declared',
+            declaration_sha256: declared.declaration_sha256,
+            ontology_package: ontologyReference(v1),
+            reason: EVIDENCE_CHANGED_REASON,
+          },
+        });
+      } finally {
+        deps.registryCas.getBySha256 = originalGetBySha256;
+        deps.graph.getNode = originalGetNode;
+      }
+    },
+  );
 });

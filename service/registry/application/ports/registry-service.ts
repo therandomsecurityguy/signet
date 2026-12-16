@@ -1990,6 +1990,7 @@ export type RegistryOntologyRecertificationImpact = {
 export type RegistryValidationReportSelection = {
   publication_urn: string;
   validation_report_artifact_urn: string;
+  target_ontology_version?: string;
 };
 
 export type PublishedOntologyImpactItem = {
@@ -2024,6 +2025,8 @@ export type RegistryPublishedOntologyImpact = {
   evidence_kind: 'validation_report';
   evaluated: boolean;
   ontology_kind: 'skill_area';
+  target_source: 'current' | 'explicit';
+  target_ontology: OntologyDriftPackage | null;
   current: OntologyRecertificationImpactCurrent;
   item: PublishedOntologyImpactItem | null;
   drift_reports: OntologyRecertificationImpactDriftReport[];

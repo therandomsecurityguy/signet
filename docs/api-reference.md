@@ -932,10 +932,11 @@ refused when the evaluated drift set is too large. Callers can narrow
 #### Advisory published validation-report impact
 
 `GET /v1/recertification/published-ontology-impact` inspects one explicit,
-operator-selected validation report against verified operator-current. It
-requires `ontology_kind=skill_area`, a lifecycle-`published` skill/agent
-`publication_urn`, and a `validation_report_artifact_urn` in
-`urn:sg:artifact:sha256:<64 lowercase hex>` form. The response is marked
+operator-selected validation report against verified operator-current or an
+optional exact `target_ontology_version` for preflight simulation. It requires
+`ontology_kind=skill_area`, a lifecycle-`published` skill/agent `publication_urn`,
+a `validation_report_artifact_urn` in `urn:sg:artifact:sha256:<64 lowercase hex>`
+form, and optional `target_ontology_version` (1–200 characters). The response is marked
 `assessment_scope: "published_validation_report"`,
 `evidence_kind: "validation_report"`, `advisory: true`, `read_only: true`,
 `automatic_certification: false`, and `automatic_recertification: false`.
@@ -946,6 +947,23 @@ The operator chooses exactly which published validation evidence to inspect;
 the server proves that evidence but makes no claim that it is the newest or
 currently selected report. New validation reports record exact policy package
 URN/SHA and ontology package URN fields in their normative layers.
+
+Output identifies the comparison target with `target_source: "current" | "explicit"`
+and `target_ontology` (the exact package reference when evaluated, otherwise
+`null`). With no target parameter, verified operator-current is required and the
+existing fail-closed current postures/rechecks apply. With an explicit target,
+that exact `skill_area` package is resolved and compared without requiring
+operator-current to be declared or valid; `current` is still returned as
+informational posture, the drift report records `target_source: "explicit"` and
+`current_declaration_sha256: null`, drift items use
+`reasons: ["explicit_target_ontology_differs"]` rather than a current-differs
+claim, and operator-current changes do not abort the simulation. The explicit target is re-resolved after comparison; a changed or
+unreadable target returns `evaluated: false` with no item/reports. An explicit
+aligned result still exposes `target_ontology` even though `item` is `null`.
+Missing explicit packages return `ONTOLOGY_PACKAGE_NOT_FOUND` (404); invalid
+packages/CAS integrity fail with `ONTOLOGY_PACKAGE_INVALID` (400), and a
+non-`skill_area` target fails with `ONTOLOGY_DRIFT_INVALID` (400). No target or
+current declaration is written.
 
 The report must be linked to the exact version by `sg:validatedBy` and pass all
 of the following checks: strict version URN/key/number identity; exact report
@@ -978,17 +996,19 @@ report output is capped at 1 MiB, and exceeding either returns
 `PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE` (413). No corpus scan, mutable report
 pointer, or new backend primitive is involved.
 
-Undeclared, cleared, invalid, or unreadable operator-current state yields
-`evaluated: false`, `item: null`, and no drift reports. After comparison the
-query rechecks operator-current and the selected report/version identity;
-observed changes fail closed. These checks are best-effort snapshot protection,
+In default operator-current mode, undeclared, cleared, invalid, or unreadable
+current state yields `evaluated: false`, `item: null`, and no drift reports.
+After comparison that mode rechecks operator-current; both modes recheck the
+selected target ontology (when explicit) and report/version identity, and
+observed changes fail closed with no mixed rows. These checks are best-effort snapshot protection,
 not a linearizable cross-writer snapshot; later or unobserved out-and-back
 changes remain outside that boundary.
 
 The GET executes no validation, certification, recertification, revalidation,
 graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
 Corpus-wide current-report discovery, pointer mutation, registry-shape impact,
-deprecated versions, and attention/UI/MCP/CLI integration remain deferred.
+deprecated-version published-report impact, and attention/UI/MCP/CLI integration
+remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |
