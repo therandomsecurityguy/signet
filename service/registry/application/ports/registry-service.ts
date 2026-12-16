@@ -1909,6 +1909,80 @@ export type RegistryOntologyDriftReport = {
   reason?: string;
 };
 
+export type OntologyRecertificationImpactQuery = {
+  ontology_kind: 'skill_area';
+  entity_type?: 'skill' | 'agent' | 'all';
+  base_ontology_version?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type OntologyRecertificationImpactCurrent = {
+  ontology_kind: 'skill_area';
+  status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
+  declaration_sha256: string | null;
+  ontology_package: OntologyDriftPackage | null;
+  reason?: string;
+};
+
+export type OntologyRecertificationImpactCounts = {
+  scanned_count: number;
+  skipped_count: number;
+  unbound_count: number;
+  evidence_invalid_count: number;
+  evidence_mismatch_count: number;
+  aligned_count: number;
+  impacted_count: number;
+  unreadable_count: number;
+};
+
+export type OntologyRecertificationImpactDriftRef = {
+  bound_ontology_version: string;
+  changes_sha256: string | null;
+};
+
+export type OntologyRecertificationImpactDriftReport = {
+  bound_ontology_version: string;
+  report: RegistryOntologyDriftReport;
+};
+
+export type OntologyRecertificationImpactItem = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  version: number;
+  lifecycle_status: string;
+  certified_at: string | null;
+  certification_expires_at: string | null;
+  version_ontology_version: string | null;
+  certification_ontology_version: string | null;
+  bound_ontology_version: string;
+  certification_policy_version: string | null;
+  certification_evidence_artifact_urn: string;
+  certification_evidence_sha256: string;
+  binding_source: 'exact_certification_snapshot';
+  assessment: 'drift_detected' | 'ontology_unreadable' | 'evidence_mismatch';
+  reasons: string[];
+  drift_ref: OntologyRecertificationImpactDriftRef | null;
+  reason?: string;
+};
+
+export type RegistryOntologyRecertificationImpact = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  evaluated: boolean;
+  ontology_kind: 'skill_area';
+  base_ontology_version: string | null;
+  current: OntologyRecertificationImpactCurrent;
+  counts: OntologyRecertificationImpactCounts;
+  items: OntologyRecertificationImpactItem[];
+  drift_reports: OntologyRecertificationImpactDriftReport[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type CreateTransparencyLogInput = {
   log_id: string;
   origin: string;
@@ -2007,6 +2081,7 @@ export interface RegistryService {
     base_ontology_version: string;
     target_ontology_version?: string;
   }): Promise<RegistryOntologyDriftReport>;
+  getOntologyRecertificationImpact(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact>;
 
   listTransparencyLogs(input: {
     limit?: number;

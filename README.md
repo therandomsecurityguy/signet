@@ -222,6 +222,12 @@ Validation (five layers):
   a package to operator-current, with deterministic concept, label, parent, and
   disjoint-pair differences plus exact digests; no compatibility score, write,
   gate, currency inference, or automatic recertification
+- read-only advisory ontology recertification impact
+  (`GET /v1/recertification/ontology-impact`) for lifecycle-certified skill/agent
+  versions with atomically selected current-artifact pointers and exact
+  certification CAS fingerprints, de-duplicated bounded drift reports,
+  deterministic pagination, and fail-closed current/evidence postures; it only
+  queues review evidence and never runs validation or recertification
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;

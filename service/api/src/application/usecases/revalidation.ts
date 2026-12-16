@@ -1,4 +1,8 @@
-import type { RegistryRecertificationQueue, RegistryRevalidationJobSummary } from '../../../../registry/application/ports/registry-service.js';
+import type {
+  RegistryOntologyRecertificationImpact,
+  RegistryRecertificationQueue,
+  RegistryRevalidationJobSummary,
+} from '../../../../registry/application/ports/registry-service.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 
 export class RevalidationUseCase {
@@ -11,6 +15,16 @@ export class RevalidationUseCase {
     offset?: number;
   }): Promise<RegistryRecertificationQueue> {
     return await this.registry.getRecertificationQueue(input);
+  }
+
+  async getOntologyImpact(input: {
+    ontology_kind: 'skill_area';
+    entity_type?: 'skill' | 'agent' | 'all';
+    base_ontology_version?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<RegistryOntologyRecertificationImpact> {
+    return await this.registry.getOntologyRecertificationImpact(input);
   }
 
   async createJob(input: {

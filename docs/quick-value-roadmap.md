@@ -271,6 +271,24 @@ The endpoint writes nothing, scores nothing, and changes no validation,
 certification, trust, or publication behavior. Automatic recertification
 remains deferred.
 
+## Advisory ontology recertification impact (delivered)
+
+`GET /v1/recertification/ontology-impact` turns the delivered drift/current
+surfaces into a bounded operator inspection queue for lifecycle-certified skill
+and agent versions. It requires an atomically recorded current-artifact pointer
+to exact `sg:certificationEvidence` CAS bytes with package and canonical-RDF
+fingerprints, compares each distinct bound skill-area ontology once per request,
+and exposes sorted exact-evidence rows, complete counts, pagination, and one
+de-duplicated drift report per bound ontology. Legacy, stale, hint-only,
+published, deprecated, and otherwise unassessable rows are counted rather than
+guessed from historical artifacts. Current undeclared, cleared, invalid,
+target-race, and post-evaluation declaration-advancement postures fail closed;
+hard candidate/package/report budgets return 413 instead of partial totals or
+amplified responses. Scope can be narrowed by entity type or base ontology.
+Nothing is validated, recertified, revoked, or written by the read.
+Automatic recertification and broader published/deprecated/registry-shape
+coverage remain deferred.
+
 ## Recommended future worksessions
 
 These are proposed worksessions for future implementation. They are not yet completed.

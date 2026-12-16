@@ -17,6 +17,10 @@ import {
   RecertificationQueueOutputSchema,
   RecertificationQueueQuerySchema,
 } from '../../contracts/revalidation.js';
+import {
+  OntologyRecertificationImpactOutputSchema,
+  OntologyRecertificationImpactQuerySchema,
+} from '../../contracts/ontology-recertification-impact.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
@@ -28,6 +32,22 @@ const getRecertificationQueueRoute = createRoute({
   responses: {
     200: { content: { 'application/json': { schema: RecertificationQueueOutputSchema } }, description: 'Recertification queue (due first, then approaching)' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid queue query parameters' },
+  },
+});
+
+const getOntologyRecertificationImpactRoute = createRoute({
+  method: 'get',
+  path: '/v1/recertification/ontology-impact',
+  request: { query: OntologyRecertificationImpactQuerySchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: OntologyRecertificationImpactOutputSchema } },
+      description: 'Read-only advisory ontology recertification impact',
+    },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid ontology impact query parameters' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
+    413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology impact evaluation scope is too large' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
 
@@ -97,6 +117,28 @@ export function registerRevalidationRoutes(
       }),
       200,
     );
+  });
+
+  app.openapi(getOntologyRecertificationImpactRoute, async (c) => {
+    const parsed = c.req.valid('query');
+    try {
+      const report = await deps.revalidation.getOntologyImpact({
+        ontology_kind: parsed.ontology_kind,
+        entity_type: parsed.entity_type,
+        ...(parsed.base_ontology_version !== undefined
+          ? { base_ontology_version: parsed.base_ontology_version }
+          : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(parsed.offset !== undefined ? { offset: parsed.offset } : {}),
+      });
+      return c.json(report, 200);
+    } catch (err) {
+      const mapped = toOntologyImpactApiError(err);
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 409 | 413 | 500,
+      );
+    }
   });
 
   app.openapi(createRevalidationJobRoute, async (c) => {
@@ -246,6 +288,23 @@ function toRevalidationApiError(err: unknown): ApiError {
       case 'REVALIDATION_JOB_CREATE_CONFLICT':
       case 'REVALIDATION_JOB_EXECUTE_CONFLICT':
         return new ApiError(err.code, 409, err.message);
+      default:
+        return new ApiError(err.code, 500, err.message);
+    }
+  }
+  if (err instanceof ApiError) return err;
+  return new ApiError('INTERNAL_ERROR', 500, 'Internal error.');
+}
+
+function toOntologyImpactApiError(err: unknown): ApiError {
+  if (err instanceof RegistryCoreError) {
+    switch (err.code) {
+      case 'ONTOLOGY_CURRENT_INVALID':
+        return new ApiError(err.code, 400, err.message);
+      case 'ONTOLOGY_CURRENT_CONFLICT':
+        return new ApiError(err.code, 409, err.message);
+      case 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE':
+        return new ApiError(err.code, 413, err.message);
       default:
         return new ApiError(err.code, 500, err.message);
     }
