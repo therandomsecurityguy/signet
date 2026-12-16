@@ -228,6 +228,11 @@ Validation (five layers):
   certification CAS fingerprints, de-duplicated bounded drift reports,
   deterministic pagination, and fail-closed current/evidence postures; it only
   queues review evidence and never runs validation or recertification
+- read-only advisory published ontology impact
+  (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
+  one operator-selected validation report linked to a published skill/agent
+  version after digest, policy-envelope, graph-shape, ontology, and canonical-RDF
+  verification; it never infers a latest report or runs validation/certification
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;

@@ -21,6 +21,10 @@ import {
   OntologyRecertificationImpactOutputSchema,
   OntologyRecertificationImpactQuerySchema,
 } from '../../contracts/ontology-recertification-impact.js';
+import {
+  PublishedOntologyImpactOutputSchema,
+  PublishedOntologyImpactQuerySchema,
+} from '../../contracts/published-ontology-recertification-impact.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import type { AppEnv } from '../server.js';
 import { auditApiWrite } from './audit.js';
@@ -47,6 +51,24 @@ const getOntologyRecertificationImpactRoute = createRoute({
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid ontology impact query parameters' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
     413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology impact evaluation scope is too large' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getPublishedOntologyImpactRoute = createRoute({
+  method: 'get',
+  path: '/v1/recertification/published-ontology-impact',
+  request: { query: PublishedOntologyImpactQuerySchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: PublishedOntologyImpactOutputSchema } },
+      description: 'Read-only advisory impact of operator-current on one selected published validation report',
+    },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid published ontology impact query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published version or selected validation report not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
+    422: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Selected validation report is invalid for a published version' },
+    413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published ontology impact evaluation scope is too large' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -137,6 +159,23 @@ export function registerRevalidationRoutes(
       return c.json(
         { error: { code: mapped.code, message: mapped.message } },
         mapped.httpStatus as 400 | 409 | 413 | 500,
+      );
+    }
+  });
+
+  app.openapi(getPublishedOntologyImpactRoute, async (c) => {
+    const parsed = c.req.valid('query');
+    try {
+      const report = await deps.revalidation.getPublishedOntologyImpact({
+        publication_urn: parsed.publication_urn,
+        validation_report_artifact_urn: parsed.validation_report_artifact_urn,
+      });
+      return c.json(report, 200);
+    } catch (err) {
+      const mapped = toOntologyImpactApiError(err);
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 404 | 409 | 413 | 422 | 500,
       );
     }
   });
@@ -303,7 +342,12 @@ function toOntologyImpactApiError(err: unknown): ApiError {
         return new ApiError(err.code, 400, err.message);
       case 'ONTOLOGY_CURRENT_CONFLICT':
         return new ApiError(err.code, 409, err.message);
+      case 'PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND':
+        return new ApiError(err.code, 404, err.message);
+      case 'PUBLISHED_VALIDATION_EVIDENCE_INVALID':
+        return new ApiError(err.code, 422, err.message);
       case 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE':
+      case 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE':
         return new ApiError(err.code, 413, err.message);
       default:
         return new ApiError(err.code, 500, err.message);
