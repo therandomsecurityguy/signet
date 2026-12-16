@@ -3,12 +3,19 @@ import { createHash } from 'node:crypto';
 import type {
   OntologyDriftChangeCounts,
   OntologyDriftChanges,
+  OntologyDriftPackage,
+  RegistryOntologyDriftReport,
 } from '../ports/registry-service.js';
 import { canonicalJsonString } from './canonical-json.js';
 import type { OntologyConcept, OntologyDocument } from './ontology-validator.js';
 
 const MAX_DISPLAY_CHANGES_PER_CATEGORY = 200;
 const MAX_DISPLAY_TEXT_LENGTH = 500;
+
+export type OntologyDriftPackageSnapshot = {
+  package: OntologyDriftPackage;
+  document: OntologyDocument;
+};
 
 type NormalizedConcept = {
   label: string | null;
@@ -94,6 +101,36 @@ export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean 
     changes.added_disjoint_pairs.length > 0 ||
     changes.removed_disjoint_pairs.length > 0
   );
+}
+
+export function buildOntologyDriftReport(
+  base: OntologyDriftPackageSnapshot,
+  target: OntologyDriftPackageSnapshot,
+  context: { target_source: 'explicit' | 'current'; current_declaration_sha256: string | null },
+): RegistryOntologyDriftReport {
+  if (base.package.ontology_kind !== target.package.ontology_kind) {
+    throw new Error('Ontology drift comparison requires the same ontology_kind.');
+  }
+  const changes = diffOntologyDocuments(base.document, target.document);
+  const summary = summarizeOntologyDriftChanges(changes);
+  const semanticDigestChanged = base.package.canonical_rdf_sha256 !== target.package.canonical_rdf_sha256;
+  return {
+    advisory: true,
+    read_only: true,
+    ontology_kind: base.package.ontology_kind,
+    status: 'compared',
+    base_ontology: base.package,
+    target_ontology: target.package,
+    target_source: context.target_source,
+    current_declaration_sha256: context.current_declaration_sha256,
+    authoring_format_changed: base.package.ontology_format !== target.package.ontology_format,
+    semantic_digest_changed: semanticDigestChanged,
+    drift_detected: semanticDigestChanged || hasOntologyDriftChanges(changes),
+    changes: summary.changes,
+    changes_truncated: summary.changes_truncated,
+    change_counts: summary.change_counts,
+    changes_sha256: summary.changes_sha256,
+  };
 }
 
 /** Bounded display projection with complete counts and a full-change digest. */

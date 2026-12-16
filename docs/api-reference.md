@@ -852,10 +852,69 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
+| GET | `/v1/recertification/ontology-impact` | Read-only certified-version impact against operator-current skill-area ontology |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
 | POST | `/v1/revalidation-jobs` | Create a revalidation job |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
 | POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a revalidation job |
+
+#### Advisory ontology recertification impact
+
+`GET /v1/recertification/ontology-impact` requires `ontology_kind=skill_area`
+and accepts `entity_type=skill|agent|all` (default `all`), optional
+`base_ontology_version` to narrow the certified set, `limit` (1–200, default
+25), and `offset`. It is anonymous and explicitly marked
+`advisory: true`, `read_only: true`, and `automatic_recertification: false`.
+
+This first slice assesses only lifecycle-`certified` versions with a
+`certification_ontology_version` and a digest-verified
+`sg:certificationEvidence` artifact carrying exact package URN/package
+SHA/canonical-RDF SHA fingerprints. `certify` and `recertify` atomically record
+the current evidence artifact URN/SHA on the skill or agent version alongside
+the current certification metadata. Impact reads require that pointer, its
+exact certification edge, a matching logical/publication identity, policy,
+certifier, expiry, and CAS bytes; historical artifacts are never selected by
+URN ordering or inferred from task chronology. Versions without a current
+pointer or with stale/incomplete evidence are counted as unassessable.
+Published, validated, deprecated, certified-flag-only, hint-only, and legacy
+pre-pointer rows are not guessed into the queue. Counts distinguish skipped,
+unbound, invalid-evidence, evidence-mismatch, aligned, impacted, and unreadable
+rows.
+
+With a verified operator-current skill-area target, the query groups candidates
+by bound version, resolves each package once, and compares it through the same
+normalized drift logic as `GET /v1/ontology-drift/{baseOntologyVersion}`.
+Impact items carry the exact current certification artifact identity,
+`binding_source: "exact_certification_snapshot"`, bound/certification versions
+(including `version_ontology_version`, the raw version-property hint that is
+never used as evidence), policy/timestamp metadata, and a compact `drift_ref`.
+The full report is emitted once per distinct bound ontology in `drift_reports`;
+multiple items reference the same report instead of duplicating it. Results are
+ordered chronologically by oldest valid `certified_at` (missing/invalid first),
+then publication URN, before pagination. Equivalent-different packages are
+aligned, not drift findings.
+
+Undeclared, cleared, invalid, or unreadable current state yields
+`evaluated: false` with no impact rows. The pinned current declaration and target
+are rechecked after evaluation; any advancement, clear, or newly invalid state
+fails closed instead of returning rows from a mixed snapshot. Missing/corrupt
+bound packages become `ontology_unreadable` rows; incompatible evidence kinds or
+fingerprint disagreements become `evidence_mismatch` rows. Neither exposes an
+unverified comparison.
+
+The endpoint writes nothing: no validation, recertification, tasks, evidence,
+append intents, gate/trust changes, or current-head changes. Automatic
+recertification, published-report impact, deprecated versions, `registry_shape`
+impact, attention integration, and UI/MCP/CLI surfaces remain deferred. To
+bound evaluation, requests exceeding 500 certified candidates or 100 distinct
+bound ontology versions are refused as soon as the next candidate crosses the
+budget with `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` (413). The generic graph
+backend still materializes each selected version list; evaluation work stops at
+the bound. Distinct drift reports also share a 1 MiB serialized response budget
+rather than being repeated per publication. This is an evaluation-wide budget
+charged before pagination, so an off-page or empty-page request can still be
+refused when the evaluated drift set is too large. Callers can narrow
+`entity_type` and/or `base_ontology_version`.
 
 ### Operator attention inbox
 | Method | Path | Description |
@@ -957,6 +1016,7 @@ Common codes:
 - `AUTH_FORBIDDEN` — authenticated but not allowed (403)
 - `*_NOT_FOUND` — entity not found (404)
 - `*_CONFLICT` — conflicting state (409)
+- `ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE` — impact evaluation budget exceeded (413; narrow scope)
 - `INTERNAL_ERROR` — unexpected failure (500)
 
 ## API-key management (self-serve)
