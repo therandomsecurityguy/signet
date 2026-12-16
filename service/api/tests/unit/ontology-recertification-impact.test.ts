@@ -56,6 +56,7 @@ type EvidenceLoader = {
   loadExactOntologyCertificationEvidence(
     publicationUrn: string,
     ontologyVersion: string,
+    lifecycle?: 'certified' | 'deprecated' | 'all',
   ): Promise<unknown>;
 };
 
@@ -442,7 +443,7 @@ async function seedCertified(
     : fixture.certification_ontology_version;
   const node = await seedVersion(deps, {
     ...fixture,
-    lifecycle_status: 'certified',
+    lifecycle_status: fixture.lifecycle_status,
     certified: true,
     ontology_version: fixture.ontology_version ?? fixture.ontology_package.ontology_version,
     certification_ontology_version: certificationOntologyVersion,
@@ -521,6 +522,112 @@ async function pointVersionAtEvidence(
   };
 }
 
+async function createCertificationPolicy(
+  app: TestApp['app'],
+  token: string,
+  ontologyVersion: string,
+  shapeId: string,
+) {
+  const response = await postJson(app, token, '/v1/policy-packages', {
+    policy_version: CERTIFICATION_POLICY,
+    author: AUTHOR,
+    shapes: {
+      shapes: [{ id: shapeId, target: { entity_type: 'SKILL_VERSION' } }],
+      required_ontology_version: ontologyVersion,
+    },
+  });
+  expect(response.status, await response.clone().text()).toBe(201);
+}
+
+async function createCertifiedSkillViaHttp(
+  app: TestApp['app'],
+  token: string,
+  skillKey: string,
+  ontologyVersion: string,
+  fileSlug: string,
+) {
+  const basePath = `/v1/skills/${encodeURIComponent(skillKey)}/versions/1`;
+  const draft = await postJson(app, token, `/v1/skills/${encodeURIComponent(skillKey)}/drafts`, {
+    author: AUTHOR,
+    artifact: {
+      content: `# ${skillKey}`,
+      original_path: `skills/${fileSlug}.md`,
+    },
+    governance: {
+      policy_version: CERTIFICATION_POLICY,
+      ontology_version: ontologyVersion,
+    },
+  });
+  expect(draft.status, await draft.clone().text()).toBe(200);
+  for (const action of ['validate', 'publish']) {
+    const response = await postJson(app, token, `${basePath}/${action}`, { author: AUTHOR });
+    expect(response.status, `${action}: ${await response.clone().text()}`).toBe(200);
+  }
+  const certify = await postJson(app, token, `${basePath}/certify`, {
+    author: AUTHOR,
+    governance: { certification_expires_at: '2035-01-01T00:00:00.000Z' },
+  });
+  expect(certify.status, await certify.clone().text()).toBe(200);
+  return { basePath, urn: skillVersionUrn(skillKey, 1) };
+}
+
+async function createCertifiedAgentViaHttp(
+  app: TestApp['app'],
+  token: string,
+  agentKey: string,
+  ontologyVersion: string,
+  fileSlug: string,
+) {
+  const sourcePath = `agents/${fileSlug}.md`;
+  const create = await postJson(app, token, '/v1/agents', {
+    agent_key: agentKey,
+    display_name: agentKey,
+    source_path: sourcePath,
+    artifact: { content: `# ${agentKey}`, original_path: sourcePath },
+    governance: {
+      policy_version: CERTIFICATION_POLICY,
+      ontology_version: ontologyVersion,
+    },
+  });
+  expect(create.status, await create.clone().text()).toBe(201);
+  const draft = await postJson(app, token, `/v1/agents/${encodeURIComponent(agentKey)}/drafts`, {
+    author: AUTHOR,
+    artifact: {
+      content: `# ${agentKey} v2`,
+      original_path: sourcePath,
+    },
+    governance: {
+      policy_version: CERTIFICATION_POLICY,
+      ontology_version: ontologyVersion,
+    },
+  });
+  expect(draft.status, await draft.clone().text()).toBe(200);
+  const basePath = `/v1/agents/${encodeURIComponent(agentKey)}/versions/2`;
+  for (const action of ['validate', 'publish']) {
+    const response = await postJson(app, token, `${basePath}/${action}`, { author: AUTHOR });
+    expect(response.status, `agent ${action}: ${await response.clone().text()}`).toBe(200);
+  }
+  const certify = await postJson(app, token, `${basePath}/certify`, {
+    author: AUTHOR,
+    governance: { certification_expires_at: '2035-01-01T00:00:00.000Z' },
+  });
+  expect(certify.status, await certify.clone().text()).toBe(200);
+  return { basePath, urn: agentVersionUrn(agentKey, 2) };
+}
+
+async function deprecateViaHttp(
+  app: TestApp['app'],
+  token: string,
+  basePath: string,
+  note: string,
+) {
+  const response = await postJson(app, token, `${basePath}/deprecate`, {
+    author: AUTHOR,
+    note,
+  });
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
 function expectedDrift(
   base: RegistryOntologyPackageDetails,
   target: RegistryOntologyPackageDetails,
@@ -550,7 +657,7 @@ function expectedDrift(
   };
 }
 
-function expectedEvidenceFields(evidence: EvidenceFixture) {
+function expectedEvidenceFields(evidence: { artifact_urn: string; sha256: string }) {
   return {
     certification_evidence_artifact_urn: evidence.artifact_urn,
     certification_evidence_sha256: evidence.sha256,
@@ -741,6 +848,10 @@ describe('ontology recertification impact over HTTP', () => {
       '/v1/recertification/ontology-impact?ontology_kind=not-a-kind',
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&entity_type=both',
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&entity_type=SKILL',
+      '/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=',
+      '/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=active',
+      '/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=CERTIFIED',
+      '/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=certified,deprecated',
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&base_ontology_version=',
       `/v1/recertification/ontology-impact?ontology_kind=skill_area&base_ontology_version=${'b'.repeat(201)}`,
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&limit=0',
@@ -769,6 +880,7 @@ describe('ontology recertification impact over HTTP', () => {
       automatic_recertification: false,
       evaluated: false,
       ontology_kind: 'skill_area',
+      lifecycle: 'certified',
       base_ontology_version: null,
       current: {
         ontology_kind: 'skill_area',
@@ -785,6 +897,17 @@ describe('ontology recertification impact over HTTP', () => {
     });
     expect(await getImpact(app, { ontology_kind: 'skill_area', entity_type: 'agent', limit: 200, offset: 0 }))
       .toMatchObject({ limit: 200, offset: 0, evaluated: false });
+    const explicitCertified = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'certified',
+    });
+    expect(explicitCertified).toEqual(defaults);
+    for (const lifecycle of ['deprecated', 'all'] as const) {
+      expect(await getImpact(app, { ontology_kind: 'skill_area', lifecycle })).toEqual({
+        ...defaults,
+        lifecycle,
+      });
+    }
   });
 
   it('does not evaluate certified versions when the current ontology is undeclared', async () => {
@@ -805,6 +928,7 @@ describe('ontology recertification impact over HTTP', () => {
       automatic_recertification: false,
       evaluated: false,
       ontology_kind: 'skill_area',
+      lifecycle: 'certified',
       base_ontology_version: null,
       current: {
         ontology_kind: 'skill_area',
@@ -821,6 +945,7 @@ describe('ontology recertification impact over HTTP', () => {
     });
     expect(await getImpact(app, { ontology_kind: 'skill_area', limit: 1, offset: 2 })).toMatchObject({
       evaluated: false,
+      lifecycle: 'certified',
       counts: emptyCounts(),
       items: [],
       drift_reports: [],
@@ -828,6 +953,23 @@ describe('ontology recertification impact over HTTP', () => {
       limit: 1,
       offset: 2,
     });
+    for (const lifecycle of ['deprecated', 'all'] as const) {
+      expect(await getImpact(app, {
+        ontology_kind: 'skill_area',
+        lifecycle,
+        limit: 1,
+        offset: 2,
+      })).toMatchObject({
+        evaluated: false,
+        lifecycle,
+        counts: emptyCounts(),
+        items: [],
+        drift_reports: [],
+        total: 0,
+        limit: 1,
+        offset: 2,
+      });
+    }
   });
 
   it('assesses only exact certified snapshots with evidence, including skills and agents, while excluding all other rows', async () => {
@@ -913,6 +1055,7 @@ describe('ontology recertification impact over HTTP', () => {
       automatic_recertification: false,
       evaluated: true,
       ontology_kind: 'skill_area',
+      lifecycle: 'certified',
       current: {
         ontology_kind: 'skill_area',
         status: 'declared',
@@ -1138,6 +1281,7 @@ describe('ontology recertification impact over HTTP', () => {
       automatic_recertification: false,
       evaluated: false,
       ontology_kind: 'skill_area',
+      lifecycle: 'certified',
       base_ontology_version: null,
       current: {
         ontology_kind: 'skill_area',
@@ -1152,6 +1296,12 @@ describe('ontology recertification impact over HTTP', () => {
       limit: 25,
       offset: 0,
     });
+    for (const lifecycle of ['deprecated', 'all'] as const) {
+      expect(await getImpact(app, { ontology_kind: 'skill_area', lifecycle })).toEqual({
+        ...report,
+        lifecycle,
+      });
+    }
   });
 
   it.each(['head', 'declaration CAS', 'target edge'] as const)(
@@ -1201,6 +1351,7 @@ describe('ontology recertification impact over HTTP', () => {
         expect(report).toMatchObject({
           evaluated: false,
           ontology_kind: 'skill_area',
+          lifecycle: 'certified',
           current: {
             ontology_kind: 'skill_area',
             status: 'invalid',
@@ -1214,6 +1365,14 @@ describe('ontology recertification impact over HTTP', () => {
           total: 0,
         });
         expect(String(report.current.reason)).not.toBe('');
+        expect(await getImpact(app, { ontology_kind: 'skill_area', lifecycle: 'all' })).toMatchObject({
+          evaluated: false,
+          lifecycle: 'all',
+          current: { status: 'invalid' },
+          counts: emptyCounts(),
+          items: [],
+          total: 0,
+        });
         expect(await captureImpactGraph(deps)).toEqual(graphBefore);
         expect(await captureCasObjects(root)).toEqual(casBefore);
       } finally {
@@ -1269,6 +1428,7 @@ describe('ontology recertification impact over HTTP', () => {
       expect(resolvedVersions).toEqual([v2.ontology_version, v2.ontology_version]);
       expect(report).toMatchObject({
         evaluated: false,
+        lifecycle: 'certified',
         current: {
           ontology_kind: 'skill_area',
           status: 'invalid',
@@ -1321,8 +1481,8 @@ describe('ontology recertification impact over HTTP', () => {
     const originalLoader = core.loadExactOntologyCertificationEvidence;
     let advanced = false;
     let latest!: OntologyCurrentDeclaration;
-    core.loadExactOntologyCertificationEvidence = async (publicationUrn, ontologyVersion) => {
-      const evidence = await originalLoader.call(core, publicationUrn, ontologyVersion);
+    core.loadExactOntologyCertificationEvidence = async (publicationUrn, ontologyVersion, lifecycle) => {
+      const evidence = await originalLoader.call(core, publicationUrn, ontologyVersion, lifecycle);
       if (!advanced) {
         advanced = true;
         latest = await declareCurrent(app, token, {
@@ -1339,6 +1499,7 @@ describe('ontology recertification impact over HTTP', () => {
       expect(advanced).toBe(true);
       expect(report).toMatchObject({
         evaluated: false,
+        lifecycle: 'certified',
         counts: emptyCounts(),
         items: [],
         drift_reports: [],
@@ -1358,6 +1519,7 @@ describe('ontology recertification impact over HTTP', () => {
     }
     expect(await getImpact(app)).toMatchObject({
       evaluated: true,
+      lifecycle: 'certified',
       total: 1,
       current: {
         declaration_sha256: latest.declaration_sha256,
@@ -1856,7 +2018,7 @@ describe('ontology recertification impact over HTTP', () => {
       await expect(tooLarge.json()).resolves.toEqual({
         error: {
           code: 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
-          message: 'Ontology recertification impact scope is too large; narrow entity_type or base_ontology_version.',
+          message: 'Ontology recertification impact scope is too large; narrow lifecycle, entity_type, or base_ontology_version.',
         },
       });
       const filtered = await getImpact(app, {
@@ -2055,7 +2217,7 @@ describe('ontology recertification impact over HTTP', () => {
         await expect(response.json()).resolves.toEqual({
           error: {
             code: 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
-            message: 'Ontology recertification impact scope is too large; narrow entity_type or base_ontology_version.',
+            message: 'Ontology recertification impact scope is too large; narrow lifecycle, entity_type, or base_ontology_version.',
           },
         });
       }
@@ -2130,7 +2292,7 @@ describe('ontology recertification impact over HTTP', () => {
     const core = deps.registryCore as unknown as EvidenceLoader;
     const originalLoader = core.loadExactOntologyCertificationEvidence;
     let interleaved = false;
-    core.loadExactOntologyCertificationEvidence = async (evidencePublicationUrn, ontologyVersion) => {
+    core.loadExactOntologyCertificationEvidence = async (evidencePublicationUrn, ontologyVersion, scope) => {
       if (!interleaved) {
         interleaved = true;
         const renewed = await postJson(app, token, `${basePath}/recertify`, {
@@ -2143,7 +2305,7 @@ describe('ontology recertification impact over HTTP', () => {
         });
         expect(renewed.status, await renewed.clone().text()).toBe(200);
       }
-      return await originalLoader.call(core, evidencePublicationUrn, ontologyVersion);
+      return await originalLoader.call(core, evidencePublicationUrn, ontologyVersion, scope);
     };
     try {
       const report = await getImpact(app);
@@ -2678,5 +2840,726 @@ describe('ontology recertification impact over HTTP', () => {
     const agents = await getImpact(app, { ontology_kind: 'skill_area', entity_type: 'agent' });
     expectCounts(agents, { scanned_count: 2, skipped_count: 1, impacted_count: 1 });
     expect(agents.items.map((item) => item.publication_urn)).toEqual([agent.node.urn]);
+  });
+
+  it('assesses deprecated skill and agent versions with exact certification evidence after real deprecation', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('deprecated-lifecycle/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('deprecated-lifecycle/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'deprecated-lifecycle-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    await createCertificationPolicy(app, token, v1.ontology_version, 'policy/deprecated-lifecycle');
+
+    const skillKey = 'skill:deprecated-lifecycle';
+    const agentKey = 'agent:deprecated-lifecycle';
+    const skill = await createCertifiedSkillViaHttp(
+      app,
+      token,
+      skillKey,
+      v1.ontology_version,
+      'deprecated-lifecycle-skill',
+    );
+    const agent = await createCertifiedAgentViaHttp(
+      app,
+      token,
+      agentKey,
+      v1.ontology_version,
+      'deprecated-lifecycle-agent',
+    );
+    const skillPointerBefore = await expectDurableEvidencePointer(deps, skill.urn, skillKey, v1);
+    const agentPointerBefore = await expectDurableEvidencePointer(deps, agent.urn, agentKey, v1);
+    const keptCertified = await seedCertified(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:kept-certified',
+      lifecycle_status: 'certified',
+      ontology_package: v1,
+    });
+    for (const [index, status] of ['draft', 'validated', 'published', 'revoked', 'archived'].entries()) {
+      await seedCertified(deps, {
+        entity_type: index % 2 === 0 ? 'SKILL_VERSION' : 'AGENT_VERSION',
+        logical_key: `skill:excluded-${status}`,
+        lifecycle_status: status,
+        ontology_package: v1,
+      });
+    }
+
+    const beforeDeprecation = await getImpact(app);
+    expect(beforeDeprecation.lifecycle).toBe('certified');
+    expectCounts(beforeDeprecation, {
+      scanned_count: 9,
+      skipped_count: 6,
+      impacted_count: 3,
+    });
+    expect(beforeDeprecation.items.map((item) => item.publication_urn).sort()).toEqual([
+      agent.urn,
+      keptCertified.node.urn,
+      skill.urn,
+    ].sort());
+
+    await deprecateViaHttp(app, token, skill.basePath, 'Deprecate skill to test lifecycle scope.');
+    await deprecateViaHttp(app, token, agent.basePath, 'Deprecate agent to test lifecycle scope.');
+    expect(await expectDurableEvidencePointer(deps, skill.urn, skillKey, v1))
+      .toEqual(skillPointerBefore);
+    expect(await expectDurableEvidencePointer(deps, agent.urn, agentKey, v1))
+      .toEqual(agentPointerBefore);
+    expect((await deps.graph.getNode(skill.urn))?.properties['lifecycle_status']).toBe('deprecated');
+    expect((await deps.graph.getNode(agent.urn))?.properties['lifecycle_status']).toBe('deprecated');
+
+    const defaultReport = await getImpact(app);
+    const certifiedReport = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'certified',
+    });
+    expect(defaultReport).toEqual(certifiedReport);
+    expect(defaultReport.lifecycle).toBe('certified');
+    expectCounts(defaultReport, { scanned_count: 9, skipped_count: 8, impacted_count: 1 });
+    expect(defaultReport.items.map((item) => item.publication_urn)).toEqual([keptCertified.node.urn]);
+    expect(defaultReport.items[0]?.lifecycle_status).toBe('certified');
+
+    const deprecated = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+    });
+    expect(deprecated.lifecycle).toBe('deprecated');
+    expectCounts(deprecated, { scanned_count: 9, skipped_count: 7, impacted_count: 2 });
+    const drift = expectedDrift(v1, v2, declared.declaration_sha256);
+    expect(deprecated.drift_reports).toEqual([{
+      bound_ontology_version: v1.ontology_version,
+      report: drift,
+    }]);
+    const skillMeta = await deps.graph.getNode(skill.urn);
+    const deprecatedSkillItem = deprecated.items.find((item) => item.publication_urn === skill.urn);
+    expect(deprecatedSkillItem).toEqual({
+      publication_urn: skill.urn,
+      entity_type: 'SKILL_VERSION',
+      logical_key: skillKey,
+      version: 1,
+      lifecycle_status: 'deprecated',
+      certified_at: skillMeta?.properties['certified_at'],
+      certification_expires_at: '2035-01-01T00:00:00.000Z',
+      version_ontology_version: v1.ontology_version,
+      certification_ontology_version: v1.ontology_version,
+      bound_ontology_version: v1.ontology_version,
+      certification_policy_version: CERTIFICATION_POLICY,
+      ...expectedEvidenceFields(skillPointerBefore),
+      assessment: 'drift_detected',
+      reasons: ['operator_current_ontology_differs'],
+      drift_ref: {
+        bound_ontology_version: v1.ontology_version,
+        changes_sha256: drift.changes_sha256,
+      },
+    });
+    expect(deprecated.items.find((item) => item.publication_urn === agent.urn)).toMatchObject({
+      entity_type: 'AGENT_VERSION',
+      logical_key: agentKey,
+      version: 2,
+      lifecycle_status: 'deprecated',
+      ...expectedEvidenceFields(agentPointerBefore),
+      assessment: 'drift_detected',
+      reasons: ['operator_current_ontology_differs'],
+      drift_ref: {
+        bound_ontology_version: v1.ontology_version,
+        changes_sha256: drift.changes_sha256,
+      },
+    });
+
+    const all = await getImpact(app, { ontology_kind: 'skill_area', lifecycle: 'all' });
+    expect(all.lifecycle).toBe('all');
+    expectCounts(all, { scanned_count: 9, skipped_count: 6, impacted_count: 3 });
+    expect(all.items.map((item) => [item.publication_urn, item.lifecycle_status]).sort())
+      .toEqual([
+        [agent.urn, 'deprecated'],
+        [keptCertified.node.urn, 'certified'],
+        [skill.urn, 'deprecated'],
+      ].sort());
+    expect(all.items.some((item) => item.logical_key.includes('excluded'))).toBe(false);
+  });
+
+  it('counts deprecated certification-flagged rows without pointer, evidence, or ontology binding as unbound or evidence_invalid', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('deprecated-unbound/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('deprecated-unbound/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'deprecated-unbound-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:deprecated-no-ontology',
+      lifecycle_status: 'deprecated',
+      certified: true,
+      ontology_version: v1.ontology_version,
+      certification_ontology_version: null,
+    });
+    await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:deprecated-no-pointer',
+      lifecycle_status: 'deprecated',
+      certified: true,
+      ontology_version: v1.ontology_version,
+      certification_ontology_version: v1.ontology_version,
+    });
+    const edgeOnly = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:deprecated-edge-only',
+      lifecycle_status: 'deprecated',
+      certified: true,
+      ontology_version: v1.ontology_version,
+      certification_ontology_version: v1.ontology_version,
+    });
+    await seedEvidence(deps, edgeOnly.urn, 'skill:deprecated-edge-only', v1);
+
+    const report = await withNoWrites(deps, async () => await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+    }));
+    expect(report.lifecycle).toBe('deprecated');
+    expectCounts(report, {
+      scanned_count: 3,
+      unbound_count: 1,
+      evidence_invalid_count: 2,
+    });
+    expect(report.items).toEqual([]);
+    expect(report.drift_reports).toEqual([]);
+    expect(report.total).toBe(0);
+  });
+
+  it('rejects a certified candidate that becomes deprecated while loading under the default scope', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('lifecycle-race-certified/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('lifecycle-race-certified/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'lifecycle-race-certified-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    await createCertificationPolicy(app, token, v1.ontology_version, 'policy/lifecycle-race-certified');
+    const skillKey = 'skill:lifecycle-race-certified';
+    const skill = await createCertifiedSkillViaHttp(
+      app,
+      token,
+      skillKey,
+      v1.ontology_version,
+      'lifecycle-race-certified',
+    );
+    const pointer = await expectDurableEvidencePointer(deps, skill.urn, skillKey, v1);
+    const core = deps.registryCore as unknown as EvidenceLoader;
+    const originalLoader = core.loadExactOntologyCertificationEvidence;
+    const observedScopes: Array<string | undefined> = [];
+    let raced = false;
+    core.loadExactOntologyCertificationEvidence = async (publicationUrn, ontologyVersion, scope) => {
+      observedScopes.push(scope);
+      if (!raced) {
+        raced = true;
+        await deprecateViaHttp(app, token, skill.basePath, 'Deprecate during impact evaluation.');
+      }
+      return await originalLoader.call(core, publicationUrn, ontologyVersion, scope);
+    };
+    try {
+      const report = await getImpact(app);
+      expect(raced).toBe(true);
+      expect(observedScopes).toEqual(['certified']);
+      expect(report).toMatchObject({
+        evaluated: true,
+        lifecycle: 'certified',
+        items: [],
+        drift_reports: [],
+        total: 0,
+      });
+      expectCounts(report, { scanned_count: 1, evidence_invalid_count: 1 });
+      expect((await deps.graph.getNode(skill.urn))?.properties['lifecycle_status']).toBe('deprecated');
+      expect(await expectDurableEvidencePointer(deps, skill.urn, skillKey, v1)).toEqual(pointer);
+    } finally {
+      core.loadExactOntologyCertificationEvidence = originalLoader;
+    }
+  });
+
+  it('rejects a deprecated candidate that becomes certified while loading under the deprecated scope', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('lifecycle-race-deprecated/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('lifecycle-race-deprecated/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'lifecycle-race-deprecated-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const deprecated = await seedCertified(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:lifecycle-race-deprecated',
+      lifecycle_status: 'deprecated',
+      ontology_package: v1,
+    });
+    const core = deps.registryCore as unknown as EvidenceLoader;
+    const originalLoader = core.loadExactOntologyCertificationEvidence;
+    const observedScopes: Array<string | undefined> = [];
+    let raced = false;
+    core.loadExactOntologyCertificationEvidence = async (publicationUrn, ontologyVersion, scope) => {
+      observedScopes.push(scope);
+      if (!raced) {
+        raced = true;
+        const latest = await deps.graph.getNode(publicationUrn);
+        expect(latest).not.toBeNull();
+        await deps.graph.upsertNode({
+          ...latest!,
+          properties: { ...latest!.properties, lifecycle_status: 'certified' },
+        });
+      }
+      return await originalLoader.call(core, publicationUrn, ontologyVersion, scope);
+    };
+    try {
+      const report = await getImpact(app, {
+        ontology_kind: 'skill_area',
+        lifecycle: 'deprecated',
+      });
+      expect(raced).toBe(true);
+      expect(observedScopes).toEqual(['deprecated']);
+      expect(report).toMatchObject({
+        evaluated: true,
+        lifecycle: 'deprecated',
+        items: [],
+        drift_reports: [],
+        total: 0,
+      });
+      expectCounts(report, { scanned_count: 1, evidence_invalid_count: 1 });
+      expect((await deps.graph.getNode(deprecated.node.urn))?.properties['lifecycle_status'])
+        .toBe('certified');
+    } finally {
+      core.loadExactOntologyCertificationEvidence = originalLoader;
+    }
+  });
+
+  it('emits the fresh deprecated lifecycle from the loader under the all scope', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('lifecycle-race-all/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('lifecycle-race-all/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'lifecycle-race-all-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    await createCertificationPolicy(app, token, v1.ontology_version, 'policy/lifecycle-race-all');
+    const skillKey = 'skill:lifecycle-race-all';
+    const skill = await createCertifiedSkillViaHttp(
+      app,
+      token,
+      skillKey,
+      v1.ontology_version,
+      'lifecycle-race-all',
+    );
+    const pointer = await expectDurableEvidencePointer(deps, skill.urn, skillKey, v1);
+    const core = deps.registryCore as unknown as EvidenceLoader;
+    const originalLoader = core.loadExactOntologyCertificationEvidence;
+    const observedScopes: Array<string | undefined> = [];
+    let raced = false;
+    core.loadExactOntologyCertificationEvidence = async (publicationUrn, ontologyVersion, scope) => {
+      observedScopes.push(scope);
+      if (!raced) {
+        raced = true;
+        await deprecateViaHttp(app, token, skill.basePath, 'Deprecate during all-scope evaluation.');
+      }
+      return await originalLoader.call(core, publicationUrn, ontologyVersion, scope);
+    };
+    try {
+      const report = await getImpact(app, { ontology_kind: 'skill_area', lifecycle: 'all' });
+      expect(raced).toBe(true);
+      expect(observedScopes).toEqual(['all']);
+      expect(report).toMatchObject({
+        evaluated: true,
+        lifecycle: 'all',
+        total: 1,
+      });
+      expectCounts(report, { scanned_count: 1, impacted_count: 1 });
+      expect(report.items[0]).toEqual({
+        publication_urn: skill.urn,
+        entity_type: 'SKILL_VERSION',
+        logical_key: skillKey,
+        version: 1,
+        lifecycle_status: 'deprecated',
+        certified_at: expect.any(String),
+        certification_expires_at: '2035-01-01T00:00:00.000Z',
+        version_ontology_version: v1.ontology_version,
+        certification_ontology_version: v1.ontology_version,
+        bound_ontology_version: v1.ontology_version,
+        certification_policy_version: CERTIFICATION_POLICY,
+        ...expectedEvidenceFields(pointer),
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+        drift_ref: {
+          bound_ontology_version: v1.ontology_version,
+          changes_sha256: expect.any(String),
+        },
+      });
+    } finally {
+      core.loadExactOntologyCertificationEvidence = originalLoader;
+    }
+  });
+
+  it('combines lifecycle scopes with entity and base ontology filters with scope-relative counts', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('lifecycle-filters/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('lifecycle-filters/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const alt = await createPackage(app, token, packageInput('lifecycle-filters/alt-v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'alt-only' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'lifecycle-filters-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const skillCertifiedV1 = await seedCertified(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:filter-certified-v1',
+      lifecycle_status: 'certified',
+      ontology_package: v1,
+    });
+    const skillDeprecatedV1 = await seedCertified(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:filter-deprecated-v1',
+      lifecycle_status: 'deprecated',
+      ontology_package: v1,
+    });
+    const agentCertifiedV1 = await seedCertified(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:filter-certified-v1',
+      lifecycle_status: 'certified',
+      ontology_package: v1,
+    });
+    const agentDeprecatedV1 = await seedCertified(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:filter-deprecated-v1',
+      lifecycle_status: 'deprecated',
+      ontology_package: v1,
+    });
+    const skillDeprecatedAlt = await seedCertified(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:filter-deprecated-alt',
+      lifecycle_status: 'deprecated',
+      ontology_package: alt,
+    });
+    const agentCertifiedAlt = await seedCertified(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:filter-certified-alt',
+      lifecycle_status: 'certified',
+      ontology_package: alt,
+    });
+    await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:filter-published-v1',
+      lifecycle_status: 'published',
+      certified: true,
+      ontology_version: v1.ontology_version,
+      certification_ontology_version: v1.ontology_version,
+    });
+    await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:filter-validated-v1',
+      lifecycle_status: 'validated',
+      certified: true,
+      ontology_version: v1.ontology_version,
+      certification_ontology_version: v1.ontology_version,
+    });
+
+    const defaultCertified = await getImpact(app, { ontology_kind: 'skill_area' });
+    expect(defaultCertified.lifecycle).toBe('certified');
+    expect(defaultCertified.base_ontology_version).toBeNull();
+    expectCounts(defaultCertified, { scanned_count: 8, skipped_count: 5, impacted_count: 3 });
+    expect(defaultCertified.items.map((item) => item.publication_urn).sort()).toEqual([
+      agentCertifiedAlt.node.urn,
+      agentCertifiedV1.node.urn,
+      skillCertifiedV1.node.urn,
+    ].sort());
+
+    const deprecated = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+    });
+    expect(deprecated.lifecycle).toBe('deprecated');
+    expectCounts(deprecated, { scanned_count: 8, skipped_count: 5, impacted_count: 3 });
+    expect(deprecated.items.map((item) => item.publication_urn).sort()).toEqual([
+      agentDeprecatedV1.node.urn,
+      skillDeprecatedAlt.node.urn,
+      skillDeprecatedV1.node.urn,
+    ].sort());
+    expect(deprecated.items.every((item) => item.lifecycle_status === 'deprecated')).toBe(true);
+
+    const all = await getImpact(app, { ontology_kind: 'skill_area', lifecycle: 'all' });
+    expect(all.lifecycle).toBe('all');
+    expectCounts(all, { scanned_count: 8, skipped_count: 2, impacted_count: 6 });
+    expect(all.items).toHaveLength(6);
+
+    const allSkills = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'all',
+      entity_type: 'skill',
+    });
+    expect(allSkills.lifecycle).toBe('all');
+    expectCounts(allSkills, { scanned_count: 4, skipped_count: 1, impacted_count: 3 });
+    expect(allSkills.items.map((item) => item.publication_urn).sort()).toEqual([
+      skillCertifiedV1.node.urn,
+      skillDeprecatedAlt.node.urn,
+      skillDeprecatedV1.node.urn,
+    ].sort());
+    expect(allSkills.items.every((item) => item.entity_type === 'SKILL_VERSION')).toBe(true);
+
+    const deprecatedAgents = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+      entity_type: 'agent',
+    });
+    expect(deprecatedAgents.lifecycle).toBe('deprecated');
+    expectCounts(deprecatedAgents, { scanned_count: 4, skipped_count: 3, impacted_count: 1 });
+    expect(deprecatedAgents.items.map((item) => item.publication_urn))
+      .toEqual([agentDeprecatedV1.node.urn]);
+
+    const allBaseV1 = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'all',
+      base_ontology_version: v1.ontology_version,
+    });
+    expect(allBaseV1).toMatchObject({
+      lifecycle: 'all',
+      base_ontology_version: v1.ontology_version,
+    });
+    expectCounts(allBaseV1, { scanned_count: 8, skipped_count: 4, impacted_count: 4 });
+    expect(allBaseV1.items.map((item) => item.publication_urn).sort()).toEqual([
+      agentCertifiedV1.node.urn,
+      agentDeprecatedV1.node.urn,
+      skillCertifiedV1.node.urn,
+      skillDeprecatedV1.node.urn,
+    ].sort());
+
+    const deprecatedBaseV1Skills = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+      entity_type: 'skill',
+      base_ontology_version: v1.ontology_version,
+    });
+    expect(deprecatedBaseV1Skills).toMatchObject({
+      lifecycle: 'deprecated',
+      base_ontology_version: v1.ontology_version,
+    });
+    expectCounts(deprecatedBaseV1Skills, { scanned_count: 4, skipped_count: 3, impacted_count: 1 });
+    expect(deprecatedBaseV1Skills.items.map((item) => item.publication_urn))
+      .toEqual([skillDeprecatedV1.node.urn]);
+
+    const deprecatedBaseAlt = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'deprecated',
+      base_ontology_version: alt.ontology_version,
+    });
+    expect(deprecatedBaseAlt).toMatchObject({
+      lifecycle: 'deprecated',
+      base_ontology_version: alt.ontology_version,
+    });
+    expectCounts(deprecatedBaseAlt, { scanned_count: 8, skipped_count: 7, impacted_count: 1 });
+    expect(deprecatedBaseAlt.items.map((item) => item.publication_urn))
+      .toEqual([skillDeprecatedAlt.node.urn]);
+  });
+
+  it('applies the candidate budget across the selected lifecycle scope', async () => {
+    const { app, token, deps, root } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('lifecycle-budget/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('lifecycle-budget/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'lifecycle-budget-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    for (let index = 0; index < 300; index += 1) {
+      await seedVersion(deps, {
+        entity_type: 'SKILL_VERSION',
+        logical_key: `skill:lifecycle-budget-certified-${String(index).padStart(3, '0')}`,
+        lifecycle_status: 'certified',
+        certified: true,
+        ontology_version: v1.ontology_version,
+        certification_ontology_version: v1.ontology_version,
+      });
+    }
+    for (let index = 0; index < 201; index += 1) {
+      await seedVersion(deps, {
+        entity_type: 'AGENT_VERSION',
+        logical_key: `agent:lifecycle-budget-deprecated-${String(index).padStart(3, '0')}`,
+        lifecycle_status: 'deprecated',
+        certified: true,
+        ontology_version: v1.ontology_version,
+        certification_ontology_version: v1.ontology_version,
+      });
+    }
+    const graphBefore = await captureImpactGraph(deps);
+    const casBefore = await captureCasObjects(root);
+    await withNoWrites(deps, async () => {
+      const certified = await getImpact(app, { ontology_kind: 'skill_area' });
+      expect(certified.lifecycle).toBe('certified');
+      expectCounts(certified, {
+        scanned_count: 501,
+        skipped_count: 201,
+        evidence_invalid_count: 300,
+      });
+      expect(certified.total).toBe(0);
+
+      const deprecated = await getImpact(app, {
+        ontology_kind: 'skill_area',
+        lifecycle: 'deprecated',
+      });
+      expect(deprecated.lifecycle).toBe('deprecated');
+      expectCounts(deprecated, {
+        scanned_count: 501,
+        skipped_count: 300,
+        evidence_invalid_count: 201,
+      });
+      expect(deprecated.total).toBe(0);
+
+      const tooLarge = await app.request(impactPath({
+        ontology_kind: 'skill_area',
+        lifecycle: 'all',
+      }));
+      expect(tooLarge.status).toBe(413);
+      await expect(tooLarge.json()).resolves.toEqual({
+        error: {
+          code: 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
+          message: 'Ontology recertification impact scope is too large; narrow lifecycle, entity_type, or base_ontology_version.',
+        },
+      });
+    });
+    expect(await captureImpactGraph(deps)).toEqual(graphBefore);
+    expect(await captureCasObjects(root)).toEqual(casBefore);
+  });
+
+  it('keeps deprecation-path lifecycle reads write-free and certified items byte-compatible', async () => {
+    const { app, token, deps, root } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('deprecation-readonly/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('deprecation-readonly/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new' }], disjoint: [] },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'deprecation-readonly-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    await createCertificationPolicy(app, token, v1.ontology_version, 'policy/deprecation-readonly');
+    const skillKey = 'skill:deprecation-readonly';
+    const agentKey = 'agent:deprecation-readonly';
+    const skill = await createCertifiedSkillViaHttp(
+      app,
+      token,
+      skillKey,
+      v1.ontology_version,
+      'deprecation-readonly-skill',
+    );
+    const agent = await createCertifiedAgentViaHttp(
+      app,
+      token,
+      agentKey,
+      v1.ontology_version,
+      'deprecation-readonly-agent',
+    );
+    const agentPointerBefore = await expectDurableEvidencePointer(deps, agent.urn, agentKey, v1);
+    const beforeDeprecation = await getImpact(app);
+    expectCounts(beforeDeprecation, { scanned_count: 3, skipped_count: 1, impacted_count: 2 });
+    const certifiedSkillItemBefore = beforeDeprecation.items
+      .find((item) => item.publication_urn === skill.urn);
+    expect(certifiedSkillItemBefore).toBeDefined();
+
+    await deprecateViaHttp(app, token, agent.basePath, 'Deprecate before the read-only snapshot.');
+    expect(await expectDurableEvidencePointer(deps, agent.urn, agentKey, v1))
+      .toEqual(agentPointerBefore);
+    const agentBefore = await captureCertificationState(deps, agent.urn);
+    const skillBefore = await captureCertificationState(deps, skill.urn);
+    expect(agentBefore.node?.properties['lifecycle_status']).toBe('deprecated');
+    const graphBefore = await captureImpactGraph(deps);
+    const casBefore = await captureCasObjects(root);
+
+    const certified = await getImpact(app);
+    const explicitCertified = await getImpact(app, {
+      ontology_kind: 'skill_area',
+      lifecycle: 'certified',
+    });
+    expect(certified).toEqual(explicitCertified);
+    expect(certified.lifecycle).toBe('certified');
+    expectCounts(certified, { scanned_count: 3, skipped_count: 2, impacted_count: 1 });
+    expect(certified.items).toEqual([certifiedSkillItemBefore]);
+
+    await withNoWrites(deps, async () => {
+      expect(await getImpact(app)).toEqual(certified);
+      const deprecated = await getImpact(app, {
+        ontology_kind: 'skill_area',
+        lifecycle: 'deprecated',
+      });
+      expect(deprecated.lifecycle).toBe('deprecated');
+      expectCounts(deprecated, { scanned_count: 3, skipped_count: 2, impacted_count: 1 });
+      expect(deprecated.items).toHaveLength(1);
+      expect(deprecated.items[0]).toMatchObject({
+        publication_urn: agent.urn,
+        lifecycle_status: 'deprecated',
+        ...expectedEvidenceFields(agentPointerBefore),
+        assessment: 'drift_detected',
+      });
+      const all = await getImpact(app, {
+        ontology_kind: 'skill_area',
+        lifecycle: 'all',
+      });
+      expect(all.lifecycle).toBe('all');
+      expectCounts(all, { scanned_count: 3, skipped_count: 1, impacted_count: 2 });
+      expect(all.items.map((item) => [item.publication_urn, item.lifecycle_status]).sort())
+        .toEqual([
+          [agent.urn, 'deprecated'],
+          [skill.urn, 'certified'],
+        ].sort());
+    });
+
+    expect(await captureImpactGraph(deps)).toEqual(graphBefore);
+    expect(await captureCasObjects(root)).toEqual(casBefore);
+    expect(await captureCertificationState(deps, agent.urn)).toEqual(agentBefore);
+    expect(await captureCertificationState(deps, skill.urn)).toEqual(skillBefore);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createServer } from 'node:net';
@@ -13,6 +13,9 @@ import { canonicalJsonString } from '../../../registry/application/services/cano
 import { artifactUrn, skillVersionUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 
 const IMPACT_PATH = '/v1/recertification/ontology-impact?ontology_kind=skill_area';
+
+type ImpactItem = { publication_urn: string; lifecycle_status: string };
+type ImpactBody = { items: ImpactItem[] };
 
 describe('ontology recertification impact blackbox', () => {
   const servers: ServerType[] = [];
@@ -31,34 +34,52 @@ describe('ontology recertification impact blackbox', () => {
     if (root) await rm(root, { recursive: true, force: true });
   });
 
-  it('serves exact persisted impact evidence anonymously across a json_file HTTP restart', async () => {
+  it('serves exact persisted impact evidence across lifecycle scopes and a json_file HTTP restart without writes', async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'signet-impact-blackbox-'));
     const graphStateFile = path.join(root, 'graph', 'state.json');
     const objectsDir = path.join(root, 'objects');
     const databaseUrl = path.join(root, 'api.db');
 
     const first = await startServer(graphStateFile, objectsDir, databaseUrl, servers, dependencies);
-    const { publicationUrn, evidence, declared } = await seedImpact(first.deps);
+    const { versions, declared } = await seedImpact(first.deps);
+    const [keptVersion, deprecatedVersion] = versions;
+    expect(keptVersion).toBeDefined();
+    expect(deprecatedVersion).toBeDefined();
 
-    const firstResponse = await fetch(`${first.baseUrl}${IMPACT_PATH}`);
+    const stateAfterSeed = await captureState(graphStateFile, objectsDir);
+    const firstResponse = await fetch(impactUrl(first.baseUrl));
     expect(firstResponse.status).toBe(200);
-    const firstBody = await firstResponse.json();
+    const firstBody = (await firstResponse.json()) as ImpactBody;
     expect(firstBody).toMatchObject({
       advisory: true,
       read_only: true,
       automatic_recertification: false,
       evaluated: true,
+      lifecycle: 'certified',
       base_ontology_version: null,
-      counts: { scanned_count: 1, evidence_invalid_count: 0, impacted_count: 1 },
-      items: [{
-        publication_urn: publicationUrn,
-        certification_evidence_artifact_urn: evidence.artifact_urn,
-        certification_evidence_sha256: evidence.sha256,
-        drift_ref: {
-          bound_ontology_version: 'impact-blackbox/v1',
-          changes_sha256: expect.any(String),
-        },
-      }],
+      counts: { scanned_count: 2, evidence_invalid_count: 0, impacted_count: 2 },
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          publication_urn: keptVersion!.publicationUrn,
+          lifecycle_status: 'certified',
+          certification_evidence_artifact_urn: keptVersion!.evidence.artifact_urn,
+          certification_evidence_sha256: keptVersion!.evidence.sha256,
+          drift_ref: {
+            bound_ontology_version: 'impact-blackbox/v1',
+            changes_sha256: expect.any(String),
+          },
+        }),
+        expect.objectContaining({
+          publication_urn: deprecatedVersion!.publicationUrn,
+          lifecycle_status: 'certified',
+          certification_evidence_artifact_urn: deprecatedVersion!.evidence.artifact_urn,
+          certification_evidence_sha256: deprecatedVersion!.evidence.sha256,
+          drift_ref: {
+            bound_ontology_version: 'impact-blackbox/v1',
+            changes_sha256: expect.any(String),
+          },
+        }),
+      ]),
       drift_reports: [{
         bound_ontology_version: 'impact-blackbox/v1',
         report: {
@@ -68,15 +89,135 @@ describe('ontology recertification impact blackbox', () => {
         },
       }],
     });
+    expect(firstBody.items).toHaveLength(2);
+
+    const certifiedResponse = await fetch(impactUrl(first.baseUrl, 'certified'));
+    expect(certifiedResponse.status).toBe(200);
+    expect(await certifiedResponse.json()).toEqual(firstBody);
+
+    const initiallyDeprecatedResponse = await fetch(impactUrl(first.baseUrl, 'deprecated'));
+    expect(initiallyDeprecatedResponse.status).toBe(200);
+    expect(await initiallyDeprecatedResponse.json()).toMatchObject({
+      evaluated: true,
+      lifecycle: 'deprecated',
+      counts: { scanned_count: 2, skipped_count: 2, impacted_count: 0 },
+      items: [],
+      drift_reports: [],
+      total: 0,
+    });
+
+    const invalidLifecycleResponse = await fetch(impactUrl(first.baseUrl, 'active'));
+    expect(invalidLifecycleResponse.status).toBe(400);
+    await expect(invalidLifecycleResponse.json()).resolves.toMatchObject({
+      error: { code: 'VALIDATION_ERROR' },
+    });
+    expect(await captureState(graphStateFile, objectsDir)).toEqual(stateAfterSeed);
+
+    const { token } = await first.deps.apiKeys.create({
+      owner_label: 'Impact Blackbox Writer',
+      scopes: ['skills:write'],
+    });
+    const deprecateResponse = await fetch(
+      `${first.baseUrl}/v1/skills/${encodeURIComponent(deprecatedVersion!.logicalKey)}/versions/1/deprecate`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          author: 'impact-blackbox',
+          note: 'Deprecate one seeded version for lifecycle scope coverage.',
+        }),
+      },
+    );
+    expect(deprecateResponse.status).toBe(200);
+    const stateAfterDeprecation = await captureState(graphStateFile, objectsDir);
+
+    const postDefaultResponse = await fetch(impactUrl(first.baseUrl));
+    expect(postDefaultResponse.status).toBe(200);
+    const postDefaultBody = (await postDefaultResponse.json()) as ImpactBody;
+    expect(postDefaultBody).toMatchObject({
+      evaluated: true,
+      lifecycle: 'certified',
+      counts: { scanned_count: 2, skipped_count: 1, impacted_count: 1 },
+      items: [expect.objectContaining({
+        publication_urn: keptVersion!.publicationUrn,
+        lifecycle_status: 'certified',
+        certification_evidence_artifact_urn: keptVersion!.evidence.artifact_urn,
+        certification_evidence_sha256: keptVersion!.evidence.sha256,
+      })],
+      total: 1,
+    });
+    expect(postDefaultBody.items.map((item) => item.publication_urn))
+      .toEqual([keptVersion!.publicationUrn]);
+
+    const postCertifiedResponse = await fetch(impactUrl(first.baseUrl, 'certified'));
+    expect(postCertifiedResponse.status).toBe(200);
+    expect(await postCertifiedResponse.json()).toEqual(postDefaultBody);
+
+    const postDeprecatedResponse = await fetch(impactUrl(first.baseUrl, 'deprecated'));
+    expect(postDeprecatedResponse.status).toBe(200);
+    const postDeprecatedBody = await postDeprecatedResponse.json();
+    expect(postDeprecatedBody).toMatchObject({
+      evaluated: true,
+      lifecycle: 'deprecated',
+      counts: { scanned_count: 2, skipped_count: 1, impacted_count: 1 },
+      items: [expect.objectContaining({
+        publication_urn: deprecatedVersion!.publicationUrn,
+        lifecycle_status: 'deprecated',
+        certification_evidence_artifact_urn: deprecatedVersion!.evidence.artifact_urn,
+        certification_evidence_sha256: deprecatedVersion!.evidence.sha256,
+        drift_ref: {
+          bound_ontology_version: 'impact-blackbox/v1',
+          changes_sha256: expect.any(String),
+        },
+      })],
+      drift_reports: [{
+        bound_ontology_version: 'impact-blackbox/v1',
+        report: {
+          current_declaration_sha256: declared.declaration_sha256,
+          drift_detected: true,
+        },
+      }],
+      total: 1,
+    });
+
+    const postAllResponse = await fetch(impactUrl(first.baseUrl, 'all'));
+    expect(postAllResponse.status).toBe(200);
+    const postAllBody = (await postAllResponse.json()) as ImpactBody;
+    expect(postAllBody).toMatchObject({
+      evaluated: true,
+      lifecycle: 'all',
+      counts: { scanned_count: 2, impacted_count: 2 },
+      total: 2,
+    });
+    expect(postAllBody.items.map((item) => ({
+      publication_urn: item.publication_urn,
+      lifecycle_status: item.lifecycle_status,
+    })).sort()).toEqual([
+      { publication_urn: deprecatedVersion!.publicationUrn, lifecycle_status: 'deprecated' },
+      { publication_urn: keptVersion!.publicationUrn, lifecycle_status: 'certified' },
+    ].sort((left, right) => left.publication_urn < right.publication_urn ? -1 : 1));
+    expect(await captureState(graphStateFile, objectsDir)).toEqual(stateAfterDeprecation);
 
     await closeServer(first.server, servers);
     await first.deps.db.close();
     dependencies.splice(dependencies.indexOf(first.deps), 1);
 
     const second = await startServer(graphStateFile, objectsDir, databaseUrl, servers, dependencies);
-    const secondResponse = await fetch(`${second.baseUrl}${IMPACT_PATH}`);
-    expect(secondResponse.status).toBe(200);
-    expect(await secondResponse.json()).toEqual(firstBody);
+    const secondDefaultResponse = await fetch(impactUrl(second.baseUrl));
+    expect(secondDefaultResponse.status).toBe(200);
+    expect(await secondDefaultResponse.json()).toEqual(postDefaultBody);
+
+    const secondDeprecatedResponse = await fetch(impactUrl(second.baseUrl, 'deprecated'));
+    expect(secondDeprecatedResponse.status).toBe(200);
+    expect(await secondDeprecatedResponse.json()).toEqual(postDeprecatedBody);
+
+    const secondAllResponse = await fetch(impactUrl(second.baseUrl, 'all'));
+    expect(secondAllResponse.status).toBe(200);
+    expect(await secondAllResponse.json()).toEqual(postAllBody);
+    expect(await captureState(graphStateFile, objectsDir)).toEqual(stateAfterDeprecation);
   });
 });
 
@@ -122,6 +263,47 @@ async function closeServer(server: ServerType, servers: ServerType[]) {
   });
 }
 
+function impactUrl(baseUrl: string, lifecycle?: string) {
+  return lifecycle === undefined
+    ? `${baseUrl}${IMPACT_PATH}`
+    : `${baseUrl}${IMPACT_PATH}&lifecycle=${encodeURIComponent(lifecycle)}`;
+}
+
+async function captureState(graphStateFile: string, objectsDir: string) {
+  let graphState: Buffer | null = null;
+  try {
+    graphState = await readFile(graphStateFile);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  const objects = await captureDirectory(objectsDir);
+  return { graphState, objects };
+}
+
+async function captureDirectory(directory: string): Promise<Record<string, Buffer>> {
+  const files: Record<string, Buffer> = {};
+  async function visit(relativeDirectory: string): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(path.join(directory, relativeDirectory), { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    entries.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
+    for (const entry of entries) {
+      const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await visit(relativePath);
+      } else {
+        files[relativePath] = await readFile(path.join(directory, relativePath));
+      }
+    }
+  }
+  await visit('');
+  return files;
+}
+
 async function seedImpact(deps: AppDependencies) {
   const versionV1 = await deps.registryCore.createOntologyPackage({
     ontology_version: 'impact-blackbox/v1',
@@ -145,54 +327,61 @@ async function seedImpact(deps: AppDependencies) {
     declared_by_type: 'api_key',
   });
 
-  const logicalKey = 'skill:impact-blackbox';
-  const publicationUrn = skillVersionUrn(logicalKey, 1);
-  const versionProperties = {
-    skill_key: logicalKey,
-    version: 1,
-    lifecycle_status: 'certified',
-    certified: true,
-    certified_by: 'impact-blackbox',
-    certified_at: '2026-01-01T00:00:00.000Z',
-    certification_policy_version: 'impact-blackbox/policy-v1',
-    certification_ontology_version: versionV1.value.ontology_version,
-  };
-  const bytes = Buffer.from(canonicalJsonString({
-    role: 'certification_evidence',
-    logical_key: logicalKey,
-    publication_urn: publicationUrn,
-    payload: {
-      ontology_version: versionV1.value.ontology_version,
-      ontology_package_artifact_urn: versionV1.value.artifact_urn,
-      ontology_package_sha256: versionV1.value.sha256,
-      ontology_canonical_rdf_sha256: versionV1.value.canonical_rdf_sha256,
-      policy_version: 'impact-blackbox/policy-v1',
+  const versions: Array<{
+    logicalKey: string;
+    publicationUrn: string;
+    evidence: { artifact_urn: string; sha256: string };
+  }> = [];
+  for (const logicalKey of ['skill:impact-blackbox-kept', 'skill:impact-blackbox-deprecated']) {
+    const publicationUrn = skillVersionUrn(logicalKey, 1);
+    const versionProperties = {
+      skill_key: logicalKey,
+      version: 1,
+      lifecycle_status: 'certified',
+      certified: true,
       certified_by: 'impact-blackbox',
-    },
-  }), 'utf8');
-  const artifact = await deps.registryCas.put({ bytes, media_type: 'application/json' });
-  const evidence = { artifact_urn: artifactUrn(artifact.sha256), sha256: artifact.sha256 };
-  await deps.graph.upsertNode({
-    urn: evidence.artifact_urn,
-    entity_type: 'ARTIFACT',
-    properties: { sha256: evidence.sha256, governance_role: 'certification_evidence' },
-  });
-  await deps.graph.upsertEdge({
-    from_urn: publicationUrn,
-    to_urn: evidence.artifact_urn,
-    predicate: 'sg:certificationEvidence',
-    properties: {},
-  });
-  await deps.graph.upsertNode({
-    urn: publicationUrn,
-    entity_type: 'SKILL_VERSION',
-    properties: {
-      ...versionProperties,
-      certification_evidence_artifact_urn: evidence.artifact_urn,
-      certification_evidence_sha256: evidence.sha256,
-    },
-  });
-  return { publicationUrn, evidence, declared: declared.declaration };
+      certified_at: '2026-01-01T00:00:00.000Z',
+      certification_policy_version: 'impact-blackbox/policy-v1',
+      certification_ontology_version: versionV1.value.ontology_version,
+    };
+    const bytes = Buffer.from(canonicalJsonString({
+      role: 'certification_evidence',
+      logical_key: logicalKey,
+      publication_urn: publicationUrn,
+      payload: {
+        ontology_version: versionV1.value.ontology_version,
+        ontology_package_artifact_urn: versionV1.value.artifact_urn,
+        ontology_package_sha256: versionV1.value.sha256,
+        ontology_canonical_rdf_sha256: versionV1.value.canonical_rdf_sha256,
+        policy_version: 'impact-blackbox/policy-v1',
+        certified_by: 'impact-blackbox',
+      },
+    }), 'utf8');
+    const artifact = await deps.registryCas.put({ bytes, media_type: 'application/json' });
+    const evidence = { artifact_urn: artifactUrn(artifact.sha256), sha256: artifact.sha256 };
+    await deps.graph.upsertNode({
+      urn: evidence.artifact_urn,
+      entity_type: 'ARTIFACT',
+      properties: { sha256: evidence.sha256, governance_role: 'certification_evidence' },
+    });
+    await deps.graph.upsertEdge({
+      from_urn: publicationUrn,
+      to_urn: evidence.artifact_urn,
+      predicate: 'sg:certificationEvidence',
+      properties: {},
+    });
+    await deps.graph.upsertNode({
+      urn: publicationUrn,
+      entity_type: 'SKILL_VERSION',
+      properties: {
+        ...versionProperties,
+        certification_evidence_artifact_urn: evidence.artifact_urn,
+        certification_evidence_sha256: evidence.sha256,
+      },
+    });
+    versions.push({ logicalKey, publicationUrn, evidence });
+  }
+  return { versions, declared: declared.declaration };
 }
 
 async function getFreePort(): Promise<number> {

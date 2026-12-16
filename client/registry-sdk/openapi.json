@@ -38964,6 +38964,20 @@
             "schema": {
               "type": "string",
               "enum": [
+                "certified",
+                "deprecated",
+                "all"
+              ],
+              "default": "certified"
+            },
+            "required": false,
+            "name": "lifecycle",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "skill",
                 "agent",
                 "all"
@@ -39039,6 +39053,14 @@
                       "type": "string",
                       "enum": [
                         "skill_area"
+                      ]
+                    },
+                    "lifecycle": {
+                      "type": "string",
+                      "enum": [
+                        "certified",
+                        "deprecated",
+                        "all"
                       ]
                     },
                     "base_ontology_version": {
@@ -39187,7 +39209,11 @@
                             "type": "integer"
                           },
                           "lifecycle_status": {
-                            "type": "string"
+                            "type": "string",
+                            "enum": [
+                              "certified",
+                              "deprecated"
+                            ]
                           },
                           "certified_at": {
                             "type": "string",
@@ -39627,6 +39653,7 @@
                     "automatic_recertification",
                     "evaluated",
                     "ontology_kind",
+                    "lifecycle",
                     "base_ontology_version",
                     "current",
                     "counts",

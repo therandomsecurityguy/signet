@@ -1,4 +1,5 @@
 import type {
+  OntologyImpactLifecycleScope,
   RegistryOntologyRecertificationImpact,
   RegistryPublishedOntologyImpact,
   RegistryRecertificationQueue,
@@ -21,6 +22,7 @@ export class RevalidationUseCase {
 
   async getOntologyImpact(input: {
     ontology_kind: 'skill_area';
+    lifecycle?: OntologyImpactLifecycleScope;
     entity_type?: 'skill' | 'agent' | 'all';
     base_ontology_version?: string;
     limit?: number;

@@ -1,5 +1,6 @@
 import { RegistryCoreError } from '../errors/registry-core-error.js';
 import type {
+  OntologyImpactLifecycleScope,
   OntologyRecertificationImpactCounts,
   OntologyRecertificationImpactCurrent,
   OntologyRecertificationImpactDriftRef,
@@ -18,7 +19,7 @@ import {
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 200;
-const MAX_CERTIFIED_CANDIDATES = 500;
+const MAX_IMPACT_CANDIDATES = 500;
 const MAX_DISTINCT_ONTOLOGY_VERSIONS = 100;
 const MAX_DRIFT_REPORT_BYTES = 1_048_576;
 
@@ -27,6 +28,7 @@ type CertificationEvidence = {
   artifact_sha256: string;
   logical_key: string;
   version: number;
+  lifecycle_status: 'certified' | 'deprecated';
   ontology_version: string;
   ontology_package_artifact_urn: string;
   ontology_package_sha256: string;
@@ -43,7 +45,7 @@ type Candidate = {
   entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
   logical_key: string;
   version: number;
-  lifecycle_status: 'certified';
+  lifecycle_status: 'certified' | 'deprecated';
   certified_at: string | null;
   certification_expires_at: string | null;
   version_ontology_version: string | null;
@@ -60,6 +62,7 @@ type OntologyRecertificationImpactDependencies = {
   loadCertificationEvidence(
     publication_urn: string,
     certification_ontology_version: string,
+    lifecycle: OntologyImpactLifecycleScope,
   ): Promise<CertificationEvidence | null>;
 };
 
@@ -68,6 +71,7 @@ export class OntologyRecertificationImpact {
 
   async get(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact> {
     const current = await this.deps.getCurrent('skill_area');
+    const lifecycle = input.lifecycle ?? 'certified';
     const counts = emptyCounts();
     const limit = normalizeLimit(input.limit);
     const offset = normalizeOffset(input.offset);
@@ -82,6 +86,7 @@ export class OntologyRecertificationImpact {
       automatic_recertification: false,
       evaluated: false,
       ontology_kind: 'skill_area',
+      lifecycle,
       base_ontology_version: input.base_ontology_version ?? null,
       current: invalidCurrent
         ? {
@@ -125,7 +130,7 @@ export class OntologyRecertificationImpact {
       return notEvaluated('Current ontology target is unreadable.', true);
     }
 
-    const certifiedCandidates: Array<{
+    const impactCandidates: Array<{
       node: { urn: string; properties: Record<string, unknown> };
       entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
       certificationOntologyVersion: string;
@@ -137,7 +142,8 @@ export class OntologyRecertificationImpact {
     for (const entityType of entityTypes) {
       for (const node of await this.deps.graph.listNodesByType(entityType)) {
         counts.scanned_count += 1;
-        if (node.properties['lifecycle_status'] !== 'certified') {
+        const nodeLifecycle = node.properties['lifecycle_status'];
+        if (!isImpactLifecycle(nodeLifecycle) || !lifecycleIncludes(lifecycle, nodeLifecycle)) {
           counts.skipped_count += 1;
           continue;
         }
@@ -156,13 +162,13 @@ export class OntologyRecertificationImpact {
           continue;
         }
         if (
-          certifiedCandidates.length >= MAX_CERTIFIED_CANDIDATES ||
+          impactCandidates.length >= MAX_IMPACT_CANDIDATES ||
           (!boundOntologyVersions.has(certificationOntologyVersion) &&
             boundOntologyVersions.size >= MAX_DISTINCT_ONTOLOGY_VERSIONS)
         ) {
           throwImpactTooLarge();
         }
-        certifiedCandidates.push({
+        impactCandidates.push({
           node,
           entity_type: entityType,
           certificationOntologyVersion,
@@ -172,12 +178,13 @@ export class OntologyRecertificationImpact {
     }
 
     const candidates: Candidate[] = [];
-    for (const candidate of certifiedCandidates) {
+    for (const candidate of impactCandidates) {
       let evidence: CertificationEvidence | null;
       try {
         evidence = await this.deps.loadCertificationEvidence(
           candidate.node.urn,
           candidate.certificationOntologyVersion,
+          lifecycle,
         );
       } catch {
         evidence = null;
@@ -191,7 +198,7 @@ export class OntologyRecertificationImpact {
         entity_type: candidate.entity_type,
         logical_key: evidence.logical_key,
         version: evidence.version,
-        lifecycle_status: 'certified',
+        lifecycle_status: evidence.lifecycle_status,
         certified_at: evidence.certified_at,
         certification_expires_at: evidence.certification_expires_at,
         version_ontology_version: evidence.version_ontology_version,
@@ -307,6 +314,7 @@ export class OntologyRecertificationImpact {
       automatic_recertification: false,
       evaluated: true,
       ontology_kind: 'skill_area',
+      lifecycle,
       base_ontology_version: input.base_ontology_version ?? null,
       current: posture,
       counts,
@@ -324,7 +332,7 @@ export class OntologyRecertificationImpact {
 function throwImpactTooLarge(): never {
   throw new RegistryCoreError(
     'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
-    'Ontology recertification impact scope is too large; narrow entity_type or base_ontology_version.',
+    'Ontology recertification impact scope is too large; narrow lifecycle, entity_type, or base_ontology_version.',
   );
 }
 
@@ -397,6 +405,17 @@ function timestampMillis(value: string | null): number {
   if (!value) return Number.NEGATIVE_INFINITY;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function isImpactLifecycle(value: unknown): value is 'certified' | 'deprecated' {
+  return value === 'certified' || value === 'deprecated';
+}
+
+function lifecycleIncludes(
+  scope: OntologyImpactLifecycleScope,
+  lifecycle: 'certified' | 'deprecated',
+): boolean {
+  return scope === 'all' || scope === lifecycle;
 }
 
 function compareText(left: string, right: string): number {

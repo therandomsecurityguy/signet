@@ -258,8 +258,8 @@ export class DefaultRegistryService implements RegistryService {
       graph: deps.graph,
       getCurrent: (ontology_kind) => this.ontologyCurrent.get(ontology_kind),
       resolvePackage: (ontology_version) => this.resolveOntologyPackageSnapshot(ontology_version),
-      loadCertificationEvidence: (publication_urn, certification_ontology_version) =>
-        this.loadExactOntologyCertificationEvidence(publication_urn, certification_ontology_version),
+      loadCertificationEvidence: (publication_urn, certification_ontology_version, lifecycle) =>
+        this.loadExactOntologyCertificationEvidence(publication_urn, certification_ontology_version, lifecycle),
     });
     this.publishedOntologyImpact = new PublishedOntologyRecertificationImpact({
       graph: deps.graph,
@@ -1527,11 +1527,13 @@ export class DefaultRegistryService implements RegistryService {
   private async loadExactOntologyCertificationEvidence(
     publicationUrn: string,
     certificationOntologyVersion: string,
+    lifecycle: import('../ports/registry-service.js').OntologyImpactLifecycleScope = 'certified',
   ): Promise<{
     artifact_urn: string;
     artifact_sha256: string;
     logical_key: string;
     version: number;
+    lifecycle_status: 'certified' | 'deprecated';
     ontology_version: string;
     ontology_package_artifact_urn: string;
     ontology_package_sha256: string;
@@ -1543,9 +1545,11 @@ export class DefaultRegistryService implements RegistryService {
     binding_source: 'exact_certification_snapshot';
   } | null> {
     const version = await this.deps.graph.getNode(publicationUrn);
+    const versionLifecycle = version?.properties['lifecycle_status'];
     if (
       !version ||
-      version.properties['lifecycle_status'] !== 'certified' ||
+      (versionLifecycle !== 'certified' && versionLifecycle !== 'deprecated') ||
+      (lifecycle !== 'all' && lifecycle !== versionLifecycle) ||
       version.properties['certification_ontology_version'] !== certificationOntologyVersion
     ) {
       return null;
@@ -1644,6 +1648,7 @@ export class DefaultRegistryService implements RegistryService {
       artifact_sha256: evidenceArtifactSha,
       logical_key: logicalKey,
       version: Number(versionNumber),
+      lifecycle_status: versionLifecycle,
       ontology_version: certificationOntologyVersion,
       ontology_package_artifact_urn: ontologyArtifactUrn,
       ontology_package_sha256: ontologySha256,

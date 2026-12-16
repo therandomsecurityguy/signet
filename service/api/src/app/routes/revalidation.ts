@@ -146,6 +146,7 @@ export function registerRevalidationRoutes(
     try {
       const report = await deps.revalidation.getOntologyImpact({
         ontology_kind: parsed.ontology_kind,
+        lifecycle: parsed.lifecycle,
         entity_type: parsed.entity_type,
         ...(parsed.base_ontology_version !== undefined
           ? { base_ontology_version: parsed.base_ontology_version }

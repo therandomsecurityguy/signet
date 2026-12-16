@@ -16219,6 +16219,7 @@ export interface paths {
             parameters: {
                 query: {
                     ontology_kind: "skill_area";
+                    lifecycle?: "certified" | "deprecated" | "all";
                     entity_type?: "skill" | "agent" | "all";
                     base_ontology_version?: string;
                     limit?: number;
@@ -16246,6 +16247,8 @@ export interface paths {
                             evaluated: boolean;
                             /** @enum {string} */
                             ontology_kind: "skill_area";
+                            /** @enum {string} */
+                            lifecycle: "certified" | "deprecated" | "all";
                             base_ontology_version: string | null;
                             current: {
                                 /** @enum {string} */
@@ -16281,7 +16284,8 @@ export interface paths {
                                 entity_type: "SKILL_VERSION" | "AGENT_VERSION";
                                 logical_key: string;
                                 version: number;
-                                lifecycle_status: string;
+                                /** @enum {string} */
+                                lifecycle_status: "certified" | "deprecated";
                                 certified_at: string | null;
                                 certification_expires_at: string | null;
                                 version_ontology_version: string | null;

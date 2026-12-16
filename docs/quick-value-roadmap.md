@@ -275,19 +275,22 @@ remains deferred.
 
 `GET /v1/recertification/ontology-impact` turns the delivered drift/current
 surfaces into a bounded operator inspection queue for lifecycle-certified skill
-and agent versions. It requires an atomically recorded current-artifact pointer
+and agent versions, with opt-in `lifecycle=deprecated` or
+`lifecycle=all` (the two certification-bearing lifecycles) because deprecated
+versions retain exact certification evidence and remain recertifiable. It
+requires an atomically recorded current-artifact pointer
 to exact `sg:certificationEvidence` CAS bytes with package and canonical-RDF
 fingerprints, compares each distinct bound skill-area ontology once per request,
 and exposes sorted exact-evidence rows, complete counts, pagination, and one
-de-duplicated drift report per bound ontology. Legacy, stale, hint-only,
-published, deprecated, and otherwise unassessable rows are counted rather than
-guessed from historical artifacts. Current undeclared, cleared, invalid,
-target-race, and post-evaluation declaration-advancement postures fail closed;
-hard candidate/package/report budgets return 413 instead of partial totals or
-amplified responses. Scope can be narrowed by entity type or base ontology.
-Nothing is validated, recertified, revoked, or written by the read.
-Automatic recertification plus corpus-wide latest-report discovery and
-deprecated/registry-shape coverage remain deferred.
+de-duplicated drift report per bound ontology. The loader verifies selected
+lifecycle afresh. Legacy, stale, hint-only, published, and otherwise unassessable
+rows are counted rather than guessed from historical artifacts. Current
+undeclared, cleared, invalid, target-race, and post-evaluation
+declaration-advancement postures fail closed; hard candidate/package/report
+budgets return 413 instead of partial totals or amplified responses. Scope can
+be narrowed by lifecycle, entity type, or base ontology. Nothing is validated,
+recertified, revoked, or written by the read. Automatic recertification plus
+corpus-wide latest-report discovery and registry-shape coverage remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 
