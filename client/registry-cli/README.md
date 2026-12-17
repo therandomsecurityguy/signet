@@ -61,6 +61,16 @@ Its first job is local-first bootstrap:
   bytes: revocation, frozen-envelope digest, detached signatures, and every
   artifact re-hash are checked before anything is written; outputs the
   artifacts, the exact frozen `envelope.json`, and a `manifest.json`
+- `registry-operator ontology current` — list operator-approved current
+  ontology declarations (read-only, anonymous)
+- `registry-operator ontology drift --base-ontology-version <v> [--target-ontology-version <v>]`
+  — advisory ontology drift report between two packages or a package and
+  operator-current
+- `registry-operator ontology impact [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]`
+  — read-only `skill_area` ontology recertification impact queue
+- `registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]`
+  — read-only advisory impact of operator-current (or an explicit target
+  ontology) on one selected published validation report
 - `registry-operator verify okta-config`
 - `registry-operator verify browser-session`
 - `registry-operator sign keyless` — sign-then-publish in CI (Fulcio via
@@ -70,6 +80,30 @@ Its first job is local-first bootstrap:
   are re-hashed locally and signed via Fulcio, and the bundle is attached
   with the prepared record (fail-closed if the trail grew in between)
 - `registry-operator bootstrap test`
+
+### Ontology governance reads
+
+`ontology` commands are read-only, anonymous GET queries against `service/api`
+(no API token required; Cloudflare Access service-token headers are applied
+when configured via env or `--cf-access-client-id`/`--cf-access-client-secret`).
+Every command prints pretty-printed JSON to stdout. Results are advisory: they
+never mutate current declarations, trigger recertification, or gate
+publications.
+
+```bash
+registry-operator ontology current
+
+registry-operator ontology drift \
+  --base-ontology-version ontology:skill-area:v1 \
+  --target-ontology-version ontology:skill-area:v2
+
+registry-operator ontology impact \
+  --lifecycle certified --entity-type skill --limit 25 --offset 0
+
+registry-operator ontology report-impact \
+  --publication-urn urn:sg:skill-version:skill:demo@v2 \
+  --validation-report-artifact-urn urn:sg:artifact:sha256:<64-hex>
+```
 
 ### Install / use as a CLI
 

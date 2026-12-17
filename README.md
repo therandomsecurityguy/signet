@@ -161,6 +161,10 @@ Canonicalization and signatures:
   `envelope.json` (the exact served frozen bytes), and a `manifest.json`
   integrity manifest; `--strict` additionally requires the full
   publication-verification contract (server-verified + a valid signature)
+- `registry-operator ontology current|drift|impact|report-impact`: read-only,
+  anonymous advisory ontology governance queries (operator-current
+  declarations, drift reports, skill-area recertification impact queue, and
+  published validation-report impact) with JSON output
 - dual signatures: detached signatures over operational (JSON) or
   semantic (RDF) canonical bytes with cross-verification
 
