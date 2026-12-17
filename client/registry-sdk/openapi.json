@@ -9524,6 +9524,47 @@
                           },
                           "shapes": {
                             "nullable": true
+                          },
+                          "gates": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "require_human_review": {
+                                "type": "boolean"
+                              },
+                              "require_validation": {
+                                "type": "boolean"
+                              },
+                              "require_signature": {
+                                "type": "boolean"
+                              },
+                              "require_trusted_publisher": {
+                                "type": "boolean"
+                              },
+                              "require_build_provenance": {
+                                "type": "boolean"
+                              },
+                              "require_sbom": {
+                                "type": "boolean"
+                              },
+                              "require_pqc_signature": {
+                                "type": "boolean"
+                              },
+                              "required_ontology_version": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "require_human_review",
+                              "require_validation",
+                              "require_signature",
+                              "require_trusted_publisher",
+                              "require_build_provenance",
+                              "require_sbom",
+                              "require_pqc_signature",
+                              "required_ontology_version"
+                            ]
                           }
                         },
                         "required": [
@@ -9532,7 +9573,8 @@
                           "policy_version",
                           "created_by",
                           "created_at",
-                          "shapes_format"
+                          "shapes_format",
+                          "gates"
                         ]
                       }
                     }
@@ -9833,6 +9875,47 @@
                     },
                     "shapes": {
                       "nullable": true
+                    },
+                    "gates": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "require_human_review": {
+                          "type": "boolean"
+                        },
+                        "require_validation": {
+                          "type": "boolean"
+                        },
+                        "require_signature": {
+                          "type": "boolean"
+                        },
+                        "require_trusted_publisher": {
+                          "type": "boolean"
+                        },
+                        "require_build_provenance": {
+                          "type": "boolean"
+                        },
+                        "require_sbom": {
+                          "type": "boolean"
+                        },
+                        "require_pqc_signature": {
+                          "type": "boolean"
+                        },
+                        "required_ontology_version": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "require_human_review",
+                        "require_validation",
+                        "require_signature",
+                        "require_trusted_publisher",
+                        "require_build_provenance",
+                        "require_sbom",
+                        "require_pqc_signature",
+                        "required_ontology_version"
+                      ]
                     }
                   },
                   "required": [
@@ -9841,7 +9924,8 @@
                     "policy_version",
                     "created_by",
                     "created_at",
-                    "shapes_format"
+                    "shapes_format",
+                    "gates"
                   ]
                 }
               }

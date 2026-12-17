@@ -703,6 +703,7 @@ export class DefaultRegistryService implements RegistryService {
     const sha256 = stringOrUndefined(node.properties['sha256']) ?? parseArtifactSha256(node.urn) ?? '';
     let shapes: unknown = null;
     let shapes_format: import('../ports/registry-service.js').PolicyShapesFormat = 'legacy-json-v1';
+    let gates: import('../ports/registry-service.js').RegistryPolicyPackageGates | null = null;
     const stored = await this.deps.cas.getBySha256(sha256);
     if (stored) {
       try {
@@ -711,8 +712,21 @@ export class DefaultRegistryService implements RegistryService {
         );
         shapes_format = parsed.shapes_format;
         shapes = parsed.shapes;
+        if (stored.digest_verified) {
+          gates = {
+            require_human_review: parsed.gates.require_human_review === true,
+            require_validation: parsed.gates.require_validation === true,
+            require_signature: parsed.gates.require_signature === true,
+            require_trusted_publisher: parsed.gates.require_trusted_publisher === true,
+            require_build_provenance: parsed.gates.require_build_provenance === true,
+            require_sbom: parsed.gates.require_sbom === true,
+            require_pqc_signature: parsed.gates.require_pqc_signature === true,
+            required_ontology_version: parsed.gates.required_ontology_version ?? null,
+          };
+        }
       } catch {
         shapes = null;
+        gates = null;
       }
     }
     return {
@@ -726,6 +740,7 @@ export class DefaultRegistryService implements RegistryService {
         : {}),
       shapes_format,
       shapes,
+      gates,
     };
   }
 

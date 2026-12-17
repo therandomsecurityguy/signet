@@ -1758,6 +1758,17 @@ export type RegistryPublicationGateHints = {
   would_certify: boolean;
 };
 
+export type RegistryPolicyPackageGates = {
+  require_human_review: boolean;
+  require_validation: boolean;
+  require_signature: boolean;
+  require_trusted_publisher: boolean;
+  require_build_provenance: boolean;
+  require_sbom: boolean;
+  require_pqc_signature: boolean;
+  required_ontology_version: string | null;
+};
+
 export type RegistryPolicyPackageDetails = {
   artifact_urn: string;
   sha256: string;
@@ -1767,6 +1778,8 @@ export type RegistryPolicyPackageDetails = {
   description?: string;
   shapes_format: PolicyShapesFormat;
   shapes: unknown;
+  /** Normalized gates parsed from the digest-verified CAS envelope; null when unreadable. */
+  gates: RegistryPolicyPackageGates | null;
 };
 
 export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
