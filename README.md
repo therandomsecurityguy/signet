@@ -165,6 +165,12 @@ Canonicalization and signatures:
   anonymous advisory ontology governance queries (operator-current
   declarations, drift reports, skill-area recertification impact queue, and
   published validation-report impact) with JSON output
+- read-only webapp ontology governance page (`GET /ontology-governance` in
+  `service/webapp/knowledge-manager`): GET-query forms and panels over the
+  same anonymous ontology governance GETs (operator-current declarations,
+  drift, certified/deprecated impact queue, published validation-report
+  impact); advisory only, no writes, gates, or automatic
+  recertification/certification/validation
 - dual signatures: detached signatures over operational (JSON) or
   semantic (RDF) canonical bytes with cross-verification
 

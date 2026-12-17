@@ -228,6 +228,16 @@ function makeRegistryApiClient(): RegistryApiClient {
     deprecateSkillVersion: async () => defaultLifecycleResult('deprecate'),
     certifySkillVersion: async () => defaultLifecycleResult('certify'),
     listOntologyPackages: async () => ({ ontology_packages: [] }),
+    getOntologyCurrent: async () => ({ ontology_current: [] }),
+    getOntologyDrift: async () => {
+      throw new Error('getOntologyDrift not stubbed');
+    },
+    getOntologyImpact: async () => {
+      throw new Error('getOntologyImpact not stubbed');
+    },
+    getPublishedOntologyImpact: async () => {
+      throw new Error('getPublishedOntologyImpact not stubbed');
+    },
     listPolicyPackages: async () => ({ policy_packages: [] }),
     simulatePolicyPackage: async (policyVersion, input) => ({
       policy_version: policyVersion,

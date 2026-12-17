@@ -27,6 +27,12 @@ It is intentionally thin:
 - align browser session acquisition to the same `api_key` / `okta` / `dual` auth direction used by `service/api`
 - expose a minimal Semantic Turkey / VocBench companion integration path
 - deep-link users into VocBench for real ontology editing
+- expose a read-only advisory ontology governance page (`/ontology-governance`)
+  over the anonymous ontology governance GET endpoints: operator-current
+  declarations, structural drift reports, the certified/deprecated impact
+  queue, and published validation-report impact. Query forms use GET only
+  (`drift_run`, `impact_run`, `report_run`) and never mutate current
+  declarations or trigger recertification, certification, or validation
 
 It is **not** yet a full ontology/model/data authoring product.
 
@@ -162,6 +168,7 @@ Current lightweight graph UI:
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
 - `GET /ontology-projects`
+- `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
 - `POST /ontology-projects/terms/:term/review` (de facto promotion)
 - `GET /activity`
 - `GET /activity/:taskUrn`
