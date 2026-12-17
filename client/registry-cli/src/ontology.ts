@@ -1,0 +1,145 @@
+import { cfAccessHeaders, type Env } from './config/env.js';
+import { HttpRegistryOperatorApiClient } from './clients/api.js';
+
+export type OntologyAction = 'current' | 'drift' | 'impact' | 'report-impact';
+
+export type OntologyCliArgs = Record<string, string | boolean | string[] | undefined>;
+
+export type RunOntologyOptions = {
+  fetchFn?: typeof fetch;
+  log?: (line: string) => void;
+};
+
+const ONTOLOGY_LIFECYCLES = ['certified', 'deprecated', 'all'] as const;
+const ONTOLOGY_ENTITY_TYPES = ['skill', 'agent', 'all'] as const;
+
+const USAGE = {
+  current: 'registry-operator ontology current',
+  drift:
+    'registry-operator ontology drift --base-ontology-version <v> [--target-ontology-version <v>]',
+  impact:
+    'registry-operator ontology impact [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]',
+  'report-impact':
+    'registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
+} as const;
+
+function readOptionalStringArg(
+  args: OntologyCliArgs,
+  key: string,
+  usage: string,
+): string | undefined {
+  const raw = args[key];
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new Error(`Usage: ${usage} (--${key} requires a non-empty value)`);
+  }
+  return raw;
+}
+
+function requireStringArg(args: OntologyCliArgs, key: string, usage: string): string {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value === undefined) {
+    throw new Error(`Usage: ${usage} (missing required --${key})`);
+  }
+  return value;
+}
+
+function readOptionalEnumArg<T extends string>(
+  args: OntologyCliArgs,
+  key: string,
+  allowed: readonly T[],
+  usage: string,
+): T | undefined {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value === undefined) return undefined;
+  if (!(allowed as readonly string[]).includes(value)) {
+    throw new Error(`Usage: ${usage} (--${key} must be one of: ${allowed.join(', ')})`);
+  }
+  return value as T;
+}
+
+function readOptionalIntegerArg(
+  args: OntologyCliArgs,
+  key: string,
+  usage: string,
+  range: { min: number; max?: number },
+): number | undefined {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) {
+    throw new Error(`Usage: ${usage} (--${key} must be an integer)`);
+  }
+  const parsed = Number(value);
+  if (
+    !Number.isSafeInteger(parsed) ||
+    parsed < range.min ||
+    (range.max !== undefined && parsed > range.max)
+  ) {
+    const bounds =
+      range.max !== undefined
+        ? `between ${range.min} and ${range.max}`
+        : `>= ${range.min}`;
+    throw new Error(`Usage: ${usage} (--${key} must be ${bounds})`);
+  }
+  return parsed;
+}
+
+export async function runOntologyCommand(
+  env: Env,
+  action: OntologyAction,
+  args: OntologyCliArgs,
+  options: RunOntologyOptions = {},
+): Promise<Record<string, unknown>> {
+  const api = new HttpRegistryOperatorApiClient({
+    apiOrigin: env.API_ORIGIN,
+    extraHeaders: cfAccessHeaders(env),
+    ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+  });
+
+  let result: Record<string, unknown>;
+  if (action === 'current') {
+    result = await api.getOntologyCurrent();
+  } else if (action === 'drift') {
+    const usage = USAGE.drift;
+    const baseOntologyVersion = requireStringArg(args, 'base-ontology-version', usage);
+    const targetOntologyVersion = readOptionalStringArg(args, 'target-ontology-version', usage);
+    result = await api.getOntologyDrift(
+      baseOntologyVersion,
+      targetOntologyVersion ? { targetOntologyVersion } : {},
+    );
+  } else if (action === 'impact') {
+    const usage = USAGE.impact;
+    const lifecycle = readOptionalEnumArg(args, 'lifecycle', ONTOLOGY_LIFECYCLES, usage);
+    const entityType = readOptionalEnumArg(args, 'entity-type', ONTOLOGY_ENTITY_TYPES, usage);
+    const baseOntologyVersion = readOptionalStringArg(args, 'base-ontology-version', usage);
+    const limit = readOptionalIntegerArg(args, 'limit', usage, { min: 1, max: 200 });
+    const offset = readOptionalIntegerArg(args, 'offset', usage, { min: 0 });
+    result = await api.getOntologyImpact({
+      ...(lifecycle ? { lifecycle } : {}),
+      ...(entityType ? { entityType } : {}),
+      ...(baseOntologyVersion ? { baseOntologyVersion } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(offset !== undefined ? { offset } : {}),
+    });
+  } else if (action === 'report-impact') {
+    const usage = USAGE['report-impact'];
+    const publicationUrn = requireStringArg(args, 'publication-urn', usage);
+    const validationReportArtifactUrn = requireStringArg(
+      args,
+      'validation-report-artifact-urn',
+      usage,
+    );
+    const targetOntologyVersion = readOptionalStringArg(args, 'target-ontology-version', usage);
+    result = await api.getPublishedOntologyImpact({
+      publicationUrn,
+      validationReportArtifactUrn,
+      ...(targetOntologyVersion ? { targetOntologyVersion } : {}),
+    });
+  } else {
+    throw new Error(`Unknown ontology action: ${String(action)}`);
+  }
+
+  const log = options.log ?? console.log;
+  log(JSON.stringify(result, null, 2));
+  return result;
+}

@@ -107,6 +107,23 @@ export type RegistryOperatorApiClient = {
     input: Record<string, unknown>,
     apiToken: string,
   ): Promise<Record<string, unknown>>;
+  getOntologyCurrent(): Promise<Record<string, unknown>>;
+  getOntologyDrift(
+    baseOntologyVersion: string,
+    options?: { targetOntologyVersion?: string },
+  ): Promise<Record<string, unknown>>;
+  getOntologyImpact(options?: {
+    lifecycle?: 'certified' | 'deprecated' | 'all';
+    entityType?: 'skill' | 'agent' | 'all';
+    baseOntologyVersion?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Record<string, unknown>>;
+  getPublishedOntologyImpact(input: {
+    publicationUrn: string;
+    validationReportArtifactUrn: string;
+    targetOntologyVersion?: string;
+  }): Promise<Record<string, unknown>>;
 };
 
 export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient {
@@ -611,6 +628,56 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       { method: 'POST', body: JSON.stringify(input) },
       apiToken,
     );
+  }
+
+  async getOntologyCurrent(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/ontology-current');
+  }
+
+  async getOntologyDrift(
+    baseOntologyVersion: string,
+    options: { targetOntologyVersion?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.targetOntologyVersion) {
+      query.set('target_ontology_version', options.targetOntologyVersion);
+    }
+    const search = query.toString();
+    return await this.fetchJson(
+      `/v1/ontology-drift/${encodeURIComponent(baseOntologyVersion)}${search ? `?${search}` : ''}`,
+    );
+  }
+
+  async getOntologyImpact(options: {
+    lifecycle?: 'certified' | 'deprecated' | 'all';
+    entityType?: 'skill' | 'agent' | 'all';
+    baseOntologyVersion?: string;
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams({ ontology_kind: 'skill_area' });
+    if (options.lifecycle) query.set('lifecycle', options.lifecycle);
+    if (options.entityType) query.set('entity_type', options.entityType);
+    if (options.baseOntologyVersion) query.set('base_ontology_version', options.baseOntologyVersion);
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    return await this.fetchJson(`/v1/recertification/ontology-impact?${query.toString()}`);
+  }
+
+  async getPublishedOntologyImpact(input: {
+    publicationUrn: string;
+    validationReportArtifactUrn: string;
+    targetOntologyVersion?: string;
+  }): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams({
+      ontology_kind: 'skill_area',
+      publication_urn: input.publicationUrn,
+      validation_report_artifact_urn: input.validationReportArtifactUrn,
+    });
+    if (input.targetOntologyVersion) {
+      query.set('target_ontology_version', input.targetOntologyVersion);
+    }
+    return await this.fetchJson(`/v1/recertification/published-ontology-impact?${query.toString()}`);
   }
 
   private async postSkillVersionAction(

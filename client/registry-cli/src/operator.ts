@@ -23,6 +23,7 @@ import {
 } from './types.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
+import { runOntologyCommand } from './ontology.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
 import {
   buildTransparencySampleGraphSpec,
@@ -63,7 +64,12 @@ type CliCommand =
   | { group: 'bootstrap'; action: 'test'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'lock'; action: 'write'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'pull'; action: 'run'; args: Record<string, string | boolean | string[] | undefined> }
-  | { group: 'sign'; action: 'keyless' | 'provenance-keyless'; args: Record<string, string | boolean | string[] | undefined> };
+  | { group: 'sign'; action: 'keyless' | 'provenance-keyless'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'ontology';
+      action: 'current' | 'drift' | 'impact' | 'report-impact';
+      args: Record<string, string | boolean | string[] | undefined>;
+    };
 
 export type ResolveBootstrapOptions = {
   profile?: string;
@@ -118,6 +124,8 @@ export async function runCli(argv: string[]) {
     case 'sign':
       if (command.action === 'provenance-keyless') return await runSignProvenanceKeyless(env, command.args);
       return await runSignKeyless(env, command.args);
+    case 'ontology':
+      return await runOntologyCommand(env, command.action, command.args);
   }
 }
 
@@ -159,6 +167,12 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'sign' && (action === 'keyless' || action === 'provenance-keyless')) {
     return { group: 'sign', action, args };
+  }
+  if (
+    group === 'ontology' &&
+    (action === 'current' || action === 'drift' || action === 'impact' || action === 'report-impact')
+  ) {
+    return { group: 'ontology', action, args };
   }
 
   throw new Error(`Unknown command: ${group} ${action}`);
