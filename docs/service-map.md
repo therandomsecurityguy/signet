@@ -154,6 +154,9 @@ Primary purpose:
 Current responsibilities:
 - thin human UI over registry metadata
 - first-value pages for agents, skills, and ontology project status
+- read-only ontology governance view at `/ontology-governance` over the
+  anonymous current/drift/impact/published-impact GETs (advisory, GET-query
+  forms only; no writes or gates)
 - companion integration path for knowledge-authoring tooling
 
 Important boundaries:

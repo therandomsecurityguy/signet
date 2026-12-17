@@ -4,10 +4,21 @@ import type {
   AttentionInbox,
   Freshness,
   GraphSubgraph,
+  OntologyCurrent,
+  OntologyCurrentStatus,
+  OntologyDriftChangeCounts,
+  OntologyDriftChanges,
+  OntologyDriftPackage,
+  OntologyDriftReport,
+  OntologyRecertificationImpact,
+  OntologyRecertificationImpactDriftReport,
+  OntologyRecertificationImpactItem,
   PolicyPackageDetails,
   PolicySimulationResult,
   ProvenanceRecord,
   PublicationGateHints,
+  PublishedOntologyImpact,
+  PublishedOntologyImpactItem,
   RecertificationQueue,
   RegistryTask,
   RegistryUsageSignal,
@@ -1249,6 +1260,9 @@ export function renderOntologyProjects(input: {
     'Ontology',
     `
       <p class="breadcrumb"><a href="/">Home</a> / Ontology</p>
+      <p class="button-row">
+        <a role="button" href="/ontology-governance">Ontology governance</a>
+      </p>
       ${
         input.registryError
           ? `<div class="empty"><p>Registry ontology state unavailable: ${escapeHtml(input.registryError)}</p></div>`
@@ -1265,6 +1279,654 @@ export function renderOntologyProjects(input: {
         ${termsTable}
       </section>
       ${legacy}
+    `,
+    input.page,
+  );
+}
+
+// --- read-only ontology governance ------------------------------------------
+
+const ONTOLOGY_KINDS = ['registry_shape', 'skill_area'] as const;
+
+const DRIFT_CHANGE_COUNT_ROWS: Array<[keyof OntologyDriftChangeCounts, string]> = [
+  ['added_concepts', 'added_concepts'],
+  ['removed_concepts', 'removed_concepts'],
+  ['label_changes', 'label_changes'],
+  ['added_parent_relationships', 'added_parent_relationships'],
+  ['removed_parent_relationships', 'removed_parent_relationships'],
+  ['added_disjoint_pairs', 'added_disjoint_pairs'],
+  ['removed_disjoint_pairs', 'removed_disjoint_pairs'],
+];
+
+const IMPACT_COUNT_ROWS: Array<[keyof OntologyRecertificationImpact['counts'], string]> = [
+  ['scanned_count', 'scanned_count'],
+  ['skipped_count', 'skipped_count'],
+  ['unbound_count', 'unbound_count'],
+  ['evidence_invalid_count', 'evidence_invalid_count'],
+  ['evidence_mismatch_count', 'evidence_mismatch_count'],
+  ['aligned_count', 'aligned_count'],
+  ['impacted_count', 'impacted_count'],
+  ['unreadable_count', 'unreadable_count'],
+];
+
+function shortDigest(value: string | null | undefined, length = 12): string {
+  if (!value) return '—';
+  return value.length > length ? `${value.slice(0, length)}…` : value;
+}
+
+function renderDigestValue(value: string | null | undefined): string {
+  if (!value) return '<span class="muted">—</span>';
+  return `<code title="${escapeHtml(value)}">${escapeHtml(shortDigest(value))}</code> ${copyButton(value)}`;
+}
+
+function renderNullableText(value: string | null | undefined): string {
+  return value === null || value === undefined || value === ''
+    ? '<span class="muted">—</span>'
+    : escapeHtml(value);
+}
+
+function renderBooleanValue(value: boolean | null | undefined): string {
+  if (value === null || value === undefined) return '<span class="muted">—</span>';
+  return escapeHtml(String(value));
+}
+
+function kvRow(key: string, valueHtml: string): string {
+  return `<div class="kv-row"><span class="kv-key">${escapeHtml(key)}</span><div class="kv-value">${valueHtml}</div></div>`;
+}
+
+function renderSelectOptions(options: Array<[string, string]>, selected: string): string {
+  return options
+    .map(
+      ([value, label]) =>
+        `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`,
+    )
+    .join('');
+}
+
+function renderPackageSummaryTable(
+  packages: Array<{ label: string; pkg: OntologyDriftPackage | null }>,
+): string {
+  return renderTable(
+    ['Package', 'Ontology version', 'Kind', 'Format', 'Package SHA-256', 'Canonical RDF SHA-256'],
+    packages.map(({ label, pkg }) => [
+      escapeHtml(label),
+      pkg ? `<code>${escapeHtml(pkg.ontology_version)}</code>` : '<span class="muted">—</span>',
+      pkg ? escapeHtml(pkg.ontology_kind) : '<span class="muted">—</span>',
+      pkg ? escapeHtml(pkg.ontology_format) : '<span class="muted">—</span>',
+      renderDigestValue(pkg?.sha256),
+      renderDigestValue(pkg?.canonical_rdf_sha256),
+    ]),
+  );
+}
+
+function renderDriftChangeCounts(counts: OntologyDriftChangeCounts | null): string {
+  if (!counts) return '<p class="muted">No change counts returned.</p>';
+  return renderTable(
+    ['Change', 'Count'],
+    DRIFT_CHANGE_COUNT_ROWS.map(([key, label]) => [
+      escapeHtml(label),
+      escapeHtml(String(counts[key])),
+    ]),
+  );
+}
+
+function renderChangeGroupDetails(title: string, itemsHtml: string[]): string {
+  const body =
+    itemsHtml.length > 0
+      ? `<ul>${itemsHtml.map((item) => `<li>${item}</li>`).join('')}</ul>`
+      : '<p class="muted">None.</p>';
+  return `<details><summary>${escapeHtml(title)} (${escapeHtml(String(itemsHtml.length))})</summary>${body}</details>`;
+}
+
+function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
+  const addedConcepts = [...changes.added_concepts].sort().map((value) => escapeHtml(value));
+  const removedConcepts = [...changes.removed_concepts].sort().map((value) => escapeHtml(value));
+  const labelChanges = [...changes.label_changes]
+    .sort(
+      (a, b) =>
+        a.concept_id.localeCompare(b.concept_id) ||
+        String(a.base_label ?? '').localeCompare(String(b.base_label ?? '')) ||
+        String(a.target_label ?? '').localeCompare(String(b.target_label ?? '')),
+    )
+    .map(
+      (change) =>
+        `${escapeHtml(change.concept_id)}: ${escapeHtml(change.base_label ?? '(none)')} → ${escapeHtml(change.target_label ?? '(none)')}`,
+    );
+  const addedParents = [...changes.added_parent_relationships]
+    .sort(
+      (a, b) => a.concept_id.localeCompare(b.concept_id) || a.parent_id.localeCompare(b.parent_id),
+    )
+    .map((rel) => `${escapeHtml(rel.concept_id)} → ${escapeHtml(rel.parent_id)}`);
+  const removedParents = [...changes.removed_parent_relationships]
+    .sort(
+      (a, b) => a.concept_id.localeCompare(b.concept_id) || a.parent_id.localeCompare(b.parent_id),
+    )
+    .map((rel) => `${escapeHtml(rel.concept_id)} → ${escapeHtml(rel.parent_id)}`);
+  const addedDisjoint = [...changes.added_disjoint_pairs]
+    .sort((a, b) => `${a[0]}\u0000${a[1]}`.localeCompare(`${b[0]}\u0000${b[1]}`))
+    .map(([left, right]) => `${escapeHtml(left)} ⨯ ${escapeHtml(right)}`);
+  const removedDisjoint = [...changes.removed_disjoint_pairs]
+    .sort((a, b) => `${a[0]}\u0000${a[1]}`.localeCompare(`${b[0]}\u0000${b[1]}`))
+    .map(([left, right]) => `${escapeHtml(left)} ⨯ ${escapeHtml(right)}`);
+
+  return [
+    renderChangeGroupDetails('Added concepts', addedConcepts),
+    renderChangeGroupDetails('Removed concepts', removedConcepts),
+    renderChangeGroupDetails('Label changes', labelChanges),
+    renderChangeGroupDetails('Added parent relationships', addedParents),
+    renderChangeGroupDetails('Removed parent relationships', removedParents),
+    renderChangeGroupDetails('Added disjoint pairs', addedDisjoint),
+    renderChangeGroupDetails('Removed disjoint pairs', removedDisjoint),
+  ].join('');
+}
+
+function renderDriftReportResult(report: OntologyDriftReport): string {
+  const chips = `<div class="graph-meta">
+    <span class="chip">advisory</span>
+    <span class="chip">read-only</span>
+    <span class="chip${report.drift_detected ? ' chip-warn' : ''}">status: ${escapeHtml(report.status)}</span>
+  </div>`;
+  const metaRows = [
+    kvRow('ontology_kind', escapeHtml(report.ontology_kind)),
+    kvRow('status', escapeHtml(report.status)),
+    kvRow(
+      'target_source',
+      report.target_source ? escapeHtml(report.target_source) : '<span class="muted">—</span>',
+    ),
+    kvRow('drift_detected', renderBooleanValue(report.drift_detected)),
+    kvRow('semantic_digest_changed', renderBooleanValue(report.semantic_digest_changed)),
+    kvRow('authoring_format_changed', renderBooleanValue(report.authoring_format_changed)),
+    kvRow('changes_truncated', escapeHtml(String(report.changes_truncated))),
+    kvRow('current_declaration_sha256', renderDigestValue(report.current_declaration_sha256)),
+    kvRow('changes_sha256', renderDigestValue(report.changes_sha256)),
+    ...(report.reason ? [kvRow('reason', escapeHtml(report.reason))] : []),
+  ].join('');
+
+  let comparison: string;
+  if (report.status !== 'compared' || !report.changes) {
+    const reason = report.reason ? `: ${escapeHtml(report.reason)}` : '';
+    comparison = `<div class="empty"><p>No comparison details were returned (status: ${escapeHtml(
+      report.status,
+    )}${reason}). Operator-current state never falls back to the latest package.</p></div>`;
+    if (report.change_counts) {
+      comparison += renderDriftChangeCounts(report.change_counts);
+    }
+  } else {
+    comparison = `<h3>Change counts</h3>${renderDriftChangeCounts(report.change_counts)}
+      <h3>Changes</h3>${renderDriftChangeGroups(report.changes)}`;
+  }
+
+  return `<div class="ontology-drift-result">
+    ${chips}
+    <div class="kv-list">${metaRows}</div>
+    ${renderPackageSummaryTable([
+      { label: 'Base', pkg: report.base_ontology },
+      { label: 'Target', pkg: report.target_ontology },
+    ])}
+    ${comparison}
+  </div>`;
+}
+
+function renderDriftReportsDetails(reports: OntologyRecertificationImpactDriftReport[]): string {
+  if (reports.length === 0) {
+    return '<p class="muted">No drift reports returned.</p>';
+  }
+  return reports
+    .map((entry) => {
+      const report = entry.report;
+      return `<details>
+        <summary>Drift report for ${escapeHtml(entry.bound_ontology_version)} — status ${escapeHtml(
+          report.status,
+        )} · drift_detected ${escapeHtml(String(report.drift_detected))}</summary>
+        ${renderDriftReportResult(report)}
+      </details>`;
+    })
+    .join('');
+}
+
+function entityDetailHref(entityType: 'SKILL_VERSION' | 'AGENT_VERSION', logicalKey: string): string {
+  const base = entityType === 'SKILL_VERSION' ? '/skills/' : '/agents/';
+  return `${base}${encodeURIComponent(logicalKey)}`;
+}
+
+function renderCurrentDeclarationStatus(kind: string, status: OntologyCurrentStatus | undefined): string {
+  if (!status) {
+    return `<div class="version-card">
+      <h3>${escapeHtml(kind)}</h3>
+      <p class="muted">No operator-current status entry was returned for this ontology kind.</p>
+    </div>`;
+  }
+  const declaration = status.current_declaration;
+  const currentOntology = status.current_ontology ?? declaration?.ontology_package ?? null;
+  const statusChipClass = status.status === 'invalid' ? ' chip-warn' : '';
+  const rows = [
+    kvRow('Status', `<span class="chip${statusChipClass}">${escapeHtml(status.status)}</span>`),
+    kvRow(
+      'Current ontology version',
+      currentOntology ? `<code>${escapeHtml(currentOntology.ontology_version)}</code>` : '<span class="muted">—</span>',
+    ),
+    kvRow(
+      'Current ontology format',
+      currentOntology ? escapeHtml(currentOntology.ontology_format) : '<span class="muted">—</span>',
+    ),
+    kvRow('Current ontology SHA-256', renderDigestValue(currentOntology?.sha256)),
+    kvRow('Declaration digest', renderDigestValue(declaration?.declaration_sha256)),
+    kvRow(
+      'Generation',
+      declaration ? escapeHtml(String(declaration.generation)) : '<span class="muted">—</span>',
+    ),
+    kvRow(
+      'Declared by',
+      declaration
+        ? `${escapeHtml(declaration.declared_by)} (${escapeHtml(declaration.declared_by_type)})`
+        : '<span class="muted">—</span>',
+    ),
+    kvRow('Declared at', declaration ? escapeHtml(declaration.declared_at) : '<span class="muted">—</span>'),
+    kvRow('Rationale', declaration ? escapeHtml(declaration.rationale) : '<span class="muted">—</span>'),
+    ...(status.reason ? [kvRow('Reason', escapeHtml(status.reason))] : []),
+  ].join('');
+  const history = status.history ?? [];
+  // The API returns history oldest-first; keep the most recent entries when
+  // the chain is longer than the display cap.
+  const shownHistory = history.slice(-20);
+  const historyTable =
+    shownHistory.length > 0
+      ? renderTable(
+          ['Generation', 'Action', 'Version', 'Declared by', 'Declared at'],
+          shownHistory.map((entry) => [
+            escapeHtml(String(entry.generation)),
+            escapeHtml(entry.action),
+            entry.ontology_package
+              ? `<code>${escapeHtml(entry.ontology_package.ontology_version)}</code>`
+              : '<span class="muted">—</span>',
+            escapeHtml(entry.declared_by),
+            escapeHtml(entry.declared_at),
+          ]),
+        )
+      : '<p class="muted">No recorded declarations.</p>';
+  const truncated =
+    history.length > shownHistory.length
+      ? `<p class="muted">Showing the ${escapeHtml(String(shownHistory.length))} most recent of ${escapeHtml(
+          String(history.length),
+        )} entries.</p>`
+      : '';
+  return `<div class="version-card">
+    <h3>${escapeHtml(kind)}</h3>
+    <div class="kv-list">${rows}</div>
+    <details>
+      <summary>Declaration history (${escapeHtml(String(history.length))})</summary>
+      ${historyTable}
+      ${truncated}
+    </details>
+  </div>`;
+}
+
+function renderImpactItemsTable(items: OntologyRecertificationImpactItem[]): string {
+  return renderTable(
+    ['Logical key', 'Type', 'Version', 'Lifecycle', 'Bound ontology', 'Assessment', 'Reasons', 'Drift ref'],
+    items.map((item) => {
+      const href = entityDetailHref(item.entity_type, item.logical_key);
+      const reasonText = [...item.reasons, ...(item.reason ? [item.reason] : [])].join('; ');
+      const driftRef = item.drift_ref
+        ? `${escapeHtml(item.drift_ref.bound_ontology_version)} · ${renderDigestValue(
+            item.drift_ref.changes_sha256,
+          )}`
+        : '<span class="muted">—</span>';
+      return [
+        `<a href="${escapeHtml(href)}"><code>${escapeHtml(item.logical_key)}</code></a>`,
+        escapeHtml(item.entity_type),
+        escapeHtml(String(item.version)),
+        escapeHtml(item.lifecycle_status),
+        `<code>${escapeHtml(item.bound_ontology_version)}</code>`,
+        `<span class="chip">${escapeHtml(item.assessment)}</span>`,
+        reasonText ? escapeHtml(reasonText) : '<span class="muted">—</span>',
+        driftRef,
+      ];
+    }),
+  );
+}
+
+function renderOntologyImpactResult(impact: OntologyRecertificationImpact): string {
+  const current = impact.current;
+  const chips = `<div class="graph-meta">
+    <span class="chip">advisory</span>
+    <span class="chip">read-only</span>
+    <span class="chip">automatic_recertification: ${escapeHtml(String(impact.automatic_recertification))}</span>
+  </div>`;
+  const summaryRows = [
+    kvRow('evaluated', escapeHtml(String(impact.evaluated))),
+    kvRow('lifecycle', escapeHtml(impact.lifecycle)),
+    kvRow(
+      'base_ontology_version',
+      impact.base_ontology_version
+        ? `<code>${escapeHtml(impact.base_ontology_version)}</code>`
+        : '<span class="muted">—</span>',
+    ),
+    kvRow('ontology_kind', escapeHtml(impact.ontology_kind)),
+    kvRow('total', escapeHtml(String(impact.total))),
+    kvRow('limit', escapeHtml(String(impact.limit))),
+    kvRow('offset', escapeHtml(String(impact.offset))),
+  ].join('');
+  const currentRows = [
+    kvRow('status', escapeHtml(current.status)),
+    kvRow('reason', current.reason ? escapeHtml(current.reason) : '<span class="muted">—</span>'),
+    kvRow('declaration_sha256', renderDigestValue(current.declaration_sha256)),
+    kvRow(
+      'current_ontology_version',
+      current.ontology_package
+        ? `<code>${escapeHtml(current.ontology_package.ontology_version)}</code>`
+        : '<span class="muted">—</span>',
+    ),
+  ].join('');
+  const countsTable = renderTable(
+    ['Count', 'Value'],
+    IMPACT_COUNT_ROWS.map(([key, label]) => [escapeHtml(label), escapeHtml(String(impact.counts[key]))]),
+  );
+  let evaluation: string;
+  if (!impact.evaluated) {
+    evaluation = `<div class="empty"><p>Not evaluated: operator-current skill-area ontology is ${escapeHtml(
+      current.status,
+    )}${current.reason ? ` (${escapeHtml(current.reason)})` : ''}. No impact rows were evaluated and no comparison was inferred from the latest package.</p></div>`;
+  } else if (impact.items.length === 0) {
+    evaluation = '<div class="empty"><p>No certification-bearing versions in scope matched this query.</p></div>';
+  } else {
+    evaluation = renderImpactItemsTable(impact.items);
+  }
+  return `<div class="ontology-impact-result">
+    ${chips}
+    <div class="kv-list">${summaryRows}</div>
+    <h3>Current skill-area ontology</h3>
+    <div class="kv-list">${currentRows}</div>
+    <h3>Counts</h3>
+    ${countsTable}
+    <h3>Items</h3>
+    ${evaluation}
+    <h3>Drift reports</h3>
+    ${renderDriftReportsDetails(impact.drift_reports)}
+  </div>`;
+}
+
+function renderPublishedItemEvidence(item: PublishedOntologyImpactItem): string {
+  const href = entityDetailHref(item.entity_type, item.logical_key);
+  const reasonText = [...item.reasons, ...(item.reason ? [item.reason] : [])].join('; ');
+  const driftRef = item.drift_ref
+    ? `<code>${escapeHtml(item.drift_ref.bound_ontology_version)}</code> · ${renderDigestValue(
+        item.drift_ref.changes_sha256,
+      )}`
+    : '<span class="muted">—</span>';
+  const rows = [
+    kvRow(
+      'logical_key',
+      `<a href="${escapeHtml(href)}"><code>${escapeHtml(item.logical_key)}@v${escapeHtml(
+        String(item.version),
+      )}</code></a>`,
+    ),
+    kvRow('version', escapeHtml(String(item.version))),
+    kvRow(
+      'publication_urn',
+      `<code>${escapeHtml(item.publication_urn)}</code> ${copyButton(item.publication_urn)}`,
+    ),
+    kvRow('entity_type', escapeHtml(item.entity_type)),
+    kvRow('lifecycle_status', escapeHtml(item.lifecycle_status)),
+    kvRow('published_at', renderNullableText(item.published_at)),
+    kvRow('bound_ontology_version', `<code>${escapeHtml(item.bound_ontology_version)}</code>`),
+    kvRow('version_ontology_version', renderNullableText(item.version_ontology_version)),
+    kvRow('version_policy_version', renderNullableText(item.version_policy_version)),
+    kvRow('validation_policy_version', escapeHtml(item.validation_policy_version)),
+    kvRow(
+      'validation_policy_package_artifact_urn',
+      `<code>${escapeHtml(item.validation_policy_package_artifact_urn)}</code>`,
+    ),
+    kvRow('validation_policy_package_sha256', renderDigestValue(item.validation_policy_package_sha256)),
+    kvRow('validated_at', escapeHtml(item.validated_at)),
+    kvRow(
+      'validation_evidence_artifact_urn',
+      `<code>${escapeHtml(item.validation_evidence_artifact_urn)}</code> ${copyButton(
+        item.validation_evidence_artifact_urn,
+      )}`,
+    ),
+    kvRow('validation_evidence_sha256', renderDigestValue(item.validation_evidence_sha256)),
+    kvRow('binding_source', escapeHtml(item.binding_source)),
+    kvRow('assessment', `<span class="chip">${escapeHtml(item.assessment)}</span>`),
+    kvRow('reasons', reasonText ? escapeHtml(reasonText) : '<span class="muted">—</span>'),
+    kvRow('drift_ref', driftRef),
+  ].join('');
+  return `<div class="kv-list">${rows}</div>`;
+}
+
+function renderPublishedOntologyImpactResult(impact: PublishedOntologyImpact): string {
+  const current = impact.current;
+  const target = impact.target_ontology;
+  const chips = `<div class="graph-meta">
+    <span class="chip">advisory</span>
+    <span class="chip">read-only</span>
+    <span class="chip">${escapeHtml(impact.assessment_scope)}</span>
+    <span class="chip">${escapeHtml(impact.evidence_kind)}</span>
+  </div>`;
+  const targetRows = [
+    kvRow('evaluated', escapeHtml(String(impact.evaluated))),
+    kvRow('target_source', escapeHtml(impact.target_source)),
+    kvRow(
+      'target_ontology.version',
+      target ? `<code>${escapeHtml(target.ontology_version)}</code>` : '<span class="muted">—</span>',
+    ),
+    kvRow(
+      'target_ontology.format',
+      target ? escapeHtml(target.ontology_format) : '<span class="muted">—</span>',
+    ),
+    kvRow('target_ontology.sha256', renderDigestValue(target?.sha256)),
+    kvRow(
+      'target_ontology.canonical_rdf_sha256',
+      renderDigestValue(target?.canonical_rdf_sha256),
+    ),
+    kvRow('automatic_recertification', escapeHtml(String(impact.automatic_recertification))),
+    kvRow('automatic_certification', escapeHtml(String(impact.automatic_certification))),
+  ].join('');
+  const currentRows = [
+    kvRow('current.status', escapeHtml(current.status)),
+    kvRow('current.reason', current.reason ? escapeHtml(current.reason) : '<span class="muted">—</span>'),
+    kvRow('declaration_sha256', renderDigestValue(current.declaration_sha256)),
+    kvRow(
+      'current_ontology.version',
+      current.ontology_package
+        ? `<code>${escapeHtml(current.ontology_package.ontology_version)}</code>`
+        : '<span class="muted">—</span>',
+    ),
+    kvRow(
+      'current_ontology.format',
+      current.ontology_package
+        ? escapeHtml(current.ontology_package.ontology_format)
+        : '<span class="muted">—</span>',
+    ),
+    kvRow('current_ontology.sha256', renderDigestValue(current.ontology_package?.sha256)),
+  ].join('');
+
+  let outcome: string;
+  if (!impact.evaluated) {
+    const currentNote =
+      current.status !== 'declared'
+        ? ` Operator-current skill-area ontology is ${escapeHtml(current.status)}${current.reason ? ` (${escapeHtml(current.reason)})` : ''}.`
+        : '';
+    const targetNote =
+      impact.target_source === 'explicit'
+        ? ' The explicit target or selected evidence failed re-verification.'
+        : '';
+    outcome = `<div class="empty"><p>Not evaluated (fail-closed): no item or comparison was returned.${currentNote}${targetNote}</p></div>`;
+  } else if (!impact.item) {
+    outcome = `<div class="empty"><p><strong>Aligned — no drift against target</strong></p><p>The selected published validation report matches the ${escapeHtml(
+      impact.target_source,
+    )} target; no drift reports were emitted.</p></div>`;
+  } else {
+    outcome = `<h3>Item evidence</h3>${renderPublishedItemEvidence(impact.item)}`;
+  }
+
+  return `<div class="ontology-published-impact-result">
+    ${chips}
+    <div class="kv-list">${targetRows}</div>
+    <h3>Current operator declaration</h3>
+    <div class="kv-list">${currentRows}</div>
+    ${outcome}
+    <h3>Drift reports</h3>
+    ${renderDriftReportsDetails(impact.drift_reports)}
+  </div>`;
+}
+
+export function renderOntologyGovernance(input: {
+  current?: OntologyCurrent;
+  currentError?: string;
+  driftReport?: OntologyDriftReport;
+  driftError?: string;
+  driftValues?: { base?: string; target?: string };
+  impact?: OntologyRecertificationImpact;
+  impactError?: string;
+  impactValues?: {
+    lifecycle?: string;
+    entityType?: string;
+    base?: string;
+    limit?: string;
+    offset?: string;
+  };
+  publishedImpact?: PublishedOntologyImpact;
+  reportError?: string;
+  reportValues?: { publicationUrn?: string; artifactUrn?: string; target?: string };
+  page?: PageChromeInput;
+}) {
+  const driftValues = input.driftValues ?? {};
+  const impactValues = input.impactValues ?? {};
+  const reportValues = input.reportValues ?? {};
+  const lifecycleValue =
+    impactValues.lifecycle && ['certified', 'deprecated', 'all'].includes(impactValues.lifecycle)
+      ? impactValues.lifecycle
+      : 'certified';
+  const entityTypeValue =
+    impactValues.entityType && ['all', 'skill', 'agent'].includes(impactValues.entityType)
+      ? impactValues.entityType
+      : 'all';
+
+  const currentSection = input.currentError
+    ? `<section class="panel">
+        <h2>Operator-current declarations</h2>
+        <div class="empty"><p>Operator-current declarations unavailable: ${escapeHtml(input.currentError)}</p></div>
+      </section>`
+    : `<section class="panel">
+        <h2>Operator-current declarations</h2>
+        <p class="muted">Operator-approved current ontology declarations for each independent ontology kind. Reads are fail-closed: invalid or unverifiable evidence is reported rather than inferred.</p>
+        ${ONTOLOGY_KINDS.map((kind) =>
+          renderCurrentDeclarationStatus(
+            kind,
+            input.current?.ontology_current.find((entry) => entry.ontology_kind === kind),
+          ),
+        ).join('')}
+      </section>`;
+
+  return renderPage(
+    'Ontology governance',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / <a href="/ontology-projects">Ontology</a> / Ontology governance</p>
+      <section class="panel">
+        <h2>Read-only ontology governance view</h2>
+        <p class="hero-sub">Advisory, anonymous read surfaces over the registry's ontology governance GET endpoints: operator-current declarations, structural drift reports, the exact-evidence recertification impact queue, and published validation-report impact.</p>
+        <p class="muted">Read-only and advisory: nothing on this page mutates current declarations, writes graph/CAS state, or triggers recertification, certification, or validation. Fail-closed: undeclared, cleared, or invalid operator-current state never falls back to the latest package.</p>
+        <p class="button-row">
+          <a role="button" class="secondary" href="/ontology-projects">Back to Ontology</a>
+        </p>
+      </section>
+      ${currentSection}
+      <section class="panel">
+        <h2>Advisory ontology drift</h2>
+        <p class="muted">Compare an exact base ontology package to an explicit target or, when the target is omitted, verified operator-current. Advisory only; never writes or gates.</p>
+        <form method="get" action="/ontology-governance">
+          <input type="hidden" name="drift_run" value="1" />
+          <label for="drift_base">Base ontology version (required)</label>
+          <input id="drift_base" name="drift_base" type="text" value="${escapeHtml(driftValues.base ?? '')}" placeholder="skill-area/v1" required />
+          <label for="drift_target">Target ontology version (optional)</label>
+          <input id="drift_target" name="drift_target" type="text" value="${escapeHtml(driftValues.target ?? '')}" placeholder="operator-current when omitted" />
+          <button type="submit">Run drift report</button>
+        </form>
+        ${renderError(input.driftError)}
+      </section>
+      ${
+        input.driftReport
+          ? `<section class="panel">
+              <h2>Drift report result</h2>
+              ${renderDriftReportResult(input.driftReport)}
+            </section>`
+          : ''
+      }
+      <section class="panel">
+        <h2>Certified / deprecated impact queue</h2>
+        <p class="muted">Bounded exact-evidence inspection queue for lifecycle-certified (or opt-in deprecated) skill and agent versions against verified operator-current skill-area ontology. Advisory only; never triggers recertification or validation.</p>
+        <form method="get" action="/ontology-governance">
+          <input type="hidden" name="impact_run" value="1" />
+          <label for="impact_lifecycle">Lifecycle</label>
+          <select id="impact_lifecycle" name="impact_lifecycle">
+            ${renderSelectOptions(
+              [
+                ['certified', 'certified'],
+                ['deprecated', 'deprecated'],
+                ['all', 'all'],
+              ],
+              lifecycleValue,
+            )}
+          </select>
+          <label for="impact_entity_type">Entity type</label>
+          <select id="impact_entity_type" name="impact_entity_type">
+            ${renderSelectOptions(
+              [
+                ['all', 'all'],
+                ['skill', 'skill'],
+                ['agent', 'agent'],
+              ],
+              entityTypeValue,
+            )}
+          </select>
+          <label for="impact_base">Base ontology version (optional)</label>
+          <input id="impact_base" name="impact_base" type="text" value="${escapeHtml(impactValues.base ?? '')}" placeholder="skill-area/v1" />
+          <label for="impact_limit">Limit (1–200, optional)</label>
+          <input id="impact_limit" name="impact_limit" type="number" min="1" max="200" step="1" value="${escapeHtml(impactValues.limit ?? '')}" placeholder="25" />
+          <label for="impact_offset">Offset (optional)</label>
+          <input id="impact_offset" name="impact_offset" type="number" min="0" step="1" value="${escapeHtml(impactValues.offset ?? '')}" placeholder="0" />
+          <button type="submit">Run impact queue</button>
+        </form>
+        ${renderError(input.impactError)}
+      </section>
+      ${
+        input.impact
+          ? `<section class="panel">
+              <h2>Impact queue result</h2>
+              ${renderOntologyImpactResult(input.impact)}
+            </section>`
+          : ''
+      }
+      <section class="panel">
+        <h2>Published validation-report impact</h2>
+        <p class="muted">Inspect one operator-selected exact published validation report against verified operator-current or an optional explicit target ontology. Never infers the latest report, validates, certifies, or recertifies.</p>
+        <form method="get" action="/ontology-governance">
+          <input type="hidden" name="report_run" value="1" />
+          <label for="report_publication_urn">Publication URN (required)</label>
+          <input id="report_publication_urn" name="report_publication_urn" type="text" value="${escapeHtml(
+            reportValues.publicationUrn ?? '',
+          )}" placeholder="urn:sg:skill-version:skill:demo@v2" required />
+          <label for="report_artifact_urn">Validation report artifact URN (required)</label>
+          <input id="report_artifact_urn" name="report_artifact_urn" type="text" value="${escapeHtml(
+            reportValues.artifactUrn ?? '',
+          )}" placeholder="urn:sg:artifact:sha256:..." required />
+          <label for="report_target">Target ontology version (optional)</label>
+          <input id="report_target" name="report_target" type="text" value="${escapeHtml(
+            reportValues.target ?? '',
+          )}" placeholder="operator-current when omitted" />
+          <button type="submit">Run published-report impact</button>
+        </form>
+        ${renderError(input.reportError)}
+      </section>
+      ${
+        input.publishedImpact
+          ? `<section class="panel">
+              <h2>Published-report impact result</h2>
+              ${renderPublishedOntologyImpactResult(input.publishedImpact)}
+            </section>`
+          : ''
+      }
     `,
     input.page,
   );

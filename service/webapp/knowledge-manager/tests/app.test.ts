@@ -1806,7 +1806,10 @@ describe('knowledge-manager app', () => {
 
     const html = await app.request('/ontology-projects');
     expect(html.status).toBe(200);
-    await expect(html.text()).resolves.toContain('my_ontology');
+    const ontologyHtml = await html.text();
+    expect(ontologyHtml).toContain('my_ontology');
+    expect(ontologyHtml).toContain('href="/ontology-governance"');
+    expect(ontologyHtml).toContain('Ontology governance');
   });
 
   it('exposes a Fuseki query shortcut page', async () => {
@@ -2401,6 +2404,16 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     deprecateSkillVersion: async () => defaultLifecycleResult('deprecate'),
     certifySkillVersion: async () => defaultLifecycleResult('certify'),
     listOntologyPackages: async () => ({ ontology_packages: [] }),
+    getOntologyCurrent: async () => ({ ontology_current: [] }),
+    getOntologyDrift: async () => {
+      throw new Error('getOntologyDrift not stubbed');
+    },
+    getOntologyImpact: async () => {
+      throw new Error('getOntologyImpact not stubbed');
+    },
+    getPublishedOntologyImpact: async () => {
+      throw new Error('getPublishedOntologyImpact not stubbed');
+    },
     listPolicyPackages: async () => ({ policy_packages: [] }),
     simulatePolicyPackage: async (policyVersion, input) => ({
       policy_version: policyVersion,

@@ -289,8 +289,12 @@ undeclared, cleared, invalid, target-race, and post-evaluation
 declaration-advancement postures fail closed; hard candidate/package/report
 budgets return 413 instead of partial totals or amplified responses. Scope can
 be narrowed by lifecycle, entity type, or base ontology. Nothing is validated,
-recertified, revoked, or written by the read. Automatic recertification plus
-corpus-wide latest-report discovery and registry-shape coverage remain deferred.
+recertified, revoked, or written by the read. The operator CLI
+(`registry-operator ontology current|drift|impact|report-impact`) and the
+webapp `/ontology-governance` page wrap the four ontology governance GETs
+(current, drift, impact, and published validation-report impact) as read-only
+advisory surfaces; MCP integration, automatic recertification, corpus-wide
+latest-report discovery, and registry-shape coverage remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 
@@ -306,9 +310,12 @@ An optional `target_ontology_version` runs preflight drift against an exact
 candidate `skill_area` package without requiring or changing operator-current;
 outputs expose `target_source` and the resolved `target_ontology` even for an
 aligned result. No corpus scan, mutable report pointer, or new allocation primitive is
-involved, so the same contract works on JSON-file, D1, and Fuseki. Corpus-wide
-current-report discovery across backend-specific concurrency gaps remains
-deferred; the GET never runs validation, certification, or lifecycle mutations.
+involved, so the same contract works on JSON-file, D1, and Fuseki. The
+operator CLI (`registry-operator ontology report-impact`) and the webapp
+`/ontology-governance` page expose this read-only GET; corpus-wide
+current-report discovery across backend-specific concurrency gaps and MCP
+integration remain deferred; the GET never runs validation, certification, or
+lifecycle mutations.
 
 ## Recommended future worksessions
 

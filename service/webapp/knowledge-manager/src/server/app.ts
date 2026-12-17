@@ -17,8 +17,14 @@ import {
   type CreateSkillInput,
   type DeFactoTermDetails,
   type GovernanceArtifactRef,
+  type OntologyCurrent,
+  type OntologyDriftReport,
+  type OntologyImpactEntityType,
+  type OntologyImpactLifecycle,
   type OntologyPackageDetails,
+  type OntologyRecertificationImpact,
   type PendingReviewItem,
+  type PublishedOntologyImpact,
   type PolicyPackageDetails,
   type PolicySimulationResult,
   type ProvenanceRecord,
@@ -53,6 +59,7 @@ import {
   renderLoginPage,
   renderNewAgentForm,
   renderNewSkillForm,
+  renderOntologyGovernance,
   renderOntologyProjects,
   renderPolicyPlayground,
   renderRecertificationQueue,
@@ -1085,6 +1092,140 @@ const session = await readOperatorSession(c, deps);
         queue,
         canReview: Boolean(session),
         ...(registryError ? { registryError } : {}),
+        page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
+      }),
+    );
+  });
+
+  app.get('/ontology-governance', async (c) => {
+    const session = await readOperatorSession(c, deps);
+
+    // Always load operator-current state fail-soft: the read-only page still
+    // renders its advisory query forms when this probe fails.
+    let current: OntologyCurrent | undefined;
+    let currentError: string | undefined;
+    try {
+      current = await deps.registryApi.getOntologyCurrent();
+    } catch (err) {
+      currentError =
+        err instanceof Error ? err.message : 'Failed to load operator-current ontology declarations.';
+    }
+
+    const driftValues = {
+      base: (c.req.query('drift_base') ?? '').trim(),
+      target: (c.req.query('drift_target') ?? '').trim(),
+    };
+    let driftReport: OntologyDriftReport | undefined;
+    let driftError: string | undefined;
+    if (c.req.query('drift_run') === '1') {
+      if (!driftValues.base) {
+        driftError = 'Base ontology version is required.';
+      } else {
+        try {
+          driftReport = await deps.registryApi.getOntologyDrift(
+            driftValues.base,
+            driftValues.target ? { targetOntologyVersion: driftValues.target } : {},
+          );
+        } catch (err) {
+          driftError = err instanceof Error ? err.message : 'Failed to load the drift report.';
+        }
+      }
+    }
+
+    const impactValues = {
+      lifecycle: (c.req.query('impact_lifecycle') ?? '').trim(),
+      entityType: (c.req.query('impact_entity_type') ?? '').trim(),
+      base: (c.req.query('impact_base') ?? '').trim(),
+      limit: (c.req.query('impact_limit') ?? '').trim(),
+      offset: (c.req.query('impact_offset') ?? '').trim(),
+    };
+    let impact: OntologyRecertificationImpact | undefined;
+    let impactError: string | undefined;
+    if (c.req.query('impact_run') === '1') {
+      const errors: string[] = [];
+      const lifecycle = impactValues.lifecycle || undefined;
+      if (lifecycle && lifecycle !== 'certified' && lifecycle !== 'deprecated' && lifecycle !== 'all') {
+        errors.push('Lifecycle must be certified, deprecated, or all.');
+      }
+      const entityType = impactValues.entityType || undefined;
+      if (entityType && entityType !== 'skill' && entityType !== 'agent' && entityType !== 'all') {
+        errors.push('Entity type must be skill, agent, or all.');
+      }
+      let limit: number | undefined;
+      if (impactValues.limit) {
+        const parsed = /^\d+$/.test(impactValues.limit) ? Number(impactValues.limit) : Number.NaN;
+        if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+          errors.push('Limit must be an integer between 1 and 200.');
+        } else {
+          limit = parsed;
+        }
+      }
+      let offset: number | undefined;
+      if (impactValues.offset) {
+        const parsed = /^\d+$/.test(impactValues.offset) ? Number(impactValues.offset) : Number.NaN;
+        if (!Number.isSafeInteger(parsed) || parsed < 0) {
+          errors.push('Offset must be an integer of 0 or greater.');
+        } else {
+          offset = parsed;
+        }
+      }
+      if (errors.length > 0) {
+        impactError = errors.join(' ');
+      } else {
+        try {
+          impact = await deps.registryApi.getOntologyImpact({
+            ...(lifecycle ? { lifecycle: lifecycle as OntologyImpactLifecycle } : {}),
+            ...(entityType ? { entityType: entityType as OntologyImpactEntityType } : {}),
+            ...(impactValues.base ? { baseOntologyVersion: impactValues.base } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(offset !== undefined ? { offset } : {}),
+          });
+        } catch (err) {
+          impactError = err instanceof Error ? err.message : 'Failed to load the ontology impact queue.';
+        }
+      }
+    }
+
+    const reportValues = {
+      publicationUrn: (c.req.query('report_publication_urn') ?? '').trim(),
+      artifactUrn: (c.req.query('report_artifact_urn') ?? '').trim(),
+      target: (c.req.query('report_target') ?? '').trim(),
+    };
+    let publishedImpact: PublishedOntologyImpact | undefined;
+    let reportError: string | undefined;
+    if (c.req.query('report_run') === '1') {
+      const errors: string[] = [];
+      if (!reportValues.publicationUrn) errors.push('Publication URN is required.');
+      if (!reportValues.artifactUrn) errors.push('Validation report artifact URN is required.');
+      if (errors.length > 0) {
+        reportError = errors.join(' ');
+      } else {
+        try {
+          publishedImpact = await deps.registryApi.getPublishedOntologyImpact({
+            publicationUrn: reportValues.publicationUrn,
+            validationReportArtifactUrn: reportValues.artifactUrn,
+            ...(reportValues.target ? { targetOntologyVersion: reportValues.target } : {}),
+          });
+        } catch (err) {
+          reportError =
+            err instanceof Error ? err.message : 'Failed to load the published validation-report impact.';
+        }
+      }
+    }
+
+    return c.html(
+      renderOntologyGovernance({
+        ...(current ? { current } : {}),
+        ...(currentError ? { currentError } : {}),
+        ...(driftReport ? { driftReport } : {}),
+        ...(driftError ? { driftError } : {}),
+        driftValues,
+        ...(impact ? { impact } : {}),
+        ...(impactError ? { impactError } : {}),
+        impactValues,
+        ...(publishedImpact ? { publishedImpact } : {}),
+        ...(reportError ? { reportError } : {}),
+        reportValues,
         page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
       }),
     );

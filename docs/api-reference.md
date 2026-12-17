@@ -928,9 +928,11 @@ fingerprint disagreements become `evidence_mismatch` rows. Neither exposes an
 unverified comparison.
 
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
-append intents, gate/trust changes, or current-head changes. Automatic
-recertification, corpus-wide latest-report discovery, `registry_shape` impact,
-attention integration, and UI/MCP/CLI surfaces remain deferred. To
+append intents, gate/trust changes, or current-head changes. The operator CLI
+(`registry-operator ontology impact`) and the webapp `/ontology-governance`
+page wrap this GET as read-only advisory surfaces; automatic recertification,
+corpus-wide latest-report discovery, `registry_shape` impact, attention
+integration, and MCP integration remain deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1019,8 +1021,10 @@ changes remain outside that boundary.
 
 The GET executes no validation, certification, recertification, revalidation,
 graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
-Corpus-wide current-report discovery, pointer mutation, registry-shape impact,
-deprecated-version published-report impact, and attention/UI/MCP/CLI integration
+The operator CLI (`registry-operator ontology report-impact`) and the webapp
+`/ontology-governance` page expose this read-only surface; corpus-wide
+current-report discovery, pointer mutation, registry-shape impact,
+deprecated-version published-report impact, and attention/MCP integration
 remain deferred.
 
 ### Operator attention inbox

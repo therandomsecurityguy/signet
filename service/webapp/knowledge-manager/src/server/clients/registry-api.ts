@@ -490,6 +490,213 @@ export type OntologyPackageDetails = {
   ontology: unknown;
 };
 
+export type OntologyKind = 'registry_shape' | 'skill_area';
+export type OntologyFormat = 'legacy-json-v1' | 'owl-turtle';
+
+export type OntologyCurrentTarget = {
+  artifact_urn: string;
+  sha256: string;
+  ontology_version: string;
+  ontology_kind: OntologyKind;
+  ontology_format: OntologyFormat;
+  canonical_rdf_sha256: string;
+};
+
+export type OntologyCurrentDeclaration = {
+  declaration_id: string;
+  declaration_urn: string;
+  declaration_sha256: string;
+  generation: number;
+  ontology_kind: OntologyKind;
+  action: 'declare' | 'clear';
+  declared_by: string;
+  declared_by_type: string;
+  declared_at: string;
+  rationale: string;
+  previous_declaration_sha256: string | null;
+  ontology_package: OntologyCurrentTarget | null;
+};
+
+export type OntologyCurrentStatus = {
+  ontology_kind: OntologyKind;
+  status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
+  current_declaration: OntologyCurrentDeclaration | null;
+  current_ontology: OntologyCurrentTarget | null;
+  history: OntologyCurrentDeclaration[];
+  reason?: string;
+};
+
+export type OntologyCurrent = {
+  ontology_current: OntologyCurrentStatus[];
+};
+
+export type OntologyDriftPackage = {
+  artifact_urn: string;
+  sha256: string;
+  ontology_version: string;
+  ontology_kind: OntologyKind;
+  ontology_format: OntologyFormat;
+  canonical_rdf_sha256: string;
+};
+
+export type OntologyDriftChanges = {
+  added_concepts: string[];
+  removed_concepts: string[];
+  label_changes: Array<{
+    concept_id: string;
+    base_label: string | null;
+    target_label: string | null;
+  }>;
+  added_parent_relationships: Array<{
+    concept_id: string;
+    parent_id: string;
+  }>;
+  removed_parent_relationships: Array<{
+    concept_id: string;
+    parent_id: string;
+  }>;
+  added_disjoint_pairs: Array<[string, string]>;
+  removed_disjoint_pairs: Array<[string, string]>;
+};
+
+export type OntologyDriftChangeCounts = {
+  added_concepts: number;
+  removed_concepts: number;
+  label_changes: number;
+  added_parent_relationships: number;
+  removed_parent_relationships: number;
+  added_disjoint_pairs: number;
+  removed_disjoint_pairs: number;
+};
+
+export type OntologyDriftReport = {
+  advisory: true;
+  read_only: true;
+  ontology_kind: OntologyKind;
+  status: 'compared' | 'undeclared' | 'cleared' | 'invalid';
+  base_ontology: OntologyDriftPackage;
+  target_ontology: OntologyDriftPackage | null;
+  target_source: 'explicit' | 'current' | null;
+  current_declaration_sha256: string | null;
+  authoring_format_changed: boolean | null;
+  semantic_digest_changed: boolean | null;
+  drift_detected: boolean | null;
+  changes: OntologyDriftChanges | null;
+  changes_truncated: boolean;
+  change_counts: OntologyDriftChangeCounts | null;
+  changes_sha256: string | null;
+  reason?: string;
+};
+
+export type OntologyImpactLifecycle = 'certified' | 'deprecated' | 'all';
+export type OntologyImpactEntityType = 'skill' | 'agent' | 'all';
+
+export type OntologyRecertificationImpactCurrent = {
+  ontology_kind: 'skill_area';
+  status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
+  declaration_sha256: string | null;
+  ontology_package: OntologyDriftPackage | null;
+  reason?: string;
+};
+
+export type OntologyRecertificationImpactCounts = {
+  scanned_count: number;
+  skipped_count: number;
+  unbound_count: number;
+  evidence_invalid_count: number;
+  evidence_mismatch_count: number;
+  aligned_count: number;
+  impacted_count: number;
+  unreadable_count: number;
+};
+
+export type OntologyRecertificationImpactDriftRef = {
+  bound_ontology_version: string;
+  changes_sha256: string | null;
+};
+
+export type OntologyRecertificationImpactDriftReport = {
+  bound_ontology_version: string;
+  report: OntologyDriftReport;
+};
+
+export type OntologyRecertificationImpactItem = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  version: number;
+  lifecycle_status: 'certified' | 'deprecated';
+  certified_at: string | null;
+  certification_expires_at: string | null;
+  version_ontology_version: string | null;
+  certification_ontology_version: string | null;
+  bound_ontology_version: string;
+  certification_policy_version: string | null;
+  certification_evidence_artifact_urn: string;
+  certification_evidence_sha256: string;
+  binding_source: 'exact_certification_snapshot';
+  assessment: 'drift_detected' | 'ontology_unreadable' | 'evidence_mismatch';
+  reasons: string[];
+  drift_ref: OntologyRecertificationImpactDriftRef | null;
+  reason?: string;
+};
+
+export type OntologyRecertificationImpact = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  evaluated: boolean;
+  ontology_kind: 'skill_area';
+  lifecycle: OntologyImpactLifecycle;
+  base_ontology_version: string | null;
+  current: OntologyRecertificationImpactCurrent;
+  counts: OntologyRecertificationImpactCounts;
+  items: OntologyRecertificationImpactItem[];
+  drift_reports: OntologyRecertificationImpactDriftReport[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type PublishedOntologyImpactItem = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  version: number;
+  lifecycle_status: 'published';
+  published_at: string | null;
+  version_ontology_version: string | null;
+  version_policy_version: string | null;
+  validation_policy_version: string;
+  validation_policy_package_artifact_urn: string;
+  validation_policy_package_sha256: string;
+  bound_ontology_version: string;
+  validated_at: string;
+  validation_evidence_artifact_urn: string;
+  validation_evidence_sha256: string;
+  binding_source: 'exact_validation_report_snapshot';
+  assessment: 'drift_detected' | 'ontology_unreadable' | 'evidence_mismatch';
+  reasons: string[];
+  drift_ref: OntologyRecertificationImpactDriftRef | null;
+  reason?: string;
+};
+
+export type PublishedOntologyImpact = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  automatic_certification: false;
+  assessment_scope: 'published_validation_report';
+  evidence_kind: 'validation_report';
+  evaluated: boolean;
+  ontology_kind: 'skill_area';
+  target_source: 'current' | 'explicit';
+  target_ontology: OntologyDriftPackage | null;
+  current: OntologyRecertificationImpactCurrent;
+  item: PublishedOntologyImpactItem | null;
+  drift_reports: OntologyRecertificationImpactDriftReport[];
+};
+
 export type PolicyPackageDetails = {
   artifact_urn: string;
   sha256: string;
@@ -693,6 +900,23 @@ export interface RegistryApiClient {
     windowDays?: 30 | 90;
   }): Promise<UsageFeedbackSummary>;
   listOntologyPackages(): Promise<{ ontology_packages: OntologyPackageDetails[] }>;
+  getOntologyCurrent(): Promise<OntologyCurrent>;
+  getOntologyDrift(
+    baseOntologyVersion: string,
+    opts?: { targetOntologyVersion?: string },
+  ): Promise<OntologyDriftReport>;
+  getOntologyImpact(opts?: {
+    lifecycle?: OntologyImpactLifecycle;
+    entityType?: OntologyImpactEntityType;
+    baseOntologyVersion?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<OntologyRecertificationImpact>;
+  getPublishedOntologyImpact(input: {
+    publicationUrn: string;
+    validationReportArtifactUrn: string;
+    targetOntologyVersion?: string;
+  }): Promise<PublishedOntologyImpact>;
   listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }>;
   simulatePolicyPackage(
     policyVersion: string,
@@ -991,6 +1215,56 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async listOntologyPackages(): Promise<{ ontology_packages: OntologyPackageDetails[] }> {
     return await this.fetchJson('/v1/ontology-packages');
+  }
+
+  async getOntologyCurrent(): Promise<OntologyCurrent> {
+    return await this.fetchJson('/v1/ontology-current');
+  }
+
+  async getOntologyDrift(
+    baseOntologyVersion: string,
+    opts?: { targetOntologyVersion?: string },
+  ): Promise<OntologyDriftReport> {
+    const query = new URLSearchParams();
+    if (opts?.targetOntologyVersion) {
+      query.set('target_ontology_version', opts.targetOntologyVersion);
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(
+      `/v1/ontology-drift/${encodeURIComponent(baseOntologyVersion)}${suffix}`,
+    );
+  }
+
+  async getOntologyImpact(opts?: {
+    lifecycle?: OntologyImpactLifecycle;
+    entityType?: OntologyImpactEntityType;
+    baseOntologyVersion?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<OntologyRecertificationImpact> {
+    const query = new URLSearchParams({ ontology_kind: 'skill_area' });
+    if (opts?.lifecycle) query.set('lifecycle', opts.lifecycle);
+    if (opts?.entityType) query.set('entity_type', opts.entityType);
+    if (opts?.baseOntologyVersion) query.set('base_ontology_version', opts.baseOntologyVersion);
+    if (typeof opts?.limit === 'number') query.set('limit', String(opts.limit));
+    if (typeof opts?.offset === 'number') query.set('offset', String(opts.offset));
+    return await this.fetchJson(`/v1/recertification/ontology-impact?${query.toString()}`);
+  }
+
+  async getPublishedOntologyImpact(input: {
+    publicationUrn: string;
+    validationReportArtifactUrn: string;
+    targetOntologyVersion?: string;
+  }): Promise<PublishedOntologyImpact> {
+    const query = new URLSearchParams({
+      ontology_kind: 'skill_area',
+      publication_urn: input.publicationUrn,
+      validation_report_artifact_urn: input.validationReportArtifactUrn,
+    });
+    if (input.targetOntologyVersion) {
+      query.set('target_ontology_version', input.targetOntologyVersion);
+    }
+    return await this.fetchJson(`/v1/recertification/published-ontology-impact?${query.toString()}`);
   }
 
   async listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }> {
