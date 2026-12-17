@@ -503,13 +503,14 @@ Suggested slice:
 
 **Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
 the operator-facing package: the five beta guarantees and where they bind; an
-**11-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
+**13-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
 but non-blocking, FAILs exit non-zero) covering health, the boundary
 fingerprint, the MCP tool surface, trust roots, transparency posture, policy
-packages, certification share, review queue, data-source readiness,
-advisories, and the optional lock doctor — runnable after every deploy and in
-the environment pipeline, **verified live** against the demo (7 ok / 4 warn /
-0 fail, demo warns expected); the certification workflow recipe (policy →
+package gate readability/coverage, recertification queue posture,
+operator-current ontology declarations, certification share, review queue,
+data-source readiness, advisories, and the optional lock doctor — runnable after every deploy and in
+the environment pipeline, **verified live** against the demo in the historical
+pre-expansion 11-check run (7 ok / 4 warn / 0 fail, demo warns expected); the certification workflow recipe (policy →
 predict → validate → review → sign → certify → prove → hand off → recertify)
 with each step's evidence; the safe-to-use read surfaces table; and the beta
 exit checklist with honest boundaries.

@@ -23,9 +23,11 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface,
-trust roots, transparency posture, policy packages, certification share,
-review queue, data-source readiness, advisories, and (when a lock file is
-given) the fail-closed lock doctor.
+trust roots, transparency posture, policy package gate readability and
+PQC/ontology-gate coverage, recertification queue due/approaching counts,
+operator-current ontology declaration status, certification share, review
+queue, data-source readiness, advisories, and (when a lock file is given) the
+fail-closed lock doctor.
 
 ```bash
 API_ORIGIN=http://127.0.0.1:3100 MCP_ORIGIN=http://127.0.0.1:3000 \
@@ -39,9 +41,11 @@ beta metric targets); **FAIL** means the deployment is not safely operable
 and exits non-zero. Run it after every deploy, before a beta demo, and in the
 environment repo's pipeline.
 
-Verified against the local demo (transcript from a past run — the tool
-count and data-source rows grow as the surface grows; re-run
-`scripts/beta-readiness.sh` for the current state):
+Verified against the local demo in a historical **pre-13-check** run
+(the transcript below has 11 results and predates the added policy-gate
+readability detail plus recertification-queue and operator-current ontology
+checks; tool/data rows are also older). Re-run `scripts/beta-readiness.sh` for
+the current 13-check state:
 
 ```text
 == beta readiness: api http://127.0.0.1:3100, mcp http://127.0.0.1:3000
