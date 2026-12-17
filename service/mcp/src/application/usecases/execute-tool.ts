@@ -21,6 +21,10 @@ import type { RegistryGetArtifactInput, RegistryGetArtifactOutput } from '../../
 import type { RegistryGetProvenanceInput } from '../../contracts/tools/registry-get-provenance.js';
 import type { RegistryVerifyPublicationInput } from '../../contracts/tools/registry-verify-publication.js';
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
+import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
+import type { RegistryGetOntologyDriftInput } from '../../contracts/tools/registry-get-ontology-drift.js';
+import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/registry-get-ontology-impact.js';
+import type { RegistryGetPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type { RegistryGetSkillInput } from '../../contracts/tools/registry-get-skill.js';
 import type { RegistryListAgentsInput } from '../../contracts/tools/registry-list-agents.js';
 import type { RegistryListSkillsInput } from '../../contracts/tools/registry-list-skills.js';
@@ -232,6 +236,26 @@ async function executeToolByName(
       return await connectors.registry.verifyPublication(parsedInput as RegistryVerifyPublicationInput, ctx);
     case ToolName.RegistryGetAttestations:
       return await connectors.registry.getAttestations(parsedInput as RegistryGetAttestationsInput, ctx);
+    case ToolName.RegistryGetOntologyCurrent:
+      return await connectors.registry.getOntologyCurrent(
+        parsedInput as RegistryGetOntologyCurrentInput,
+        ctx,
+      );
+    case ToolName.RegistryGetOntologyDrift:
+      return await connectors.registry.getOntologyDrift(
+        parsedInput as RegistryGetOntologyDriftInput,
+        ctx,
+      );
+    case ToolName.RegistryGetOntologyImpact:
+      return await connectors.registry.getOntologyImpact(
+        parsedInput as RegistryGetOntologyImpactInput,
+        ctx,
+      );
+    case ToolName.RegistryGetPublishedOntologyImpact:
+      return await connectors.registry.getPublishedOntologyImpact(
+        parsedInput as RegistryGetPublishedOntologyImpactInput,
+        ctx,
+      );
     case ToolName.RegistrySearch:
       return await connectors.registry.search(parsedInput as RegistrySearchInput, ctx);
     default:

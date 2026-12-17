@@ -46,6 +46,12 @@ Verify the publication before relying on the artifact.
 - `registry.verify_publication` — envelope digests, frozen-envelope artifact, detached signatures, and transparency proofs for a version. Treat anything other than `verification_status: verified` as untrusted.
 - `registry.get_attestations` — build provenance and SBOM attestations attached to the version.
 - `registry.get_provenance` — PROV-O provenance chain and audit replay.
+- Ontology governance (read-only advisory): `registry.get_ontology_current` /
+  `registry.get_ontology_drift` expose fail-closed current declarations and
+  drift reports; `registry.get_ontology_impact` and
+  `registry.get_published_ontology_impact` surface advisory impact views from
+  exact certification/validation evidence without triggering recertification,
+  certification, validation, or inferring a latest report.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution
@@ -85,6 +91,10 @@ Re-run the trust step when a skill changes.
 - `registry.verify_publication`
 - `registry.get_attestations`
 - `registry.get_provenance`
+- `registry.get_ontology_current`
+- `registry.get_ontology_drift`
+- `registry.get_ontology_impact`
+- `registry.get_published_ontology_impact`
 
 The MCP gateway is a read-only trust surface. It does not publish, certify,
 revoke, or supersede registry state — those go through the management-plane API

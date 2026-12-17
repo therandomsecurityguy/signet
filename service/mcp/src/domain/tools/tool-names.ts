@@ -12,6 +12,10 @@ RegistryListAgents: 'registry.list_agents',
   RegistryGetProvenance: 'registry.get_provenance',
   RegistryVerifyPublication: 'registry.verify_publication',
   RegistryGetAttestations: 'registry.get_attestations',
+  RegistryGetOntologyCurrent: 'registry.get_ontology_current',
+  RegistryGetOntologyDrift: 'registry.get_ontology_drift',
+  RegistryGetOntologyImpact: 'registry.get_ontology_impact',
+  RegistryGetPublishedOntologyImpact: 'registry.get_published_ontology_impact',
   RegistrySearch: 'registry.search',
 } as const;
 

@@ -28,6 +28,10 @@ const noopRegistryConnector = {
   getProvenance: vi.fn(),
   verifyPublication: vi.fn(),
   getAttestations: vi.fn(),
+  getOntologyCurrent: vi.fn(),
+  getOntologyDrift: vi.fn(),
+  getOntologyImpact: vi.fn(),
+  getPublishedOntologyImpact: vi.fn(),
   search: vi.fn(),
 } satisfies RegistryConnector;
 

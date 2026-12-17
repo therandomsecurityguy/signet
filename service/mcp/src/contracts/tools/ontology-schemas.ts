@@ -1,0 +1,178 @@
+import { z } from 'zod';
+
+const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const OntologyCurrentKindSchema = z.enum(['registry_shape', 'skill_area']);
+export const OntologyPackageFormatSchema = z.enum(['legacy-json-v1', 'owl-turtle']);
+
+export const OntologyCurrentTargetSchema = z.object({
+  artifact_urn: z.string(),
+  sha256: z.string(),
+  ontology_version: z.string(),
+  ontology_kind: OntologyCurrentKindSchema,
+  ontology_format: OntologyPackageFormatSchema,
+  canonical_rdf_sha256: z.string(),
+});
+
+export const OntologyCurrentDeclarationSchema = z.object({
+  declaration_id: z.string().min(1).max(200),
+  declaration_urn: z.string(),
+  declaration_sha256: Sha256Schema,
+  generation: z.number().int().positive(),
+  ontology_kind: OntologyCurrentKindSchema,
+  action: z.enum(['declare', 'clear']),
+  declared_by: z.string(),
+  declared_by_type: z.string(),
+  declared_at: z.string(),
+  rationale: z.string(),
+  previous_declaration_sha256: Sha256Schema.nullable(),
+  ontology_package: OntologyCurrentTargetSchema.nullable(),
+});
+
+export const OntologyCurrentStatusSchema = z.object({
+  ontology_kind: OntologyCurrentKindSchema,
+  status: z.enum(['undeclared', 'declared', 'cleared', 'invalid']),
+  current_declaration: OntologyCurrentDeclarationSchema.nullable(),
+  current_ontology: OntologyCurrentTargetSchema.nullable(),
+  history: z.array(OntologyCurrentDeclarationSchema),
+  reason: z.string().optional(),
+});
+
+export const OntologyDriftPackageSchema = z.object({
+  artifact_urn: z.string(),
+  sha256: z.string(),
+  ontology_version: z.string(),
+  ontology_kind: OntologyCurrentKindSchema,
+  ontology_format: OntologyPackageFormatSchema,
+  canonical_rdf_sha256: z.string(),
+});
+
+export const OntologyDriftChangesSchema = z.object({
+  added_concepts: z.array(z.string()),
+  removed_concepts: z.array(z.string()),
+  label_changes: z.array(
+    z.object({
+      concept_id: z.string(),
+      base_label: z.string().nullable(),
+      target_label: z.string().nullable(),
+    }),
+  ),
+  added_parent_relationships: z.array(
+    z.object({
+      concept_id: z.string(),
+      parent_id: z.string(),
+    }),
+  ),
+  removed_parent_relationships: z.array(
+    z.object({
+      concept_id: z.string(),
+      parent_id: z.string(),
+    }),
+  ),
+  added_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
+  removed_disjoint_pairs: z.array(z.tuple([z.string(), z.string()])),
+});
+
+export const OntologyDriftChangeCountsSchema = z.object({
+  added_concepts: z.number().int().nonnegative(),
+  removed_concepts: z.number().int().nonnegative(),
+  label_changes: z.number().int().nonnegative(),
+  added_parent_relationships: z.number().int().nonnegative(),
+  removed_parent_relationships: z.number().int().nonnegative(),
+  added_disjoint_pairs: z.number().int().nonnegative(),
+  removed_disjoint_pairs: z.number().int().nonnegative(),
+});
+
+export const OntologyDriftReportSchema = z.object({
+  advisory: z.literal(true),
+  read_only: z.literal(true),
+  ontology_kind: OntologyCurrentKindSchema,
+  status: z.enum(['compared', 'undeclared', 'cleared', 'invalid']),
+  base_ontology: OntologyDriftPackageSchema,
+  target_ontology: OntologyDriftPackageSchema.nullable(),
+  target_source: z.enum(['explicit', 'current']).nullable(),
+  current_declaration_sha256: z.string().nullable(),
+  authoring_format_changed: z.boolean().nullable(),
+  semantic_digest_changed: z.boolean().nullable(),
+  drift_detected: z.boolean().nullable(),
+  changes: OntologyDriftChangesSchema.nullable(),
+  changes_truncated: z.boolean(),
+  change_counts: OntologyDriftChangeCountsSchema.nullable(),
+  changes_sha256: z.string().nullable(),
+  reason: z.string().optional(),
+});
+
+export const OntologyImpactLifecycleScopeSchema = z.enum(['certified', 'deprecated', 'all']);
+
+export const OntologyRecertificationImpactCurrentSchema = z.object({
+  ontology_kind: z.literal('skill_area'),
+  status: z.enum(['undeclared', 'declared', 'cleared', 'invalid']),
+  declaration_sha256: z.string().nullable(),
+  ontology_package: OntologyDriftPackageSchema.nullable(),
+  reason: z.string().optional(),
+});
+
+export const OntologyRecertificationImpactCountsSchema = z.object({
+  scanned_count: z.number().int().nonnegative(),
+  skipped_count: z.number().int().nonnegative(),
+  unbound_count: z.number().int().nonnegative(),
+  evidence_invalid_count: z.number().int().nonnegative(),
+  evidence_mismatch_count: z.number().int().nonnegative(),
+  aligned_count: z.number().int().nonnegative(),
+  impacted_count: z.number().int().nonnegative(),
+  unreadable_count: z.number().int().nonnegative(),
+});
+
+export const OntologyRecertificationImpactDriftRefSchema = z.object({
+  bound_ontology_version: z.string(),
+  changes_sha256: z.string().nullable(),
+});
+
+export const OntologyRecertificationImpactDriftReportSchema = z.object({
+  bound_ontology_version: z.string(),
+  report: OntologyDriftReportSchema,
+});
+
+export const OntologyRecertificationImpactItemSchema = z.object({
+  publication_urn: z.string(),
+  entity_type: z.enum(['SKILL_VERSION', 'AGENT_VERSION']),
+  logical_key: z.string(),
+  version: z.number().int(),
+  lifecycle_status: z.enum(['certified', 'deprecated']),
+  certified_at: z.string().nullable(),
+  certification_expires_at: z.string().nullable(),
+  version_ontology_version: z.string().nullable(),
+  certification_ontology_version: z.string().nullable(),
+  bound_ontology_version: z.string(),
+  certification_policy_version: z.string().nullable(),
+  certification_evidence_artifact_urn: z.string(),
+  certification_evidence_sha256: z.string(),
+  binding_source: z.literal('exact_certification_snapshot'),
+  assessment: z.enum(['drift_detected', 'ontology_unreadable', 'evidence_mismatch']),
+  reasons: z.array(z.string()),
+  drift_ref: OntologyRecertificationImpactDriftRefSchema.nullable(),
+  reason: z.string().optional(),
+});
+
+export const PublishedOntologyImpactItemSchema = z.object({
+  publication_urn: z.string(),
+  entity_type: z.enum(['SKILL_VERSION', 'AGENT_VERSION']),
+  logical_key: z.string(),
+  version: z.number().int(),
+  lifecycle_status: z.literal('published'),
+  published_at: z.string().nullable(),
+  version_ontology_version: z.string().nullable(),
+  version_policy_version: z.string().nullable(),
+  validation_policy_version: z.string(),
+  validation_policy_package_artifact_urn: z.string(),
+  validation_policy_package_sha256: z.string(),
+  bound_ontology_version: z.string(),
+  validated_at: z.string(),
+  validation_evidence_artifact_urn: z.string(),
+  validation_evidence_sha256: z.string(),
+  binding_source: z.literal('exact_validation_report_snapshot'),
+  assessment: z.enum(['drift_detected', 'ontology_unreadable', 'evidence_mismatch']),
+  reasons: z.array(z.string()),
+  drift_ref: OntologyRecertificationImpactDriftRefSchema.nullable(),
+  reason: z.string().optional(),
+});

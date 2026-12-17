@@ -16,6 +16,23 @@ import type {
   RegistryGetAttestationsInput,
   RegistryGetAttestationsOutput,
 } from '../../contracts/tools/registry-get-attestations.js';
+import type {
+  RegistryGetOntologyCurrentInput,
+  RegistryGetOntologyCurrentOutput,
+} from '../../contracts/tools/registry-get-ontology-current.js';
+import type {
+  RegistryGetOntologyDriftInput,
+  RegistryGetOntologyDriftOutput,
+} from '../../contracts/tools/registry-get-ontology-drift.js';
+import type {
+  RegistryGetOntologyImpactInput,
+  RegistryGetOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-ontology-impact.js';
+import type {
+  RegistryGetPublishedOntologyImpactInput,
+  RegistryGetPublishedOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
 import { artifactUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
@@ -101,6 +118,70 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       });
     }
     return { attestations: got.attestations };
+  }
+
+  async getOntologyCurrent(
+    _input: RegistryGetOntologyCurrentInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyCurrentOutput> {
+    try {
+      return await this.verifier.listOntologyCurrentDeclarations();
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+  }
+
+  async getOntologyDrift(
+    input: RegistryGetOntologyDriftInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyDriftOutput> {
+    try {
+      return await this.verifier.getOntologyDrift({
+        base_ontology_version: input.base_ontology_version,
+        ...(input.target_ontology_version !== undefined
+          ? { target_ontology_version: input.target_ontology_version }
+          : {}),
+      });
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+  }
+
+  async getOntologyImpact(
+    input: RegistryGetOntologyImpactInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyImpactOutput> {
+    try {
+      return await this.verifier.getOntologyRecertificationImpact({
+        ontology_kind: 'skill_area',
+        ...(input.lifecycle !== undefined ? { lifecycle: input.lifecycle } : {}),
+        ...(input.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+        ...(input.base_ontology_version !== undefined
+          ? { base_ontology_version: input.base_ontology_version }
+          : {}),
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        ...(input.offset !== undefined ? { offset: input.offset } : {}),
+      });
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+  }
+
+  async getPublishedOntologyImpact(
+    input: RegistryGetPublishedOntologyImpactInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetPublishedOntologyImpactOutput> {
+    try {
+      return await this.verifier.getPublishedOntologyImpact({
+        publication_urn: input.publication_urn,
+        validation_report_artifact_urn: input.validation_report_artifact_urn,
+        ...(input.target_ontology_version !== undefined
+          ? { target_ontology_version: input.target_ontology_version }
+          : {}),
+      });
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
   }
 
   private async activeVersionProperties(
