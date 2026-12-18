@@ -3,9 +3,9 @@
 #
 # Verifies that a running deployment is ready for trusted discovery/load:
 # API + MCP health, the MCP tool surface, trust roots, transparency posture,
-# policy gates, recertification/current-ontology posture, the certification
-# share, the review queue, and data-source readiness — plus the fail-closed
-# lock doctor when a signet.lock is present.
+# policy gates, recertification/current-ontology posture, ontology impact
+# attention, the certification share, the review queue, and data-source
+# readiness — plus the fail-closed lock doctor when a signet.lock is present.
 #
 # Every check prints ok / WARN / FAIL with its evidence. WARNs are honest but
 # non-blocking (empty trust store, optional transparency sidecar, beta metric
@@ -159,7 +159,27 @@ else
   warn "api /v1/ontology-current unavailable"
 fi
 
-# 9. Certification + freshness posture (beta metric T2.1; warn-only).
+# 9. Ontology impact attention: certified-version drift/unreadable/mismatch
+# rows from the ontology attention category (current declarations are check 8).
+if attention="$(api_get '/v1/attention?category=ontology' 2>/dev/null)"; then
+  attention_status="$(jq -r '[.categories[]? | select(.category == "ontology") | .status][0] // "missing"' <<<"$attention")"
+  impact_critical="$(jq -r '[.items[]? | select(.category == "ontology" and ((.reason // "") | startswith("ontology_impact_")) and .severity == "critical")] | length' <<<"$attention")"
+  impact_warning="$(jq -r '[.items[]? | select(.category == "ontology" and ((.reason // "") | startswith("ontology_impact_")) and .severity == "warning")] | length' <<<"$attention")"
+  impact_info="$(jq -r '[.items[]? | select(.category == "ontology" and ((.reason // "") | startswith("ontology_impact_")) and .severity == "info")] | length' <<<"$attention")"
+  if [ "$attention_status" = "unavailable" ]; then
+    warn "ontology impact attention unavailable (current/impact read failed or exceeded bounds)"
+  elif [ "$attention_status" != "ok" ]; then
+    warn "ontology impact attention category missing from /v1/attention"
+  elif [ "$impact_critical" -gt 0 ] || [ "$impact_warning" -gt 0 ]; then
+    warn "ontology impact attention: $impact_critical critical, $impact_warning warning, $impact_info info — inspect /v1/attention?category=ontology"
+  else
+    ok "ontology impact attention clear"
+  fi
+else
+  warn "api /v1/attention?category=ontology unavailable"
+fi
+
+# 10. Certification + freshness posture (beta metric T2.1; warn-only).
 if skills="$(api_get /v1/skills 2>/dev/null)"; then
   total="$(jq -r '.skills | length' <<<"$skills")"
   certified="$(jq -r '[.skills[].trust.lifecycle_status] | map(select(. == "certified")) | length' <<<"$skills")"
@@ -174,7 +194,7 @@ else
   fail "api /v1/skills unreachable"
 fi
 
-# 10. Review queue: pending human reviews block gated publishes.
+# 11. Review queue: pending human reviews block gated publishes.
 if pending="$(api_get /v1/reviews/pending 2>/dev/null)"; then
   count="$(jq -r '.pending | length' <<<"$pending")"
   if [ "$count" -eq 0 ]; then
@@ -186,7 +206,7 @@ else
   warn "api /v1/reviews/pending unavailable"
 fi
 
-# 11. Data sources: readiness for the approved connector path.
+# 12. Data sources: readiness for the approved connector path.
 if sources="$(mcp_get /v1/data-sources 2>/dev/null)"; then
   not_ready="$(jq -r '[.data_sources[] | select(.ready != true) | .data_source] | join(",")' <<<"$sources")"
   summary="$(jq -r '[.data_sources[] | "\(.data_source):\(.mode)"] | join(" ")' <<<"$sources")"
@@ -199,14 +219,14 @@ else
   warn "mcp /v1/data-sources unavailable"
 fi
 
-# 12. Advisories: active threat-intel posture (informational).
+# 13. Advisories: active threat-intel posture (informational).
 if advisories="$(api_get /v1/advisories 2>/dev/null)"; then
   ok "advisories: $(jq -r '.advisories | length' <<<"$advisories") recorded"
 else
   warn "api /v1/advisories unavailable"
 fi
 
-# 13. Lock doctor (optional): fail-closed verification of pinned publications.
+# 14. Lock doctor (optional): fail-closed verification of pinned publications.
 if [ -n "$LOCK_FILE" ]; then
   if [ ! -f "$LOCK_FILE" ]; then
     fail "lock file not found: $LOCK_FILE"

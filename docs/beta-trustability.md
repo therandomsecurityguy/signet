@@ -25,9 +25,10 @@ surfaces that answer "is this safe to use?".
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface,
 trust roots, transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
-operator-current ontology declaration status, certification share, review
-queue, data-source readiness, advisories, and (when a lock file is given) the
-fail-closed lock doctor.
+operator-current ontology declaration status, ontology impact attention
+(certified drift/unreadable/evidence-mismatch rows; current posture is checked
+separately), certification share, review queue, data-source readiness,
+advisories, and (when a lock file is given) the fail-closed lock doctor.
 
 ```bash
 API_ORIGIN=http://127.0.0.1:3100 MCP_ORIGIN=http://127.0.0.1:3000 \
@@ -41,11 +42,11 @@ beta metric targets); **FAIL** means the deployment is not safely operable
 and exits non-zero. Run it after every deploy, before a beta demo, and in the
 environment repo's pipeline.
 
-Verified against the local demo in a historical **pre-13-check** run
+Verified against the local demo in a historical **pre-expansion** run
 (the transcript below has 11 results and predates the added policy-gate
-readability detail plus recertification-queue and operator-current ontology
-checks; tool/data rows are also older). Re-run `scripts/beta-readiness.sh` for
-the current 13-check state:
+readability detail plus recertification-queue, operator-current ontology, and
+ontology impact attention checks; tool/data rows are also older). Re-run
+`scripts/beta-readiness.sh` for the current 14-check state:
 
 ```text
 == beta readiness: api http://127.0.0.1:3100, mcp http://127.0.0.1:3000
