@@ -124,6 +124,11 @@ export type RegistryOperatorApiClient = {
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
   }): Promise<Record<string, unknown>>;
+  getAttention(options?: {
+    category?: 'trust_roots' | 'recertification' | 'ontology' | 'reviews' | 'advisories' | 'transparency';
+    severity?: 'critical' | 'warning' | 'info';
+    expiringWithinDays?: number;
+  }): Promise<Record<string, unknown>>;
 };
 
 export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient {
@@ -678,6 +683,21 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       query.set('target_ontology_version', input.targetOntologyVersion);
     }
     return await this.fetchJson(`/v1/recertification/published-ontology-impact?${query.toString()}`);
+  }
+
+  async getAttention(options: {
+    category?: 'trust_roots' | 'recertification' | 'ontology' | 'reviews' | 'advisories' | 'transparency';
+    severity?: 'critical' | 'warning' | 'info';
+    expiringWithinDays?: number;
+  } = {}): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.category) query.set('category', options.category);
+    if (options.severity) query.set('severity', options.severity);
+    if (options.expiringWithinDays !== undefined) {
+      query.set('expiring_within_days', String(options.expiringWithinDays));
+    }
+    const search = query.toString();
+    return await this.fetchJson(`/v1/attention${search ? `?${search}` : ''}`);
   }
 
   private async postSkillVersionAction(
