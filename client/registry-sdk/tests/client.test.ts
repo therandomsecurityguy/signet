@@ -257,4 +257,95 @@ describe('RegistryClient', () => {
     const detail = await client.getTask('urn:sg:task:demo-1');
     expect(detail.urn).toBe('urn:sg:task:demo-1');
   });
+
+  it('exposes typed ontology governance reads with exact paths, query params, and headers', async () => {
+    const requests: Request[] = [];
+    const bodies: string[] = [];
+    const results: unknown[] = [];
+    const fetchFn = async (input: Request | string) => {
+      const req = input as Request;
+      requests.push(req);
+      bodies.push(await req.clone().text());
+      return jsonResponse({ marker: 'ontology' });
+    };
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      headers: {
+        'CF-Access-Client-Id': 'cf-id',
+        'CF-Access-Client-Secret': 'cf-secret',
+      },
+      fetch: fetchFn,
+    });
+    const sha = 'a'.repeat(64);
+    const publicationUrn = 'urn:sg:skill-version:skill:demo@v1';
+    const reportUrn = `urn:sg:artifact:sha256:${sha}`;
+
+    results.push(await client.getOntologyCurrent());
+    results.push(await client.getOntologyDrift('skill:area/v1'));
+    results.push(await client.getOntologyDrift('skill:area/v1', { target_ontology_version: 'skill:area/v2' }));
+    results.push(await client.getOntologyImpact());
+    results.push(
+      await client.getOntologyImpact({
+        lifecycle: 'deprecated',
+        entity_type: 'agent',
+        base_ontology_version: 'skill:area/v1',
+        limit: 25,
+        offset: 50,
+      }),
+    );
+    results.push(
+      await client.getPublishedOntologyImpact({
+        publication_urn: publicationUrn,
+        validation_report_artifact_urn: reportUrn,
+      }),
+    );
+    results.push(
+      await client.getPublishedOntologyImpact({
+        publication_urn: publicationUrn,
+        validation_report_artifact_urn: reportUrn,
+        target_ontology_version: 'skill:area/v2',
+      }),
+    );
+
+    const encodedPublication = 'urn%3Asg%3Askill-version%3Askill%3Ademo%40v1';
+    const encodedReport = `urn%3Asg%3Aartifact%3Asha256%3A${sha}`;
+    expect(requests.map((req) => req.url)).toEqual([
+      'http://registry.test/v1/ontology-current',
+      'http://registry.test/v1/ontology-drift/skill%3Aarea%2Fv1',
+      'http://registry.test/v1/ontology-drift/skill%3Aarea%2Fv1?target_ontology_version=skill%3Aarea%2Fv2',
+      'http://registry.test/v1/recertification/ontology-impact?ontology_kind=skill_area',
+      'http://registry.test/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill%3Aarea%2Fv1&limit=25&offset=50',
+      `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}`,
+      `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}&target_ontology_version=skill%3Aarea%2Fv2`,
+    ]);
+    for (const req of requests) {
+      expect(req.method).toBe('GET');
+      expect(req.headers.get('authorization')).toBeNull();
+      expect(req.headers.get('cf-access-client-id')).toBe('cf-id');
+      expect(req.headers.get('cf-access-client-secret')).toBe('cf-secret');
+    }
+    expect(bodies).toEqual(Array(requests.length).fill(''));
+    expect(results).toEqual(Array(requests.length).fill({ marker: 'ontology' }));
+  });
+
+  it('maps ontology governance error responses to RegistryClientError', async () => {
+    const fetchFn = mockFetch({
+      'http://registry.test/v1/ontology-current': {
+        body: {
+          error: {
+            code: 'ONTOLOGY_CURRENT_CONFLICT',
+            message: 'Current ontology declaration conflicted.',
+          },
+        },
+        status: 409,
+      },
+    });
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.getOntologyCurrent()).rejects.toMatchObject({
+      name: 'RegistryClientError',
+      status: 409,
+      code: 'ONTOLOGY_CURRENT_CONFLICT',
+      message: 'Current ontology declaration conflicted.',
+    });
+  });
 });

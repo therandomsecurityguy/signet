@@ -1,7 +1,8 @@
 """Typed read client for the Signet registry API (stdlib transport).
 
 Discovery, lifecycle, verification, provenance, transparency, graph, task,
-attention, and feedback reads use the same contract as the TypeScript SDK.
+attention, feedback, and read-only advisory ontology governance reads use the
+same contract as the TypeScript SDK.
 Content-addressed artifact bytes are verified locally (re-hash +
 ``Content-Digest`` header), and the helpers in :mod:`signet_registry.verify`
 can reproduce signature/transparency verdicts from plain bytes.
@@ -289,6 +290,64 @@ class RegistryClient:
             ),
         )
         return body.get("usage")
+
+    # ---- Ontology governance (read-only, advisory) ----
+
+    def get_ontology_current(self) -> dict[str, Any]:
+        return self._get_json("/v1/ontology-current")
+
+    def get_ontology_drift(
+        self,
+        base_ontology_version: str,
+        *,
+        target_ontology_version: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/ontology-drift/{_segment(base_ontology_version)}",
+            _without_none({"target_ontology_version": target_ontology_version}),
+        )
+
+    def get_ontology_impact(
+        self,
+        *,
+        lifecycle: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        base_ontology_version: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/recertification/ontology-impact",
+            _without_none(
+                {
+                    "ontology_kind": "skill_area",
+                    "lifecycle": lifecycle,
+                    "entity_type": entity_type,
+                    "base_ontology_version": base_ontology_version,
+                    "limit": limit,
+                    "offset": offset,
+                }
+            ),
+        )
+
+    def get_published_ontology_impact(
+        self,
+        publication_urn: str,
+        validation_report_artifact_urn: str,
+        *,
+        target_ontology_version: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/recertification/published-ontology-impact",
+            _without_none(
+                {
+                    "ontology_kind": "skill_area",
+                    "publication_urn": publication_urn,
+                    "validation_report_artifact_urn": validation_report_artifact_urn,
+                    "target_ontology_version": target_ontology_version,
+                }
+            ),
+        )
 
     def _get_json(
         self,

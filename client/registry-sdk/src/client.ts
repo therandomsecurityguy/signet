@@ -290,6 +290,92 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/usage-feedback', { params: { query: input } }));
   }
 
+  // ---- Ontology governance (read-only, advisory) ----
+
+  /**
+   * Read operator-approved current ontology declarations and immutable history.
+   * Read-only and advisory (fail-closed postures; no writes or automatic
+   * recertification).
+   */
+  async getOntologyCurrent() {
+    return this.unwrap(await this.client.GET('/v1/ontology-current', {}));
+  }
+
+  /**
+   * Compare an exact base ontology package with an explicit target or the
+   * verified operator-current package. Read-only and advisory (fail-closed;
+   * never falls back to latest; no writes or automatic recertification).
+   */
+  async getOntologyDrift(baseOntologyVersion: string, input?: { target_ontology_version?: string }) {
+    return this.unwrap(
+      await this.client.GET('/v1/ontology-drift/{baseOntologyVersion}', {
+        params: {
+          path: { baseOntologyVersion },
+          query:
+            input?.target_ontology_version !== undefined
+              ? { target_ontology_version: input.target_ontology_version }
+              : undefined,
+        },
+      }),
+    );
+  }
+
+  /**
+   * Read the bounded advisory skill-area recertification impact queue.
+   * Read-only and fail-closed; queues review evidence only with no writes,
+   * gate changes, validation, or automatic recertification.
+   */
+  async getOntologyImpact(input?: {
+    lifecycle?: 'certified' | 'deprecated' | 'all';
+    entity_type?: 'skill' | 'agent' | 'all';
+    base_ontology_version?: string;
+    limit?: number;
+    offset?: number;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/recertification/ontology-impact', {
+        params: {
+          query: {
+            ontology_kind: 'skill_area',
+            ...(input?.lifecycle !== undefined ? { lifecycle: input.lifecycle } : {}),
+            ...(input?.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+            ...(input?.base_ontology_version !== undefined
+              ? { base_ontology_version: input.base_ontology_version }
+              : {}),
+            ...(input?.limit !== undefined ? { limit: input.limit } : {}),
+            ...(input?.offset !== undefined ? { offset: input.offset } : {}),
+          },
+        },
+      }),
+    );
+  }
+
+  /**
+   * Inspect one explicit published validation report against operator-current
+   * or an optional explicit target ontology. Read-only and advisory (fail-closed
+   * evidence checks; no writes, validation, or automatic recertification).
+   */
+  async getPublishedOntologyImpact(input: {
+    publication_urn: string;
+    validation_report_artifact_urn: string;
+    target_ontology_version?: string;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/recertification/published-ontology-impact', {
+        params: {
+          query: {
+            ontology_kind: 'skill_area',
+            publication_urn: input.publication_urn,
+            validation_report_artifact_urn: input.validation_report_artifact_urn,
+            ...(input.target_ontology_version !== undefined
+              ? { target_ontology_version: input.target_ontology_version }
+              : {}),
+          },
+        },
+      }),
+    );
+  }
+
   /**
    * Fetch content-addressed artifact bytes and verify them locally: the bytes
    * are re-hashed and compared with the requested digest, and with the
