@@ -87,6 +87,17 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 authorization boundary. Summaries include `namespace_id`; legacy records report
 `global`. See `docs/namespaces.md`.
 
+### Ontology governance
+Read-only, advisory ontology governance reads over the anonymous API GETs:
+fail-closed postures, no writes, gates, or automatic recertification. The
+client still propagates its configured `apiToken` and extra headers (e.g.
+Cloudflare Access service tokens).
+
+- `getOntologyCurrent()` — operator-approved current declarations and immutable history
+- `getOntologyDrift(baseOntologyVersion, { target_ontology_version? })` — structural drift against an explicit target or verified operator-current
+- `getOntologyImpact({ lifecycle?, entity_type?, base_ontology_version?, limit?, offset? })` — bounded skill-area recertification impact queue (`ontology_kind=skill_area`)
+- `getPublishedOntologyImpact({ publication_urn, validation_report_artifact_urn, target_ontology_version? })` — one exact published validation report against operator-current or an explicit target (`ontology_kind=skill_area`)
+
 ### Trust / transparency
 - `listPublicKeys()`
 - `getPublicKey(keyRef)`

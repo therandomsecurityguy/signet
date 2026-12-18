@@ -553,8 +553,10 @@ newer package, changing lineage, or promoting a de-facto term never advances the
 head implicitly. Package reads, validation, certification, exact
 `required_ontology_version` gates, trust ranking, publication digests, and
 namespaces are unchanged. A clear is explicit evidence, not package revocation.
-The read-only MCP tool `registry.get_ontology_current` exposes the same
-fail-closed statuses and history without writes or gates.
+The read-only MCP tool `registry.get_ontology_current` and the typed SDK
+clients (`RegistryClient.getOntologyCurrent` in TypeScript,
+`RegistryClient.get_ontology_current` in Python) expose the same fail-closed
+statuses and history without writes or gates.
 
 ### Advisory ontology drift analysis
 
@@ -601,7 +603,9 @@ packages return `ONTOLOGY_PACKAGE_NOT_FOUND` (404), and corrupt packages return
 
 The comparison never writes graph/CAS state, updates declarations, changes
 trust or publication digests, or alters validation/certification behavior.
-The read-only MCP tool `registry.get_ontology_drift` exposes the same advisory
+The read-only MCP tool `registry.get_ontology_drift` and the typed SDK clients
+(`RegistryClient.getOntologyDrift` in TypeScript,
+`RegistryClient.get_ontology_drift` in Python) expose the same advisory
 comparison (explicit target or operator-current; non-comparison postures never
 fall back to latest). Automatic recertification remains deferred.
 
@@ -934,8 +938,11 @@ unverified comparison.
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
 append intents, gate/trust changes, or current-head changes. The operator CLI
 (`registry-operator ontology impact`), the webapp `/ontology-governance` page,
-and the read-only MCP tool `registry.get_ontology_impact` (which forces
-`ontology_kind=skill_area`) wrap this GET as read-only advisory surfaces;
+the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
+`RegistryClient.get_ontology_impact` in Python, both forcing
+`ontology_kind=skill_area`), and the read-only MCP tool
+`registry.get_ontology_impact` (which forces `ontology_kind=skill_area`) wrap
+this GET as read-only advisory surfaces;
 automatic recertification, corpus-wide latest-report discovery,
 `registry_shape` impact, and attention integration remain deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
@@ -1027,8 +1034,10 @@ changes remain outside that boundary.
 The GET executes no validation, certification, recertification, revalidation,
 graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
 The operator CLI (`registry-operator ontology report-impact`), the webapp
-`/ontology-governance` page, and the read-only MCP tool
-`registry.get_published_ontology_impact` expose this read-only surface;
+`/ontology-governance` page, the typed SDK clients
+(`RegistryClient.getPublishedOntologyImpact` in TypeScript,
+`RegistryClient.get_published_ontology_impact` in Python), and the read-only
+MCP tool `registry.get_published_ontology_impact` expose this read-only surface;
 corpus-wide current-report discovery, pointer mutation, registry-shape impact,
 deprecated-version published-report impact, and attention integration remain
 deferred.

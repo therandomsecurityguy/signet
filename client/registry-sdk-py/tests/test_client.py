@@ -182,6 +182,10 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/attention?category=recertification&severity=warning&expiring_within_days=7": {"items": []},
         f"{base}/v1/usage-feedback?publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1&window_days=90": {"report_count": 1},
         f"{base}/v1/usage-signals?publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1": {"usage": None},
+        f"{base}/v1/ontology-current": {"ontology_current": []},
+        f"{base}/v1/ontology-drift/skill-area%2Fv1?target_ontology_version=skill-area%2Fv2": {"advisory": True},
+        f"{base}/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill-area%2Fv1&limit=25&offset=50": {"advisory": True},
+        f"{base}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'a' * 64}&target_ontology_version=skill-area%2Fv2": {"advisory": True},
     }
     opener = RecordingOpener(routes)
     client = RegistryClient(
@@ -222,6 +226,19 @@ def test_read_surface_parity_and_auth_headers():
         ("get_attention", (), {"category": "recertification", "severity": "warning", "expiring_within_days": 7}),
         ("get_usage_feedback", ("urn:sg:skill-version:skill:foo@v1",), {"window_days": 90}),
         ("get_usage_signal", (), {"publication_urn": "urn:sg:skill-version:skill:foo@v1"}),
+        ("get_ontology_current", (), {}),
+        ("get_ontology_drift", ("skill-area/v1",), {"target_ontology_version": "skill-area/v2"}),
+        ("get_ontology_impact", (), {
+            "lifecycle": "deprecated",
+            "entity_type": "agent",
+            "base_ontology_version": "skill-area/v1",
+            "limit": 25,
+            "offset": 50,
+        }),
+        ("get_published_ontology_impact", (
+            "urn:sg:skill-version:skill:foo@v1",
+            f"urn:sg:artifact:sha256:{'a' * 64}",
+        ), {"target_ontology_version": "skill-area/v2"}),
     ]
     for name, args, kwargs in calls:
         result = getattr(client, name)(*args, **kwargs)
@@ -231,6 +248,37 @@ def test_read_surface_parity_and_auth_headers():
     for request in opener.requests:
         assert request.get_header("Authorization") == "Bearer agk_test"
         assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_ontology_governance_optional_defaults():
+    base = "https://registry.test"
+    report_urn = f"urn:sg:artifact:sha256:{'b' * 64}"
+    routes = {
+        f"{base}/v1/ontology-drift/skill-area%2Fv1": {"advisory": True},
+        f"{base}/v1/recertification/ontology-impact?ontology_kind=skill_area": {"advisory": True},
+        (
+            f"{base}/v1/recertification/published-ontology-impact?ontology_kind=skill_area"
+            "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
+            f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
+        ): {"advisory": True},
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+    assert client.get_ontology_drift("skill-area/v1") == {"advisory": True}
+    assert client.get_ontology_impact() == {"advisory": True}
+    assert client.get_published_ontology_impact("urn:sg:skill-version:skill:foo@v1", report_urn) == {"advisory": True}
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/ontology-drift/skill-area%2Fv1",
+        f"{base}/v1/recertification/ontology-impact?ontology_kind=skill_area",
+        (
+            f"{base}/v1/recertification/published-ontology-impact?ontology_kind=skill_area"
+            "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
+            f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
+        ),
+    ]
+    for request in opener.requests:
+        assert request.get_header("Authorization") is None
         assert request.get_header("Cf-access-client-id") == "cf-id"
 
 

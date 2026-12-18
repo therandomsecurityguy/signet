@@ -230,13 +230,15 @@ Validation (five layers):
   revision head, explicit clear semantics, and fail-closed evidence reads;
   package creation or promotion never implies currency, and validation,
   certification, trust ranking, and publication digests remain exact-version;
-  exposed read-only via MCP `registry.get_ontology_current`
+  exposed read-only via MCP `registry.get_ontology_current` and the typed
+  TS/Python SDKs (`getOntologyCurrent` / `get_ontology_current`)
 - read-only advisory ontology drift reports
   (`GET /v1/ontology-drift/{baseOntologyVersion}`) comparing exact packages or
   a package to operator-current, with deterministic concept, label, parent, and
   disjoint-pair differences plus exact digests; no compatibility score, write,
   gate, currency inference, or automatic recertification; exposed read-only via
-  MCP `registry.get_ontology_drift`
+  MCP `registry.get_ontology_drift` and the typed TS/Python SDKs
+  (`getOntologyDrift` / `get_ontology_drift`)
 - read-only advisory ontology recertification impact
   (`GET /v1/recertification/ontology-impact`) for lifecycle-certified skill/agent
   versions (opt-in `lifecycle=deprecated|all` for still-recertifiable deprecated
@@ -244,7 +246,8 @@ Validation (five layers):
   certification CAS fingerprints, de-duplicated bounded drift reports,
   deterministic pagination, and fail-closed current/evidence postures; it only
   queues review evidence and never runs validation or recertification; exposed
-  read-only via MCP `registry.get_ontology_impact`
+  read-only via MCP `registry.get_ontology_impact` and the typed TS/Python SDKs
+  (`getOntologyImpact` / `get_ontology_impact`)
 - read-only advisory published ontology impact
   (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
   one operator-selected validation report linked to a published skill/agent
@@ -252,7 +255,8 @@ Validation (five layers):
   verification, with optional exact `target_ontology_version` preflight against
   a candidate ontology without changing current; it never infers a latest report
   or runs validation/certification; exposed read-only via MCP
-  `registry.get_published_ontology_impact`
+  `registry.get_published_ontology_impact` and the typed TS/Python SDKs
+  (`getPublishedOntologyImpact` / `get_published_ontology_impact`)
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;
@@ -741,7 +745,7 @@ Current implementation status (incremental):
 ### Agent integration surfaces
 Signet is designed to be available to every agent workflow. The current surfaces:
 - **OpenAPI 3.1 spec + Swagger UI** — `GET /v1/openapi.json` and `GET /v1/docs` on `service/api`. See `docs/api-reference.md`.
-- **Typed read-first SDK** — `@signet-registry/sdk` under `client/registry-sdk`, generated from the spec. See `client/registry-sdk/README.md`.
+- **Typed read-first SDKs** — `@signet-registry/sdk` under `client/registry-sdk` (generated from the spec) and the Python `signet-registry` SDK under `client/registry-sdk-py`; both include the read-only advisory ontology governance reads (`getOntologyCurrent`/`get_ontology_current`, `getOntologyDrift`/`get_ontology_drift`, `getOntologyImpact`/`get_ontology_impact`, `getPublishedOntologyImpact`/`get_published_ontology_impact`). See `client/registry-sdk/README.md` and `client/registry-sdk-py/README.md`.
 - **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, `registry.get_attestations`, and the read-only advisory ontology governance tools `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, and `registry.get_published_ontology_impact`) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
 - **Cognitive layer** — opt-in token-context estimation + summarization in `service/mcp` (see `service/mcp/README.md`).
 - **Operator CLI** — `@signet-registry/operator` under `client/registry-cli`, packaged for CLI-first agents (see `client/registry-cli/README.md`).

@@ -259,8 +259,9 @@ an expected previous digest makes concurrent transitions deterministic, and
 corrupt evidence fails closed. Creation, supersession, and de-facto promotion do
 not imply currency. Validation, certification gates, trust ranking, publication
 digests, and namespaces still resolve only the exact version they are given.
-The read-only MCP tool `registry.get_ontology_current` exposes the same
-fail-closed declarations and history.
+The read-only MCP tool `registry.get_ontology_current` and the typed SDK
+methods (`getOntologyCurrent` in TypeScript, `get_ontology_current` in Python)
+expose the same fail-closed declarations and history.
 
 ## Advisory ontology drift analysis (delivered)
 
@@ -271,8 +272,9 @@ label, parent, and disjoint-pair changes plus exact package/semantic digests.
 Undeclared, cleared, and invalid current postures never fall back to “latest”.
 The endpoint writes nothing, scores nothing, and changes no validation,
 certification, trust, or publication behavior. The read-only MCP tool
-`registry.get_ontology_drift` exposes the same advisory comparison. Automatic
-recertification remains deferred.
+`registry.get_ontology_drift` and the typed SDK methods (`getOntologyDrift` in
+TypeScript, `get_ontology_drift` in Python) expose the same advisory
+comparison. Automatic recertification remains deferred.
 
 ## Advisory ontology recertification impact (delivered)
 
@@ -294,13 +296,17 @@ budgets return 413 instead of partial totals or amplified responses. Scope can
 be narrowed by lifecycle, entity type, or base ontology. Nothing is validated,
 recertified, revoked, or written by the read. The operator CLI
 (`registry-operator ontology current|drift|impact|report-impact`), the webapp
-`/ontology-governance` page, and the read-only MCP tools
-(`registry.get_ontology_current`, `registry.get_ontology_drift`,
-`registry.get_ontology_impact`, and `registry.get_published_ontology_impact`)
-wrap the four ontology governance GETs (current, drift, impact, and published
-validation-report impact) as read-only advisory surfaces; automatic
-recertification, corpus-wide latest-report discovery, and registry-shape
-coverage remain deferred.
+`/ontology-governance` page, the typed TS/Python SDK convenience methods
+(`getOntologyCurrent`/`get_ontology_current`,
+`getOntologyDrift`/`get_ontology_drift`,
+`getOntologyImpact`/`get_ontology_impact`, and
+`getPublishedOntologyImpact`/`get_published_ontology_impact`), and the
+read-only MCP tools (`registry.get_ontology_current`,
+`registry.get_ontology_drift`, `registry.get_ontology_impact`, and
+`registry.get_published_ontology_impact`) wrap the four ontology governance
+GETs (current, drift, impact, and published validation-report impact) as
+read-only advisory surfaces; automatic recertification, corpus-wide
+latest-report discovery, and registry-shape coverage remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 
@@ -318,7 +324,9 @@ outputs expose `target_source` and the resolved `target_ontology` even for an
 aligned result. No corpus scan, mutable report pointer, or new allocation primitive is
 involved, so the same contract works on JSON-file, D1, and Fuseki. The
 operator CLI (`registry-operator ontology report-impact`), the webapp
-`/ontology-governance` page, and the read-only MCP tool
+`/ontology-governance` page, the typed SDK methods
+(`getPublishedOntologyImpact` in TypeScript,
+`get_published_ontology_impact` in Python), and the read-only MCP tool
 `registry.get_published_ontology_impact` expose this read-only GET;
 corpus-wide current-report discovery across backend-specific concurrency gaps
 remains deferred; the GET never runs validation, certification, or lifecycle

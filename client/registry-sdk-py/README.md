@@ -38,6 +38,16 @@ results = client.search("pii handling", mode="semantic", entity_type="skill")
 graph = client.get_graph_subgraph("urn:sg:skill:skill:foo", depth=2)
 inbox = client.get_attention(category="recertification")
 feedback = client.get_usage_feedback("urn:sg:skill-version:skill:foo@v1", window_days=30)
+
+# Read-only advisory ontology governance
+current = client.get_ontology_current()
+drift = client.get_ontology_drift("skill-area/v1", target_ontology_version="skill-area/v2")
+impact = client.get_ontology_impact(lifecycle="certified", entity_type="skill", limit=25)
+published = client.get_published_ontology_impact(
+    "urn:sg:skill-version:skill:foo@v1",
+    "urn:sg:artifact:sha256:<64 lowercase hex>",
+    target_ontology_version="skill-area/v2",
+)
 ```
 
 What you get:
@@ -56,9 +66,13 @@ What you get:
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,
-  attention inbox, usage signals, and advisory usage feedback. Path segments
-  and query filters are encoded correctly; `api_token` and custom headers
-  are propagated, and HTTP error envelopes become `RegistryClientError`.
+  attention inbox, usage signals, advisory usage feedback, and read-only
+  advisory ontology governance reads (`get_ontology_current`,
+  `get_ontology_drift`, `get_ontology_impact`, and
+  `get_published_ontology_impact` — fail-closed, no writes or automatic
+  recertification). Path segments and query filters are encoded correctly;
+  `api_token` and custom headers are propagated, and HTTP error envelopes
+  become `RegistryClientError`.
 
 No network access happens inside the verification helpers: fetch what you
 need, then hand the bytes over.
