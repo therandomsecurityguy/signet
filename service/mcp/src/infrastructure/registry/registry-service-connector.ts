@@ -1,6 +1,7 @@
 import type { RegistryConnector } from '../../application/ports/registry-connector.js';
 import type { ExecutionContext } from '../../application/ports/warehouse-connector.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import type { TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
 import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
@@ -61,7 +62,21 @@ import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
+import type {
+  RegistryGetTufStatusInput,
+  RegistryGetTufStatusOutput,
+} from '../../contracts/tools/registry-get-tuf-status.js';
+import type {
+  RegistryGetTufMetadataInput,
+  RegistryGetTufMetadataOutput,
+} from '../../contracts/tools/registry-get-tuf-metadata.js';
+import type {
+  RegistryVerifyTufTargetInput,
+  RegistryVerifyTufTargetOutput,
+} from '../../contracts/tools/registry-verify-tuf-target.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
+import { mapTufReadError } from './tuf-metadata-error-mapping.js';
+import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
 import { artifactUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
@@ -70,6 +85,7 @@ export class RegistryServiceConnector implements RegistryConnector {
   constructor(
     private readonly service: RegistryService,
     private readonly readGate: RegistryReadGate,
+    private readonly tuf?: TufMetadataService,
   ) {}
 
   async listAgents(input: RegistryListAgentsInput, _ctx: ExecutionContext): Promise<RegistryListAgentsOutput> {
@@ -279,6 +295,53 @@ export class RegistryServiceConnector implements RegistryConnector {
         ? { expiring_within_days: input.expiring_within_days }
         : {}),
     });
+  }
+
+  async getTufStatus(
+    input: RegistryGetTufStatusInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTufStatusOutput> {
+    if (!this.tuf) throw tufDisabledError();
+    try {
+      return await this.tuf.getStatus(input.repository_id);
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
+  }
+
+  async getTufMetadata(
+    input: RegistryGetTufMetadataInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTufMetadataOutput> {
+    if (!this.tuf) throw tufDisabledError();
+    try {
+      const metadata = await this.tuf.getMetadata({
+        repository_id: input.repository_id,
+        role: input.role,
+        ...(input.version !== undefined ? { version: input.version } : {}),
+      });
+      return {
+        details: metadata.details,
+        document: parseTufDocumentObject(metadata.text),
+      };
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
+  }
+
+  async verifyTufTarget(
+    input: RegistryVerifyTufTargetInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryVerifyTufTargetOutput> {
+    if (!this.tuf) throw tufDisabledError();
+    try {
+      return await this.tuf.verifyTarget({
+        repository_id: input.repository_id,
+        target_path: input.target_path,
+      });
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
   }
 
   async verifyPublication(

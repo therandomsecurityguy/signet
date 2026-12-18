@@ -21,6 +21,7 @@ import { RegistryServiceConnector } from '../infrastructure/registry/registry-se
 import { RegistryReadGate } from '../infrastructure/registry/read-gate.js';
 import { DefaultCognitiveService } from '../infrastructure/cognitive/default-cognitive-service.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
+import { parseTufBootstrapRoots } from '../../../registry/application/services/tuf-metadata-service.js';
 import { createD1RestClient } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-rest-client.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import type { ArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
@@ -156,6 +157,10 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
           },
         }
       : {}),
+    tuf: {
+      enabled: env.TUF_ENABLED,
+      bootstrap_root_sha256: parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP),
+    },
   });
   const registryConnector = new RegistryServiceConnector(
     registryCore.service,
@@ -163,6 +168,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
       deny_revoked: env.REGISTRY_READ_DENY_REVOKED,
       require_verified: env.REGISTRY_READ_REQUIRE_VERIFIED ?? false,
     }),
+    registryCore.tuf,
   );
 
   const audit = new FanoutAuditPublisher([
@@ -189,6 +195,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     registryGraph: registryCore.graph,
     registryCas: registryCore.cas,
     registryCore: registryCore.service,
+    tuf: registryCore.tuf,
     registryConnector,
     audit,
     apiKeys,

@@ -75,6 +75,7 @@ if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
       "registry.get_ontology_current","registry.get_ontology_drift",
       "registry.get_ontology_impact","registry.get_published_ontology_impact",
       "registry.get_attention",
+      "registry.get_tuf_status","registry.get_tuf_metadata","registry.verify_tuf_target",
       "data.query","data.list_tables","data.describe_table"
     ]' '[.tools[]?.name] as $have | $want - $have | join(",")' <<<"$tools")"
   if [ -z "$missing" ]; then

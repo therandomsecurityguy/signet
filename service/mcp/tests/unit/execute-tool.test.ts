@@ -33,6 +33,9 @@ const noopRegistryConnector = {
   getOntologyImpact: vi.fn(),
   getPublishedOntologyImpact: vi.fn(),
   getAttention: vi.fn(),
+  getTufStatus: vi.fn(),
+  getTufMetadata: vi.fn(),
+  verifyTufTarget: vi.fn(),
   search: vi.fn(),
 } satisfies RegistryConnector;
 

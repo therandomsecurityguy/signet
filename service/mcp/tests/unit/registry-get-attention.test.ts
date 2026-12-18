@@ -215,12 +215,12 @@ describe('registry.get_attention tool registry metadata', () => {
     }
   });
 
-  it('is ordered after ontology tools and before registry.search', () => {
+  it('is ordered after ontology tools and before the TUF tools and registry.search', () => {
     const names = ToolRegistry.buildDefault().list().map((tool) => tool.name);
     const index = names.indexOf('registry.get_attention');
     expect(index).toBeGreaterThan(names.indexOf('registry.get_published_ontology_impact'));
+    expect(index).toBeLessThan(names.indexOf('registry.get_tuf_status'));
     expect(index).toBeLessThan(names.indexOf('registry.search'));
-    expect(index).toBe(names.indexOf('registry.search') - 1);
   });
 });
 
@@ -354,6 +354,9 @@ function makeExecuteUseCase(overrides: {
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
     getAttention: vi.fn(),
+    getTufStatus: vi.fn(),
+    getTufMetadata: vi.fn(),
+    verifyTufTarget: vi.fn(),
     search: vi.fn(),
     ...overrides.connector,
   } satisfies RegistryConnector;

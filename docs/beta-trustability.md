@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance and attention reads), trust roots,
+(including ontology governance, attention, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 18 tools including `data.peek`, and six data-source
+(Current surface: 21 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -95,6 +95,7 @@ leaves behind:
 |---|---|
 | Is it revoked / stale / unverified? | `GET .../versions/{v}/verification`, `registry.verify_publication` (verdicts re-computed on read; read gates deny revoked by default) |
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
+| What TUF root/targets posture and target verdicts apply? | API `GET /v1/tuf/repositories/{repositoryId}/status`, `/root`, `/targets`, `/verify/{targetPath}` or MCP `registry.get_tuf_status`, `registry.get_tuf_metadata`, `registry.verify_tuf_target` (read-only; same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` config; disabled/unbootstrapped fail explicitly; TUF writes stay API-only) |
 | Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact` or MCP `registry.get_ontology_impact` (read-only, exact CAS fingerprints, bounded scope; `lifecycle=deprecated|all` opts in still-recertifiable deprecated rows; never triggers recertification) |
 | Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` or MCP `registry.get_published_ontology_impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
 | Where can a human inspect ontology current/drift/impact read-only? | webapp `/ontology-governance` (anonymous advisory GET view over operator-current declarations, drift, certified/deprecated impact queue, and published validation-report impact; no writes, gates, or automatic recertification) |

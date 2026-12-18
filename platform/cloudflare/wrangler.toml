@@ -46,6 +46,10 @@ REGISTRY_GRAPH_BACKEND = "d1"
 DATABASE_URL = "d1://binding/local"
 # Whether CAS reads fail (`enforce`) or report (`warn`) on a digest mismatch.
 REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
+# Opt-in Signet TUF-style metadata read inspection. Pin out-of-band root
+# digests before enabling; TUF writes remain API-only.
+TUF_ENABLED = "false"
+TUF_ROOT_BOOTSTRAP = "{}"
 AUTH_MODE = "api_key"
 OKTA_MODE = "mock"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /

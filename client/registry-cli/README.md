@@ -31,9 +31,9 @@ Its first job is local-first bootstrap:
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
-  (including ontology governance and attention reads) and re-hashes every
-  fetched artifact locally (`digest_verified` plus a content hash when not
-  truncated)
+  (including ontology governance, attention, and TUF inspection reads) and
+  re-hashes every fetched artifact locally (`digest_verified` plus a content
+  hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
   — server verdicts plus client-side checks (canonical digest recomputation,
   detached-signature verification against trusted keys fetched from the

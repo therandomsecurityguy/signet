@@ -64,6 +64,16 @@ All tools are read-only. The canonical list is the source of truth
   filters; failing categories degrade to `unavailable` instead of failing the
   call. No writes, gates, or automatic recertification/certification/validation;
   published validation-report impact attention remains deferred
+- `registry.get_tuf_status` — read-only TUF root/targets posture (current
+  metadata details and validity) for a repository; disabled or unbootstrapped
+  repositories fail explicitly
+- `registry.get_tuf_metadata` — read-only digest-verified TUF `root` or
+  `targets` metadata details plus the exact JSON document (latest or explicit
+  version); disabled/unbootstrapped fail explicitly
+- `registry.verify_tuf_target` — read-only opt-in TUF target verification
+  verdict for one safe single-segment target path (signed metadata,
+  publication binding, artifact digests); returns `valid`/`reason` unchanged,
+  including `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped
 
 The ontology governance tools are advisory metadata reads: they never write,
 validate, certify, recertify, or change gates, record no usage signals, and are

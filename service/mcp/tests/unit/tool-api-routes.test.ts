@@ -39,6 +39,9 @@ describe('Tool API routes', () => {
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
       'registry.get_attention',
+      'registry.get_tuf_status',
+      'registry.get_tuf_metadata',
+      'registry.verify_tuf_target',
       'registry.search',
     ]);
   });
@@ -378,6 +381,115 @@ describe('Tool API routes', () => {
     } finally {
       deps.registryCore.listPendingReviews = original;
     }
+  });
+
+  it('POST /v1/tools/registry.get_tuf_status:execute returns TUF_DISABLED when TUF is disabled', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+
+    const res = await app.request('/v1/tools/registry.get_tuf_status:execute', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agent-client': 'test',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ repository_id: 'signet' }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['result']).toBeNull();
+    expect(body['error']).toEqual({
+      code: 'TUF_DISABLED',
+      message: 'TUF metadata is not enabled.',
+    });
+  });
+
+  it('POST /v1/tools/registry.get_tuf_*:execute inspects unbootstrapped TUF repositories when enabled', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+      TUF_ENABLED: 'true',
+      TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: 'a'.repeat(64) }),
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const statusRes = await execute('registry.get_tuf_status', { repository_id: 'signet' });
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as Record<string, unknown>;
+    expect(statusBody['error']).toBeNull();
+    expect(statusBody['result']).toEqual({
+      repository_id: 'signet',
+      profile: 'signet-root-targets-v1',
+      root_valid: false,
+      targets_valid: false,
+    });
+
+    const metadataRes = await execute('registry.get_tuf_metadata', {
+      repository_id: 'signet',
+      role: 'root',
+    });
+    expect(metadataRes.status).toBe(200);
+    const metadataBody = (await metadataRes.json()) as Record<string, unknown>;
+    expect(metadataBody['result']).toBeNull();
+    expect(metadataBody['error']).toEqual({
+      code: 'TUF_METADATA_NOT_FOUND',
+      message: 'TUF metadata version was not found.',
+    });
+
+    const verifyRes = await execute('registry.verify_tuf_target', {
+      repository_id: 'signet',
+      target_path: 'skill.md',
+    });
+    expect(verifyRes.status).toBe(200);
+    const verifyBody = (await verifyRes.json()) as Record<string, unknown>;
+    expect(verifyBody['error']).toBeNull();
+    expect(verifyBody['result']).toEqual({
+      repository_id: 'signet',
+      target_path: 'skill.md',
+      valid: false,
+      reason: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',
+    });
+
+    const invalidRes = await execute('registry.get_tuf_metadata', {
+      repository_id: 'signet',
+      role: 'timestamp',
+    });
+    expect(invalidRes.status).toBe(400);
+    const invalidBody = (await invalidRes.json()) as Record<string, unknown>;
+    expect(invalidBody['result']).toBeNull();
+    expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const invalidTargetRes = await execute('registry.verify_tuf_target', {
+      repository_id: 'signet',
+      target_path: '../escape',
+    });
+    expect(invalidTargetRes.status).toBe(400);
+    const invalidTargetBody = (await invalidTargetRes.json()) as Record<string, unknown>;
+    expect(invalidTargetBody['result']).toBeNull();
+    expect(invalidTargetBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   it('denies non-readonly SQL (audited) before connector execution', async () => {

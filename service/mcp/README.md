@@ -79,6 +79,9 @@ Registry (graph + CAS, mock-first):
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
 - `registry.get_attention`
+- `registry.get_tuf_status`
+- `registry.get_tuf_metadata`
+- `registry.verify_tuf_target`
 - `registry.search`
 
 Current registry behavior:
@@ -86,6 +89,7 @@ Current registry behavior:
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` forces `ontology_kind=skill_area`)
 - `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation
+- TUF metadata inspection is read-only over the shared registry core: `registry.get_tuf_status` returns current root/targets posture, `registry.get_tuf_metadata` returns digest-verified details plus the exact JSON document, and `registry.verify_tuf_target` returns the opt-in target verification verdict for one safe target path. MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment configuration for reads; disabled TUF fails explicitly with `TUF_DISABLED` and unbootstrapped repositories fail explicitly (including `TUF_REPOSITORY_NOT_BOOTSTRAPPED`). TUF writes (bootstrap/root/targets) remain API-only; MCP exposes no TUF writes or key custody.
 
 ### Run locally
 

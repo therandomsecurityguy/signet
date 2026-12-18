@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { parseTufBootstrapRoots } from '../../../../registry/application/services/tuf-metadata-service.js';
+
 const EnvSchema = z.object({
   NODE_ENV: z.string().optional(),
   HOST: z.string().default('0.0.0.0'),
@@ -69,6 +71,15 @@ const EnvSchema = z.object({
   REGISTRY_S3_ACCESS_KEY_ID: z.string().optional(),
   REGISTRY_S3_SECRET_ACCESS_KEY: z.string().optional(),
   REGISTRY_S3_SESSION_TOKEN: z.string().optional(),
+
+  // Signet TUF-style root/targets profile. Disabled by default; bootstrap
+  // digests are pinned out of band so a metadata upload cannot create trust.
+  // MCP exposes read-only inspection only; TUF writes remain API-only.
+  TUF_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+  TUF_ROOT_BOOTSTRAP: z.string().default('{}'),
 
   // Keyless (sigstore) signature trust policy, mirroring service/api.
   // KEYLESS_TRUSTED_ROOTS is a comma-separated list of PEM file paths
@@ -205,6 +216,20 @@ const EnvSchema = z.object({
   COGNITIVE_CACHE_TTL_MS: z.coerce.number().int().positive().default(300_000),
   COGNITIVE_CACHE_MAX_ENTRIES: z.coerce.number().int().positive().default(500),
 }).superRefine((env, ctx) => {
+  try {
+    const bootstrapRoots = parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP);
+    if (env.TUF_ENABLED && Object.keys(bootstrapRoots).length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'TUF_ENABLED=true requires at least one TUF_ROOT_BOOTSTRAP entry.',
+      });
+    }
+  } catch (err) {
+    ctx.addIssue({
+      code: 'custom',
+      message: err instanceof Error ? err.message : 'Invalid TUF_ROOT_BOOTSTRAP.',
+    });
+  }
   // Mock auth is dev/test-only when Okta auth is actually selected: staging,
   // prod, or any unrecognized NODE_ENV requires an explicit opt-in.
   if (

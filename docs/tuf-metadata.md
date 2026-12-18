@@ -26,6 +26,9 @@ enforced replacement for Signet's existing trust model.
 - Authenticated, scoped (`tuf:write`), audited management-plane writes.
 - Anonymous, digest-verified raw metadata reads and a read-only opt-in target
   verification verdict.
+- Read-only MCP inspection tools (`registry.get_tuf_status`,
+  `registry.get_tuf_metadata`, `registry.verify_tuf_target`) over the same
+  canonical core; no TUF writes via MCP.
 
 ## What is not implemented
 
@@ -75,9 +78,12 @@ tuf:
     signet: "<64-lowercase-hex-sha256-of-root.json>"
 ```
 
-The Cloudflare API Worker exposes the same `TUF_ENABLED` and
-`TUF_ROOT_BOOTSTRAP` variables. Enabling TUF without at least one configured
-anchor fails configuration loading.
+The Cloudflare API and MCP Workers expose the same `TUF_ENABLED` and
+`TUF_ROOT_BOOTSTRAP` variables, and the Helm chart wires the same values into
+both API and MCP deployments. Enabling TUF without at least one configured
+anchor fails configuration loading. The MCP gateway uses the same
+`TUF_ENABLED` and `TUF_ROOT_BOOTSTRAP` variables for read-only inspection;
+TUF writes remain API-only and are never exposed through MCP.
 
 ## Management API
 
@@ -103,6 +109,26 @@ the failure category without buffering or hashing an invalid/oversized body.
 Raw metadata responses include `Content-Digest` and
 `x-signet-digest-verified: true`. CAS digest failures fail closed even when the
 registry's ordinary artifact integrity mode is `warn`.
+
+### MCP read-only inspection
+
+The authenticated MCP gateway exposes three read-only TUF inspection tools
+over the same registry core:
+
+| Tool | Purpose |
+|---|---|
+| `registry.get_tuf_status` | Current root/targets metadata details and validity posture for a repository |
+| `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root` or `targets` (latest or explicit version) |
+| `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one safe single-segment target path |
+
+MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment
+configuration for read inspection. When TUF is disabled, calls fail explicitly
+with `TUF_DISABLED`; unbootstrapped repositories fail explicitly (status reports
+`root_valid: false`, metadata reads return `TUF_METADATA_NOT_FOUND`, and target
+verification returns a `valid: false` verdict with
+`TUF_REPOSITORY_NOT_BOOTSTRAPPED`). MCP exposes no TUF writes: bootstrap, root
+rotation, and targets publication remain API-only (`tuf:write`) and audited.
+No signing-key custody is added.
 
 ### Required profile fields
 
@@ -174,7 +200,9 @@ registry, and registry revocation still wins over a TUF target entry.
   publication-signing keys unless independently registered as such.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
-- SDK/CLI local verifier commands and MCP inspection tools are follow-up
-  surfaces; this slice exposes the canonical core and HTTP management plane.
+- SDK/CLI local verifier commands remain follow-up surfaces; MCP read-only
+  inspection tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
+  `registry.verify_tuf_target`) are implemented and expose no writes
+  (bootstrap/root/targets writes stay API-only).
 - Snapshot/timestamp roles and interoperability testing against a complete TUF
   updater require a separate design and delivery increment.
