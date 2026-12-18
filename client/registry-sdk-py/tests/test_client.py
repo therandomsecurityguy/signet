@@ -116,9 +116,11 @@ class TestFetchArtifact:
 
 
 class FakeResponse:
-    def __init__(self, payload):
-        self._body = json.dumps(payload).encode("utf-8")
+    def __init__(self, payload, headers=None):
+        self._body = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
         self.headers = {"content-type": "application/json"}
+        if headers:
+            self.headers.update(headers)
 
     def read(self):
         return self._body
@@ -145,7 +147,8 @@ class RecordingOpener:
                 {},
                 io.BytesIO(json.dumps({"error": {"code": "NOT_FOUND", "message": f"Missing route: {request.full_url}"}}).encode()),
             )
-        return FakeResponse(self.routes[request.full_url])
+        route = self.routes[request.full_url]
+        return route if isinstance(route, FakeResponse) else FakeResponse(route)
 
 
 def test_read_surface_parity_and_auth_headers():
@@ -280,6 +283,152 @@ def test_ontology_governance_optional_defaults():
     for request in opener.requests:
         assert request.get_header("Authorization") is None
         assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_tuf_read_surface_and_local_digest_verification():
+    base = "https://registry.test"
+    root_text = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}'
+    targets_text = '{\n  "signed": {"_type": "targets", "version": 2},\n  "signatures": []\n}'
+    target_text = '{"publication_urn": "urn:sg:skill-version:skill:demo@v1"}'
+
+    def digest_header(text: str) -> str:
+        digest = sha256_hex(text)
+        return f"sha-256=:{base64.b64encode(bytes.fromhex(digest)).decode('ascii')}:"
+
+    routes = {
+        f"{base}/v1/tuf/repositories/signet/status": {
+            "repository_id": "signet",
+            "profile": "signet-root-targets-v1",
+            "root_valid": True,
+            "targets_valid": True,
+        },
+        f"{base}/v1/tuf/repositories/signet/root": FakeResponse(
+            root_text.encode("utf-8"),
+            headers={"content-digest": digest_header(root_text)},
+        ),
+        f"{base}/v1/tuf/repositories/signet/targets/2": FakeResponse(
+            targets_text.encode("utf-8"),
+            headers={"content-digest": digest_header(targets_text)},
+        ),
+        f"{base}/v1/tuf/repositories/signet/target-content/skill-demo-v1.json": FakeResponse(
+            target_text.encode("utf-8"),
+            headers={"content-digest": digest_header(target_text)},
+        ),
+        f"{base}/v1/tuf/repositories/signet/verify/skill-demo-v1.json": {
+            "repository_id": "signet",
+            "target_path": "skill-demo-v1.json",
+            "valid": True,
+            "reason": "verified",
+        },
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(
+        base,
+        api_token="agk_test",
+        headers={"CF-Access-Client-Id": "cf-id"},
+        opener=opener,
+    )
+
+    assert client.get_tuf_status("signet") == routes[f"{base}/v1/tuf/repositories/signet/status"]
+    root = client.fetch_tuf_metadata("signet")
+    assert root.repository_id == "signet"
+    assert root.role == "root"
+    assert root.content == root_text.encode("utf-8")
+    assert root.document == json.loads(root_text)
+    assert root.sha256 == sha256_hex(root_text)
+    assert root.content_digest == digest_header(root_text)
+    assert root.digest_verified
+    assert client.get_tuf_metadata("signet", role="targets", version=2) == json.loads(
+        targets_text
+    )
+    content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
+    assert content.repository_id == "signet"
+    assert content.target_path == "skill-demo-v1.json"
+    assert content.content == target_text.encode("utf-8")
+    assert content.sha256 == sha256_hex(target_text)
+    assert content.content_digest == digest_header(target_text)
+    assert content.digest_verified
+    assert client.verify_tuf_target("signet", "skill-demo-v1.json") == routes[
+        f"{base}/v1/tuf/repositories/signet/verify/skill-demo-v1.json"
+    ]
+
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/tuf/repositories/signet/status",
+        f"{base}/v1/tuf/repositories/signet/root",
+        f"{base}/v1/tuf/repositories/signet/targets/2",
+        f"{base}/v1/tuf/repositories/signet/target-content/skill-demo-v1.json",
+        f"{base}/v1/tuf/repositories/signet/verify/skill-demo-v1.json",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") == "Bearer agk_test"
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_tuf_reads_fail_closed_on_digest_or_input_errors():
+    base = "https://registry.test"
+    metadata_text = '{"signed": {"_type": "root", "version": 1}, "signatures": []}'
+    wrong_digest = f"sha-256=:{base64.b64encode(bytes.fromhex('b' * 64)).decode('ascii')}:"
+    routes = {
+        f"{base}/v1/tuf/repositories/signet/root": FakeResponse(
+            metadata_text.encode("utf-8"),
+            headers={"content-digest": wrong_digest},
+        ),
+        f"{base}/v1/tuf/repositories/signet/targets": FakeResponse(
+            metadata_text.encode("utf-8"),
+        ),
+        f"{base}/v1/tuf/repositories/signet/target-content/skill-demo-v1.json": FakeResponse(
+            b'{"publication_urn": "urn:sg:skill-version:skill:demo@v1"}',
+            headers={"content-digest": wrong_digest},
+        ),
+        f"{base}/v1/tuf/repositories/signet/targets/1": FakeResponse(
+            b"not json",
+            headers={
+                "content-digest": f"sha-256=:{base64.b64encode(bytes.fromhex(sha256_hex('not json'))).decode('ascii')}:"
+            },
+        ),
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, opener=opener)
+
+    root = client.fetch_tuf_metadata("signet")
+    assert not root.digest_verified
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_metadata("signet")
+    assert excinfo.value.status == 502
+    assert "Content-Digest" in str(excinfo.value)
+
+    targets = client.fetch_tuf_metadata("signet", role="targets")
+    assert not targets.digest_verified
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_metadata("signet", role="targets")
+    assert excinfo.value.status == 502
+
+    content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
+    assert not content.digest_verified
+
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.fetch_tuf_metadata("signet", role="targets", version=1)
+    assert excinfo.value.status == 502
+    assert "valid JSON object" in str(excinfo.value)
+
+    request_count = len(opener.requests)
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_metadata("signet", role="snapshot")
+    assert excinfo.value.status == 400
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_metadata("signet", version=0)
+    assert excinfo.value.status == 400
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_metadata("signet", version=True)
+    assert excinfo.value.status == 400
+    assert len(opener.requests) == request_count
+
+    with pytest.raises(RegistryClientError) as excinfo:
+        client.get_tuf_status("signet")
+    assert excinfo.value.status == 404
+    assert excinfo.value.code == "NOT_FOUND"
 
 
 def test_json_read_maps_server_errors():

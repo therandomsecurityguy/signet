@@ -1,11 +1,12 @@
 """Typed read client for the Signet registry API (stdlib transport).
 
 Discovery, lifecycle, verification, provenance, transparency, graph, task,
-attention, feedback, and read-only advisory ontology governance reads use the
-same contract as the TypeScript SDK.
-Content-addressed artifact bytes are verified locally (re-hash +
-``Content-Digest`` header), and the helpers in :mod:`signet_registry.verify`
-can reproduce signature/transparency verdicts from plain bytes.
+attention, feedback, read-only advisory ontology governance, and read-only TUF
+metadata inspection reads use the same contract as the TypeScript SDK.
+Content-addressed artifact and TUF metadata/target bytes are verified locally
+(re-hash + ``Content-Digest`` header), and the helpers in
+:mod:`signet_registry.verify` can reproduce signature/transparency verdicts
+from plain bytes.
 """
 
 from __future__ import annotations
@@ -44,6 +45,31 @@ class ArtifactFetch:
     content_digest: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class TufMetadataFetch:
+    """Exact TUF metadata bytes plus the parsed JSON document."""
+
+    repository_id: str
+    role: str
+    content: bytes
+    document: dict[str, Any]
+    sha256: str
+    digest_verified: bool
+    content_digest: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TufTargetContentFetch:
+    """Exact signed TUF target bytes with a local digest re-hash."""
+
+    repository_id: str
+    target_path: str
+    content: bytes
+    sha256: str
+    digest_verified: bool
+    content_digest: Optional[str] = None
+
+
 def parse_artifact_sha256(urn: str) -> Optional[str]:
     match = _ARTIFACT_URN_PATTERN.match(urn)
     return match.group(1) if match else None
@@ -53,6 +79,16 @@ def content_digest_matches(header: str, sha256_hex_value: str) -> bool:
     match = _CONTENT_DIGEST_PATTERN.search(header)
     if not match:
         return True
+    expected = base64.b64encode(bytes.fromhex(sha256_hex_value)).decode("ascii")
+    return match.group(1) == expected
+
+
+def _required_content_digest_matches(header: Optional[str], sha256_hex_value: str) -> bool:
+    if header is None:
+        return False
+    match = _CONTENT_DIGEST_PATTERN.search(header)
+    if not match:
+        return False
     expected = base64.b64encode(bytes.fromhex(sha256_hex_value)).decode("ascii")
     return match.group(1) == expected
 
@@ -349,6 +385,150 @@ class RegistryClient:
             ),
         )
 
+    # ---- TUF metadata (read-only) ----
+
+    def get_tuf_status(self, repository_id: str) -> dict[str, Any]:
+        """Read current root/targets metadata details and validity posture."""
+        return self._get_json(
+            f"/v1/tuf/repositories/{_segment(repository_id)}/status"
+        )
+
+    def fetch_tuf_metadata(
+        self,
+        repository_id: str,
+        *,
+        role: str = "root",
+        version: Optional[int] = None,
+    ) -> TufMetadataFetch:
+        """Fetch exact TUF metadata bytes and re-hash them locally.
+
+        ``digest_verified`` is true only when the response carries a matching
+        ``Content-Digest`` header for the local SHA-256. The parsed document
+        preserves the original envelope fields for inspection or independent
+        verification.
+        """
+        path = self._tuf_metadata_path(repository_id, role, version)
+        content, content_digest = self._get_bytes(
+            path,
+            accept="application/json",
+            fallback="TUF metadata fetch failed",
+        )
+        try:
+            document = json.loads(content.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise RegistryClientError(
+                "TUF metadata response is not a valid JSON object.", 502
+            ) from error
+        if not isinstance(document, dict):
+            raise RegistryClientError(
+                "TUF metadata response is not a valid JSON object.", 502
+            )
+        digest = sha256_hex(content)
+        return TufMetadataFetch(
+            repository_id=repository_id,
+            role=role,
+            content=content,
+            document=document,
+            sha256=digest,
+            digest_verified=_required_content_digest_matches(content_digest, digest),
+            content_digest=content_digest,
+        )
+
+    def get_tuf_metadata(
+        self,
+        repository_id: str,
+        *,
+        role: str = "root",
+        version: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Read digest-verified TUF metadata as a parsed JSON document.
+
+        Raises ``RegistryClientError`` when the response does not carry a
+        matching ``Content-Digest`` header for the exact bytes.
+        """
+        fetched = self.fetch_tuf_metadata(repository_id, role=role, version=version)
+        if not fetched.digest_verified:
+            raise RegistryClientError(
+                "TUF metadata response failed Content-Digest verification.", 502
+            )
+        return fetched.document
+
+    def fetch_tuf_target_content(
+        self, repository_id: str, target_path: str
+    ) -> TufTargetContentFetch:
+        """Fetch exact signed target bytes and re-hash them locally.
+
+        ``digest_verified`` requires a matching ``Content-Digest`` header for
+        the local SHA-256.
+        """
+        path = (
+            f"/v1/tuf/repositories/{_segment(repository_id)}/target-content/"
+            f"{_segment(target_path)}"
+        )
+        content, content_digest = self._get_bytes(
+            path,
+            accept="application/json",
+            fallback="TUF target fetch failed",
+        )
+        digest = sha256_hex(content)
+        return TufTargetContentFetch(
+            repository_id=repository_id,
+            target_path=target_path,
+            content=content,
+            sha256=digest,
+            digest_verified=_required_content_digest_matches(content_digest, digest),
+            content_digest=content_digest,
+        )
+
+    def verify_tuf_target(
+        self, repository_id: str, target_path: str
+    ) -> dict[str, Any]:
+        """Read the opt-in TUF target publication/artifact verdict."""
+        return self._get_json(
+            f"/v1/tuf/repositories/{_segment(repository_id)}/verify/"
+            f"{_segment(target_path)}"
+        )
+
+    def _tuf_metadata_path(
+        self, repository_id: str, role: str, version: Optional[int]
+    ) -> str:
+        if role not in ("root", "targets"):
+            raise RegistryClientError(
+                "TUF role must be 'root' or 'targets'.", 400
+            )
+        path = f"/v1/tuf/repositories/{_segment(repository_id)}/{role}"
+        if version is not None:
+            if (
+                isinstance(version, bool)
+                or not isinstance(version, int)
+                or version <= 0
+                or version > 2_147_483_647
+            ):
+                raise RegistryClientError(
+                    "TUF metadata version must be a positive 32-bit integer.", 400
+                )
+            path = f"{path}/{version}"
+        return path
+
+    def _get_bytes(
+        self,
+        path: str,
+        *,
+        accept: str,
+        fallback: str,
+    ) -> tuple[bytes, Optional[str]]:
+        request = urllib.request.Request(f"{self.base_url}{path}", method="GET")
+        request.add_header("accept", accept)
+        if self._api_token:
+            request.add_header("authorization", f"Bearer {self._api_token}")
+        for key, value in self._headers.items():
+            request.add_header(key, value)
+        try:
+            with self._opener(request) as response:
+                return response.read(), response.headers.get("content-digest")
+        except urllib.error.HTTPError as error:
+            raise _http_error(error, fallback) from error
+
     def _get_json(
         self,
         path: str,
@@ -387,26 +567,11 @@ class RegistryClient:
         digest = sha256 if sha256 is not None else (parse_artifact_sha256(artifact_urn) if artifact_urn else None)
         if not digest or not _SHA256_PATTERN.match(digest):
             raise RegistryClientError("A sha256 or artifact_urn is required.", 400)
-        request = urllib.request.Request(f"{self.base_url}/v1/artifacts/{digest}", method="GET")
-        request.add_header("accept", "*/*")
-        if self._api_token:
-            request.add_header("authorization", f"Bearer {self._api_token}")
-        for key, value in self._headers.items():
-            request.add_header(key, value)
-        try:
-            with self._opener(request) as response:
-                content = response.read()
-                content_digest = response.headers.get("content-digest")
-        except urllib.error.HTTPError as error:
-            message = f"Artifact fetch failed ({error.code})"
-            code: Optional[str] = None
-            try:
-                body = json.loads(error.read().decode("utf-8"))
-                message = body.get("error", {}).get("message", message)
-                code = body.get("error", {}).get("code")
-            except Exception:
-                pass
-            raise RegistryClientError(message, error.code, code) from error
+        content, content_digest = self._get_bytes(
+            f"/v1/artifacts/{digest}",
+            accept="*/*",
+            fallback="Artifact fetch failed",
+        )
         header_matches = content_digest_matches(content_digest, digest) if content_digest else True
         return ArtifactFetch(
             sha256=digest,

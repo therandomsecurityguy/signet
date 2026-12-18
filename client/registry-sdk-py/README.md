@@ -48,6 +48,15 @@ published = client.get_published_ontology_impact(
     "urn:sg:artifact:sha256:<64 lowercase hex>",
     target_ontology_version="skill-area/v2",
 )
+
+# Read-only TUF metadata inspection (local Content-Digest verification)
+tuf_status = client.get_tuf_status("signet")
+root = client.get_tuf_metadata("signet", role="root")
+targets = client.get_tuf_metadata("signet", role="targets", version=2)
+raw_root = client.fetch_tuf_metadata("signet", role="root")
+assert raw_root.digest_verified
+target_content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
+tuf_verdict = client.verify_tuf_target("signet", "skill-demo-v1.json")
 ```
 
 What you get:
@@ -63,6 +72,11 @@ What you get:
   inclusion proofs (the same tree math the registry and Tessera use).
 - `RegistryClient.fetch_artifact` — content-addressed byte access with a
   local re-hash and `Content-Digest` header agreement check.
+- `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
+  `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
+  `digest_verified`), `fetch_tuf_target_content`, and `verify_tuf_target`.
+  Parsed metadata reads fail closed when `Content-Digest` is missing or
+  mismatched; no TUF writes are exposed.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,
