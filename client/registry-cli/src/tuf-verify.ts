@@ -1,0 +1,1818 @@
+import {
+  createHash,
+  createPublicKey,
+  verify as verifySignature,
+  type KeyObject,
+} from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
+import { sha256Hex } from './clients/verify.js';
+
+const TUF_PROFILE = 'signet-root-targets-v1' as const;
+const TUF_SPEC_VERSION = '1.0.37' as const;
+const TUF_METADATA_LIMITS = {
+  max_document_bytes: 1024 * 1024,
+  max_depth: 32,
+  max_nodes: 8192,
+  max_object_fields: 8192,
+  max_array_items: 2048,
+  max_json_string_characters: 16384,
+  max_keys: 64,
+  max_targets: 256,
+  max_signatures: 64,
+  max_target_hashes: 16,
+  max_target_artifact_digests: 64,
+} as const;
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const CANONICAL_HEX_SIGNATURE = /^[0-9a-f]{2,144}$/;
+const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
+const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
+const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const PUBLICATION_URN_PATTERN = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/;
+const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
+const CANONICAL_HEX = /^[0-9a-f]+$/;
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+const P256_CURVE_NAME = 'prime256v1';
+const P256_SIGNATURE_MAX_BYTES = 72;
+const WINDOWS_RESERVED_TARGET_NAMES = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
+  ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
+]);
+
+export type TufRole = 'root' | 'targets';
+
+export type TufSignatureVerdict = {
+  keyid: string;
+  status: 'valid' | 'invalid' | 'unknown';
+  reason?: string;
+};
+
+export type TufThresholdVerdict = {
+  role: TufRole;
+  threshold: number;
+  valid_key_ids: string[];
+  signatures: TufSignatureVerdict[];
+  verified: boolean;
+};
+
+export type TufRootChecks = {
+  sha256_matches: boolean | null;
+  root_threshold_verified: boolean;
+  old_root_threshold_verified: boolean | null;
+  version_progression_verified: boolean | null;
+  expiry_progression_verified: boolean | null;
+  not_expired: boolean;
+};
+
+export type TufTargetsChecks = {
+  root_sha256_matches: boolean;
+  root_threshold_verified: boolean;
+  root_not_expired: boolean;
+  targets_threshold_verified: boolean;
+  root_binding_verified: boolean;
+  targets_expiry_within_root: boolean;
+  not_expired: boolean;
+  version_progression_verified: boolean | null;
+};
+
+export type TufRootVerification = {
+  valid: boolean;
+  role: 'root';
+  reason: string;
+  message?: string;
+  repository_id?: string;
+  version?: number;
+  document_sha256: string;
+  signed_sha256?: string;
+  expires?: string;
+  threshold?: number;
+  valid_signature_count?: number;
+  signature_checks?: TufSignatureVerdict[];
+  checks: TufRootChecks;
+};
+
+export type TufTargetsVerification = {
+  valid: boolean;
+  role: 'targets';
+  reason: string;
+  message?: string;
+  repository_id?: string;
+  version?: number;
+  root_version?: number;
+  root_sha256: string;
+  document_sha256: string;
+  signed_sha256?: string;
+  expires?: string;
+  threshold?: number;
+  valid_signature_count?: number;
+  signature_checks?: TufSignatureVerdict[];
+  checks: TufTargetsChecks;
+};
+
+export class TufVerificationError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'TufVerificationError';
+  }
+}
+
+export type TufKey = {
+  keytype: 'ed25519' | 'ecdsa';
+  scheme: 'ed25519' | 'ecdsa-sha2-nistp256';
+  keyval: { public: string; [key: string]: unknown };
+  [key: string]: unknown;
+};
+
+type TufRoleDefinition = {
+  keyids: string[];
+  threshold: number;
+  [key: string]: unknown;
+};
+
+type TufSignature = {
+  keyid: string;
+  sig: string;
+  [key: string]: unknown;
+};
+
+type TufRootSigned = {
+  _type: 'root';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  keys: Record<string, TufKey>;
+  roles: { root: TufRoleDefinition; targets: TufRoleDefinition; [key: string]: unknown };
+  signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
+  [key: string]: unknown;
+};
+
+type TufSignetTarget = {
+  profile: typeof TUF_PROFILE;
+  repository_id: string;
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  publication_version: number;
+  publication_envelope_sha256: string;
+  artifact_sha256: string[];
+  [key: string]: unknown;
+};
+
+type TufTarget = {
+  length: number;
+  hashes: { sha256: string; [key: string]: string };
+  custom: { signet: TufSignetTarget; [key: string]: unknown };
+  [key: string]: unknown;
+};
+
+type TufTargetsSigned = {
+  _type: 'targets';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  targets: Record<string, TufTarget>;
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    root_version: number;
+    root_sha256: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+type TufEnvelope<S> = {
+  signed: S;
+  signatures: TufSignature[];
+  [key: string]: unknown;
+};
+
+type ParsedRoot = {
+  role: 'root';
+  envelope: TufEnvelope<TufRootSigned>;
+  signed: TufRootSigned;
+};
+
+type ParsedTargets = {
+  role: 'targets';
+  envelope: TufEnvelope<TufTargetsSigned>;
+  signed: TufTargetsSigned;
+};
+
+type TufParsedKeyMaterial = {
+  keyid: string;
+  material_id: string;
+  public_key: KeyObject;
+  algorithm: 'ed25519' | 'ecdsa';
+};
+
+function fail(code: string, message: string): never {
+  throw new TufVerificationError(code, message);
+}
+
+/** Canonical JSON (RFC 8785 JCS) over the signed member, matching the registry core. */
+export function canonicalJsonString(value: unknown): string {
+  if (value === null) return 'null';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) fail('TUF_SIGNED_INVALID', 'JCS cannot serialize non-finite numbers.');
+    return JSON.stringify(value);
+  }
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonString(item)).join(',')}]`;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJsonString(record[key])}`);
+    return `{${entries.join(',')}}`;
+  }
+  fail('TUF_SIGNED_INVALID', `JCS cannot serialize values of type ${typeof value}.`);
+}
+
+function computeTufKeyId(key: TufKey): string {
+  return createHash('sha256').update(canonicalJsonString(key), 'utf8').digest('hex');
+}
+
+function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
+  if (!isRecord(key) || !isRecord(key['keyval'])) {
+    fail('TUF_KEY_INVALID', 'TUF key must contain a keyval object.');
+  }
+  const keytype = key['keytype'];
+  const scheme = key['scheme'];
+  const publicValue = key['keyval']['public'];
+  let publicKey: KeyObject;
+  let algorithm: TufParsedKeyMaterial['algorithm'];
+
+  if (keytype === 'ed25519') {
+    if (scheme !== 'ed25519') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'An Ed25519 TUF key must use the ed25519 scheme.');
+    }
+    if (typeof publicValue !== 'string' || !SHA256_HEX.test(publicValue) || publicValue.length !== 64) {
+      fail('TUF_KEY_PUBLIC_INVALID', 'Ed25519 public keys must be 32 bytes encoded as lowercase hex.');
+    }
+    try {
+      publicKey = createPublicKey({
+        key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(publicValue, 'hex')]),
+        format: 'der',
+        type: 'spki',
+      });
+      if (publicKey.asymmetricKeyType !== 'ed25519') {
+        throw new Error('not an Ed25519 key');
+      }
+    } catch {
+      fail('TUF_KEY_PUBLIC_INVALID', 'Ed25519 public key material is invalid.');
+    }
+    algorithm = 'ed25519';
+  } else if (keytype === 'ecdsa') {
+    if (scheme !== 'ecdsa-sha2-nistp256') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'An ECDSA TUF key must use the ecdsa-sha2-nistp256 scheme.');
+    }
+    if (typeof publicValue !== 'string') {
+      fail('TUF_KEY_PUBLIC_INVALID', 'ECDSA public keys must be SPKI PEM strings.');
+    }
+    const pem = publicValue.replace(/\r\n/g, '\n');
+    if (!/^-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n?$/.test(pem)) {
+      fail(
+        'TUF_KEY_PUBLIC_INVALID',
+        'ECDSA public keys must contain exactly one SPKI PUBLIC KEY PEM block.',
+      );
+    }
+    const derBase64 = pem
+      .replace('-----BEGIN PUBLIC KEY-----\n', '')
+      .replace(/\n?-----END PUBLIC KEY-----\n?$/, '')
+      .replace(/\n/g, '');
+    const der = Buffer.from(derBase64, 'base64');
+    if (der.toString('base64') !== derBase64) {
+      fail('TUF_KEY_PUBLIC_INVALID', 'ECDSA public key PEM does not contain canonical base64.');
+    }
+    try {
+      publicKey = createPublicKey({ key: pem, format: 'pem' });
+      const exportedDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+      if (
+        publicKey.asymmetricKeyType !== 'ec' ||
+        publicKey.asymmetricKeyDetails?.namedCurve !== P256_CURVE_NAME ||
+        !exportedDer.equals(der)
+      ) {
+        throw new Error('not a canonical P-256 public key');
+      }
+    } catch {
+      fail('TUF_KEY_PUBLIC_INVALID', 'ECDSA public key material must be a valid P-256 SPKI key.');
+    }
+    algorithm = 'ecdsa';
+  } else {
+    fail('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256 TUF keys are supported.');
+  }
+
+  const materialDer = Buffer.from(
+    publicKey!.export({ format: 'der', type: 'spki' }),
+  );
+  return {
+    keyid: computeTufKeyId(key as unknown as TufKey),
+    material_id: createHash('sha256').update(materialDer).digest('hex'),
+    public_key: publicKey!,
+    algorithm: algorithm!,
+  };
+}
+
+function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffer {
+  const bytes = decodeCanonicalHexSignature(signature);
+  if (key.keytype === 'ed25519') {
+    if (key.scheme !== 'ed25519') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'Ed25519 key scheme mismatch.');
+    }
+    if (bytes.length !== 64) {
+      fail('TUF_SIGNATURE_INVALID', 'Ed25519 signatures must be exactly 64 bytes.');
+    }
+    return bytes;
+  }
+  if (key.keytype === 'ecdsa') {
+    if (key.scheme !== 'ecdsa-sha2-nistp256') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
+    }
+    assertStrictEcdsaDer(bytes);
+    return bytes;
+  }
+  fail('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
+}
+
+function verifyTufThreshold(
+  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned>,
+  signed: TufRootSigned | TufTargetsSigned,
+  roleDefinition: TufRoleDefinition,
+  role: TufRole,
+  keys?: Record<string, TufKey>,
+): TufThresholdVerdict {
+  if (role !== 'root' && role !== 'targets') {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  }
+  if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
+    fail('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
+  }
+  if (envelope.signed !== signed) {
+    fail('TUF_ENVELOPE_MISMATCH', 'The envelope and signed argument refer to different metadata objects.');
+  }
+  if (signed._type !== role) {
+    fail('TUF_ROLE_MISMATCH', `Expected ${role} metadata, received ${String(signed._type)}.`);
+  }
+  const requestedKeys =
+    role === 'root' ? keys ?? (signed as TufRootSigned).keys : keys;
+  if (!isRecord(requestedKeys)) {
+    fail(
+      'TUF_KEYS_REQUIRED',
+      role === 'targets'
+        ? 'Targets threshold verification requires the explicitly supplied trusted root key map.'
+        : 'Root threshold verification requires its root key map.',
+    );
+  }
+  const trustedKeys = requestedKeys;
+  if (envelope.signatures.length > TUF_METADATA_LIMITS.max_signatures) {
+    fail(
+      'TUF_SIGNATURE_COUNT_EXCEEDED',
+      `At most ${TUF_METADATA_LIMITS.max_signatures} signatures are allowed.`,
+    );
+  }
+
+  const roleAuthorization = parseRoleAuthorization(roleDefinition, trustedKeys);
+  const signedBytes = Buffer.from(canonicalJsonString(signed), 'utf8');
+  const materialByKeyId = new Map<string, TufParsedKeyMaterial>();
+  const materialIdByKeyId = new Map<string, string>();
+  for (const keyid of roleAuthorization.keyids) {
+    const material = parseTufKeyMaterial(trustedKeys[keyid]);
+    if (material.keyid !== keyid) {
+      fail(
+        'TUF_KEY_ID_MISMATCH',
+        `TUF key ID does not match its complete canonical key object: ${keyid}.`,
+      );
+    }
+    if (materialIdByKeyId.has(material.material_id)) {
+      fail(
+        'TUF_ROLE_KEY_REUSE',
+        'A TUF role cannot count multiple key IDs with identical public material toward its threshold.',
+      );
+    }
+    materialIdByKeyId.set(material.material_id, keyid);
+    materialByKeyId.set(keyid, material);
+  }
+
+  const signatures: TufSignatureVerdict[] = [];
+  const validKeyIds: string[] = [];
+  const seenSignatureIds = new Set<string>();
+
+  for (const signature of envelope.signatures) {
+    const parsedSignature = validateSignatureEnvelope(signature);
+    if (seenSignatureIds.has(parsedSignature.keyid)) {
+      fail('TUF_SIGNATURE_DUPLICATE', `Duplicate TUF signature key ID: ${parsedSignature.keyid}.`);
+    }
+    seenSignatureIds.add(parsedSignature.keyid);
+
+    decodeCanonicalHexSignature(parsedSignature.sig);
+    const material = materialByKeyId.get(parsedSignature.keyid);
+    if (!material) {
+      signatures.push({
+        keyid: parsedSignature.keyid,
+        status: 'unknown',
+        reason: roleAuthorization.keyIdSet.has(parsedSignature.keyid)
+          ? 'authorized_key_material_unavailable'
+          : 'keyid_not_authorized',
+      });
+      continue;
+    }
+
+    try {
+      const key = trustedKeys[parsedSignature.keyid]!;
+      const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
+      const valid =
+        material.algorithm === 'ed25519'
+          ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
+          : verifySignature('sha256', signedBytes, material.public_key, signatureBytes);
+      if (valid) {
+        validKeyIds.push(parsedSignature.keyid);
+        signatures.push({ keyid: parsedSignature.keyid, status: 'valid' });
+      } else {
+        signatures.push({
+          keyid: parsedSignature.keyid,
+          status: 'invalid',
+          reason: 'signature_verification_failed',
+        });
+      }
+    } catch (error) {
+      signatures.push({
+        keyid: parsedSignature.keyid,
+        status: 'invalid',
+        reason: error instanceof TufVerificationError ? error.code : 'signature_verification_failed',
+      });
+    }
+  }
+
+  const hasInvalidSignature = signatures.some((signature) => signature.status === 'invalid');
+  return {
+    role,
+    threshold: roleAuthorization.threshold,
+    valid_key_ids: validKeyIds,
+    signatures,
+    verified: !hasInvalidSignature && validKeyIds.length >= roleAuthorization.threshold,
+  };
+}
+
+function parseRoleAuthorization(
+  roleDefinition: TufRoleDefinition,
+  keys: Record<string, TufKey>,
+): { keyids: string[]; keyIdSet: Set<string>; threshold: number } {
+  if (!isRecord(roleDefinition) || !Array.isArray(roleDefinition.keyids)) {
+    fail('TUF_ROLE_DEFINITION_INVALID', 'TUF role definition must contain a keyids array.');
+  }
+  if (
+    roleDefinition.keyids.length === 0 ||
+    roleDefinition.keyids.length > TUF_METADATA_LIMITS.max_keys
+  ) {
+    fail(
+      'TUF_ROLE_KEYS_INVALID',
+      `A TUF role must authorize between 1 and ${TUF_METADATA_LIMITS.max_keys} keys.`,
+    );
+  }
+  const threshold = roleDefinition.threshold;
+  if (
+    !Number.isSafeInteger(threshold) ||
+    threshold < 1 ||
+    threshold > roleDefinition.keyids.length
+  ) {
+    fail(
+      'TUF_THRESHOLD_INVALID',
+      'TUF role threshold must be a positive integer no greater than its key count.',
+    );
+  }
+
+  const keyidSet = new Set<string>();
+  const keyids: string[] = [];
+  for (const keyid of roleDefinition.keyids) {
+    if (typeof keyid !== 'string' || !SHA256_HEX.test(keyid)) {
+      fail('TUF_KEY_ID_INVALID', 'TUF role key IDs must be canonical lowercase SHA-256 hex strings.');
+    }
+    if (keyidSet.has(keyid)) {
+      fail('TUF_ROLE_KEY_DUPLICATE', `Duplicate key ID in TUF role definition: ${keyid}.`);
+    }
+    if (!Object.prototype.hasOwnProperty.call(keys, keyid)) {
+      fail('TUF_ROLE_KEY_UNDEFINED', `TUF role references an undefined key ID: ${keyid}.`);
+    }
+    keyidSet.add(keyid);
+    keyids.push(keyid);
+  }
+  return { keyids, keyIdSet: keyidSet, threshold };
+}
+
+function validateSignatureEnvelope(value: unknown): TufSignature {
+  if (!isRecord(value) || typeof value['keyid'] !== 'string' || typeof value['sig'] !== 'string') {
+    fail('TUF_SIGNATURE_INVALID', 'TUF signature must contain keyid and sig strings.');
+  }
+  if (!SHA256_HEX.test(value['keyid'])) {
+    fail('TUF_KEY_ID_INVALID', 'TUF signature key IDs must be canonical lowercase SHA-256 hex strings.');
+  }
+  return value as unknown as TufSignature;
+}
+
+function decodeCanonicalHexSignature(value: unknown): Buffer {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > P256_SIGNATURE_MAX_BYTES * 2 ||
+    value.length % 2 !== 0 ||
+    !CANONICAL_HEX.test(value)
+  ) {
+    fail(
+      'TUF_SIGNATURE_INVALID',
+      `TUF signatures must be nonempty lowercase hex of at most ${P256_SIGNATURE_MAX_BYTES} bytes.`,
+    );
+  }
+  return Buffer.from(value, 'hex');
+}
+
+function assertStrictEcdsaDer(signature: Buffer): void {
+  const invalid = (): never => {
+    fail('TUF_SIGNATURE_INVALID', 'ECDSA signature must be canonical DER-encoded (r, s).');
+  };
+  if (signature.length < 8 || signature.length > P256_SIGNATURE_MAX_BYTES) invalid();
+  if (signature[0] !== 0x30 || signature[1] !== signature.length - 2) invalid();
+
+  let offset = 2;
+  for (let index = 0; index < 2; index += 1) {
+    if (signature[offset] !== 0x02) invalid();
+    const length = signature[offset + 1]!;
+    if (length < 1 || length > 33 || offset + 2 + length > signature.length) invalid();
+    const first = signature[offset + 2]!;
+    const second = signature[offset + 3];
+    if (
+      (first & 0x80) !== 0 ||
+      (first === 0 && (length === 1 || second === undefined || (second & 0x80) === 0))
+    ) {
+      invalid();
+    }
+    offset += 2 + length;
+  }
+  if (offset !== signature.length) invalid();
+}
+
+function canonicalSignedSha256(signed: unknown): string {
+  return createHash('sha256').update(Buffer.from(canonicalJsonString(signed), 'utf8')).digest('hex');
+}
+
+function parseTufExpiry(expires: string): Date {
+  if (typeof expires !== 'string') throw invalidExpiry();
+  const match = EXPIRY_PATTERN.exec(expires);
+  if (!match) throw invalidExpiry();
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, 0);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== second
+  ) {
+    throw invalidExpiry();
+  }
+  return date;
+}
+
+function isTufMetadataExpired(expires: string, now: Date | number = Date.now()): boolean {
+  const expiry = parseTufExpiry(expires);
+  const nowMs = now instanceof Date ? now.getTime() : now;
+  if (!Number.isFinite(nowMs)) throw invalidExpiry('The current time is invalid.');
+  return nowMs >= expiry.getTime();
+}
+
+function invalidExpiry(
+  message = 'TUF expiry must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format.',
+): TufVerificationError {
+  return new TufVerificationError('TUF_EXPIRES_INVALID', message);
+}
+
+function expiryMs(value: string): number {
+  return parseTufExpiry(value).getTime();
+}
+
+function decodeTufMetadataBytes(document: Uint8Array): string {
+  if (!(document instanceof Uint8Array) || document.byteLength === 0) {
+    fail('TUF_DOCUMENT_INVALID', 'TUF metadata bytes must be nonempty.');
+  }
+  if (document.byteLength > TUF_METADATA_LIMITS.max_document_bytes) {
+    fail(
+      'TUF_DOCUMENT_TOO_LARGE',
+      `TUF metadata must not exceed ${TUF_METADATA_LIMITS.max_document_bytes} UTF-8 bytes.`,
+    );
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(document);
+  } catch {
+    fail('TUF_DOCUMENT_ENCODING_INVALID', 'TUF metadata is not valid UTF-8.');
+  }
+}
+
+function parseTufMetadataBytes(
+  document: Uint8Array,
+  expectedRepositoryId: string,
+  expectedRole: TufRole,
+): ParsedRoot | ParsedTargets {
+  const decoded = decodeTufMetadataBytes(document);
+  return parseDecodedTufMetadata(decoded, expectedRepositoryId, expectedRole);
+}
+
+function parseDecodedTufMetadata(
+  document: string,
+  expectedRepositoryId: string,
+  expectedRole: TufRole,
+): ParsedRoot | ParsedTargets {
+  assertRole(expectedRole);
+  assertRepositoryId(expectedRepositoryId);
+  const parsed = parseStrictJson(document);
+  return parseParsedTufMetadata(parsed, expectedRepositoryId, expectedRole);
+}
+
+function parseParsedTufMetadata(
+  parsed: unknown,
+  expectedRepositoryId: string,
+  expectedRole: TufRole,
+): ParsedRoot | ParsedTargets {
+  assertRole(expectedRole);
+  assertRepositoryId(expectedRepositoryId);
+  const envelope = requireRecord(
+    parsed,
+    'TUF_ENVELOPE_INVALID',
+    'TUF metadata must be a JSON object.',
+  );
+  if (
+    !Object.prototype.hasOwnProperty.call(envelope, 'signed') ||
+    !Array.isArray(envelope['signatures'])
+  ) {
+    fail(
+      'TUF_ENVELOPE_INVALID',
+      'TUF envelope must contain signed data and a signatures array.',
+    );
+  }
+  const rawSignatures = envelope['signatures'];
+  if (rawSignatures.length > TUF_METADATA_LIMITS.max_signatures) {
+    fail(
+      'TUF_SIGNATURE_COUNT_EXCEEDED',
+      `At most ${TUF_METADATA_LIMITS.max_signatures} TUF signatures are allowed.`,
+    );
+  }
+
+  const signed = requireRecord(
+    envelope['signed'],
+    'TUF_SIGNED_INVALID',
+    'TUF signed data must be a JSON object.',
+  );
+  let parsedMetadata: ParsedRoot | ParsedTargets;
+  let knownKeys: Record<string, TufKey> | undefined;
+  if (expectedRole === 'root') {
+    const root = parseRootSigned(signed, expectedRepositoryId);
+    knownKeys = root.keys;
+    parsedMetadata = {
+      role: 'root',
+      envelope: envelope as unknown as TufEnvelope<TufRootSigned>,
+      signed: root.signed,
+    };
+  } else {
+    parsedMetadata = {
+      role: 'targets',
+      envelope: envelope as unknown as TufEnvelope<TufTargetsSigned>,
+      signed: parseTargetsSigned(signed, expectedRepositoryId),
+    };
+  }
+
+  const signatures = parseSignatures(rawSignatures, knownKeys);
+  const typedEnvelope = parsedMetadata.envelope as TufEnvelope<TufRootSigned | TufTargetsSigned>;
+  typedEnvelope.signatures = signatures;
+  typedEnvelope.signed = parsedMetadata.signed;
+  return parsedMetadata;
+}
+
+function parseRootMetadataBytes(
+  document: Uint8Array,
+  expectedRepositoryId?: string,
+): ParsedRoot {
+  const decoded = decodeTufMetadataBytes(document);
+  const parsed = parseStrictJson(decoded);
+  let repositoryId = expectedRepositoryId;
+  if (repositoryId === undefined) {
+    const envelope = requireRecord(parsed, 'TUF_ENVELOPE_INVALID', 'TUF metadata must be a JSON object.');
+    const signed = requireRecord(
+      envelope['signed'],
+      'TUF_SIGNED_INVALID',
+      'TUF signed data must be a JSON object.',
+    );
+    const signet = requireRecord(
+      signed['signet'],
+      'TUF_PROFILE_INVALID',
+      'TUF signed data must contain a Signet binding.',
+    );
+    if (typeof signet['repository_id'] !== 'string') {
+      fail('TUF_REPOSITORY_INVALID', 'TUF repository ID is invalid.');
+    }
+    repositoryId = signet['repository_id'];
+    assertRepositoryId(repositoryId);
+  }
+  return parseParsedTufMetadata(parsed, repositoryId, 'root') as ParsedRoot;
+}
+
+function parseBaseSigned(value: Record<string, unknown>, role: TufRole): void {
+  if (value['_type'] !== role) {
+    fail(
+      'TUF_ROLE_MISMATCH',
+      `Expected TUF ${role} metadata, received ${String(value['_type'])}.`,
+    );
+  }
+  if (value['spec_version'] !== TUF_SPEC_VERSION) {
+    fail(
+      'TUF_SPEC_VERSION_INVALID',
+      `This profile only accepts TUF spec_version ${TUF_SPEC_VERSION}.`,
+    );
+  }
+  if (!isPositiveSafeInteger(value['version'])) {
+    fail('TUF_VERSION_INVALID', 'TUF metadata version must be a positive safe integer.');
+  }
+  if (typeof value['expires'] !== 'string') throw invalidExpiry();
+  parseTufExpiry(value['expires']);
+}
+
+function parseRootSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): { signed: TufRootSigned; keys: Record<string, TufKey> } {
+  parseBaseSigned(value, 'root');
+  if (
+    Object.prototype.hasOwnProperty.call(value, 'consistent_snapshot') &&
+    value['consistent_snapshot'] !== false
+  ) {
+    fail(
+      'TUF_UNSUPPORTED_FIELD',
+      'The Signet v1 profile does not support TUF consistent snapshots.',
+    );
+  }
+  const { keys, materials } = parseKeys(
+    value['keys'],
+    'TUF_KEYS_INVALID',
+    'TUF root must contain a keys object.',
+  );
+  const roles = requireRecord(
+    value['roles'],
+    'TUF_ROLE_DEFINITION_INVALID',
+    'TUF root must contain a roles object.',
+  );
+  for (const roleName of Object.keys(roles)) {
+    if (roleName !== 'root' && roleName !== 'targets') {
+      fail(
+        'TUF_ROLE_UNSUPPORTED',
+        `TUF role ${JSON.stringify(roleName)} is outside the Signet v1 profile.`,
+      );
+    }
+  }
+  if (
+    !Object.prototype.hasOwnProperty.call(roles, 'root') ||
+    !Object.prototype.hasOwnProperty.call(roles, 'targets')
+  ) {
+    fail(
+      'TUF_ROLE_DEFINITION_INVALID',
+      'TUF root roles must contain exactly root and targets.',
+    );
+  }
+
+  const rootRole = parseRoleDefinition(roles['root'], keys, materials, 'root');
+  const targetsRole = parseRoleDefinition(roles['targets'], keys, materials, 'targets');
+  for (const materialId of rootRole.materialIds) {
+    if (targetsRole.materialIds.has(materialId)) {
+      fail(
+        'TUF_ROLE_KEY_REUSE',
+        'TUF root and targets roles must use distinct public key material.',
+      );
+    }
+  }
+
+  const signet = parseSignetBinding(value['signet'], expectedRepositoryId);
+  return {
+    signed: {
+      ...value,
+      keys,
+      roles: roles as unknown as TufRootSigned['roles'],
+      signet,
+    } as TufRootSigned,
+    keys,
+  };
+}
+
+function parseTargetsSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): TufTargetsSigned {
+  parseBaseSigned(value, 'targets');
+  if (Object.prototype.hasOwnProperty.call(value, 'delegations')) {
+    fail('TUF_UNSUPPORTED_FIELD', 'Delegations are outside the Signet TUF v1 profile.');
+  }
+  const signet = parseSignetBinding(value['signet'], expectedRepositoryId);
+  if (!isPositiveSafeInteger(signet['root_version']) || !isCanonicalSha256(signet['root_sha256'])) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Targets Signet metadata must bind a positive root_version and canonical root_sha256.',
+    );
+  }
+  const rawTargets = requireRecord(
+    value['targets'],
+    'TUF_TARGETS_COUNT_EXCEEDED',
+    'TUF targets must be an object.',
+  );
+  if (Object.keys(rawTargets).length > TUF_METADATA_LIMITS.max_targets) {
+    fail(
+      'TUF_TARGETS_COUNT_EXCEEDED',
+      `At most ${TUF_METADATA_LIMITS.max_targets} TUF targets are allowed.`,
+    );
+  }
+  const targets: Record<string, TufTarget> = {};
+  for (const [path, rawTarget] of Object.entries(rawTargets)) {
+    assertTargetPath(path);
+    defineOwn(targets, path, parseTarget(rawTarget, expectedRepositoryId));
+  }
+  return { ...value, targets, signet } as TufTargetsSigned;
+}
+
+function parseSignetBinding(
+  value: unknown,
+  expectedRepositoryId: string,
+): TufRootSigned['signet'] {
+  const signet = requireRecord(
+    value,
+    'TUF_PROFILE_INVALID',
+    'TUF signed data must contain a Signet binding.',
+  );
+  assertProfile(signet['profile']);
+  assertRepositoryMatch(signet['repository_id'], expectedRepositoryId);
+  return signet as TufRootSigned['signet'];
+}
+
+function parseKeys(
+  value: unknown,
+  code: string,
+  message: string,
+): {
+  keys: Record<string, TufKey>;
+  materials: Map<string, TufParsedKeyMaterial>;
+} {
+  const rawKeys = requireRecord(value, code, message);
+  const entries = Object.entries(rawKeys);
+  if (entries.length === 0 || entries.length > TUF_METADATA_LIMITS.max_keys) {
+    fail(
+      'TUF_KEYS_INVALID',
+      `A TUF root must contain between 1 and ${TUF_METADATA_LIMITS.max_keys} keys.`,
+    );
+  }
+  const keys: Record<string, TufKey> = {};
+  const materials = new Map<string, TufParsedKeyMaterial>();
+  for (const [declaredKeyId, rawKey] of entries) {
+    if (!SHA256_HEX.test(declaredKeyId)) {
+      fail(
+        'TUF_KEY_ID_INVALID',
+        'TUF key map IDs must be canonical lowercase SHA-256 hex strings.',
+      );
+    }
+    const material = parseTufKeyMaterial(rawKey);
+    if (material.keyid !== declaredKeyId || computeTufKeyId(rawKey as TufKey) !== declaredKeyId) {
+      fail(
+        'TUF_KEY_ID_MISMATCH',
+        `TUF key ID does not match its complete canonical key object: ${declaredKeyId}.`,
+      );
+    }
+    defineOwn(keys, declaredKeyId, rawKey as TufKey);
+    materials.set(declaredKeyId, material);
+  }
+  return { keys, materials };
+}
+
+function parseRoleDefinition(
+  value: unknown,
+  keys: Record<string, TufKey>,
+  materials: Map<string, TufParsedKeyMaterial>,
+  role: TufRole,
+): { definition: TufRoleDefinition; materialIds: Set<string> } {
+  const definition = requireRecord(
+    value,
+    'TUF_ROLE_DEFINITION_INVALID',
+    `TUF ${role} role definition must be an object.`,
+  );
+  if (
+    !Array.isArray(definition['keyids']) ||
+    definition['keyids'].length === 0 ||
+    definition['keyids'].length > TUF_METADATA_LIMITS.max_keys
+  ) {
+    fail(
+      'TUF_ROLE_KEYS_INVALID',
+      `TUF ${role} role must authorize between 1 and ${TUF_METADATA_LIMITS.max_keys} keys.`,
+    );
+  }
+  const threshold = definition['threshold'];
+  if (
+    !Number.isSafeInteger(threshold) ||
+    (threshold as number) < 1 ||
+    (threshold as number) > definition['keyids'].length
+  ) {
+    fail(
+      'TUF_THRESHOLD_INVALID',
+      'TUF role threshold must be a positive integer no greater than its key count.',
+    );
+  }
+  const seen = new Set<string>();
+  const materialIds = new Set<string>();
+  for (const keyid of definition['keyids']) {
+    if (typeof keyid !== 'string' || !SHA256_HEX.test(keyid)) {
+      fail(
+        'TUF_KEY_ID_INVALID',
+        'TUF role key IDs must be canonical lowercase SHA-256 hex strings.',
+      );
+    }
+    if (seen.has(keyid)) {
+      fail('TUF_ROLE_KEY_DUPLICATE', `Duplicate key ID in TUF ${role} role: ${keyid}.`);
+    }
+    if (!Object.prototype.hasOwnProperty.call(keys, keyid) || !materials.has(keyid)) {
+      fail('TUF_ROLE_KEY_UNDEFINED', `TUF ${role} role references an undefined key ID: ${keyid}.`);
+    }
+    const materialId = materials.get(keyid)!.material_id;
+    if (materialIds.has(materialId)) {
+      fail(
+        'TUF_ROLE_KEY_REUSE',
+        `TUF ${role} role must not assign multiple key IDs to the same public key material.`,
+      );
+    }
+    seen.add(keyid);
+    materialIds.add(materialId);
+  }
+  return { definition: definition as unknown as TufRoleDefinition, materialIds };
+}
+
+function parseSignatures(
+  value: unknown[],
+  knownKeys: Record<string, TufKey> | undefined,
+): TufSignature[] {
+  const signatures: TufSignature[] = [];
+  const seen = new Set<string>();
+  for (const rawSignature of value) {
+    const signature = requireRecord(
+      rawSignature,
+      'TUF_SIGNATURE_INVALID',
+      'TUF signature must be an object.',
+    );
+    const keyid = signature['keyid'];
+    const sig = signature['sig'];
+    if (typeof keyid !== 'string' || !SHA256_HEX.test(keyid)) {
+      fail(
+        'TUF_KEY_ID_INVALID',
+        'TUF signature key IDs must be canonical lowercase SHA-256 hex strings.',
+      );
+    }
+    if (typeof sig !== 'string' || !CANONICAL_HEX_SIGNATURE.test(sig)) {
+      fail(
+        'TUF_SIGNATURE_INVALID',
+        'TUF signatures must be nonempty even-length lowercase hex of at most 72 bytes.',
+      );
+    }
+    if (seen.has(keyid)) {
+      fail('TUF_SIGNATURE_DUPLICATE', `Duplicate TUF signature key ID: ${keyid}.`);
+    }
+    if (knownKeys && Object.prototype.hasOwnProperty.call(knownKeys, keyid)) {
+      decodeTufSignatureForKey(knownKeys[keyid]!, sig);
+    }
+    seen.add(keyid);
+    signatures.push(signature as unknown as TufSignature);
+  }
+  return signatures;
+}
+
+function parseTarget(value: unknown, expectedRepositoryId: string): TufTarget {
+  const target = requireRecord(value, 'TUF_TARGET_INVALID', 'TUF target must be an object.');
+  if (!Number.isSafeInteger(target['length']) || (target['length'] as number) < 0) {
+    fail('TUF_TARGET_INVALID', 'TUF target length must be a nonnegative safe integer.');
+  }
+  const hashes = parseTargetHashes(target['hashes']);
+  const custom = requireRecord(
+    target['custom'],
+    'TUF_TARGET_METADATA_INVALID',
+    'TUF target must contain a custom object.',
+  );
+  const rawSignet = requireRecord(
+    custom['signet'],
+    'TUF_TARGET_METADATA_INVALID',
+    'TUF target custom data must contain a Signet binding.',
+  );
+  assertProfile(rawSignet['profile']);
+  assertRepositoryMatch(rawSignet['repository_id'], expectedRepositoryId);
+
+  const entityType = rawSignet['entity_type'];
+  if (entityType !== 'SKILL_VERSION' && entityType !== 'AGENT_VERSION') {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Target Signet entity_type must be SKILL_VERSION or AGENT_VERSION.',
+    );
+  }
+  const publicationVersion = rawSignet['publication_version'];
+  if (!isPositiveSafeInteger(publicationVersion)) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Target publication_version must be a positive safe integer.',
+    );
+  }
+  if (!isCanonicalSha256(rawSignet['publication_envelope_sha256'])) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Target publication_envelope_sha256 must be canonical lowercase SHA-256 hex.',
+    );
+  }
+  const publicationUrn = rawSignet['publication_urn'];
+  const urnMatch =
+    typeof publicationUrn === 'string' && publicationUrn.length <= 512
+      ? PUBLICATION_URN_PATTERN.exec(publicationUrn)
+      : null;
+  if (!urnMatch) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Target publication_urn must be a bounded urn:sg:(skill|agent)-version:...@vN URN.',
+    );
+  }
+  if (
+    Number(urnMatch[3]) !== publicationVersion ||
+    (entityType === 'SKILL_VERSION' && urnMatch[1] !== 'skill') ||
+    (entityType === 'AGENT_VERSION' && urnMatch[1] !== 'agent')
+  ) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      'Target publication URN does not match entity_type and publication_version.',
+    );
+  }
+
+  if (
+    !Array.isArray(rawSignet['artifact_sha256']) ||
+    rawSignet['artifact_sha256'].length > TUF_METADATA_LIMITS.max_target_artifact_digests
+  ) {
+    fail(
+      'TUF_TARGET_METADATA_INVALID',
+      `Target artifact_sha256 must be an array of at most ${TUF_METADATA_LIMITS.max_target_artifact_digests} digests.`,
+    );
+  }
+  const artifactDigests = new Set<string>();
+  for (const digest of rawSignet['artifact_sha256']) {
+    if (!isCanonicalSha256(digest) || artifactDigests.has(digest)) {
+      fail(
+        'TUF_TARGET_METADATA_INVALID',
+        'Target artifact_sha256 entries must be distinct canonical SHA-256 digests.',
+      );
+    }
+    artifactDigests.add(digest);
+  }
+
+  const signet = rawSignet as unknown as TufSignetTarget;
+  return { ...target, hashes, custom: { ...custom, signet } } as TufTarget;
+}
+
+function parseTargetHashes(value: unknown): TufTarget['hashes'] {
+  const hashes = requireRecord(value, 'TUF_HASH_INVALID', 'TUF target must contain a hashes object.');
+  if (!isCanonicalSha256(hashes['sha256'])) {
+    fail('TUF_HASH_INVALID', 'Target hashes.sha256 must be canonical lowercase SHA-256 hex.');
+  }
+  if (Object.keys(hashes).length > TUF_METADATA_LIMITS.max_target_hashes) {
+    fail(
+      'TUF_HASH_INVALID',
+      `At most ${TUF_METADATA_LIMITS.max_target_hashes} target hashes are allowed.`,
+    );
+  }
+  for (const [algorithm, digest] of Object.entries(hashes)) {
+    if (
+      !/^[a-z][a-z0-9_-]{0,63}$/.test(algorithm) ||
+      typeof digest !== 'string' ||
+      !CANONICAL_HEX_DIGEST.test(digest)
+    ) {
+      fail(
+        'TUF_HASH_INVALID',
+        'Target hash algorithms must be bounded lowercase names with canonical lowercase hex digests.',
+      );
+    }
+  }
+  return hashes as TufTarget['hashes'];
+}
+
+function assertTargetPath(path: string): void {
+  const stem = path.split('.')[0]!.toUpperCase();
+  if (
+    !TARGET_PATH_PATTERN.test(path) ||
+    path.includes('..') ||
+    path.endsWith('.') ||
+    WINDOWS_RESERVED_TARGET_NAMES.has(stem)
+  ) {
+    fail(
+      'TUF_TARGET_PATH_INVALID',
+      'Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.',
+    );
+  }
+}
+
+function assertProfile(value: unknown): void {
+  if (value !== TUF_PROFILE) {
+    fail('TUF_PROFILE_INVALID', `Signet TUF metadata must use profile ${TUF_PROFILE}.`);
+  }
+}
+
+function assertRepositoryId(value: unknown): asserts value is string {
+  if (typeof value !== 'string' || !REPOSITORY_ID_PATTERN.test(value)) {
+    fail(
+      'TUF_REPOSITORY_INVALID',
+      'TUF repository ID must be 3-63 lowercase letters, digits, or dashes and start with a letter.',
+    );
+  }
+}
+
+function assertRepositoryMatch(value: unknown, expectedRepositoryId: string): void {
+  assertRepositoryId(value);
+  if (value !== expectedRepositoryId) {
+    fail('TUF_REPOSITORY_MISMATCH', 'TUF metadata belongs to a different Signet repository.');
+  }
+}
+
+function assertRole(role: unknown): asserts role is TufRole {
+  if (role !== 'root' && role !== 'targets') {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  }
+}
+
+function isCanonicalSha256(value: unknown): value is string {
+  return typeof value === 'string' && SHA256_HEX.test(value);
+}
+
+function isPositiveSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function requireRecord(
+  value: unknown,
+  code: string,
+  message: string,
+): Record<string, unknown> {
+  if (!isRecord(value)) fail(code, message);
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function defineOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function assertValidUnicode(value: string): void {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        fail('TUF_DOCUMENT_ENCODING_INVALID', 'TUF JSON contains an unpaired Unicode surrogate.');
+      }
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      fail('TUF_DOCUMENT_ENCODING_INVALID', 'TUF JSON contains an unpaired Unicode surrogate.');
+    }
+  }
+}
+
+class StrictJsonParser {
+  private offset = 0;
+  private nodes = 0;
+  private arrayItems = 0;
+  private objectFields = 0;
+
+  constructor(private readonly text: string) {}
+
+  parse(): unknown {
+    this.skipWhitespace();
+    const value = this.parseValue(0);
+    this.skipWhitespace();
+    if (this.offset !== this.text.length) this.failJson();
+    return value;
+  }
+
+  private parseValue(depth: number): unknown {
+    this.nodes += 1;
+    if (this.nodes > TUF_METADATA_LIMITS.max_nodes) {
+      fail('TUF_DOCUMENT_LIMIT_EXCEEDED', 'TUF metadata exceeds the JSON value count limit.');
+    }
+    if (depth > TUF_METADATA_LIMITS.max_depth) {
+      fail('TUF_DOCUMENT_DEPTH_EXCEEDED', 'TUF metadata exceeds the JSON nesting depth limit.');
+    }
+    this.skipWhitespace();
+    const character = this.text[this.offset];
+    if (character === '{') return this.parseObject(depth);
+    if (character === '[') return this.parseArray(depth);
+    if (character === '"') return this.parseString();
+    if (character === 't' && this.text.startsWith('true', this.offset)) {
+      this.offset += 4;
+      return true;
+    }
+    if (character === 'f' && this.text.startsWith('false', this.offset)) {
+      this.offset += 5;
+      return false;
+    }
+    if (character === 'n' && this.text.startsWith('null', this.offset)) {
+      this.offset += 4;
+      return null;
+    }
+    if (character === '-' || (character !== undefined && character >= '0' && character <= '9')) {
+      return this.parseNumber();
+    }
+    this.failJson();
+  }
+
+  private parseObject(depth: number): Record<string, unknown> {
+    this.offset += 1;
+    this.skipWhitespace();
+    const result: Record<string, unknown> = {};
+    if (this.text[this.offset] === '}') {
+      this.offset += 1;
+      return result;
+    }
+    while (true) {
+      if (this.text[this.offset] !== '"') this.failJson();
+      const key = this.parseString();
+      this.objectFields += 1;
+      if (this.objectFields > TUF_METADATA_LIMITS.max_object_fields) {
+        fail(
+          'TUF_DOCUMENT_LIMIT_EXCEEDED',
+          'TUF metadata exceeds the JSON object field count limit.',
+        );
+      }
+      if (Object.prototype.hasOwnProperty.call(result, key)) {
+        fail('TUF_DOCUMENT_DUPLICATE_KEY', `Duplicate JSON key: ${JSON.stringify(key)}.`);
+      }
+      this.skipWhitespace();
+      if (this.text[this.offset] !== ':') this.failJson();
+      this.offset += 1;
+      const value = this.parseValue(depth + 1);
+      defineOwn(result, key, value);
+      this.skipWhitespace();
+      const next = this.text[this.offset];
+      if (next === '}') {
+        this.offset += 1;
+        return result;
+      }
+      if (next !== ',') this.failJson();
+      this.offset += 1;
+      this.skipWhitespace();
+    }
+  }
+
+  private parseArray(depth: number): unknown[] {
+    this.offset += 1;
+    this.skipWhitespace();
+    const result: unknown[] = [];
+    let count = 0;
+    if (this.text[this.offset] === ']') {
+      this.offset += 1;
+      return result;
+    }
+    while (true) {
+      count += 1;
+      this.arrayItems += 1;
+      if (
+        count > TUF_METADATA_LIMITS.max_array_items ||
+        this.arrayItems > TUF_METADATA_LIMITS.max_array_items
+      ) {
+        fail(
+          'TUF_DOCUMENT_LIMIT_EXCEEDED',
+          'TUF metadata exceeds the JSON array item limit.',
+        );
+      }
+      result.push(this.parseValue(depth + 1));
+      this.skipWhitespace();
+      const next = this.text[this.offset];
+      if (next === ']') {
+        this.offset += 1;
+        return result;
+      }
+      if (next !== ',') this.failJson();
+      this.offset += 1;
+      this.skipWhitespace();
+    }
+  }
+
+  private parseString(): string {
+    const start = this.offset;
+    this.offset += 1;
+    while (this.offset < this.text.length) {
+      const code = this.text.charCodeAt(this.offset);
+      if (code === 0x22) {
+        this.offset += 1;
+        const decoded = JSON.parse(this.text.slice(start, this.offset)) as string;
+        if (decoded.length > TUF_METADATA_LIMITS.max_json_string_characters) {
+          fail(
+            'TUF_DOCUMENT_LIMIT_EXCEEDED',
+            'TUF metadata contains an excessively long JSON string.',
+          );
+        }
+        assertValidUnicode(decoded);
+        return decoded;
+      }
+      if (code < 0x20) this.failJson();
+      if (code === 0x5c) {
+        this.offset += 1;
+        const escape = this.text[this.offset];
+        if (escape === 'u') {
+          if (!/^[0-9a-fA-F]{4}$/.test(this.text.slice(this.offset + 1, this.offset + 5))) {
+            this.failJson();
+          }
+          this.offset += 5;
+        } else if (escape !== undefined && '"\\/bfnrt'.includes(escape)) {
+          this.offset += 1;
+        } else {
+          this.failJson();
+        }
+        continue;
+      }
+      this.offset += 1;
+    }
+    this.failJson();
+  }
+
+  private parseNumber(): number {
+    const start = this.offset;
+    const match = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/.exec(
+      this.text.slice(start),
+    );
+    if (!match) this.failJson();
+    this.offset += match[0].length;
+    const value = Number(match[0]);
+    if (!Number.isFinite(value)) this.failJson();
+    return value;
+  }
+
+  private skipWhitespace(): void {
+    while (this.offset < this.text.length) {
+      const code = this.text.charCodeAt(this.offset);
+      if (code !== 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return;
+      this.offset += 1;
+    }
+  }
+
+  private failJson(): never {
+    fail(
+      'TUF_DOCUMENT_JSON_INVALID',
+      `TUF metadata is not valid JSON near character ${this.offset}.`,
+    );
+  }
+}
+
+function parseStrictJson(document: string): unknown {
+  return new StrictJsonParser(document).parse();
+}
+
+function resolveNowMs(now: Date | number | string | undefined): number {
+  const value =
+    now === undefined
+      ? Date.now()
+      : now instanceof Date
+        ? now.getTime()
+        : typeof now === 'string'
+          ? parseTufExpiry(now).getTime()
+          : now;
+  if (!Number.isFinite(value)) {
+    fail('TUF_EXPIRES_INVALID', 'The current time is invalid.');
+  }
+  return value;
+}
+
+export function verifyTufRootMetadata(input: {
+  root: Uint8Array;
+  expected_sha256?: string;
+  previous_root?: Uint8Array;
+  repository_id?: string;
+  now?: Date | number | string;
+}): TufRootVerification {
+  const documentSha = sha256Hex(input.root);
+  const result: TufRootVerification = {
+    valid: false,
+    role: 'root',
+    reason: 'TUF_VERIFICATION_FAILED',
+    document_sha256: documentSha,
+    checks: {
+      sha256_matches: input.expected_sha256 !== undefined ? false : null,
+      root_threshold_verified: false,
+      old_root_threshold_verified: null,
+      version_progression_verified: null,
+      expiry_progression_verified: null,
+      not_expired: false,
+    },
+  };
+  try {
+    if (input.expected_sha256 !== undefined) {
+      if (!SHA256_HEX.test(input.expected_sha256)) {
+        fail(
+          'TUF_ROOT_SHA256_INVALID',
+          'Expected root SHA-256 must be 64 lowercase hex characters.',
+        );
+      }
+      result.checks.sha256_matches = documentSha === input.expected_sha256;
+      if (!result.checks.sha256_matches) {
+        fail(
+          'TUF_ROOT_SHA256_MISMATCH',
+          'Root document does not match the expected SHA-256.',
+        );
+      }
+    }
+
+    const nowMs = resolveNowMs(input.now);
+    const parsed = parseRootMetadataBytes(input.root, input.repository_id);
+    result.repository_id = parsed.signed.signet.repository_id;
+    result.version = parsed.signed.version;
+    result.signed_sha256 = canonicalSignedSha256(parsed.signed);
+    result.expires = parsed.signed.expires;
+
+    const rootVerdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      parsed.signed.roles.root,
+      'root',
+    );
+    result.threshold = rootVerdict.threshold;
+    result.valid_signature_count = rootVerdict.valid_key_ids.length;
+    result.signature_checks = rootVerdict.signatures;
+    result.checks.root_threshold_verified = rootVerdict.verified;
+    if (!rootVerdict.verified) {
+      fail('TUF_THRESHOLD_NOT_MET', 'TUF root signature threshold was not met.');
+    }
+
+    result.checks.not_expired = !isTufMetadataExpired(parsed.signed.expires, nowMs);
+    if (!result.checks.not_expired) {
+      fail('TUF_METADATA_EXPIRED', 'TUF root metadata is expired.');
+    }
+
+    if (input.previous_root !== undefined) {
+      const previous = parseRootMetadataBytes(
+        input.previous_root,
+        parsed.signed.signet.repository_id,
+      );
+      const previousVerdict = verifyTufThreshold(
+        previous.envelope,
+        previous.signed,
+        previous.signed.roles.root,
+        'root',
+      );
+      if (!previousVerdict.verified) {
+        fail(
+          'TUF_THRESHOLD_NOT_MET',
+          'Previous TUF root signature threshold was not met.',
+        );
+      }
+      const oldThresholdVerdict = verifyTufThreshold(
+        parsed.envelope,
+        parsed.signed,
+        previous.signed.roles.root,
+        'root',
+        previous.signed.keys,
+      );
+      result.checks.old_root_threshold_verified = oldThresholdVerdict.verified;
+      if (!oldThresholdVerdict.verified) {
+        fail('TUF_THRESHOLD_NOT_MET', 'TUF old-root signature threshold was not met.');
+      }
+      result.checks.version_progression_verified =
+        parsed.signed.version === previous.signed.version + 1;
+      if (!result.checks.version_progression_verified) {
+        fail('TUF_VERSION_ROLLBACK', 'TUF root versions must advance by exactly one.');
+      }
+      result.checks.expiry_progression_verified =
+        expiryMs(parsed.signed.expires) > expiryMs(previous.signed.expires);
+      if (!result.checks.expiry_progression_verified) {
+        fail(
+          'TUF_ROOT_EXPIRY_REGRESSION',
+          'A new root must not shorten the root validity window.',
+        );
+      }
+    }
+
+    result.valid = true;
+    result.reason = 'verified';
+    return result;
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      result.reason = error.code;
+      result.message = error.message;
+      return result;
+    }
+    throw error;
+  }
+}
+
+export function verifyTufTargetsMetadata(input: {
+  root: Uint8Array;
+  targets: Uint8Array;
+  expected_root_sha256: string;
+  previous_targets?: Uint8Array;
+  repository_id?: string;
+  now?: Date | number | string;
+}): TufTargetsVerification {
+  const rootSha = sha256Hex(input.root);
+  const documentSha = sha256Hex(input.targets);
+  const result: TufTargetsVerification = {
+    valid: false,
+    role: 'targets',
+    reason: 'TUF_VERIFICATION_FAILED',
+    root_sha256: rootSha,
+    document_sha256: documentSha,
+    checks: {
+      root_sha256_matches: false,
+      root_threshold_verified: false,
+      root_not_expired: false,
+      targets_threshold_verified: false,
+      root_binding_verified: false,
+      targets_expiry_within_root: false,
+      not_expired: false,
+      version_progression_verified: null,
+    },
+  };
+  try {
+    if (!SHA256_HEX.test(input.expected_root_sha256)) {
+      fail(
+        'TUF_ROOT_SHA256_INVALID',
+        'Expected root SHA-256 must be 64 lowercase hex characters.',
+      );
+    }
+    result.checks.root_sha256_matches = rootSha === input.expected_root_sha256;
+    if (!result.checks.root_sha256_matches) {
+      fail(
+        'TUF_ROOT_SHA256_MISMATCH',
+        'Root document does not match the expected SHA-256.',
+      );
+    }
+
+    const nowMs = resolveNowMs(input.now);
+    const root = parseRootMetadataBytes(input.root, input.repository_id);
+    result.repository_id = root.signed.signet.repository_id;
+    result.root_version = root.signed.version;
+
+    const rootVerdict = verifyTufThreshold(
+      root.envelope,
+      root.signed,
+      root.signed.roles.root,
+      'root',
+    );
+    result.checks.root_threshold_verified = rootVerdict.verified;
+    if (!rootVerdict.verified) {
+      fail('TUF_THRESHOLD_NOT_MET', 'TUF root signature threshold was not met.');
+    }
+    result.checks.root_not_expired = !isTufMetadataExpired(root.signed.expires, nowMs);
+    if (!result.checks.root_not_expired) {
+      fail('TUF_ROOT_EXPIRED', 'The TUF root metadata is expired.');
+    }
+
+    const parsed = parseTufMetadataBytes(
+      input.targets,
+      root.signed.signet.repository_id,
+      'targets',
+    ) as ParsedTargets;
+    result.version = parsed.signed.version;
+    result.signed_sha256 = canonicalSignedSha256(parsed.signed);
+    result.expires = parsed.signed.expires;
+
+    result.checks.root_binding_verified =
+      parsed.signed.signet.root_version === root.signed.version &&
+      parsed.signed.signet.root_sha256 === rootSha;
+    if (!result.checks.root_binding_verified) {
+      fail(
+        'TUF_TARGETS_ROOT_MISMATCH',
+        'Targets metadata is bound to a different root version or digest.',
+      );
+    }
+
+    const targetsVerdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      root.signed.roles.targets,
+      'targets',
+      root.signed.keys,
+    );
+    result.threshold = targetsVerdict.threshold;
+    result.valid_signature_count = targetsVerdict.valid_key_ids.length;
+    result.signature_checks = targetsVerdict.signatures;
+    result.checks.targets_threshold_verified = targetsVerdict.verified;
+    if (!targetsVerdict.verified) {
+      fail('TUF_THRESHOLD_NOT_MET', 'TUF targets signature threshold was not met.');
+    }
+
+    result.checks.not_expired = !isTufMetadataExpired(parsed.signed.expires, nowMs);
+    if (!result.checks.not_expired) {
+      fail('TUF_METADATA_EXPIRED', 'TUF targets metadata is expired.');
+    }
+    result.checks.targets_expiry_within_root =
+      expiryMs(parsed.signed.expires) <= expiryMs(root.signed.expires);
+    if (!result.checks.targets_expiry_within_root) {
+      fail(
+        'TUF_TARGETS_EXPIRY_INVALID',
+        'Targets metadata cannot outlive its signing root.',
+      );
+    }
+
+    if (input.previous_targets !== undefined) {
+      const previous = parseTufMetadataBytes(
+        input.previous_targets,
+        root.signed.signet.repository_id,
+        'targets',
+      ) as ParsedTargets;
+      result.checks.version_progression_verified =
+        parsed.signed.version === previous.signed.version + 1;
+      if (!result.checks.version_progression_verified) {
+        fail('TUF_VERSION_ROLLBACK', 'TUF targets versions must advance by exactly one.');
+      }
+    }
+
+    result.valid = true;
+    result.reason = 'verified';
+    return result;
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      result.reason = error.code;
+      result.message = error.message;
+      return result;
+    }
+    throw error;
+  }
+}
+
+export type TufVerifyCliArgs = Record<string, string | boolean | string[] | undefined>;
+
+export type RunTufVerifyCommandOptions = {
+  log?: (line: string) => void;
+};
+
+const ROOT_USAGE =
+  'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+const TARGETS_USAGE =
+  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--previous-targets <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+
+function readOptionalStringArg(
+  args: TufVerifyCliArgs,
+  key: string,
+  usage: string,
+): string | undefined {
+  const raw = args[key];
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || raw.length === 0) {
+    throw new Error(`Usage: ${usage} (--${key} requires a non-empty value)`);
+  }
+  return raw;
+}
+
+function requireStringArg(args: TufVerifyCliArgs, key: string, usage: string): string {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value === undefined) {
+    throw new Error(`Usage: ${usage} (missing required --${key})`);
+  }
+  return value;
+}
+
+function readOptionalSha256Arg(
+  args: TufVerifyCliArgs,
+  key: string,
+  usage: string,
+): string | undefined {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value !== undefined && !SHA256_HEX.test(value)) {
+    throw new Error(
+      `Usage: ${usage} (--${key} must be 64 lowercase hex characters)`,
+    );
+  }
+  return value;
+}
+
+function requireSha256Arg(args: TufVerifyCliArgs, key: string, usage: string): string {
+  const value = readOptionalSha256Arg(args, key, usage);
+  if (value === undefined) {
+    throw new Error(`Usage: ${usage} (missing required --${key})`);
+  }
+  return value;
+}
+
+function readOptionalRepositoryIdArg(
+  args: TufVerifyCliArgs,
+  usage: string,
+): string | undefined {
+  const value = readOptionalStringArg(args, 'repository-id', usage);
+  if (value !== undefined && !REPOSITORY_ID_PATTERN.test(value)) {
+    throw new Error(
+      `Usage: ${usage} (--repository-id must be 3-63 lowercase letters, digits, or dashes and start with a letter)`,
+    );
+  }
+  return value;
+}
+
+function readOptionalNowArg(args: TufVerifyCliArgs, usage: string): number | undefined {
+  const value = readOptionalStringArg(args, 'now', usage);
+  if (value === undefined) return undefined;
+  try {
+    return parseTufExpiry(value).getTime();
+  } catch {
+    throw new Error(
+      `Usage: ${usage} (--now must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format)`,
+    );
+  }
+}
+
+async function readInputFile(filePath: string, flag: string): Promise<Uint8Array> {
+  try {
+    return new Uint8Array(await readFile(filePath));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to read --${flag} file ${filePath}: ${detail}`, { cause: error });
+  }
+}
+
+export async function runVerifyTufRootCommand(
+  args: TufVerifyCliArgs,
+  options: RunTufVerifyCommandOptions = {},
+): Promise<TufRootVerification> {
+  const rootPath = requireStringArg(args, 'root', ROOT_USAGE);
+  const expectedSha256 = readOptionalSha256Arg(args, 'sha256', ROOT_USAGE);
+  const previousRootPath = readOptionalStringArg(args, 'previous-root', ROOT_USAGE);
+  if (expectedSha256 === undefined && previousRootPath === undefined) {
+    throw new Error(
+      `Usage: ${ROOT_USAGE} (provide --sha256 or --previous-root)`,
+    );
+  }
+  const repositoryId = readOptionalRepositoryIdArg(args, ROOT_USAGE);
+  const now = readOptionalNowArg(args, ROOT_USAGE);
+  const root = await readInputFile(rootPath, 'root');
+  const previousRoot =
+    previousRootPath !== undefined
+      ? await readInputFile(previousRootPath, 'previous-root')
+      : undefined;
+
+  const result = verifyTufRootMetadata({
+    root,
+    ...(expectedSha256 !== undefined ? { expected_sha256: expectedSha256 } : {}),
+    ...(previousRoot !== undefined ? { previous_root: previousRoot } : {}),
+    ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+    ...(now !== undefined ? { now } : {}),
+  });
+  const log = options.log ?? console.log;
+  log(JSON.stringify(result, null, 2));
+  if (!result.valid) {
+    throw new Error(`TUF root verification failed: ${result.reason}`);
+  }
+  return result;
+}
+
+export async function runVerifyTufTargetsCommand(
+  args: TufVerifyCliArgs,
+  options: RunTufVerifyCommandOptions = {},
+): Promise<TufTargetsVerification> {
+  const rootPath = requireStringArg(args, 'root', TARGETS_USAGE);
+  const expectedRootSha256 = requireSha256Arg(args, 'root-sha256', TARGETS_USAGE);
+  const targetsPath = requireStringArg(args, 'targets', TARGETS_USAGE);
+  const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', TARGETS_USAGE);
+  const repositoryId = readOptionalRepositoryIdArg(args, TARGETS_USAGE);
+  const now = readOptionalNowArg(args, TARGETS_USAGE);
+  const root = await readInputFile(rootPath, 'root');
+  const targets = await readInputFile(targetsPath, 'targets');
+  const previousTargets =
+    previousTargetsPath !== undefined
+      ? await readInputFile(previousTargetsPath, 'previous-targets')
+      : undefined;
+
+  const result = verifyTufTargetsMetadata({
+    root,
+    targets,
+    expected_root_sha256: expectedRootSha256,
+    ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
+    ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+    ...(now !== undefined ? { now } : {}),
+  });
+  const log = options.log ?? console.log;
+  log(JSON.stringify(result, null, 2));
+  if (!result.valid) {
+    throw new Error(`TUF targets verification failed: ${result.reason}`);
+  }
+  return result;
+}
