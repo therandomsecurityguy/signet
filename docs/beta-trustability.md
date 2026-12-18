@@ -63,7 +63,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 13 tools including `data.peek`, and six data-source
+(Current surface: 17 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -93,9 +93,10 @@ leaves behind:
 |---|---|
 | Is it revoked / stale / unverified? | `GET .../versions/{v}/verification`, `registry.verify_publication` (verdicts re-computed on read; read gates deny revoked by default) |
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
-| Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact` (read-only, exact CAS fingerprints, bounded scope; `lifecycle=deprecated|all` opts in still-recertifiable deprecated rows) |
-| Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
+| Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact` or MCP `registry.get_ontology_impact` (read-only, exact CAS fingerprints, bounded scope; `lifecycle=deprecated|all` opts in still-recertifiable deprecated rows; never triggers recertification) |
+| Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` or MCP `registry.get_published_ontology_impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
 | Where can a human inspect ontology current/drift/impact read-only? | webapp `/ontology-governance` (anonymous advisory GET view over operator-current declarations, drift, certified/deprecated impact queue, and published validation-report impact; no writes, gates, or automatic recertification) |
+| Where can an agent inspect ontology governance read-only? | MCP `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, `registry.get_published_ontology_impact` (authenticated MCP reads over the anonymous API GETs; fail-closed current; no writes, gates, or automatic recertification/certification/validation) |
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
 | Would a release be blocked, and why? | `GET .../gate-hints` (read-only lifecycle-gate mirror); `simulate` separately predicts shape-violation failures |

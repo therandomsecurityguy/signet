@@ -35,6 +35,22 @@ import {
   RegistryGetAttestationsOutputSchema,
 } from '../../contracts/tools/registry-get-attestations.js';
 import {
+  RegistryGetOntologyCurrentInputSchema,
+  RegistryGetOntologyCurrentOutputSchema,
+} from '../../contracts/tools/registry-get-ontology-current.js';
+import {
+  RegistryGetOntologyDriftInputSchema,
+  RegistryGetOntologyDriftOutputSchema,
+} from '../../contracts/tools/registry-get-ontology-drift.js';
+import {
+  RegistryGetOntologyImpactInputSchema,
+  RegistryGetOntologyImpactOutputSchema,
+} from '../../contracts/tools/registry-get-ontology-impact.js';
+import {
+  RegistryGetPublishedOntologyImpactInputSchema,
+  RegistryGetPublishedOntologyImpactOutputSchema,
+} from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import {
   RegistryGetSkillInputSchema,
   RegistryGetSkillOutputSchema,
 } from '../../contracts/tools/registry-get-skill.js';
@@ -162,6 +178,42 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAttestationsInputSchema,
         outputSchema: RegistryGetAttestationsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetOntologyCurrent,
+        version: '1.0.0',
+        description:
+          'Read-only advisory ontology governance: list operator-approved current ontology declarations and immutable history for both ontology kinds (registry_shape, skill_area). Current state fails closed and never falls back to the latest package; no writes, gates, or automatic recertification, certification, or validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetOntologyCurrentInputSchema,
+        outputSchema: RegistryGetOntologyCurrentOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetOntologyDrift,
+        version: '1.0.0',
+        description:
+          'Read-only advisory ontology governance: compare an exact base ontology package against an explicit target ontology package or the verified operator-current package by default. Undeclared, cleared, or invalid current postures never fall back to latest; no writes, gates, or automatic recertification, certification, or validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetOntologyDriftInputSchema,
+        outputSchema: RegistryGetOntologyDriftOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetOntologyImpact,
+        version: '1.0.0',
+        description:
+          'Read-only advisory ontology governance: bounded inspection queue of lifecycle-certified (or explicitly requested deprecated/all) skill/agent versions whose exact certification evidence is compared against the verified operator-current skill-area ontology; current state fails closed. No writes, gates, or automatic recertification, certification, or validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetOntologyImpactInputSchema,
+        outputSchema: RegistryGetOntologyImpactOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetPublishedOntologyImpact,
+        version: '1.0.0',
+        description:
+          'Read-only advisory ontology governance: compare one operator-selected published validation report artifact against the verified operator-current skill-area ontology or an optional exact target ontology version. Never infers the latest report; no writes, gates, or automatic recertification, certification, or validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetPublishedOntologyImpactInputSchema,
+        outputSchema: RegistryGetPublishedOntologyImpactOutputSchema,
       },
       {
         name: ToolName.RegistrySearch,

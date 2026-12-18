@@ -35,6 +35,22 @@ import type {
   RegistryGetAttestationsInput,
   RegistryGetAttestationsOutput,
 } from '../../contracts/tools/registry-get-attestations.js';
+import type {
+  RegistryGetOntologyCurrentInput,
+  RegistryGetOntologyCurrentOutput,
+} from '../../contracts/tools/registry-get-ontology-current.js';
+import type {
+  RegistryGetOntologyDriftInput,
+  RegistryGetOntologyDriftOutput,
+} from '../../contracts/tools/registry-get-ontology-drift.js';
+import type {
+  RegistryGetOntologyImpactInput,
+  RegistryGetOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-ontology-impact.js';
+import type {
+  RegistryGetPublishedOntologyImpactInput,
+  RegistryGetPublishedOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-published-ontology-impact.js';
 
 export interface RegistryConnector {
   listAgents(input: RegistryListAgentsInput, ctx: ExecutionContext): Promise<RegistryListAgentsOutput>;
@@ -57,6 +73,22 @@ export interface RegistryConnector {
     input: RegistryGetAttestationsInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAttestationsOutput>;
+  getOntologyCurrent(
+    input: RegistryGetOntologyCurrentInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyCurrentOutput>;
+  getOntologyDrift(
+    input: RegistryGetOntologyDriftInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyDriftOutput>;
+  getOntologyImpact(
+    input: RegistryGetOntologyImpactInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyImpactOutput>;
+  getPublishedOntologyImpact(
+    input: RegistryGetPublishedOntologyImpactInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetPublishedOntologyImpactOutput>;
   search(input: RegistrySearchInput, ctx: ExecutionContext): Promise<RegistrySearchOutput>;
 }
 

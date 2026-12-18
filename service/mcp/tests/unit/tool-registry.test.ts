@@ -21,6 +21,10 @@ describe('ToolRegistry', () => {
       'registry.get_provenance',
       'registry.verify_publication',
       'registry.get_attestations',
+      'registry.get_ontology_current',
+      'registry.get_ontology_drift',
+      'registry.get_ontology_impact',
+      'registry.get_published_ontology_impact',
       'registry.search',
     ]);
     expect(new Set(names).size).toBe(names.length);

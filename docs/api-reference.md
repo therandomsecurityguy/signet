@@ -553,6 +553,8 @@ newer package, changing lineage, or promoting a de-facto term never advances the
 head implicitly. Package reads, validation, certification, exact
 `required_ontology_version` gates, trust ranking, publication digests, and
 namespaces are unchanged. A clear is explicit evidence, not package revocation.
+The read-only MCP tool `registry.get_ontology_current` exposes the same
+fail-closed statuses and history without writes or gates.
 
 ### Advisory ontology drift analysis
 
@@ -599,7 +601,9 @@ packages return `ONTOLOGY_PACKAGE_NOT_FOUND` (404), and corrupt packages return
 
 The comparison never writes graph/CAS state, updates declarations, changes
 trust or publication digests, or alters validation/certification behavior.
-Automatic recertification remains deferred.
+The read-only MCP tool `registry.get_ontology_drift` exposes the same advisory
+comparison (explicit target or operator-current; non-comparison postures never
+fall back to latest). Automatic recertification remains deferred.
 
 Policy packages come in two authoring formats, selected with
 `shapes_format`:
@@ -929,10 +933,11 @@ unverified comparison.
 
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
 append intents, gate/trust changes, or current-head changes. The operator CLI
-(`registry-operator ontology impact`) and the webapp `/ontology-governance`
-page wrap this GET as read-only advisory surfaces; automatic recertification,
-corpus-wide latest-report discovery, `registry_shape` impact, attention
-integration, and MCP integration remain deferred. To
+(`registry-operator ontology impact`), the webapp `/ontology-governance` page,
+and the read-only MCP tool `registry.get_ontology_impact` (which forces
+`ontology_kind=skill_area`) wrap this GET as read-only advisory surfaces;
+automatic recertification, corpus-wide latest-report discovery,
+`registry_shape` impact, and attention integration remain deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1021,11 +1026,12 @@ changes remain outside that boundary.
 
 The GET executes no validation, certification, recertification, revalidation,
 graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
-The operator CLI (`registry-operator ontology report-impact`) and the webapp
-`/ontology-governance` page expose this read-only surface; corpus-wide
-current-report discovery, pointer mutation, registry-shape impact,
-deprecated-version published-report impact, and attention/MCP integration
-remain deferred.
+The operator CLI (`registry-operator ontology report-impact`), the webapp
+`/ontology-governance` page, and the read-only MCP tool
+`registry.get_published_ontology_impact` expose this read-only surface;
+corpus-wide current-report discovery, pointer mutation, registry-shape impact,
+deprecated-version published-report impact, and attention integration remain
+deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |

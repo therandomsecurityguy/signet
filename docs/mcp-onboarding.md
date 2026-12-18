@@ -39,6 +39,25 @@ All tools are read-only. The canonical list is the source of truth
   digests, frozen-envelope artifact, detached signatures, transparency proofs)
 - `registry.get_attestations` — list attached DSSE/in-toto attestations (build
   provenance, SBOMs, scan results) with their verification status
+- `registry.get_ontology_current` — read-only advisory operator-current ontology
+  declarations and immutable history for both kinds; current state fails closed
+  and never falls back to the latest package
+- `registry.get_ontology_drift` — read-only advisory structural drift of an
+  exact base ontology package against an explicit target or the verified
+  operator-current package; undeclared/cleared/invalid current never falls back
+  to latest
+- `registry.get_ontology_impact` — bounded read-only advisory queue of
+  lifecycle-certified (or opt-in deprecated/all) skill/agent versions with exact
+  certification evidence compared against the operator-current skill-area
+  ontology; never triggers recertification, certification, validation, or writes
+- `registry.get_published_ontology_impact` — read-only advisory impact of one
+  exact operator-selected published validation report against operator-current or
+  an explicit target ontology; never infers the latest report and never triggers
+  validation, certification, recertification, or writes
+
+The ontology governance tools are advisory metadata reads: they never write,
+validate, certify, recertify, or change gates, record no usage signals, and are
+not publication reads subject to the read gates.
 
 `registry.search`, `registry.list_skills`, and `registry.list_agents` accept an
 optional public `namespace_id` discovery filter and return `namespace_id` on

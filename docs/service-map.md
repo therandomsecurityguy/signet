@@ -40,6 +40,11 @@ Current responsibilities:
 - audit every request
 - dispatch canonical tools
 - expose registry read tools such as `registry.*`
+- expose read-only advisory ontology governance reads
+  (`registry.get_ontology_current`, `registry.get_ontology_drift`,
+  `registry.get_ontology_impact`, `registry.get_published_ontology_impact`)
+  from the shared registry core; fail-closed current, no writes, gates, usage
+  signals, or automatic recertification/certification/validation
 
 Important boundaries:
 - MCP must remain a thin adapter
