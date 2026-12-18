@@ -53,6 +53,12 @@ Its first job is local-first bootstrap:
 - `registry-operator verify report-signatures (--skill <key> | --agent <key>) --version <n> [--strict]`
   — reproduces validated-report signature verdicts locally against the
   canonical report RDF.
+- `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — offline root verification (pin/self-threshold/expiry and optional
+  dual-threshold rotation/version/expiry progression)
+- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--previous-targets <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — offline targets verification against root threshold/expiry/binding,
+  targets threshold/expiry, and optional version progression
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -170,6 +176,35 @@ closed unless the response carries a matching `Content-Digest`. `verify-target`
 prints the API verdict and exits non-zero when `valid` is false (for example
 `TUF_PUBLICATION_REVOKED` or a missing/unverified publication). TUF writes
 (`bootstrap`/`root`/`targets`) remain API-only.
+
+### Local TUF metadata verification
+
+`registry-operator verify tuf-root` and `verify tuf-targets` verify local TUF
+metadata files offline (no API/MCP request or token). They re-use the bounded
+`signet-root-targets-v1` parser/verifier and print a JSON verdict; failed
+verification prints the verdict and exits non-zero.
+
+```bash
+registry-operator verify tuf-root \
+  --root root.json --sha256 <64-hex-root-sha256>
+
+registry-operator verify tuf-root \
+  --root root-v2.json --previous-root root.json
+
+registry-operator verify tuf-targets \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --targets targets.json --previous-targets targets-v1.json
+```
+
+`verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
+`--previous-root` it checks the previous root self-threshold, the new root
+threshold, the previous root role's threshold over the new signed bytes,
+version `+1`, and non-shortened expiry. `verify tuf-targets` requires
+`--root-sha256` and checks root threshold/expiry, targets threshold under the
+root's targets role/keys, exact root version/digest binding, targets expiry
+within root expiry, and optional `--previous-targets` version `+1`. Optional
+`--repository-id` pins the repository and `--now` supplies a deterministic
+`YYYY-MM-DDTHH:MM:SSZ` clock.
 
 ### Install / use as a CLI
 

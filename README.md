@@ -111,8 +111,9 @@ Publication and lifecycle:
   digest-pinned bootstrap, immutable versions, exact frozen-publication target
   binding, API-only audited writes, and read-only inspection surfaces over the
   same core: MCP tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
-  `registry.verify_tuf_target`), TS/Python SDK reads, and
-  `registry-operator tuf status|metadata|target-content|verify-target`
+  `registry.verify_tuf_target`), TS/Python SDK reads,
+  `registry-operator tuf status|metadata|target-content|verify-target`, and
+  offline `registry-operator verify tuf-root|tuf-targets` metadata verification
   (`docs/tuf-metadata.md`; bounded profile, not full TUF; no signing-key
   custody)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
@@ -174,6 +175,9 @@ Canonicalization and signatures:
   read-only, anonymous TUF inspection commands with local argument validation,
   local `Content-Digest` verification for raw reads, JSON output, and no TUF
   writes
+- `registry-operator verify tuf-root|tuf-targets`: offline local TUF metadata
+  verification (root pins, old/new root thresholds, expiry, root binding, and
+  version progression) with JSON verdicts and non-zero exits on failure
 - read-only webapp ontology governance page (`GET /ontology-governance` in
   `service/webapp/knowledge-manager`): GET-query forms and panels over the
   same anonymous ontology governance GETs (operator-current declarations,

@@ -37,6 +37,9 @@ enforced replacement for Signet's existing trust model.
 - Read-only anonymous CLI inspection commands (`registry-operator tuf
   status|metadata|target-content|verify-target`) with local argument
   validation, Cloudflare Access header propagation, and no mutation calls.
+- Offline CLI verification commands (`registry-operator verify tuf-root` and
+  `verify tuf-targets`) over local metadata files: root pins, self/old-root
+  thresholds, expiry, root binding, and version progression.
 
 ## What is not implemented
 
@@ -172,6 +175,38 @@ paths locally, print JSON to stdout, and verify `Content-Digest` for metadata
 and target-content reads. `verify-target` prints the verdict and exits non-zero
 when `valid` is false. No CLI TUF command performs a write.
 
+### Offline CLI verification
+
+The operator CLI verifies TUF metadata files without network access:
+
+```bash
+registry-operator verify tuf-root \
+  --root root.json --sha256 <64-hex-root-sha256>
+
+registry-operator verify tuf-root \
+  --root root-v2.json --previous-root root.json
+
+registry-operator verify tuf-targets \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --targets targets.json --previous-targets targets-v1.json
+```
+
+- `verify tuf-root` requires `--sha256` (exact root document pin) or
+  `--previous-root` (or both). With `--previous-root`, it verifies the old root
+  self-threshold, the new root's own threshold, the old root role's threshold
+  over the new root bytes (dual-threshold rotation), version `+1`, and
+  non-shortened expiry.
+- `verify tuf-targets` requires `--root` and `--root-sha256` plus `--targets`.
+  It verifies the root self-threshold and non-expiry, targets threshold under
+  the root's targets role/keys, exact targets root version/digest binding,
+  targets non-expiry and expiry within root expiry, and optional
+  `--previous-targets` version `+1` progression.
+- Optional `--repository-id` pins the expected repository ID and `--now`
+  accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
+  re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
+  canonical key IDs, allowed algorithms/roles/target paths) and print a JSON
+  verdict with `valid`/`reason`/`checks`; failures exit non-zero.
+
 ### Required profile fields
 
 Root and targets documents additionally carry:
@@ -242,8 +277,9 @@ registry, and registry revocation still wins over a TUF target entry.
   publication-signing keys unless independently registered as such.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
-- Read-only MCP, SDK, and CLI TUF inspection surfaces are implemented and
+- Read-only MCP, SDK, and CLI TUF inspection surfaces and offline CLI
+  verification commands (`verify tuf-root|tuf-targets`) are implemented and
   expose no writes (bootstrap/root/targets writes stay API-only); local TUF
-  metadata signature/version verifier commands remain follow-up surfaces.
+  verification helpers in the TS/Python SDKs remain follow-up surfaces.
 - Snapshot/timestamp roles and interoperability testing against a complete TUF
   updater require a separate design and delivery increment.

@@ -224,12 +224,14 @@ allowlisting of exact frozen publication envelopes. Read-only MCP inspection
 tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
 `registry.verify_tuf_target`), read-only TS/Python SDK methods, and
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
-CLI reads are delivered over the same core; TUF writes remain API-only. Raw
-reads re-hash exact bytes locally and fail closed without a matching
-`Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. Snapshot/timestamp, full updater interoperability, and local
-TUF metadata verifier commands remain follow-up work; see
-`docs/tuf-metadata.md`.
+CLI reads are delivered over the same core, plus offline
+`registry-operator verify tuf-root|tuf-targets` metadata verification (root
+pins, self/old-root thresholds, expiry, root binding, version progression);
+TUF writes remain API-only. Raw reads re-hash exact bytes locally and fail
+closed without a matching `Content-Digest`. Existing `PUBLIC_KEY` and
+publication verification semantics are unchanged. Snapshot/timestamp, full
+updater interoperability, and local TUF verifier helpers in the TS/Python SDKs
+remain follow-up work; see `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

@@ -26,6 +26,7 @@ import { RegistryOperatorMcpClient } from './clients/mcp.js';
 import { runAttentionCommand } from './attention.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTufCommand } from './tuf.js';
+import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
 import {
   buildTransparencySampleGraphSpec,
@@ -60,7 +61,7 @@ type CliCommand =
     }
   | {
       group: 'verify';
-      action: 'api' | 'mcp' | 'okta-config' | 'browser-session' | 'publication' | 'artifact' | 'provenance' | 'report-signatures' | 'lock';
+      action: 'api' | 'mcp' | 'okta-config' | 'browser-session' | 'publication' | 'artifact' | 'provenance' | 'report-signatures' | 'lock' | 'tuf-root' | 'tuf-targets';
       args: Record<string, string | boolean | string[] | undefined>;
     }
   | { group: 'bootstrap'; action: 'test'; args: Record<string, string | boolean | string[] | undefined> }
@@ -122,6 +123,8 @@ export async function runCli(argv: string[]) {
   if (command.action === 'provenance') return await runVerifyProvenance(env, command.args);
   if (command.action === 'report-signatures') return await runVerifyReportSignatures(env, command.args);
   if (command.action === 'lock') return await runVerifyLock(env, command.args);
+  if (command.action === 'tuf-root') return await runVerifyTufRootCommand(command.args);
+  if (command.action === 'tuf-targets') return await runVerifyTufTargetsCommand(command.args);
       return await runVerifyBrowserSession(env, command.args);
     case 'lock':
       return await runLock(env, command.args);
@@ -174,7 +177,7 @@ export function parseArgs(argv: string[]): CliCommand {
   if (group === 'seed' && (action === 'skill' || action === 'agent' || action === 'bootstrap' || action === 'transparency-sample')) {
     return { group: 'seed', action, args };
   }
-  if (group === 'verify' && (action === 'api' || action === 'mcp' || action === 'okta-config' || action === 'browser-session' || action === 'publication' || action === 'artifact' || action === 'provenance' || action === 'report-signatures' || action === 'lock')) {
+  if (group === 'verify' && (action === 'api' || action === 'mcp' || action === 'okta-config' || action === 'browser-session' || action === 'publication' || action === 'artifact' || action === 'provenance' || action === 'report-signatures' || action === 'lock' || action === 'tuf-root' || action === 'tuf-targets')) {
     return { group: 'verify', action, args };
   }
   if (group === 'bootstrap' && action === 'test') {
