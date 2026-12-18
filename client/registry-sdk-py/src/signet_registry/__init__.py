@@ -18,6 +18,8 @@ from .client import (
     ArtifactFetch,
     RegistryClient,
     RegistryClientError,
+    TufMetadataFetch,
+    TufTargetContentFetch,
     content_digest_matches,
     parse_artifact_sha256,
 )
@@ -42,6 +44,8 @@ __all__ = [
     "ProvenanceSignatureVerdict",
     "RegistryClient",
     "RegistryClientError",
+    "TufMetadataFetch",
+    "TufTargetContentFetch",
     "content_digest_matches",
     "parse_artifact_sha256",
     "rfc6962_leaf_hash",

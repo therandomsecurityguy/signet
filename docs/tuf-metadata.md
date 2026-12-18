@@ -29,6 +29,14 @@ enforced replacement for Signet's existing trust model.
 - Read-only MCP inspection tools (`registry.get_tuf_status`,
   `registry.get_tuf_metadata`, `registry.verify_tuf_target`) over the same
   canonical core; no TUF writes via MCP.
+- Read-only SDK inspection reads in TypeScript (`getTufStatus`,
+  `getTufMetadata`/`fetchTufMetadata`, `fetchTufTargetContent`,
+  `verifyTufTarget`) and Python (`get_tuf_status`,
+  `get_tuf_metadata`/`fetch_tuf_metadata`, `fetch_tuf_target_content`,
+  `verify_tuf_target`) with local `Content-Digest` verification.
+- Read-only anonymous CLI inspection commands (`registry-operator tuf
+  status|metadata|target-content|verify-target`) with local argument
+  validation, Cloudflare Access header propagation, and no mutation calls.
 
 ## What is not implemented
 
@@ -130,6 +138,39 @@ verification returns a `valid: false` verdict with
 rotation, and targets publication remain API-only (`tuf:write`) and audited.
 No signing-key custody is added.
 
+### SDK and CLI read-only inspection
+
+The TypeScript SDK exposes `getTufStatus(repositoryId)`,
+`fetchTufMetadata(repositoryId, { role, version? })`,
+`getTufMetadata(repositoryId, { role, version? })`,
+`fetchTufTargetContent(repositoryId, targetPath)`, and
+`verifyTufTarget(repositoryId, targetPath)`. The Python SDK exposes the same
+read surface as `get_tuf_status`, `fetch_tuf_metadata`, `get_tuf_metadata`,
+`fetch_tuf_target_content`, and `verify_tuf_target`.
+
+`fetchTufMetadata` / `fetch_tuf_metadata` return the exact wire bytes, the
+parsed document, the local SHA-256, and `digest_verified` (true only when a
+`Content-Digest` header is present and matches the local re-hash). The parsed
+getters fail closed when the digest is missing or mismatched;
+`fetchTufTargetContent` / `fetch_tuf_target_content` likewise return exact
+signed target bytes with a local digest verdict. None of these methods write
+metadata or expose signing keys.
+
+The operator CLI exposes the same anonymous GETs (no API token required;
+configured Cloudflare Access service-token headers are propagated):
+
+```bash
+registry-operator tuf status --repository-id <id>
+registry-operator tuf metadata --repository-id <id> --role root|targets [--version <n>]
+registry-operator tuf target-content --repository-id <id> --target-path <path>
+registry-operator tuf verify-target --repository-id <id> --target-path <path>
+```
+
+Commands validate repository IDs, role, version, and safe single-segment target
+paths locally, print JSON to stdout, and verify `Content-Digest` for metadata
+and target-content reads. `verify-target` prints the verdict and exits non-zero
+when `valid` is false. No CLI TUF command performs a write.
+
 ### Required profile fields
 
 Root and targets documents additionally carry:
@@ -200,9 +241,8 @@ registry, and registry revocation still wins over a TUF target entry.
   publication-signing keys unless independently registered as such.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
-- SDK/CLI local verifier commands remain follow-up surfaces; MCP read-only
-  inspection tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
-  `registry.verify_tuf_target`) are implemented and expose no writes
-  (bootstrap/root/targets writes stay API-only).
+- Read-only MCP, SDK, and CLI TUF inspection surfaces are implemented and
+  expose no writes (bootstrap/root/targets writes stay API-only); local TUF
+  metadata signature/version verifier commands remain follow-up surfaces.
 - Snapshot/timestamp roles and interoperability testing against a complete TUF
   updater require a separate design and delivery increment.

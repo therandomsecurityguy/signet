@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { RegistryClient } from '../src/index.js';
@@ -347,5 +349,213 @@ describe('RegistryClient', () => {
       code: 'ONTOLOGY_CURRENT_CONFLICT',
       message: 'Current ontology declaration conflicted.',
     });
+  });
+
+  it('exposes read-only TUF inspection reads with exact paths, headers, and raw digests', async () => {
+    const rootText = JSON.stringify(
+      {
+        signed: { _type: 'root', version: 1 },
+        signatures: [{ keyid: 'a'.repeat(64), sig: '00'.repeat(64) }],
+      },
+      null,
+      2,
+    );
+    const targetsText = JSON.stringify({ signed: { _type: 'targets', version: 2 }, signatures: [] }, null, 2);
+    const targetText = JSON.stringify({ publication_urn: 'urn:sg:skill-version:skill:demo@v1' });
+    const digestHeader = (text: string) =>
+      `sha-256=:${createHash('sha256').update(text, 'utf8').digest('base64')}:`;
+    const statusPayload = {
+      repository_id: 'signet',
+      profile: 'signet-root-targets-v1',
+      root_valid: true,
+      targets_valid: true,
+    };
+    const verdictPayload = {
+      repository_id: 'signet',
+      target_path: 'skill-demo-v1.json',
+      valid: true,
+      reason: 'verified',
+    };
+    const requests: Request[] = [];
+    const fetchFn = async (input: Request | string) => {
+      const req = input as Request;
+      requests.push(req);
+      const url = new URL(req.url);
+      if (url.pathname === '/v1/tuf/repositories/signet/status') return jsonResponse(statusPayload);
+      if (url.pathname === '/v1/tuf/repositories/signet/root') {
+        return new Response(rootText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(rootText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/targets/2') {
+        return new Response(targetsText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(targetsText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/target-content/skill-demo-v1.json') {
+        return new Response(targetText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(targetText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/verify/skill-demo-v1.json') {
+        return jsonResponse(verdictPayload);
+      }
+      return jsonResponse({ error: { code: 'NOT_FOUND', message: 'no mock route' } }, 404);
+    };
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      headers: { 'CF-Access-Client-Id': 'cf-id' },
+      fetch: fetchFn,
+    });
+
+    await expect(client.getTufStatus('signet')).resolves.toEqual(statusPayload);
+
+    const root = await client.fetchTufMetadata('signet', { role: 'root' });
+    expect(root.repository_id).toBe('signet');
+    expect(root.role).toBe('root');
+    expect(root.document).toEqual(JSON.parse(rootText));
+    expect(Buffer.from(root.bytes).toString('utf8')).toBe(rootText);
+    expect(root.sha256).toBe(createHash('sha256').update(rootText, 'utf8').digest('hex'));
+    expect(root.content_digest).toBe(digestHeader(rootText));
+    expect(root.digest_verified).toBe(true);
+
+    const targets = await client.getTufMetadata('signet', { role: 'targets', version: 2 });
+    expect(targets).toEqual(JSON.parse(targetsText));
+
+    const targetContent = await client.fetchTufTargetContent('signet', 'skill-demo-v1.json');
+    expect(Buffer.from(targetContent.bytes).toString('utf8')).toBe(targetText);
+    expect(targetContent.target_path).toBe('skill-demo-v1.json');
+    expect(targetContent.sha256).toBe(createHash('sha256').update(targetText, 'utf8').digest('hex'));
+    expect(targetContent.digest_verified).toBe(true);
+
+    await expect(client.verifyTufTarget('signet', 'skill-demo-v1.json')).resolves.toEqual(verdictPayload);
+    expect(requests.map((req) => `${req.method} ${new URL(req.url).pathname}`)).toEqual([
+      'GET /v1/tuf/repositories/signet/status',
+      'GET /v1/tuf/repositories/signet/root',
+      'GET /v1/tuf/repositories/signet/targets/2',
+      'GET /v1/tuf/repositories/signet/target-content/skill-demo-v1.json',
+      'GET /v1/tuf/repositories/signet/verify/skill-demo-v1.json',
+    ]);
+    for (const req of requests) {
+      expect(req.headers.get('authorization')).toBeNull();
+      expect(req.headers.get('cf-access-client-id')).toBe('cf-id');
+    }
+  });
+
+  it('fails closed when TUF metadata or target content digest headers do not match', async () => {
+    const metadataText = '{"signed":{"_type":"root","version":1},"signatures":[]}';
+    const wrongDigest = `sha-256=:${createHash('sha256').update('other').digest('base64')}:`;
+    const fetchFn = async (input: Request | string) => {
+      const url = new URL((input as Request).url);
+      if (url.pathname.endsWith('/status')) {
+        return jsonResponse({ error: { code: 'TUF_DISABLED', message: 'TUF metadata is not enabled.' } }, 503);
+      }
+      if (url.pathname.includes('/target-content/')) {
+        return new Response('{"publication_urn":"urn:sg:skill-version:skill:demo@v1"}', {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': wrongDigest },
+        });
+      }
+      if (url.pathname.endsWith('/root')) {
+        return new Response(metadataText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': wrongDigest },
+        });
+      }
+      if (url.pathname.endsWith('/targets')) {
+        return new Response(metadataText, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.pathname.endsWith('/verify/skill-demo-v1.json')) {
+        return jsonResponse({ error: { code: 'TUF_TARGET_NOT_FOUND', message: 'TUF target was not found.' } }, 404);
+      }
+      return jsonResponse({ error: { code: 'TUF_METADATA_NOT_FOUND', message: 'TUF metadata version was not found.' } }, 404);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.getTufStatus('signet')).rejects.toMatchObject({
+      status: 503,
+      code: 'TUF_DISABLED',
+    });
+
+    const root = await client.fetchTufMetadata('signet', { role: 'root' });
+    expect(root.digest_verified).toBe(false);
+    await expect(client.getTufMetadata('signet', { role: 'root' })).rejects.toMatchObject({
+      status: 502,
+      message: 'TUF metadata response failed Content-Digest verification.',
+    });
+
+    const targets = await client.fetchTufMetadata('signet', { role: 'targets' });
+    expect(targets.digest_verified).toBe(false);
+    await expect(client.getTufMetadata('signet', { role: 'targets' })).rejects.toMatchObject({
+      status: 502,
+    });
+
+    const content = await client.fetchTufTargetContent('signet', 'skill-demo-v1.json');
+    expect(content.digest_verified).toBe(false);
+    await expect(client.fetchTufMetadata('signet', { role: 'targets', version: 9 })).rejects.toMatchObject({
+      status: 404,
+      code: 'TUF_METADATA_NOT_FOUND',
+    });
+    await expect(client.verifyTufTarget('signet', 'skill-demo-v1.json')).rejects.toMatchObject({
+      status: 404,
+      code: 'TUF_TARGET_NOT_FOUND',
+    });
+  });
+
+  it('rejects invalid TUF role or version values before issuing a request', async () => {
+    let requests = 0;
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: async () => {
+        requests += 1;
+        return jsonResponse({});
+      },
+    });
+    await expect(
+      client.fetchTufMetadata('signet', { role: 'snapshot' as never }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: "TUF role must be 'root' or 'targets'.",
+    });
+    await expect(client.getTufMetadata('signet', { role: 'bogus' as never })).rejects.toMatchObject({
+      status: 400,
+    });
+    for (const version of [0, -1, 1.5, 2_147_483_648, Number.NaN]) {
+      await expect(
+        client.fetchTufMetadata('signet', { role: 'root', version }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'TUF metadata version must be a positive 32-bit integer.',
+      });
+    }
+    expect(requests).toBe(0);
+  });
+
+  it('rejects non-object or malformed TUF metadata raw responses', async () => {
+    for (const [body, message] of [
+      ['not json', 'TUF metadata response is not a valid JSON object.'],
+      ['[]', 'TUF metadata response is not a valid JSON object.'],
+    ] as const) {
+      const client = new RegistryClient({
+        baseUrl: 'http://registry.test',
+        fetch: async () =>
+          new Response(body, {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'content-digest': `sha-256=:${createHash('sha256').update(body, 'utf8').digest('base64')}:`,
+            },
+          }),
+      });
+      await expect(client.fetchTufMetadata('signet', { role: 'root' })).rejects.toMatchObject({
+        status: 502,
+        message,
+      });
+    }
   });
 });

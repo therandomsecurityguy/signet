@@ -25,6 +25,7 @@ import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clien
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
 import { runAttentionCommand } from './attention.js';
 import { runOntologyCommand } from './ontology.js';
+import { runTufCommand } from './tuf.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
 import {
   buildTransparencySampleGraphSpec,
@@ -71,7 +72,12 @@ type CliCommand =
       action: 'current' | 'drift' | 'impact' | 'report-impact';
       args: Record<string, string | boolean | string[] | undefined>;
     }
-  | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> };
+  | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'tuf';
+      action: 'status' | 'metadata' | 'target-content' | 'verify-target';
+      args: Record<string, string | boolean | string[] | undefined>;
+    };
 
 export type ResolveBootstrapOptions = {
   profile?: string;
@@ -130,6 +136,8 @@ export async function runCli(argv: string[]) {
       return await runOntologyCommand(env, command.action, command.args);
     case 'attention':
       return await runAttentionCommand(env, command.args);
+    case 'tuf':
+      return await runTufCommand(env, command.action, command.args);
   }
 }
 
@@ -180,6 +188,15 @@ export function parseArgs(argv: string[]): CliCommand {
     (action === 'current' || action === 'drift' || action === 'impact' || action === 'report-impact')
   ) {
     return { group: 'ontology', action, args };
+  }
+  if (
+    group === 'tuf' &&
+    (action === 'status' ||
+      action === 'metadata' ||
+      action === 'target-content' ||
+      action === 'verify-target')
+  ) {
+    return { group: 'tuf', action, args };
   }
 
   throw new Error(`Unknown command: ${group} ${action}`);

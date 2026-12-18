@@ -286,11 +286,13 @@ Honest boundaries:
   targets envelopes, Ed25519/P-256 role keys, out-of-band digest-pinned
   bootstrap, monotonic immutable versions, dual-threshold root rotation,
   expiry/root-binding checks, and signed allowlisting of exact frozen
-  publication envelopes. It does not replace `PUBLIC_KEY` or existing
-  publication verification. Full snapshot/timestamp behavior, consistent
-  snapshots, delegation, and `python-tuf`/`go-tuf` updater interoperability
-  remain proposed; see `docs/tuf-metadata.md`. Key-rotation POLICY for detached
-  publication keys remains independently implemented.
+  publication envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces
+  (no TUF writes outside the API). It does not replace `PUBLIC_KEY` or
+  existing publication verification. Full snapshot/timestamp behavior,
+  consistent snapshots, delegation, `python-tuf`/`go-tuf` updater
+  interoperability, and local TUF metadata verifier commands remain proposed;
+  see `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
+  remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer

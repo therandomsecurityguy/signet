@@ -15,6 +15,40 @@ function contentDigestMatches(header: string, sha256HexValue: string): boolean {
   return match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64');
 }
 
+function requiredContentDigestMatches(header: string, sha256HexValue: string): boolean {
+  const match = /sha-256=:([^:]+):/.exec(header);
+  if (!match) return false;
+  return match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64');
+}
+
+export type TufRole = 'root' | 'targets';
+
+export type TufMetadataFetch = {
+  repository_id: string;
+  role: TufRole;
+  /** Exact metadata wire bytes returned by the registry. */
+  bytes: Uint8Array;
+  /** Parsed TUF envelope preserving signed data and signatures. */
+  document: Record<string, unknown>;
+  /** SHA-256 of the exact wire bytes (matches root_sha256 bindings). */
+  sha256: string;
+  /** True only when Content-Digest is present and matches the local re-hash. */
+  digest_verified: boolean;
+  content_digest?: string;
+};
+
+export type TufTargetContentFetch = {
+  repository_id: string;
+  target_path: string;
+  /** Exact signed target bytes returned by the registry. */
+  bytes: Uint8Array;
+  /** SHA-256 of the exact wire bytes. */
+  sha256: string;
+  /** True only when Content-Digest is present and matches the local re-hash. */
+  digest_verified: boolean;
+  content_digest?: string;
+};
+
 export type RegistryClientOptions = {
   /** Base URL of the Signet registry API, e.g. `http://localhost:3100`. */
   baseUrl: string;
@@ -379,6 +413,155 @@ export class RegistryClient {
               : {}),
           },
         },
+      }),
+    );
+  }
+
+  // ---- TUF metadata (read-only) ----
+
+  /**
+   * Read current root/targets metadata details and validity posture for one
+   * repository. Read-only; TUF writes remain API-only.
+   */
+  async getTufStatus(repositoryId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/tuf/repositories/{repositoryId}/status', {
+        params: { path: { repositoryId } },
+      }),
+    );
+  }
+
+  /**
+   * Fetch exact TUF metadata bytes (latest or explicit version) and re-hash
+   * them locally. `digest_verified` is true only when the response carries a
+   * matching `Content-Digest` for the local SHA-256. The parsed document keeps
+   * the original envelope fields for inspection or independent verification.
+   */
+  async fetchTufMetadata(
+    repositoryId: string,
+    input: { role: TufRole; version?: number },
+  ): Promise<TufMetadataFetch> {
+    if (input.role !== 'root' && input.role !== 'targets') {
+      throw new RegistryClientError("TUF role must be 'root' or 'targets'.", 400);
+    }
+    if (
+      input.version !== undefined &&
+      (!Number.isInteger(input.version) || input.version <= 0 || input.version > 2_147_483_647)
+    ) {
+      throw new RegistryClientError('TUF metadata version must be a positive 32-bit integer.', 400);
+    }
+    const result =
+      input.role === 'root'
+        ? input.version === undefined
+          ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/root', {
+              params: { path: { repositoryId } },
+              parseAs: 'arrayBuffer',
+            })
+          : await this.client.GET('/v1/tuf/repositories/{repositoryId}/root/{version}', {
+              params: { path: { repositoryId, version: input.version } },
+              parseAs: 'arrayBuffer',
+            })
+        : input.version === undefined
+          ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets', {
+              params: { path: { repositoryId } },
+              parseAs: 'arrayBuffer',
+            })
+          : await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets/{version}', {
+              params: { path: { repositoryId, version: input.version } },
+              parseAs: 'arrayBuffer',
+            });
+    if (result.response.status !== 200 || !result.data) {
+      const errorBody = result.error as { error?: { code?: string; message?: string } } | undefined;
+      throw new RegistryClientError(
+        errorBody?.error?.message ?? `TUF metadata fetch failed (${result.response.status})`,
+        result.response.status,
+        errorBody?.error?.code,
+      );
+    }
+    const bytes = new Uint8Array(result.data);
+    const sha256 = sha256Hex(bytes);
+    const contentDigest = result.response.headers.get('content-digest');
+    let document: Record<string, unknown>;
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('not a JSON object');
+      }
+      document = parsed as Record<string, unknown>;
+    } catch {
+      throw new RegistryClientError('TUF metadata response is not a valid JSON object.', 502);
+    }
+    return {
+      repository_id: repositoryId,
+      role: input.role,
+      bytes,
+      document,
+      sha256,
+      digest_verified:
+        contentDigest !== null && requiredContentDigestMatches(contentDigest, sha256),
+      ...(contentDigest !== null ? { content_digest: contentDigest } : {}),
+    };
+  }
+
+  /**
+   * Read digest-verified TUF metadata as a parsed JSON document. Throws when
+   * the response does not carry a matching Content-Digest for the exact bytes.
+   */
+  async getTufMetadata(repositoryId: string, input: { role: TufRole; version?: number }) {
+    const fetched = await this.fetchTufMetadata(repositoryId, input);
+    if (!fetched.digest_verified) {
+      throw new RegistryClientError('TUF metadata response failed Content-Digest verification.', 502);
+    }
+    return fetched.document;
+  }
+
+  /**
+   * Fetch exact signed target bytes for one safe single-segment target path
+   * and re-hash them locally. `digest_verified` requires a matching
+   * `Content-Digest` header for the local SHA-256.
+   */
+  async fetchTufTargetContent(
+    repositoryId: string,
+    targetPath: string,
+  ): Promise<TufTargetContentFetch> {
+    const result = await this.client.GET(
+      '/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}',
+      {
+        params: { path: { repositoryId, targetPath } },
+        parseAs: 'arrayBuffer',
+      },
+    );
+    if (result.response.status !== 200 || !result.data) {
+      const errorBody = result.error as { error?: { code?: string; message?: string } } | undefined;
+      throw new RegistryClientError(
+        errorBody?.error?.message ?? `TUF target fetch failed (${result.response.status})`,
+        result.response.status,
+        errorBody?.error?.code,
+      );
+    }
+    const bytes = new Uint8Array(result.data);
+    const sha256 = sha256Hex(bytes);
+    const contentDigest = result.response.headers.get('content-digest');
+    return {
+      repository_id: repositoryId,
+      target_path: targetPath,
+      bytes,
+      sha256,
+      digest_verified:
+        contentDigest !== null && requiredContentDigestMatches(contentDigest, sha256),
+      ...(contentDigest !== null ? { content_digest: contentDigest } : {}),
+    };
+  }
+
+  /**
+   * Read the opt-in TUF target publication/artifact verification verdict.
+   * Read-only: registry revocation still wins over a signed target entry.
+   */
+  async verifyTufTarget(repositoryId: string, targetPath: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/tuf/repositories/{repositoryId}/verify/{targetPath}', {
+        params: { path: { repositoryId, targetPath } },
       }),
     );
   }

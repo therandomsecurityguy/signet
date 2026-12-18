@@ -1,5 +1,10 @@
 export { RegistryClient, RegistryClientError } from './client.js';
-export type { RegistryClientOptions } from './client.js';
+export type {
+  RegistryClientOptions,
+  TufMetadataFetch,
+  TufRole,
+  TufTargetContentFetch,
+} from './client.js';
 export {
   rfc6962LeafHash,
   sha256Hex,

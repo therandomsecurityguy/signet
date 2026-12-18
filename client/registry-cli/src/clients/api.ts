@@ -129,6 +129,20 @@ export type RegistryOperatorApiClient = {
     severity?: 'critical' | 'warning' | 'info';
     expiringWithinDays?: number;
   }): Promise<Record<string, unknown>>;
+  getTufStatus(repositoryId: string): Promise<Record<string, unknown>>;
+  getTufMetadata(input: {
+    repositoryId: string;
+    role: 'root' | 'targets';
+    version?: number;
+  }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }>;
+  getTufTargetContent(input: {
+    repositoryId: string;
+    targetPath: string;
+  }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }>;
+  verifyTufTarget(input: {
+    repositoryId: string;
+    targetPath: string;
+  }): Promise<Record<string, unknown>>;
 };
 
 export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient {
@@ -700,6 +714,41 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     return await this.fetchJson(`/v1/attention${search ? `?${search}` : ''}`);
   }
 
+  async getTufStatus(repositoryId: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/status`,
+    );
+  }
+
+  async getTufMetadata(input: {
+    repositoryId: string;
+    role: 'root' | 'targets';
+    version?: number;
+  }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }> {
+    const versionPath = input.version !== undefined ? `/${input.version}` : '';
+    return await this.fetchBytes(
+      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/${input.role}${versionPath}`,
+    );
+  }
+
+  async getTufTargetContent(input: {
+    repositoryId: string;
+    targetPath: string;
+  }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }> {
+    return await this.fetchBytes(
+      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/target-content/${encodeURIComponent(input.targetPath)}`,
+    );
+  }
+
+  async verifyTufTarget(input: {
+    repositoryId: string;
+    targetPath: string;
+  }): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/verify/${encodeURIComponent(input.targetPath)}`,
+    );
+  }
+
   private async postSkillVersionAction(
     action: 'validate' | 'publish' | 'certify',
     input: {
@@ -769,5 +818,32 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       );
     }
     return (await response.json()) as T;
+  }
+
+  private async fetchBytes(
+    apiPath: string,
+  ): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }> {
+    const headers = this.buildHeaders();
+    const response = await (this.deps.fetchFn ?? fetch)(new URL(apiPath, this.deps.apiOrigin), {
+      headers,
+    });
+    if (!response.ok) {
+      const errorBody = (await response.json().catch(() => undefined)) as
+        | { error?: { code?: string; message?: string } }
+        | undefined;
+      throw new RegistryOperatorApiError(
+        errorBody?.error?.message ?? `Registry API request failed (${response.status})`,
+        response.status,
+        errorBody?.error?.code,
+      );
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const contentDigest = response.headers.get('content-digest');
+    return {
+      bytes,
+      text,
+      ...(contentDigest ? { contentDigest } : {}),
+    };
   }
 }

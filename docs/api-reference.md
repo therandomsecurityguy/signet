@@ -187,8 +187,15 @@ full TUF repository or automatic replacement for `PUBLIC_KEY`.
 The same read-only inspection surface is exposed through MCP as
 `registry.get_tuf_status`, `registry.get_tuf_metadata`, and
 `registry.verify_tuf_target` (same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP`
-configuration; disabled/unbootstrapped repositories fail explicitly). TUF writes
-stay API-only and are never exposed through MCP.
+configuration; disabled/unbootstrapped repositories fail explicitly), through
+the TS/Python SDKs (`getTufStatus`/`get_tuf_status`,
+`getTufMetadata`/`get_tuf_metadata`, `fetchTufMetadata`/`fetch_tuf_metadata`,
+`fetchTufTargetContent`/`fetch_tuf_target_content`,
+`verifyTufTarget`/`verify_tuf_target`), and through the anonymous CLI commands
+`registry-operator tuf status|metadata|target-content|verify-target` (local
+argument validation, JSON output, and local `Content-Digest` verification for
+raw reads). TUF writes stay API-only and are never exposed through MCP, SDK, or
+CLI.
 
 Writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned

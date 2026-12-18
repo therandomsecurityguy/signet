@@ -98,6 +98,18 @@ Cloudflare Access service tokens).
 - `getOntologyImpact({ lifecycle?, entity_type?, base_ontology_version?, limit?, offset? })` — bounded skill-area recertification impact queue (`ontology_kind=skill_area`)
 - `getPublishedOntologyImpact({ publication_urn, validation_report_artifact_urn, target_ontology_version? })` — one exact published validation report against operator-current or an explicit target (`ontology_kind=skill_area`)
 
+### TUF metadata (read-only)
+Read-only inspection over the anonymous TUF GETs; no TUF writes or signing-key
+custody. The client propagates its configured `apiToken` and extra headers
+(e.g. Cloudflare Access service tokens), and exposes the API's explicit
+disabled/unbootstrapped errors as `RegistryClientError`.
+
+- `getTufStatus(repositoryId)` — current root/targets metadata details and validity posture
+- `fetchTufMetadata(repositoryId, { role, version? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash)
+- `getTufMetadata(repositoryId, { role, version? })` — parsed document; fails closed (502) when the `Content-Digest` header is missing or mismatched
+- `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified`
+- `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict (registry revocation still wins)
+
 ### Trust / transparency
 - `listPublicKeys()`
 - `getPublicKey(keyRef)`

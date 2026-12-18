@@ -75,6 +75,15 @@ Its first job is local-first bootstrap:
   ontology) on one selected published validation report
 - `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
   — read-only operator attention inbox (`GET /v1/attention`)
+- `registry-operator tuf status --repository-id <id>` — read-only TUF
+  root/targets validity posture
+- `registry-operator tuf metadata --repository-id <id> --role root|targets [--version <n>]`
+  — digest-verified TUF metadata document (latest or explicit version)
+- `registry-operator tuf target-content --repository-id <id> --target-path <path>`
+  — current signed target JSON document after local `Content-Digest`
+  verification (pretty-printed JSON output)
+- `registry-operator tuf verify-target --repository-id <id> --target-path <path>`
+  — read-only target publication/artifact verdict (exits non-zero when invalid)
 - `registry-operator verify okta-config`
 - `registry-operator verify browser-session`
 - `registry-operator sign keyless` — sign-then-publish in CI (Fulcio via
@@ -130,6 +139,37 @@ Filters: `--category` (`trust_roots` | `recertification` | `ontology` |
 `reviews` | `advisories` | `transparency`), `--severity` (`critical` |
 `warning` | `info`), and `--expiring-within-days` (integer 1..365, forwarded
 to the trust-root posture window).
+
+### TUF metadata reads
+
+`registry-operator tuf ...` wraps the anonymous read-only TUF GETs (no API
+token required; Cloudflare Access service-token headers are applied when
+configured via env or `--cf-access-client-id`/`--cf-access-client-secret`).
+Repository IDs, roles, versions, and safe single-segment target paths are
+validated locally before any request. Every command prints JSON to stdout and
+never writes TUF metadata.
+
+```bash
+registry-operator tuf status --repository-id signet
+
+registry-operator tuf metadata \
+  --repository-id signet --role root
+
+registry-operator tuf metadata \
+  --repository-id signet --role targets --version 2
+
+registry-operator tuf target-content \
+  --repository-id signet --target-path skill-demo-v1.json
+
+registry-operator tuf verify-target \
+  --repository-id signet --target-path skill-demo-v1.json
+```
+
+Metadata and target-content reads re-hash the exact returned bytes and fail
+closed unless the response carries a matching `Content-Digest`. `verify-target`
+prints the API verdict and exits non-zero when `valid` is false (for example
+`TUF_PUBLICATION_REVOKED` or a missing/unverified publication). TUF writes
+(`bootstrap`/`root`/`targets`) remain API-only.
 
 ### Install / use as a CLI
 
