@@ -311,9 +311,12 @@ declarations (critical), undeclared/cleared `skill_area` current posture
 (warning), and certified skill-area impact rows when a current is declared
 (`evidence_mismatch` critical, `drift_detected`/`ontology_unreadable`
 warning, truncation info, and a fail-closed `ontology_impact_not_evaluated`
-warning). Attention integration for published validation-report impact
-remains deferred; automatic recertification, corpus-wide latest-report
-discovery, and registry-shape coverage remain deferred.
+warning). The read-only operator CLI (`registry-operator attention` with
+`--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
+output) wraps the same inbox and writes nothing. Attention integration for
+published validation-report impact remains deferred; automatic
+recertification, corpus-wide latest-report discovery, and registry-shape
+coverage remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 

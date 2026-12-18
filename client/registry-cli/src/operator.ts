@@ -23,6 +23,7 @@ import {
 } from './types.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
+import { runAttentionCommand } from './attention.js';
 import { runOntologyCommand } from './ontology.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
 import {
@@ -69,7 +70,8 @@ type CliCommand =
       group: 'ontology';
       action: 'current' | 'drift' | 'impact' | 'report-impact';
       args: Record<string, string | boolean | string[] | undefined>;
-    };
+    }
+  | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> };
 
 export type ResolveBootstrapOptions = {
   profile?: string;
@@ -126,6 +128,8 @@ export async function runCli(argv: string[]) {
       return await runSignKeyless(env, command.args);
     case 'ontology':
       return await runOntologyCommand(env, command.action, command.args);
+    case 'attention':
+      return await runAttentionCommand(env, command.args);
   }
 }
 
@@ -140,12 +144,15 @@ export function parseArgs(argv: string[]): CliCommand {
     if (positionals.length > 0) args['_'] = positionals;
     return { group: 'pull', action: 'run', args };
   }
-  // `lock` is a single-word command: every non-flag token is an option.
+  // `lock` and `attention` are single-word commands: every non-flag token is an option.
   if (!maybeAction || maybeAction.startsWith('--')) {
-    if (group !== 'lock') {
-      throw new Error('Usage: registry-operator <group> <action> [--options]');
+    if (group === 'lock') {
+      return { group: 'lock', action: 'write', args: parseOptions(argv.slice(1)) };
     }
-    return { group: 'lock', action: 'write', args: parseOptions(argv.slice(1)) };
+    if (group === 'attention') {
+      return { group: 'attention', action: 'inbox', args: parseOptions(argv.slice(1)) };
+    }
+    throw new Error('Usage: registry-operator <group> <action> [--options]');
   }
   const action = maybeAction;
   const args = parseOptions(rest);

@@ -71,6 +71,8 @@ Its first job is local-first bootstrap:
 - `registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]`
   — read-only advisory impact of operator-current (or an explicit target
   ontology) on one selected published validation report
+- `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
+  — read-only operator attention inbox (`GET /v1/attention`)
 - `registry-operator verify okta-config`
 - `registry-operator verify browser-session`
 - `registry-operator sign keyless` — sign-then-publish in CI (Fulcio via
@@ -104,6 +106,28 @@ registry-operator ontology report-impact \
   --publication-urn urn:sg:skill-version:skill:demo@v2 \
   --validation-report-artifact-urn urn:sg:artifact:sha256:<64-hex>
 ```
+
+### Operator attention inbox
+
+`registry-operator attention` calls `GET /v1/attention` read-only and
+anonymously (no API token required; Cloudflare Access service-token headers
+are applied when configured via env or `--cf-access-client-id`/
+`--cf-access-client-secret`). It prints the full response as pretty JSON and
+never writes or triggers lifecycle actions. Unspecified filters are omitted so
+the server applies its defaults.
+
+```bash
+registry-operator attention
+
+registry-operator attention --category ontology --severity warning
+
+registry-operator attention --expiring-within-days 30
+```
+
+Filters: `--category` (`trust_roots` | `recertification` | `ontology` |
+`reviews` | `advisories` | `transparency`), `--severity` (`critical` |
+`warning` | `info`), and `--expiring-within-days` (integer 1..365, forwarded
+to the trust-root posture window).
 
 ### Install / use as a CLI
 
