@@ -55,6 +55,18 @@ import {
   RegistryGetAttentionOutputSchema,
 } from '../../contracts/tools/registry-get-attention.js';
 import {
+  RegistryGetTufStatusInputSchema,
+  RegistryGetTufStatusOutputSchema,
+} from '../../contracts/tools/registry-get-tuf-status.js';
+import {
+  RegistryGetTufMetadataInputSchema,
+  RegistryGetTufMetadataOutputSchema,
+} from '../../contracts/tools/registry-get-tuf-metadata.js';
+import {
+  RegistryVerifyTufTargetInputSchema,
+  RegistryVerifyTufTargetOutputSchema,
+} from '../../contracts/tools/registry-verify-tuf-target.js';
+import {
   RegistryGetSkillInputSchema,
   RegistryGetSkillOutputSchema,
 } from '../../contracts/tools/registry-get-skill.js';
@@ -227,6 +239,33 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAttentionInputSchema,
         outputSchema: RegistryGetAttentionOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTufStatus,
+        version: '1.0.0',
+        description:
+          'Read-only TUF root/targets posture inspection: current root and targets metadata details/validity for a repository. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTufStatusInputSchema,
+        outputSchema: RegistryGetTufStatusOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTufMetadata,
+        version: '1.0.0',
+        description:
+          'Read-only digest-verified TUF root/targets metadata inspection: returns the immutable metadata details and the exact CAS JSON document, optionally at an explicit version. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTufMetadataInputSchema,
+        outputSchema: RegistryGetTufMetadataOutputSchema,
+      },
+      {
+        name: ToolName.RegistryVerifyTufTarget,
+        version: '1.0.0',
+        description:
+          'Read-only opt-in TUF target verification verdict for a single safe target path (signed metadata, publication binding, and artifact digests). Returns valid/reason unchanged, including TUF_* failure reasons; disabled or unbootstrapped repositories fail explicitly; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryVerifyTufTargetInputSchema,
+        outputSchema: RegistryVerifyTufTargetOutputSchema,
       },
       {
         name: ToolName.RegistrySearch,

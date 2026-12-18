@@ -2,6 +2,7 @@ import type { ArtifactStore } from '../../../../registry/domain/signet/db/graph/
 import { CasIntegrityError } from '../../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { GraphStore } from '../../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
 import { DefaultRegistryService } from '../../../../registry/application/services/default-registry-service.js';
+import { TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
 import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { computeFreshness, freshnessInputFromProperties } from '../../../../registry/application/services/freshness.js';
 import { effectiveNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
@@ -37,7 +38,21 @@ import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
+import type {
+  RegistryGetTufStatusInput,
+  RegistryGetTufStatusOutput,
+} from '../../contracts/tools/registry-get-tuf-status.js';
+import type {
+  RegistryGetTufMetadataInput,
+  RegistryGetTufMetadataOutput,
+} from '../../contracts/tools/registry-get-tuf-metadata.js';
+import type {
+  RegistryVerifyTufTargetInput,
+  RegistryVerifyTufTargetOutput,
+} from '../../contracts/tools/registry-verify-tuf-target.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
+import { mapTufReadError } from './tuf-metadata-error-mapping.js';
+import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
 import { artifactUrn } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
@@ -75,6 +90,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   // them (and drifting), this double runs the real service over its own
   // graph/CAS, which is exactly what production wiring uses.
   private readonly verifier: DefaultRegistryService;
+  private readonly tuf: TufMetadataService;
 
   constructor(
     private readonly deps: {
@@ -84,6 +100,12 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     private readonly readGate: RegistryReadGate,
   ) {
     this.verifier = new DefaultRegistryService({ graph: deps.graph, cas: deps.cas });
+    this.tuf = new TufMetadataService({
+      graph: deps.graph,
+      cas: deps.cas,
+      registry: this.verifier,
+      config: { enabled: false, bootstrap_root_sha256: {} },
+    });
   }
 
   async getAttention(
@@ -97,6 +119,50 @@ export class InMemoryRegistryConnector implements RegistryConnector {
         ? { expiring_within_days: input.expiring_within_days }
         : {}),
     });
+  }
+
+  async getTufStatus(
+    input: RegistryGetTufStatusInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTufStatusOutput> {
+    try {
+      return await this.tuf.getStatus(input.repository_id);
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
+  }
+
+  async getTufMetadata(
+    input: RegistryGetTufMetadataInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTufMetadataOutput> {
+    try {
+      const metadata = await this.tuf.getMetadata({
+        repository_id: input.repository_id,
+        role: input.role,
+        ...(input.version !== undefined ? { version: input.version } : {}),
+      });
+      return {
+        details: metadata.details,
+        document: parseTufDocumentObject(metadata.text),
+      };
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
+  }
+
+  async verifyTufTarget(
+    input: RegistryVerifyTufTargetInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryVerifyTufTargetOutput> {
+    try {
+      return await this.tuf.verifyTarget({
+        repository_id: input.repository_id,
+        target_path: input.target_path,
+      });
+    } catch (err) {
+      throw mapTufReadError(err) ?? err;
+    }
   }
 
   async verifyPublication(

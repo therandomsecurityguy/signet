@@ -17,6 +17,9 @@ RegistryListAgents: 'registry.list_agents',
   RegistryGetOntologyImpact: 'registry.get_ontology_impact',
   RegistryGetPublishedOntologyImpact: 'registry.get_published_ontology_impact',
   RegistryGetAttention: 'registry.get_attention',
+  RegistryGetTufStatus: 'registry.get_tuf_status',
+  RegistryGetTufMetadata: 'registry.get_tuf_metadata',
+  RegistryVerifyTufTarget: 'registry.verify_tuf_target',
   RegistrySearch: 'registry.search',
 } as const;
 

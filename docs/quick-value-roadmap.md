@@ -220,10 +220,12 @@ non-goals; see `docs/namespaces.md`.
 The opt-in `signet-root-targets-v1` profile now supports threshold-signed root
 and targets documents, out-of-band digest-pinned bootstrap, monotonic immutable
 versions, dual-threshold root rotation, expiry/root-binding checks, and signed
-allowlisting of exact frozen publication envelopes. Existing `PUBLIC_KEY` and
-publication verification semantics are unchanged. Snapshot/timestamp, full
-updater interoperability, and SDK/CLI/MCP consumer surfaces remain follow-up
-work; see `docs/tuf-metadata.md`.
+allowlisting of exact frozen publication envelopes. Read-only MCP inspection
+tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
+`registry.verify_tuf_target`) are delivered over the same core; TUF writes
+remain API-only. Existing `PUBLIC_KEY` and publication verification semantics
+are unchanged. Snapshot/timestamp, full updater interoperability, and SDK/CLI
+local verifier commands remain follow-up work; see `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

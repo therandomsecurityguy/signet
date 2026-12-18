@@ -184,6 +184,12 @@ full TUF repository or automatic replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict |
 
+The same read-only inspection surface is exposed through MCP as
+`registry.get_tuf_status`, `registry.get_tuf_metadata`, and
+`registry.verify_tuf_target` (same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP`
+configuration; disabled/unbootstrapped repositories fail explicitly). TUF writes
+stay API-only and are never exposed through MCP.
+
 Writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
 exactly; oversized bodies return `413 TUF_DOCUMENT_TOO_LARGE`, while malformed

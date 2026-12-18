@@ -50,6 +50,11 @@ Current responsibilities:
   as `GET /v1/attention` (category/severity/expiring-within-days filters;
   trust roots, recertification, ontology governance, reviews, advisories,
   transparency; no writes, gates, or automatic recertification)
+- expose read-only TUF metadata/target inspection tools
+  (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
+  `registry.verify_tuf_target`) over the shared registry core; disabled or
+  unbootstrapped repositories fail explicitly and TUF writes
+  (bootstrap/root/targets) stay API-only
 
 Important boundaries:
 - MCP must remain a thin adapter
@@ -147,7 +152,7 @@ Current responsibilities:
     `registry.get_attention` (no writes, gates, or automatic recertification)
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
-- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap and public metadata/target verification routes (`docs/tuf-metadata.md`)
+- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap, API-only audited writes, public metadata/target verification routes, and matching read-only MCP inspection tools (`docs/tuf-metadata.md`)
 
 Planned responsibilities:
 - broader non-agent system-client integration surfaces (the deterministic

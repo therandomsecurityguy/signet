@@ -55,6 +55,18 @@ import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
+import type {
+  RegistryGetTufStatusInput,
+  RegistryGetTufStatusOutput,
+} from '../../contracts/tools/registry-get-tuf-status.js';
+import type {
+  RegistryGetTufMetadataInput,
+  RegistryGetTufMetadataOutput,
+} from '../../contracts/tools/registry-get-tuf-metadata.js';
+import type {
+  RegistryVerifyTufTargetInput,
+  RegistryVerifyTufTargetOutput,
+} from '../../contracts/tools/registry-verify-tuf-target.js';
 
 export interface RegistryConnector {
   listAgents(input: RegistryListAgentsInput, ctx: ExecutionContext): Promise<RegistryListAgentsOutput>;
@@ -97,6 +109,18 @@ export interface RegistryConnector {
     input: RegistryGetAttentionInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAttentionOutput>;
+  getTufStatus(
+    input: RegistryGetTufStatusInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTufStatusOutput>;
+  getTufMetadata(
+    input: RegistryGetTufMetadataInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTufMetadataOutput>;
+  verifyTufTarget(
+    input: RegistryVerifyTufTargetInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryVerifyTufTargetOutput>;
   search(input: RegistrySearchInput, ctx: ExecutionContext): Promise<RegistrySearchOutput>;
 }
 

@@ -56,6 +56,12 @@ Verify the publication before relying on the artifact.
   trust-root, recertification, ontology governance, pending-review, advisory,
   and transparency attention items with optional `category`/`severity`/
   `expiring_within_days` filters; nothing is written, gated, or recertified.
+- TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
+  posture and validity; `registry.get_tuf_metadata` returns digest-verified
+  metadata details and the exact JSON document; `registry.verify_tuf_target`
+  returns the opt-in target verification verdict for one safe target path.
+  Disabled or unbootstrapped TUF repositories fail explicitly; TUF writes
+  (bootstrap/root/targets) stay API-only.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution
@@ -100,6 +106,9 @@ Re-run the trust step when a skill changes.
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
 - `registry.get_attention`
+- `registry.get_tuf_status`
+- `registry.get_tuf_metadata`
+- `registry.verify_tuf_target`
 
 The MCP gateway is a read-only trust surface. It does not publish, certify,
 revoke, or supersede registry state — those go through the management-plane API
