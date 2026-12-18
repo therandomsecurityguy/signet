@@ -271,6 +271,16 @@ Validation (five layers):
   `review_evidence` artifacts via `sg:reviewedBy`, policy-driven
   `require_human_review` gating at publish/certify, and a pending-review
   queue (`/v1/reviews/pending`)
+- operator attention inbox (`GET /v1/attention`): read-only, fail-soft
+  aggregate of trust-root posture, recertification queue, pending reviews,
+  advisories, transparency verification, and ontology governance signals
+  (invalid operator-current declarations critical, undeclared/cleared
+  `skill_area` current warning, and certified skill-area ontology impact rows
+  when current is declared — `evidence_mismatch` critical,
+  `drift_detected`/`ontology_unreadable` warning, truncation info, and
+  fail-closed not-evaluated warning); deterministic ids, canonical-surface
+  hrefs, category/severity filters, and no writes or gating; surfaced in the
+  webapp Attention tile and `/attention` page
 
 Authored Turtle policies are registered with `POST /v1/policy-packages`
 (`shapes_format: "shacl-turtle"`). A minimal policy — require a description

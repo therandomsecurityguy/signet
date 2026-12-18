@@ -2205,6 +2205,7 @@ export type ReviewQueueItem = {
 const ATTENTION_CATEGORY_LABELS: Record<string, string> = {
   trust_roots: 'Trust roots',
   recertification: 'Recertification',
+  ontology: 'Ontology governance',
   reviews: 'Human reviews',
   advisories: 'Advisories',
   transparency: 'Transparency',
@@ -2222,6 +2223,7 @@ function attentionActionHref(item: AttentionInbox['items'][number]): string | nu
     return `/agents/${encodeURIComponent(key)}`;
   }
   if (item.category === 'recertification') return '/recertification';
+  if (item.category === 'ontology') return '/ontology-governance';
   if (item.category === 'reviews') return '/reviews';
   return null;
 }
@@ -2262,7 +2264,7 @@ export function renderAttention(input: {
     `
       <p class="breadcrumb"><a href="/">Home</a> / Attention</p>
       ${renderError(input.error)}
-      <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
+      <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, ontology governance (operator-current declarations and certified skill-area impact), pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
       ${summaryChips}
       ${
         inbox && items.length === 0

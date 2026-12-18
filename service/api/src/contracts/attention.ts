@@ -3,9 +3,10 @@ import { z } from 'zod';
 /**
  * Operator attention inbox: one read-only aggregate over the registry's
  * existing attention surfaces (trust-root posture, recertification queue,
- * pending reviews, threat-intel advisories, transparency verification).
- * Derived on read — nothing is written, and no new trust machinery exists
- * here: every item points at the canonical surface that produced it.
+ * ontology governance, pending reviews, threat-intel advisories,
+ * transparency verification). Derived on read — nothing is written, and no
+ * new trust machinery exists here: every item points at the canonical surface
+ * that produced it.
  *
  * Fail-soft per category: an unavailable source degrades that category to
  * `status: "unavailable"` instead of failing the whole request.
@@ -14,6 +15,7 @@ import { z } from 'zod';
 export const AttentionCategorySchema = z.enum([
   'trust_roots',
   'recertification',
+  'ontology',
   'reviews',
   'advisories',
   'transparency',

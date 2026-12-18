@@ -943,8 +943,10 @@ the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
 `ontology_kind=skill_area`), and the read-only MCP tool
 `registry.get_ontology_impact` (which forces `ontology_kind=skill_area`) wrap
 this GET as read-only advisory surfaces;
-automatic recertification, corpus-wide latest-report discovery,
-`registry_shape` impact, and attention integration remain deferred. To
+automatic recertification, corpus-wide latest-report discovery, and
+`registry_shape` impact remain deferred; the attention inbox surfaces
+operator-current posture and certified skill-area impact rows, while
+published validation-report impact attention remains deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1039,8 +1041,8 @@ The operator CLI (`registry-operator ontology report-impact`), the webapp
 `RegistryClient.get_published_ontology_impact` in Python), and the read-only
 MCP tool `registry.get_published_ontology_impact` expose this read-only surface;
 corpus-wide current-report discovery, pointer mutation, registry-shape impact,
-deprecated-version published-report impact, and attention integration remain
-deferred.
+deprecated-version published-report impact, and attention integration for
+published validation-report impact remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |
@@ -1050,21 +1052,44 @@ deferred.
 `GET /v1/attention` aggregates the registry's existing attention surfaces
 into one deterministic, severity-ordered list: trust-root posture
 (expiring/expired/revoked/superseded-without-successor keys), the
-recertification queue (due/approaching), pending human reviews, threat-intel
-advisories (report-mode advisories with live matches are `action_required`;
-enforce-mode records are informational), and transparency verification
-(non-verified logs and witness disagreements). Query filters: `category`
-(`trust_roots` | `recertification` | `reviews` | `advisories` |
-`transparency`), `severity` (`critical` | `warning` | `info`), and
-`expiring_within_days` (forwarded to the trust-root posture window).
+recertification queue (due/approaching), ontology governance, pending human
+reviews, threat-intel advisories (report-mode advisories with live matches
+are `action_required`; enforce-mode records are informational), and
+transparency verification (non-verified logs and witness disagreements).
+Query filters: `category` (`trust_roots` | `recertification` | `ontology` |
+`reviews` | `advisories` | `transparency`), `severity` (`critical` |
+`warning` | `info`), and `expiring_within_days` (forwarded to the trust-root
+posture window).
+
+The ontology category re-presents existing read-only evidence and writes
+nothing:
+- invalid operator-current declarations for either kind emit a `critical`
+  `ontology_current_invalid` item (`href` `/v1/ontology-current`; the detail
+  includes the fail-closed reason and notes that drift/impact reads fail
+  closed until repaired);
+- an undeclared or cleared `skill_area` current emits a `warning`
+  `ontology_current_undeclared` / `ontology_current_cleared` item (no
+  equivalent warning for `registry_shape`);
+- when a `skill_area` current is declared, the certified impact queue is read
+  (`lifecycle=certified`, `limit=200`) and each row emits
+  `ontology_impact_<assessment>` (`evidence_mismatch` is `critical`;
+  `drift_detected` and `ontology_unreadable` are `warning`; `href`
+  `/v1/recertification/ontology-impact?ontology_kind=skill_area`; the detail
+  carries lifecycle, bound/current ontology versions, and reasons); more
+  total rows than returned rows adds one `info` `ontology_impact_truncated`
+  item, and `evaluated: false` adds a `warning`
+  `ontology_impact_not_evaluated` item with the current posture reason.
 
 Each item carries a deterministic `item_id`, severity, reason, subject, and
 an `href` to the canonical API surface that produced it. The response
 includes per-category summaries and totals. **Fail-soft**: a failing source
 degrades that category to `status: "unavailable"` (with the error message)
-instead of failing the request. Nothing is written and no new trust
-machinery exists here — the inbox only re-presents existing evidence. The
-webapp surfaces it as an Attention dashboard tile and `/attention` page.
+instead of failing the request, including ontology current/impact read
+failures. Nothing is written and no new trust machinery exists here — the
+inbox only re-presents existing evidence. Published validation-report impact
+attention integration remains deferred. The webapp surfaces it as an
+Attention dashboard tile and `/attention` page, and maps ontology items to
+its `/ontology-governance` page.
 
 ### Discovery
 | Method | Path | Description |

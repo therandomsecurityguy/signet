@@ -167,6 +167,16 @@ describe('knowledge-manager app', () => {
               href: '/v1/public-keys/trust-root-posture',
             },
             {
+              item_id: 'ontology:current_undeclared:skill_area',
+              category: 'ontology',
+              severity: 'warning',
+              reason: 'ontology_current_undeclared',
+              subject: 'skill_area',
+              title: 'Operator-current skill-area ontology undeclared',
+              detail: 'Operator-current skill_area ontology is undeclared; impact reads fail closed.',
+              href: '/v1/ontology-current',
+            },
+            {
               item_id: 'reviews:pending:urn:sg:skill-version:skill:inbox@v1',
               category: 'reviews',
               severity: 'warning',
@@ -180,11 +190,12 @@ describe('knowledge-manager app', () => {
           categories: [
             { category: 'trust_roots', status: 'ok', critical: 1, warning: 0, info: 0, total: 1 },
             { category: 'recertification', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
+            { category: 'ontology', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
             { category: 'reviews', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
             { category: 'advisories', status: 'unavailable', critical: 0, warning: 0, info: 0, total: 0, error: 'advisory store offline' },
             { category: 'transparency', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
           ],
-          totals: { critical: 1, warning: 1, info: 0, total: 2, unavailable_categories: 1 },
+          totals: { critical: 1, warning: 2, info: 0, total: 3, unavailable_categories: 1 },
         }),
       }),
       semanticTurkey: {
@@ -198,12 +209,15 @@ describe('knowledge-manager app', () => {
     const html = await page.text();
     expect(html).toContain('Attention Inbox');
     expect(html).toContain('Trust root revoked: kms://inbox/revoked');
+    expect(html).toContain('Operator-current skill-area ontology undeclared');
+    expect(html).toContain('Ontology governance');
     expect(html).toContain('attention-critical');
     expect(html).toContain('attention-warning');
     expect(html).toContain('chip-attention');
     // Canonical API surface links + operator-page links.
     expect(html).toContain('href="/v1/public-keys/trust-root-posture"');
     expect(html).toContain('href="/skills/skill%3Ainbox"');
+    expect(html).toContain('href="/ontology-governance"');
     // Unavailable category is surfaced, not hidden.
     expect(html).toContain('unavailable');
     expect(html).toContain('advisory store offline');
@@ -214,7 +228,7 @@ describe('knowledge-manager app', () => {
     const homeHtml = await home.text();
     expect(homeHtml).toContain('href="/attention"');
     expect(homeHtml).toContain('Attention inbox');
-    expect(homeHtml).toContain('1 critical, 1 warning');
+    expect(homeHtml).toContain('1 critical, 2 warning');
     expect(homeHtml).toContain('metric-attention');
   });
 
@@ -2491,7 +2505,9 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     getAttention: async () => ({
       evaluated_at: '2026-12-15T00:00:00.000Z',
       items: [],
-      categories: (['trust_roots', 'recertification', 'reviews', 'advisories', 'transparency'] as const).map(
+      categories: (
+        ['trust_roots', 'recertification', 'ontology', 'reviews', 'advisories', 'transparency'] as const
+      ).map(
         (category) => ({ category, status: 'ok' as const, critical: 0, warning: 0, info: 0, total: 0 }),
       ),
       totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },

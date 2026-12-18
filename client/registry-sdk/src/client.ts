@@ -274,11 +274,18 @@ export class RegistryClient {
 
   /**
    * Operator attention inbox: read-only, fail-soft aggregate of trust-root
-   * posture, recertification, pending reviews, advisories, and transparency
-   * verification. Items link to the canonical surface that produced them.
+   * posture, recertification, ontology governance, pending reviews, advisories,
+   * and transparency verification. Items link to the canonical surface that
+   * produced them.
    */
   async getAttention(input?: {
-    category?: 'trust_roots' | 'recertification' | 'reviews' | 'advisories' | 'transparency';
+    category?:
+      | 'trust_roots'
+      | 'recertification'
+      | 'ontology'
+      | 'reviews'
+      | 'advisories'
+      | 'transparency';
     severity?: 'critical' | 'warning' | 'info';
     expiring_within_days?: number;
   }) {

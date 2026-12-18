@@ -10,6 +10,7 @@ import type {
 const CATEGORY_ORDER: AttentionCategory[] = [
   'trust_roots',
   'recertification',
+  'ontology',
   'reviews',
   'advisories',
   'transparency',
@@ -64,6 +65,9 @@ export class AttentionUseCase {
           break;
         case 'recertification':
           await collect(category, () => this.recertificationItems());
+          break;
+        case 'ontology':
+          await collect(category, () => this.ontologyItems());
           break;
         case 'reviews':
           await collect(category, () => this.reviewItems());
@@ -149,6 +153,115 @@ export class AttentionUseCase {
         href: `/v1/usage-feedback?publication_urn=${encodeURIComponent(item.publication_urn)}&window_days=30`,
       })),
     ];
+  }
+
+  private async ontologyItems(): Promise<AttentionItem[]> {
+    const { ontology_current: currentDeclarations } =
+      await this.registry.listOntologyCurrentDeclarations();
+    const items: AttentionItem[] = [];
+
+    for (const status of currentDeclarations) {
+      const kind = status.ontology_kind;
+      if (status.status === 'invalid') {
+        items.push({
+          item_id: `ontology:current_invalid:${kind}`,
+          category: 'ontology',
+          severity: 'critical',
+          reason: 'ontology_current_invalid',
+          subject: kind,
+          title: `Operator-current ontology invalid: ${kind}`,
+          detail: `Operator-current evidence for ${kind} failed closed${
+            status.reason ? ` (${status.reason})` : ''
+          }; drift and impact reads fail closed until repaired.`,
+          href: '/v1/ontology-current',
+        });
+      } else if (
+        kind === 'skill_area' &&
+        (status.status === 'undeclared' || status.status === 'cleared')
+      ) {
+        items.push({
+          item_id: `ontology:current_${status.status}:skill_area`,
+          category: 'ontology',
+          severity: 'warning',
+          reason: `ontology_current_${status.status}`,
+          subject: 'skill_area',
+          title: `Operator-current skill-area ontology ${status.status}`,
+          detail: `Operator-current skill_area ontology is ${status.status}; recertification and published-report impact reads fail closed until an operator declares a current skill_area ontology.`,
+          href: '/v1/ontology-current',
+        });
+      }
+    }
+
+    const skillArea = currentDeclarations.find((entry) => entry.ontology_kind === 'skill_area');
+    if (skillArea?.status === 'declared') {
+      const impact = await this.registry.getOntologyRecertificationImpact({
+        ontology_kind: 'skill_area',
+        lifecycle: 'certified',
+        limit: 200,
+      });
+      const impactHref = '/v1/recertification/ontology-impact?ontology_kind=skill_area';
+      if (impact.evaluated) {
+        const currentOntologyVersion = impact.current?.ontology_package?.ontology_version;
+        for (const item of impact.items) {
+          const reasonText =
+            item.reasons.length > 0
+              ? item.reasons.join('; ')
+              : item.assessment.replaceAll('_', ' ');
+          const detailParts = [
+            `Lifecycle ${item.lifecycle_status}`,
+            `bound ontology ${item.bound_ontology_version}`,
+            ...(currentOntologyVersion ? [`current ontology ${currentOntologyVersion}`] : []),
+            `reasons: ${reasonText}`,
+            ...(item.reason ? [`detail: ${item.reason}`] : []),
+          ];
+          const assessmentTitle: Record<typeof item.assessment, string> = {
+            drift_detected: 'Ontology drift detected',
+            ontology_unreadable: 'Bound ontology unreadable',
+            evidence_mismatch: 'Ontology evidence mismatch',
+          };
+          items.push({
+            item_id: `ontology:impact:${item.assessment}:${item.publication_urn}`,
+            category: 'ontology',
+            severity: item.assessment === 'evidence_mismatch' ? 'critical' : 'warning',
+            reason: `ontology_impact_${item.assessment}`,
+            subject: item.publication_urn,
+            title: `${assessmentTitle[item.assessment]}: ${item.logical_key}@v${item.version}`,
+            detail: `${detailParts.join('; ')}.`,
+            href: impactHref,
+            ...(item.certified_at ? { occurred_at: item.certified_at } : {}),
+          });
+        }
+        if (impact.total > impact.items.length) {
+          items.push({
+            item_id: 'ontology:impact_truncated:skill_area',
+            category: 'ontology',
+            severity: 'info',
+            reason: 'ontology_impact_truncated',
+            subject: 'skill_area',
+            title: 'Ontology impact queue truncated',
+            detail: `${impact.total} affected certification-bearing versions; showing first ${impact.items.length} (limit 200); inspect the full impact queue`,
+            href: impactHref,
+          });
+        }
+      } else {
+        const currentStatus = impact.current?.status ?? skillArea.status;
+        const currentReason = impact.current?.reason ?? skillArea.reason;
+        items.push({
+          item_id: 'ontology:impact_not_evaluated:skill_area',
+          category: 'ontology',
+          severity: 'warning',
+          reason: 'ontology_impact_not_evaluated',
+          subject: 'skill_area',
+          title: 'Ontology impact not evaluated',
+          detail: `Ontology recertification impact was not evaluated because the operator-current skill_area ontology is ${currentStatus}${
+            currentReason ? ` (${currentReason})` : ''
+          }; impact reads fail closed until a valid current skill_area ontology declaration is available.`,
+          href: impactHref,
+        });
+      }
+    }
+
+    return items;
   }
 
   private async reviewItems(): Promise<AttentionItem[]> {

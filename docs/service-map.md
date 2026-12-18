@@ -134,6 +134,10 @@ Current responsibilities:
   - de facto vocabulary queue (`/v1/de-facto-terms*`)
   - human review (`POST .../versions/:v/review`, `GET /v1/reviews/pending`)
   - internal governance Merkle log (`/v1/governance-log*`)
+  - read-only operator attention inbox (`GET /v1/attention`) aggregating
+    trust-root posture, recertification queue, ontology governance
+    (operator-current posture and certified skill-area impact), pending
+    reviews, advisories, and transparency verification fail-soft per category
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
 - manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap and public metadata/target verification routes (`docs/tuf-metadata.md`)
@@ -162,6 +166,8 @@ Current responsibilities:
 - read-only ontology governance view at `/ontology-governance` over the
   anonymous current/drift/impact/published-impact GETs (advisory, GET-query
   forms only; no writes or gates)
+- read-only operator attention inbox at `/attention` over `GET /v1/attention`,
+  including ontology governance items mapped to `/ontology-governance`
 - companion integration path for knowledge-authoring tooling
 
 Important boundaries:
