@@ -535,11 +535,12 @@ Suggested slice:
 
 **Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
 the operator-facing package: the five beta guarantees and where they bind; an
-**13-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
+**14-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest
 but non-blocking, FAILs exit non-zero) covering health, the boundary
 fingerprint, the MCP tool surface, trust roots, transparency posture, policy
 package gate readability/coverage, recertification queue posture,
-operator-current ontology declarations, certification share, review queue,
+operator-current ontology declarations, ontology impact attention (certified
+drift/unreadable/evidence-mismatch rows), certification share, review queue,
 data-source readiness, advisories, and the optional lock doctor — runnable after every deploy and in
 the environment pipeline, **verified live** against the demo in the historical
 pre-expansion 11-check run (7 ok / 4 warn / 0 fail, demo warns expected); the certification workflow recipe (policy →

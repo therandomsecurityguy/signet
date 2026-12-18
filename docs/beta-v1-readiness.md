@@ -71,7 +71,8 @@ Remaining hardening:
 - broader beta bootstrap coverage for the newest governance surfaces
   (registering/binding policy and ontology packages from bootstrap manifests;
   readiness now reports policy gate readability/coverage, recertification
-  queue posture, and operator-current ontology declarations)
+  queue posture, operator-current ontology declarations, and ontology impact
+  attention rows)
 - continued registry-specific authorization hardening as surfaces grow
 - artifact retrieval/reliability hardening as registry content grows
 
