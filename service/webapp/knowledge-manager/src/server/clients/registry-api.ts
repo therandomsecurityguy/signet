@@ -401,7 +401,13 @@ export type UsageFeedbackSummary = {
 
 // Operator attention inbox: read-only aggregate over the registry's existing
 // attention surfaces (GET /v1/attention). Fail-soft per category.
-export type AttentionCategory = 'trust_roots' | 'recertification' | 'reviews' | 'advisories' | 'transparency';
+export type AttentionCategory =
+  | 'trust_roots'
+  | 'recertification'
+  | 'ontology'
+  | 'reviews'
+  | 'advisories'
+  | 'transparency';
 export type AttentionSeverity = 'critical' | 'warning' | 'info';
 
 export type AttentionItem = {

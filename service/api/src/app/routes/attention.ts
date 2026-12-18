@@ -14,7 +14,7 @@ const getAttentionRoute = createRoute({
     200: {
       content: { 'application/json': { schema: AttentionOutputSchema } },
       description:
-        'Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, pending reviews, advisories, and transparency verification; fail-soft per category',
+        'Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, ontology governance, pending reviews, advisories, and transparency verification; fail-soft per category',
     },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid attention query parameters' },
   },

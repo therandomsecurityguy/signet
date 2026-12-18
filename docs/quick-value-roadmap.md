@@ -305,8 +305,15 @@ read-only MCP tools (`registry.get_ontology_current`,
 `registry.get_ontology_drift`, `registry.get_ontology_impact`, and
 `registry.get_published_ontology_impact`) wrap the four ontology governance
 GETs (current, drift, impact, and published validation-report impact) as
-read-only advisory surfaces; automatic recertification, corpus-wide
-latest-report discovery, and registry-shape coverage remain deferred.
+read-only advisory surfaces. The operator attention inbox (`GET /v1/attention`)
+now includes an `ontology` category surfacing invalid operator-current
+declarations (critical), undeclared/cleared `skill_area` current posture
+(warning), and certified skill-area impact rows when a current is declared
+(`evidence_mismatch` critical, `drift_detected`/`ontology_unreadable`
+warning, truncation info, and a fail-closed `ontology_impact_not_evaluated`
+warning). Attention integration for published validation-report impact
+remains deferred; automatic recertification, corpus-wide latest-report
+discovery, and registry-shape coverage remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 
@@ -329,8 +336,8 @@ operator CLI (`registry-operator ontology report-impact`), the webapp
 `get_published_ontology_impact` in Python), and the read-only MCP tool
 `registry.get_published_ontology_impact` expose this read-only GET;
 corpus-wide current-report discovery across backend-specific concurrency gaps
-remains deferred; the GET never runs validation, certification, or lifecycle
-mutations.
+and operator attention integration remain deferred; the GET never runs
+validation, certification, or lifecycle mutations.
 
 ## Recommended future worksessions
 

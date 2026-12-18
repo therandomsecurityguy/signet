@@ -5292,7 +5292,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    category?: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                    category?: "trust_roots" | "recertification" | "ontology" | "reviews" | "advisories" | "transparency";
                     severity?: "critical" | "warning" | "info";
                     expiring_within_days?: number;
                 };
@@ -5302,7 +5302,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, pending reviews, advisories, and transparency verification; fail-soft per category */
+                /** @description Operator attention inbox: read-only aggregate of trust-root posture, recertification queue, ontology governance, pending reviews, advisories, and transparency verification; fail-soft per category */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5313,7 +5313,7 @@ export interface paths {
                             items: {
                                 item_id: string;
                                 /** @enum {string} */
-                                category: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                                category: "trust_roots" | "recertification" | "ontology" | "reviews" | "advisories" | "transparency";
                                 /** @enum {string} */
                                 severity: "critical" | "warning" | "info";
                                 reason: string;
@@ -5325,7 +5325,7 @@ export interface paths {
                             }[];
                             categories: {
                                 /** @enum {string} */
-                                category: "trust_roots" | "recertification" | "reviews" | "advisories" | "transparency";
+                                category: "trust_roots" | "recertification" | "ontology" | "reviews" | "advisories" | "transparency";
                                 /** @enum {string} */
                                 status: "ok" | "unavailable";
                                 critical: number;

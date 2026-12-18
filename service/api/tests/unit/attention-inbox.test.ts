@@ -4,6 +4,13 @@ import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } fr
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
+import type {
+  OntologyRecertificationImpactQuery,
+  RegistryOntologyCurrentDeclarations,
+  RegistryOntologyCurrentStatus,
+  RegistryOntologyRecertificationImpact,
+  OntologyRecertificationImpactItem,
+} from '../../../registry/application/ports/registry-service.js';
 import { canonicalJsonString } from '../../../registry/application/services/canonical-json.js';
 import { skillVersionUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 
@@ -97,20 +104,149 @@ async function attentionOf(app: TestApp, query = ''): Promise<AttentionBody> {
   return (await res.json()) as AttentionBody;
 }
 
+type TestDeps = Awaited<ReturnType<typeof buildTestApp>>['deps'];
+
+function currentStatus(
+  ontology_kind: RegistryOntologyCurrentStatus['ontology_kind'],
+  status: RegistryOntologyCurrentStatus['status'],
+  reason?: string,
+): RegistryOntologyCurrentStatus {
+  return {
+    ontology_kind,
+    status,
+    current_declaration: null,
+    current_ontology: null,
+    history: [],
+    ...(reason ? { reason } : {}),
+  };
+}
+
+function impactItem(input: {
+  publication_urn: string;
+  logical_key: string;
+  version: number;
+  assessment: OntologyRecertificationImpactItem['assessment'];
+  reasons: string[];
+  reason?: string;
+}): OntologyRecertificationImpactItem {
+  return {
+    publication_urn: input.publication_urn,
+    entity_type: 'SKILL_VERSION',
+    logical_key: input.logical_key,
+    version: input.version,
+    lifecycle_status: 'certified',
+    certified_at: '2026-12-01T00:00:00.000Z',
+    certification_expires_at: null,
+    version_ontology_version: 'skill-area:1',
+    certification_ontology_version: 'skill-area:1',
+    bound_ontology_version: 'skill-area:1',
+    certification_policy_version: 'policy:v1',
+    certification_evidence_artifact_urn: `urn:sg:artifact:sha256:${'1'.repeat(64)}`,
+    certification_evidence_sha256: '1'.repeat(64),
+    binding_source: 'exact_certification_snapshot',
+    assessment: input.assessment,
+    reasons: input.reasons,
+    drift_ref: null,
+    ...(input.reason ? { reason: input.reason } : {}),
+  };
+}
+
+function impactReport(input: {
+  evaluated?: boolean;
+  items?: OntologyRecertificationImpactItem[];
+  total?: number;
+  current?: RegistryOntologyRecertificationImpact['current'];
+} = {}): RegistryOntologyRecertificationImpact {
+  const items = input.items ?? [];
+  return {
+    advisory: true,
+    read_only: true,
+    automatic_recertification: false,
+    evaluated: input.evaluated ?? true,
+    ontology_kind: 'skill_area',
+    lifecycle: 'certified',
+    base_ontology_version: null,
+    current: input.current ?? {
+      ontology_kind: 'skill_area',
+      status: 'declared',
+      declaration_sha256: 'd'.repeat(64),
+      ontology_package: {
+        artifact_urn: `urn:sg:artifact:sha256:${'e'.repeat(64)}`,
+        sha256: 'e'.repeat(64),
+        ontology_version: 'skill-area:2',
+        ontology_kind: 'skill_area',
+        ontology_format: 'legacy-json-v1',
+        canonical_rdf_sha256: 'f'.repeat(64),
+      },
+    },
+    counts: {
+      scanned_count: items.length,
+      skipped_count: 0,
+      unbound_count: 0,
+      evidence_invalid_count: 0,
+      evidence_mismatch_count: items.filter((item) => item.assessment === 'evidence_mismatch').length,
+      aligned_count: 0,
+      impacted_count: items.filter((item) => item.assessment !== 'evidence_mismatch').length,
+      unreadable_count: items.filter((item) => item.assessment === 'ontology_unreadable').length,
+    },
+    items,
+    drift_reports: [],
+    total: input.total ?? items.length,
+    limit: 200,
+    offset: 0,
+  };
+}
+
+function stubOntology(
+  deps: TestDeps,
+  options: {
+    current: () => Promise<RegistryOntologyCurrentDeclarations>;
+    impact?: (input: OntologyRecertificationImpactQuery) => Promise<RegistryOntologyRecertificationImpact>;
+  },
+): () => void {
+  const originalList = deps.registryCore.listOntologyCurrentDeclarations.bind(deps.registryCore);
+  const originalImpact = deps.registryCore.getOntologyRecertificationImpact.bind(deps.registryCore);
+  deps.registryCore.listOntologyCurrentDeclarations = options.current;
+  if (options.impact) {
+    deps.registryCore.getOntologyRecertificationImpact = options.impact;
+  }
+  return () => {
+    deps.registryCore.listOntologyCurrentDeclarations = originalList;
+    deps.registryCore.getOntologyRecertificationImpact = originalImpact;
+  };
+}
+
 describe('operator attention inbox', () => {
-  it('returns an empty, fully-ok inbox on a fresh registry (reads stay public)', async () => {
+  it('returns an ontology current warning and all-ok categories on a fresh registry (reads stay public)', async () => {
     const { app } = await buildTestApp();
     const body = await attentionOf(app);
-    expect(body.items).toEqual([]);
-    expect(body.totals).toMatchObject({ total: 0, critical: 0, warning: 0, info: 0, unavailable_categories: 0 });
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({
+      item_id: 'ontology:current_undeclared:skill_area',
+      category: 'ontology',
+      severity: 'warning',
+      reason: 'ontology_current_undeclared',
+      subject: 'skill_area',
+      title: 'Operator-current skill-area ontology undeclared',
+      href: '/v1/ontology-current',
+    });
+    expect(body.totals).toMatchObject({ total: 1, critical: 0, warning: 1, info: 0, unavailable_categories: 0 });
     expect(body.categories.map((entry) => entry.category)).toEqual([
       'trust_roots',
       'recertification',
+      'ontology',
       'reviews',
       'advisories',
       'transparency',
     ]);
     expect(body.categories.every((entry) => entry.status === 'ok')).toBe(true);
+    expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+      status: 'ok',
+      critical: 0,
+      warning: 1,
+      info: 0,
+      total: 1,
+    });
   });
 
   it('aggregates trust roots, pending reviews, recertification, advisories, and transparency disagreements', async () => {
@@ -281,10 +417,385 @@ describe('operator attention inbox', () => {
       const reviews = body.categories.find((entry) => entry.category === 'reviews');
       expect(reviews).toMatchObject({ status: 'unavailable', total: 0, error: 'review store offline' });
       expect(body.totals.unavailable_categories).toBe(1);
-      // Other categories still report ok.
-      expect(body.categories.filter((entry) => entry.status === 'ok')).toHaveLength(4);
+      // Other categories still report ok, including ontology.
+      expect(body.categories.filter((entry) => entry.status === 'ok')).toHaveLength(5);
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({ status: 'ok' });
     } finally {
       deps.registryCore.listPendingReviews = original;
+    }
+  });
+
+  it('surfaces invalid operator-current declarations as critical and never calls impact when current is not declared', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'invalid', 'registry_shape declaration chain digest mismatch'),
+          currentStatus('skill_area', 'invalid', 'skill_area current target unreadable'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        return impactReport();
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([]);
+      expect(body.items.map((item) => item.item_id).sort()).toEqual([
+        'ontology:current_invalid:registry_shape',
+        'ontology:current_invalid:skill_area',
+      ]);
+      const bySubject = new Map(body.items.map((item) => [item.subject, item]));
+      expect(bySubject.get('registry_shape')).toMatchObject({
+        category: 'ontology',
+        severity: 'critical',
+        reason: 'ontology_current_invalid',
+        title: 'Operator-current ontology invalid: registry_shape',
+        href: '/v1/ontology-current',
+      });
+      expect(bySubject.get('registry_shape')?.detail).toContain('registry_shape declaration chain digest mismatch');
+      expect(bySubject.get('registry_shape')?.detail).toContain('fail closed');
+      expect(bySubject.get('skill_area')).toMatchObject({
+        category: 'ontology',
+        severity: 'critical',
+        reason: 'ontology_current_invalid',
+        title: 'Operator-current ontology invalid: skill_area',
+        href: '/v1/ontology-current',
+      });
+      expect(bySubject.get('skill_area')?.detail).toContain('skill_area current target unreadable');
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+        status: 'ok',
+        critical: 2,
+        warning: 0,
+        info: 0,
+        total: 2,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('emits only the skill_area warning for undeclared/cleared current declarations and stays quiet for registry_shape', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const impact = async (input: OntologyRecertificationImpactQuery) => {
+      calls.push(input);
+      return impactReport();
+    };
+
+    let restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'undeclared'),
+          currentStatus('skill_area', 'undeclared'),
+        ],
+      }),
+      impact,
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([]);
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0]).toMatchObject({
+        item_id: 'ontology:current_undeclared:skill_area',
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_current_undeclared',
+        subject: 'skill_area',
+        title: 'Operator-current skill-area ontology undeclared',
+        href: '/v1/ontology-current',
+      });
+      expect(body.items[0]?.detail).toContain('fail closed');
+    } finally {
+      restore();
+    }
+
+    restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [currentStatus('registry_shape', 'cleared'), currentStatus('skill_area', 'cleared')],
+      }),
+      impact,
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([]);
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0]).toMatchObject({
+        item_id: 'ontology:current_cleared:skill_area',
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_current_cleared',
+        subject: 'skill_area',
+        title: 'Operator-current skill-area ontology cleared',
+        href: '/v1/ontology-current',
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('maps declared skill-area impact items, truncation, and the exact impact query', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const driftUrn = 'urn:sg:skill-version:skill:impact-drift@v1';
+    const unreadableUrn = 'urn:sg:skill-version:skill:impact-unreadable@v1';
+    const mismatchUrn = 'urn:sg:skill-version:skill:impact-mismatch@v1';
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [currentStatus('registry_shape', 'undeclared'), currentStatus('skill_area', 'declared')],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        return impactReport({
+          items: [
+            impactItem({
+              publication_urn: driftUrn,
+              logical_key: 'skill:impact-drift',
+              version: 1,
+              assessment: 'drift_detected',
+              reasons: [],
+            }),
+            impactItem({
+              publication_urn: unreadableUrn,
+              logical_key: 'skill:impact-unreadable',
+              version: 2,
+              assessment: 'ontology_unreadable',
+              reasons: ['bound_ontology_package_unreadable'],
+            }),
+            impactItem({
+              publication_urn: mismatchUrn,
+              logical_key: 'skill:impact-mismatch',
+              version: 3,
+              assessment: 'evidence_mismatch',
+              reasons: ['certification_evidence_ontology_mismatch'],
+              reason: 'certification evidence fingerprint disagrees',
+            }),
+          ],
+          total: 7,
+        });
+      },
+    });
+    const href = '/v1/recertification/ontology-impact?ontology_kind=skill_area';
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([{ ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 }]);
+      expect(body.items.map((item) => item.item_id)).toEqual([
+        `ontology:impact:evidence_mismatch:${mismatchUrn}`,
+        `ontology:impact:drift_detected:${driftUrn}`,
+        `ontology:impact:ontology_unreadable:${unreadableUrn}`,
+        'ontology:impact_truncated:skill_area',
+      ]);
+
+      const bySubject = new Map(body.items.map((item) => [item.subject, item]));
+      expect(bySubject.get(mismatchUrn)).toMatchObject({
+        category: 'ontology',
+        severity: 'critical',
+        reason: 'ontology_impact_evidence_mismatch',
+        item_id: `ontology:impact:evidence_mismatch:${mismatchUrn}`,
+        title: 'Ontology evidence mismatch: skill:impact-mismatch@v3',
+        href,
+        occurred_at: '2026-12-01T00:00:00.000Z',
+      });
+      expect(bySubject.get(mismatchUrn)?.detail).toContain('certified');
+      expect(bySubject.get(mismatchUrn)?.detail).toContain('skill-area:1');
+      expect(bySubject.get(mismatchUrn)?.detail).toContain('current ontology skill-area:2');
+      expect(bySubject.get(mismatchUrn)?.detail).toContain(
+        'certification_evidence_ontology_mismatch',
+      );
+      expect(bySubject.get(mismatchUrn)?.detail).toContain(
+        'certification evidence fingerprint disagrees',
+      );
+
+      expect(bySubject.get(driftUrn)).toMatchObject({
+        severity: 'warning',
+        reason: 'ontology_impact_drift_detected',
+        title: 'Ontology drift detected: skill:impact-drift@v1',
+        href,
+      });
+      expect(bySubject.get(driftUrn)?.detail).toContain('reasons: drift detected');
+      expect(bySubject.get(unreadableUrn)).toMatchObject({
+        severity: 'warning',
+        reason: 'ontology_impact_ontology_unreadable',
+        title: 'Bound ontology unreadable: skill:impact-unreadable@v2',
+        href,
+      });
+      expect(bySubject.get(unreadableUrn)?.detail).toContain('bound_ontology_package_unreadable');
+
+      expect(bySubject.get('skill_area')).toMatchObject({
+        item_id: 'ontology:impact_truncated:skill_area',
+        category: 'ontology',
+        severity: 'info',
+        reason: 'ontology_impact_truncated',
+        title: 'Ontology impact queue truncated',
+        href,
+      });
+      expect(bySubject.get('skill_area')?.detail).toContain(
+        '7 affected certification-bearing versions; showing first 3 (limit 200)',
+      );
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+        status: 'ok',
+        critical: 1,
+        warning: 2,
+        info: 1,
+        total: 4,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('emits a warning when declared skill-area impact is not evaluated', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [currentStatus('registry_shape', 'undeclared'), currentStatus('skill_area', 'declared')],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        return impactReport({
+          evaluated: false,
+          current: {
+            ontology_kind: 'skill_area',
+            status: 'invalid',
+            declaration_sha256: null,
+            ontology_package: null,
+            reason: 'current declaration target unreadable',
+          },
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([{ ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 }]);
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0]).toMatchObject({
+        item_id: 'ontology:impact_not_evaluated:skill_area',
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_impact_not_evaluated',
+        subject: 'skill_area',
+        title: 'Ontology impact not evaluated',
+        href: '/v1/recertification/ontology-impact?ontology_kind=skill_area',
+      });
+      expect(body.items[0]?.detail).toContain('invalid');
+      expect(body.items[0]?.detail).toContain('current declaration target unreadable');
+      expect(body.items[0]?.detail).toContain('fail closed');
+    } finally {
+      restore();
+    }
+  });
+
+  it('filters ontology items by category and severity', async () => {
+    const { app, deps } = await buildTestApp();
+    const driftUrn = 'urn:sg:skill-version:skill:filter-drift@v1';
+    const unreadableUrn = 'urn:sg:skill-version:skill:filter-unreadable@v1';
+    const mismatchUrn = 'urn:sg:skill-version:skill:filter-mismatch@v1';
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [currentStatus('registry_shape', 'undeclared'), currentStatus('skill_area', 'declared')],
+      }),
+      impact: async () =>
+        impactReport({
+          items: [
+            impactItem({
+              publication_urn: driftUrn,
+              logical_key: 'skill:filter-drift',
+              version: 1,
+              assessment: 'drift_detected',
+              reasons: ['added_concepts:foo'],
+            }),
+            impactItem({
+              publication_urn: unreadableUrn,
+              logical_key: 'skill:filter-unreadable',
+              version: 2,
+              assessment: 'ontology_unreadable',
+              reasons: ['bound_ontology_package_unreadable'],
+            }),
+            impactItem({
+              publication_urn: mismatchUrn,
+              logical_key: 'skill:filter-mismatch',
+              version: 3,
+              assessment: 'evidence_mismatch',
+              reasons: ['certification_evidence_ontology_mismatch'],
+            }),
+          ],
+        }),
+    });
+    try {
+      const all = await attentionOf(app, '?category=ontology');
+      expect(all.categories.map((entry) => entry.category)).toEqual(['ontology']);
+      expect(all.items.map((item) => item.category)).toEqual(['ontology', 'ontology', 'ontology']);
+      expect(all.items.map((item) => item.severity)).toEqual(['critical', 'warning', 'warning']);
+
+      const critical = await attentionOf(app, '?category=ontology&severity=critical');
+      expect(critical.items).toHaveLength(1);
+      expect(critical.items[0]).toMatchObject({ severity: 'critical', subject: mismatchUrn });
+      expect(critical.categories).toEqual([
+        { category: 'ontology', status: 'ok', critical: 1, warning: 2, info: 0, total: 3 },
+      ]);
+
+      const warnings = await attentionOf(app, '?category=ontology&severity=warning');
+      expect(warnings.items.map((item) => item.subject)).toEqual([driftUrn, unreadableUrn]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('degrades ontology to unavailable when the impact source fails while other categories stay ok', async () => {
+    const { app, deps } = await buildTestApp();
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [currentStatus('registry_shape', 'undeclared'), currentStatus('skill_area', 'declared')],
+      }),
+      impact: async () => {
+        throw new Error('ontology impact store offline');
+      },
+    });
+    try {
+      const body = await attentionOf(app);
+      const ontology = body.categories.find((entry) => entry.category === 'ontology');
+      expect(ontology).toMatchObject({
+        status: 'unavailable',
+        critical: 0,
+        warning: 0,
+        info: 0,
+        total: 0,
+        error: 'ontology impact store offline',
+      });
+      expect(body.totals.unavailable_categories).toBe(1);
+      expect(body.categories.filter((entry) => entry.status === 'ok')).toHaveLength(5);
+    } finally {
+      restore();
+    }
+  });
+
+  it('degrades ontology to unavailable when the current declarations source fails', async () => {
+    const { app, deps } = await buildTestApp();
+    const restore = stubOntology(deps, {
+      current: async () => {
+        throw new Error('ontology current store offline');
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(body.items).toEqual([]);
+      expect(body.categories).toEqual([
+        {
+          category: 'ontology',
+          status: 'unavailable',
+          critical: 0,
+          warning: 0,
+          info: 0,
+          total: 0,
+          error: 'ontology current store offline',
+        },
+      ]);
+      expect(body.totals.unavailable_categories).toBe(1);
+    } finally {
+      restore();
     }
   });
 });
