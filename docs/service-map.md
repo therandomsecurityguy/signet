@@ -167,7 +167,9 @@ Current responsibilities:
   anonymous current/drift/impact/published-impact GETs (advisory, GET-query
   forms only; no writes or gates)
 - read-only operator attention inbox at `/attention` over `GET /v1/attention`,
-  including ontology governance items mapped to `/ontology-governance`
+  with GET query filters (`category`/`severity`/`expiring_within_days`)
+  validated locally and forwarded to the API, including ontology governance
+  items mapped to `/ontology-governance`
 - companion integration path for knowledge-authoring tooling
 
 Important boundaries:

@@ -279,10 +279,12 @@ Validation (five layers):
   when current is declared — `evidence_mismatch` critical,
   `drift_detected`/`ontology_unreadable` warning, truncation info, and
   fail-closed not-evaluated warning); deterministic ids, canonical-surface
-  hrefs, category/severity filters, and no writes or gating; exposed read-only
-  via the operator CLI (`registry-operator attention`, anonymous with
-  Cloudflare Access headers when configured) and surfaced in the webapp
-  Attention tile and `/attention` page
+  hrefs, category/severity/expiring-within-days filters, and no writes or
+  gating; exposed read-only via the operator CLI (`registry-operator
+  attention`, anonymous with Cloudflare Access headers when configured) and
+  surfaced in the webapp Attention tile and filterable `/attention` page
+  (GET-only filter form for `category`/`severity`/`expiring_within_days`,
+  validated locally and forwarded to the API)
 
 Authored Turtle policies are registered with `POST /v1/policy-packages`
 (`shapes_format: "shacl-turtle"`). A minimal policy — require a description
