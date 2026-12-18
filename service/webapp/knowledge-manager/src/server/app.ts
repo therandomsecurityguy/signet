@@ -12,6 +12,8 @@ import type { Env } from './config/env.js';
 import {
   RegistryApiError,
   type AgentSummary,
+  type AttentionCategory,
+  type AttentionSeverity,
   type CreateAgentInput,
   type CreateSkillDraftInput,
   type CreateSkillInput,
@@ -415,11 +417,62 @@ codeVerifier,
 
   app.get('/attention', async (c) => {
     const session = await readOperatorSession(c, deps);
+    const filters = {
+      category: (c.req.query('category') ?? '').trim(),
+      severity: (c.req.query('severity') ?? '').trim(),
+      expiringWithinDays: (c.req.query('expiring_within_days') ?? '').trim(),
+    };
+
+    const errors: string[] = [];
+    const category = filters.category || undefined;
+    if (
+      category &&
+      category !== 'trust_roots' &&
+      category !== 'recertification' &&
+      category !== 'ontology' &&
+      category !== 'reviews' &&
+      category !== 'advisories' &&
+      category !== 'transparency'
+    ) {
+      errors.push('Category must be trust_roots, recertification, ontology, reviews, advisories, or transparency.');
+    }
+    const severity = filters.severity || undefined;
+    if (severity && severity !== 'critical' && severity !== 'warning' && severity !== 'info') {
+      errors.push('Severity must be critical, warning, or info.');
+    }
+    let expiringWithinDays: number | undefined;
+    if (filters.expiringWithinDays) {
+      const parsed = /^\d+$/.test(filters.expiringWithinDays)
+        ? Number(filters.expiringWithinDays)
+        : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 365) {
+        errors.push('Trust-root expiry window (expiring_within_days) must be an integer between 1 and 365.');
+      } else {
+        expiringWithinDays = parsed;
+      }
+    }
+
+    if (errors.length > 0) {
+      return c.html(
+        renderAttention({
+          error: errors.join(' '),
+          filters,
+          page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
+        }),
+        400,
+      );
+    }
+
     try {
-      const inbox = await deps.registryApi.getAttention();
+      const inbox = await deps.registryApi.getAttention({
+        ...(category ? { category: category as AttentionCategory } : {}),
+        ...(severity ? { severity: severity as AttentionSeverity } : {}),
+        ...(expiringWithinDays !== undefined ? { expiringWithinDays } : {}),
+      });
       return c.html(
         renderAttention({
           inbox,
+          filters,
           page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
         }),
       );
@@ -428,6 +481,7 @@ codeVerifier,
       return c.html(
         renderAttention({
           error: mapped.message,
+          filters,
           page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
         }),
         mapped.status,

@@ -313,7 +313,10 @@ declarations (critical), undeclared/cleared `skill_area` current posture
 warning, truncation info, and a fail-closed `ontology_impact_not_evaluated`
 warning). The read-only operator CLI (`registry-operator attention` with
 `--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
-output) wraps the same inbox and writes nothing. Attention integration for
+output) wraps the same inbox and writes nothing; the webapp `/attention`
+page exposes a read-only GET filter form for the same `category`, `severity`,
+and `expiring_within_days` filters (validated locally, forwarded to the API,
+no writes). Attention integration for
 published validation-report impact remains deferred; automatic
 recertification, corpus-wide latest-report discovery, and registry-shape
 coverage remain deferred.

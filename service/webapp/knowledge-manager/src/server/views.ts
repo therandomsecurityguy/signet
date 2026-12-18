@@ -1,7 +1,9 @@
 import type {
   AgentDetails,
   AgentSummary,
+  AttentionCategory,
   AttentionInbox,
+  AttentionSeverity,
   Freshness,
   GraphSubgraph,
   OntologyCurrent,
@@ -2202,6 +2204,17 @@ export type ReviewQueueItem = {
   action_href: string;
 };
 
+const ATTENTION_CATEGORIES: AttentionCategory[] = [
+  'trust_roots',
+  'recertification',
+  'ontology',
+  'reviews',
+  'advisories',
+  'transparency',
+];
+
+const ATTENTION_SEVERITIES: AttentionSeverity[] = ['critical', 'warning', 'info'];
+
 const ATTENTION_CATEGORY_LABELS: Record<string, string> = {
   trust_roots: 'Trust roots',
   recertification: 'Recertification',
@@ -2231,9 +2244,56 @@ function attentionActionHref(item: AttentionInbox['items'][number]): string | nu
 export function renderAttention(input: {
   inbox?: AttentionInbox | undefined;
   error?: string;
+  filters?: {
+    category?: string;
+    severity?: string;
+    expiringWithinDays?: string;
+  };
   page?: PageChromeInput;
 }) {
   const inbox = input.inbox;
+  const filters = input.filters ?? {};
+  const selectedCategory =
+    filters.category && (ATTENTION_CATEGORIES as string[]).includes(filters.category)
+      ? filters.category
+      : '';
+  const selectedSeverity =
+    filters.severity && (ATTENTION_SEVERITIES as string[]).includes(filters.severity)
+      ? filters.severity
+      : '';
+  const categoryOptions: Array<[string, string]> = [
+    ['', 'All categories'],
+    ...ATTENTION_CATEGORIES.map(
+      (category): [string, string] => [category, ATTENTION_CATEGORY_LABELS[category] ?? category],
+    ),
+  ];
+  const severityOptions: Array<[string, string]> = [
+    ['', 'All severities'],
+    ...ATTENTION_SEVERITIES.map((severity): [string, string] => [severity, severity]),
+  ];
+  const filterForm = `
+    <section class="panel">
+      <h2>Filter attention</h2>
+      <p class="muted">Read-only filters forwarded to <code>GET /v1/attention</code>.</p>
+      <form method="get" action="/attention">
+        <label for="attention-category">Category</label>
+        <select id="attention-category" name="category">
+          ${renderSelectOptions(categoryOptions, selectedCategory)}
+        </select>
+        <label for="attention-severity">Severity</label>
+        <select id="attention-severity" name="severity">
+          ${renderSelectOptions(severityOptions, selectedSeverity)}
+        </select>
+        <label for="attention-expiring-within-days">Trust-root expiry window (days, 1–365)</label>
+        <input id="attention-expiring-within-days" name="expiring_within_days" type="number" min="1" max="365" step="1" value="${escapeHtml(
+          filters.expiringWithinDays ?? '',
+        )}" placeholder="30" />
+        <div class="button-row">
+          <button type="submit">Apply filters</button>
+          <a role="button" class="secondary" href="/attention">Reset filters</a>
+        </div>
+      </form>
+    </section>`;
   const totals = inbox?.totals;
   const summaryChips = totals
     ? `<div class="graph-meta">
@@ -2265,6 +2325,7 @@ export function renderAttention(input: {
       <p class="breadcrumb"><a href="/">Home</a> / Attention</p>
       ${renderError(input.error)}
       <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, ontology governance (operator-current declarations and certified skill-area impact), pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
+      ${filterForm}
       ${summaryChips}
       ${
         inbox && items.length === 0

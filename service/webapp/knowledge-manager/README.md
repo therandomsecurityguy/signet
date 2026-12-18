@@ -10,9 +10,14 @@ It is intentionally thin:
   environment endpoints — every probe is best-effort and degrades to
   "unavailable" without blocking the launchpad
 - an operator attention inbox (`/attention`) over `GET /v1/attention`:
-  severity-ordered items from trust-root posture, recertification, pending
-  reviews, advisories, and transparency verification, each linking to its
-  canonical API surface (and to the operator page where one exists)
+  severity-ordered items from trust-root posture, recertification, ontology
+  governance, pending reviews, advisories, and transparency verification,
+  each linking to its canonical API surface (and to the operator page where
+  one exists). A read-only GET filter form validates and forwards `category`
+  (`trust_roots` | `recertification` | `ontology` | `reviews` | `advisories`
+  | `transparency`), `severity` (`critical` | `warning` | `info`), and
+  `expiring_within_days` (integer 1–365) to the API; invalid input is rejected
+  locally with status 400 and never calls the API
 - browse registry `agents` and `skills` through `service/api`
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`
@@ -167,6 +172,7 @@ Current lightweight graph UI:
 - `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
+- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
 - `POST /ontology-projects/terms/:term/review` (de facto promotion)

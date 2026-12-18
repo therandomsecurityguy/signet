@@ -896,6 +896,7 @@ export interface RegistryApiClient {
   getAttention(opts?: {
     category?: AttentionCategory;
     severity?: AttentionSeverity;
+    expiringWithinDays?: number;
   }): Promise<AttentionInbox>;
   getUsageSignal(input: {
     publicationUrn?: string;
@@ -1162,10 +1163,14 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   async getAttention(opts?: {
     category?: AttentionCategory;
     severity?: AttentionSeverity;
+    expiringWithinDays?: number;
   }): Promise<AttentionInbox> {
     const query = new URLSearchParams();
     if (opts?.category) query.set('category', opts.category);
     if (opts?.severity) query.set('severity', opts.severity);
+    if (typeof opts?.expiringWithinDays === 'number') {
+      query.set('expiring_within_days', String(opts.expiringWithinDays));
+    }
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/attention${suffix}`);
   }

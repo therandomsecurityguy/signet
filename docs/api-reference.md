@@ -1089,10 +1089,14 @@ failures. Nothing is written and no new trust machinery exists here — the
 inbox only re-presents existing evidence. Published validation-report impact
 attention integration remains deferred. The webapp surfaces it as an
 Attention dashboard tile and `/attention` page, and maps ontology items to
-its `/ontology-governance` page. The operator CLI exposes the same read-only
-inbox as `registry-operator attention [--category ...] [--severity ...]
-[--expiring-within-days 1..365]` (anonymous, Cloudflare Access service-token
-headers when configured, pretty JSON, no write calls).
+its `/ontology-governance` page. The webapp `/attention` page also accepts the
+same GET query filters as the API — `category`, `severity`, and
+`expiring_within_days` — through a GET-only form; it validates them locally
+(invalid input renders a 400 error page without calling the API) and forwards
+valid values to `GET /v1/attention`. The operator CLI exposes the same
+read-only inbox as `registry-operator attention [--category ...]
+[--severity ...] [--expiring-within-days 1..365]` (anonymous, Cloudflare
+Access service-token headers when configured, pretty JSON, no write calls).
 
 ### Discovery
 | Method | Path | Description |
