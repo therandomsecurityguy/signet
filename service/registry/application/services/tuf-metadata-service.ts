@@ -143,6 +143,17 @@ export class TufMetadataService {
       'root',
     );
     this.assertThreshold(oldVerdict);
+    // A rotation must be authorized by the trust anchor it replaces: verify
+    // the new root bytes against the old root's keys and threshold as well as
+    // the new root's own role definition.
+    const oldThresholdVerdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      oldParsed.signed.roles.root,
+      'root',
+      oldParsed.signed.keys,
+    );
+    this.assertThreshold(oldThresholdVerdict);
     return await this.accept(input, parsed, bytes, newVerdict);
   }
 

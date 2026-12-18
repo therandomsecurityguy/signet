@@ -479,6 +479,23 @@ describe('TUF root/targets HTTP integration', () => {
       'TUF_THRESHOLD_NOT_MET',
     );
 
+    // A new root that satisfies only its own threshold (e.g. a fresh key
+    // replacing the old root role) must still be rejected without signatures
+    // meeting the old root role's threshold over the new signed bytes.
+    const unilateralRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [newRootKey],
+      root_threshold: 1,
+      targets_keys: [fixture.targetsKey],
+      signers: [newRootKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, unilateralRoot.text),
+      409,
+      'TUF_THRESHOLD_NOT_MET',
+    );
+
     const dualThreshold = createRootDocument({
       version: 2,
       expires: ROTATED_ROOT_EXPIRES,
@@ -510,6 +527,30 @@ describe('TUF root/targets HTTP integration', () => {
 
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/root/1`, fixture.root.text);
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/root`, dualThreshold.text);
+  });
+
+  it('accepts a root rotation signed by both the old and new root roles', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-cross-signed-rotation-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    const newRootKey = createTufKey();
+
+    const crossSigned = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [newRootKey],
+      root_threshold: 1,
+      targets_keys: [fixture.targetsKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    const response = await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, crossSigned.text);
+    await expectStatus(response, 201, 'cross-signed root rotation');
+    await expect(response.json()).resolves.toMatchObject({
+      created: true,
+      details: { version: 2, valid_signature_count: 1, threshold: 1 },
+    });
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/root`, crossSigned.text);
   });
 
   it('leaves exactly one winner for concurrent conflicting same-version rotations', async () => {

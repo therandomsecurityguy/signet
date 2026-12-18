@@ -75,7 +75,8 @@ must hash to the configured value and independently satisfy the root role's
 threshold. Once a repository has a current root, bootstrap only permits an
 identical replay; replacing a deployment pin and calling bootstrap again does
 not rotate trust. Every later root must use the root endpoint and satisfy both
-the old and new root-role thresholds plus the version and expiry rules below.
+the old and new root-role thresholds over the new root's canonical signed bytes
+plus the version and expiry rules below.
 
 Helm values:
 
