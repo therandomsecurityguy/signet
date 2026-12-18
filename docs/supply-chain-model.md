@@ -287,13 +287,15 @@ Honest boundaries:
   bootstrap, monotonic immutable versions, dual-threshold root rotation,
   expiry/root-binding checks, and signed allowlisting of exact frozen
   publication envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces
-  and offline CLI metadata verification (`registry-operator verify
-  tuf-root|tuf-targets`; no TUF writes outside the API). It does not replace
-  `PUBLIC_KEY` or existing publication verification. Full snapshot/timestamp
-  behavior, consistent snapshots, delegation, `python-tuf`/`go-tuf` updater
-  interoperability, and local SDK TUF verifier helpers remain proposed; see
-  `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
-  remains independently implemented.
+  and offline metadata verification via `registry-operator verify
+  tuf-root|tuf-targets` and TypeScript SDK
+  `verifyTufRootMetadata`/`verifyTufTargetsMetadata` (no TUF writes outside
+  the API). It does not replace `PUBLIC_KEY` or existing publication
+  verification. Full snapshot/timestamp behavior, consistent snapshots,
+  delegation, `python-tuf`/`go-tuf` updater interoperability, and Python SDK
+  TUF verifier helpers remain proposed; see `docs/tuf-metadata.md`.
+  Key-rotation POLICY for detached publication keys remains independently
+  implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer

@@ -40,6 +40,9 @@ enforced replacement for Signet's existing trust model.
 - Offline CLI verification commands (`registry-operator verify tuf-root` and
   `verify tuf-targets`) over local metadata files: root pins, self/old-root
   thresholds, expiry, root binding, and version progression.
+- Offline TypeScript SDK helpers (`verifyTufRootMetadata` and
+  `verifyTufTargetsMetadata`) with the same bounded parser/threshold checks,
+  accepting raw bytes or UTF-8 metadata text.
 
 ## What is not implemented
 
@@ -175,7 +178,40 @@ paths locally, print JSON to stdout, and verify `Content-Digest` for metadata
 and target-content reads. `verify-target` prints the verdict and exits non-zero
 when `valid` is false. No CLI TUF command performs a write.
 
-### Offline CLI verification
+### Offline verification (SDK and CLI)
+
+The TypeScript SDK exports offline helpers with the same bounded parser and
+crypto semantics:
+
+```ts
+import { verifyTufRootMetadata, verifyTufTargetsMetadata } from '@signet-registry/sdk';
+
+const rootVerdict = verifyTufRootMetadata({
+  root: rootBytes, // Uint8Array or UTF-8 metadata text
+  expectedSha256: '<64-hex-root-sha256>',
+  now: new Date(),
+});
+
+const targetsVerdict = verifyTufTargetsMetadata({
+  root: rootBytes,
+  targets: targetsBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  previousTargets: previousTargetsBytes,
+  now: new Date(),
+});
+```
+
+`verifyTufRootMetadata` requires either `expectedSha256` (root digest pin) or
+`previousRoot` (or both); `previousRoot` additionally verifies dual-threshold
+rotation, version `+1`, and expiry progression. `verifyTufTargetsMetadata`
+requires `expectedRootSha256` and checks root threshold/expiry, targets
+threshold under the root role/keys, exact root version/digest binding,
+targets expiry within root expiry, and optional `previousTargets` version
+progression. Both accept `repositoryId` and `now`, return structured verdicts
+with `valid`/`reason`/`checks` (missing anchors and profile/crypto failures
+return `valid: false`; unanchored root verification reports
+`TUF_ROOT_ANCHOR_REQUIRED`), and never perform network requests. Python SDK
+local verification helpers remain follow-up work.
 
 The operator CLI verifies TUF metadata files without network access:
 
@@ -277,9 +313,10 @@ registry, and registry revocation still wins over a TUF target entry.
   publication-signing keys unless independently registered as such.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
-- Read-only MCP, SDK, and CLI TUF inspection surfaces and offline CLI
-  verification commands (`verify tuf-root|tuf-targets`) are implemented and
-  expose no writes (bootstrap/root/targets writes stay API-only); local TUF
-  verification helpers in the TS/Python SDKs remain follow-up surfaces.
+- Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
+  verification commands (`verify tuf-root|tuf-targets`), and TypeScript SDK
+  local verifier helpers are implemented and expose no writes
+  (bootstrap/root/targets writes stay API-only); local TUF verification
+  helpers in the Python SDK remain follow-up surfaces.
 - Snapshot/timestamp roles and interoperability testing against a complete TUF
   updater require a separate design and delivery increment.
