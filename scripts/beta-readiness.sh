@@ -71,7 +71,11 @@ fi
 if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
   missing="$(jq -r --argjson want '[
       "registry.search","registry.get_skill","registry.verify_publication",
-      "registry.get_provenance","data.query","data.list_tables","data.describe_table"
+      "registry.get_provenance","registry.get_attestations",
+      "registry.get_ontology_current","registry.get_ontology_drift",
+      "registry.get_ontology_impact","registry.get_published_ontology_impact",
+      "registry.get_attention",
+      "data.query","data.list_tables","data.describe_table"
     ]' '[.tools[]?.name] as $have | $want - $have | join(",")' <<<"$tools")"
   if [ -z "$missing" ]; then
     ok "mcp tool surface complete ($(jq -r '.tools | length' <<<"$tools") tools)"

@@ -50,6 +50,14 @@ export class RegistryOperatorMcpClient {
         'registry.list_skills',
         'registry.get_skill',
         'registry.get_artifact',
+        'registry.verify_publication',
+        'registry.get_provenance',
+        'registry.get_attestations',
+        'registry.get_ontology_current',
+        'registry.get_ontology_drift',
+        'registry.get_ontology_impact',
+        'registry.get_published_ontology_impact',
+        'registry.get_attention',
       ]) {
         if (!toolNames.includes(required)) {
           throw new RegistryOperatorMcpError(`Missing MCP tool: ${required}`);

@@ -22,8 +22,9 @@ surfaces that answer "is this safe to use?".
 ## 2. The readiness battery
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
-posture — API + MCP health, the boundary fingerprint, the MCP tool surface,
-trust roots, transparency posture, policy package gate readability and
+posture — API + MCP health, the boundary fingerprint, the MCP tool surface
+(including ontology governance and attention reads), trust roots,
+transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
 (certified drift/unreadable/evidence-mismatch rows; current posture is checked
@@ -64,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 17 tools including `data.peek`, and six data-source
+(Current surface: 18 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
