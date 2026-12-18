@@ -281,8 +281,10 @@ Validation (five layers):
   fail-closed not-evaluated warning); deterministic ids, canonical-surface
   hrefs, category/severity/expiring-within-days filters, and no writes or
   gating; exposed read-only via the operator CLI (`registry-operator
-  attention`, anonymous with Cloudflare Access headers when configured) and
-  surfaced in the webapp Attention tile and filterable `/attention` page
+  attention`, anonymous with Cloudflare Access headers when configured), the
+  authenticated MCP tool `registry.get_attention` (same shared registry-core
+  aggregation and filters; no writes, gates, or automatic recertification),
+  and surfaced in the webapp Attention tile and filterable `/attention` page
   (GET-only filter form for `category`/`severity`/`expiring_within_days`,
   validated locally and forwarded to the API)
 
@@ -760,7 +762,7 @@ Current implementation status (incremental):
 Signet is designed to be available to every agent workflow. The current surfaces:
 - **OpenAPI 3.1 spec + Swagger UI** — `GET /v1/openapi.json` and `GET /v1/docs` on `service/api`. See `docs/api-reference.md`.
 - **Typed read-first SDKs** — `@signet-registry/sdk` under `client/registry-sdk` (generated from the spec) and the Python `signet-registry` SDK under `client/registry-sdk-py`; both include the read-only advisory ontology governance reads (`getOntologyCurrent`/`get_ontology_current`, `getOntologyDrift`/`get_ontology_drift`, `getOntologyImpact`/`get_ontology_impact`, `getPublishedOntologyImpact`/`get_published_ontology_impact`). See `client/registry-sdk/README.md` and `client/registry-sdk-py/README.md`.
-- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, `registry.get_attestations`, and the read-only advisory ontology governance tools `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, and `registry.get_published_ontology_impact`) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
+- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, `registry.get_attestations`, the read-only advisory ontology governance tools `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, and `registry.get_published_ontology_impact`, and the read-only fail-soft attention inbox tool `registry.get_attention` sharing the API attention aggregation with category/severity/expiry filters and no writes or gates) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
 - **Cognitive layer** — opt-in token-context estimation + summarization in `service/mcp` (see `service/mcp/README.md`).
 - **Operator CLI** — `@signet-registry/operator` under `client/registry-cli`, packaged for CLI-first agents (see `client/registry-cli/README.md`).
 - **Onboarding skill** — a distributable `signet-registry` skill teaching the discover → inspect → load → trust → use flow (see `skills/` and `.cursor/skills/signet-registry/`).

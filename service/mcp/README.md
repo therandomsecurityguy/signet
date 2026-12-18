@@ -78,12 +78,14 @@ Registry (graph + CAS, mock-first):
 - `registry.get_ontology_drift`
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
+- `registry.get_attention`
 - `registry.search`
 
 Current registry behavior:
 - missing registry entities now return explicit not-found errors instead of empty placeholders
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` forces `ontology_kind=skill_area`)
+- `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation
 
 ### Run locally
 

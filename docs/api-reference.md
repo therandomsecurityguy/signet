@@ -1097,6 +1097,12 @@ valid values to `GET /v1/attention`. The operator CLI exposes the same
 read-only inbox as `registry-operator attention [--category ...]
 [--severity ...] [--expiring-within-days 1..365]` (anonymous, Cloudflare
 Access service-token headers when configured, pretty JSON, no write calls).
+The authenticated MCP gateway exposes the same read-only inbox as
+`registry.get_attention` (same optional `category`/`severity`/
+`expiring_within_days` filters, same fail-soft categories including ontology
+governance, sharing the registry-core aggregation; no writes, gates, or
+automatic recertification/certification/validation). API, CLI, and webapp GET
+reads remain anonymous; the MCP tool is authenticated.
 
 ### Discovery
 | Method | Path | Description |

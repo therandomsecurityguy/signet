@@ -51,6 +51,10 @@ import {
   RegistryGetPublishedOntologyImpactOutputSchema,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import {
+  RegistryGetAttentionInputSchema,
+  RegistryGetAttentionOutputSchema,
+} from '../../contracts/tools/registry-get-attention.js';
+import {
   RegistryGetSkillInputSchema,
   RegistryGetSkillOutputSchema,
 } from '../../contracts/tools/registry-get-skill.js';
@@ -214,6 +218,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetPublishedOntologyImpactInputSchema,
         outputSchema: RegistryGetPublishedOntologyImpactOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetAttention,
+        version: '1.0.0',
+        description:
+          'Read-only fail-soft operator/AI attention inbox aggregating existing registry attention surfaces: trust-root posture, recertification queue and reliability feedback, ontology governance (operator-current declarations and certified impact), pending human reviews, threat-intel advisories, and transparency verification/disagreements. Supports optional category, severity, and trust-root expiring-window filters; failing categories degrade to unavailable. No writes, gates, or automatic recertification/certification/validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetAttentionInputSchema,
+        outputSchema: RegistryGetAttentionOutputSchema,
       },
       {
         name: ToolName.RegistrySearch,

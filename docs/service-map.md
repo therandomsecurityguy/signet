@@ -45,6 +45,11 @@ Current responsibilities:
   `registry.get_ontology_impact`, `registry.get_published_ontology_impact`)
   from the shared registry core; fail-closed current, no writes, gates, usage
   signals, or automatic recertification/certification/validation
+- expose the authenticated read-only fail-soft operator attention inbox as
+  `registry.get_attention` through the same shared registry-core aggregation
+  as `GET /v1/attention` (category/severity/expiring-within-days filters;
+  trust roots, recertification, ontology governance, reviews, advisories,
+  transparency; no writes, gates, or automatic recertification)
 
 Important boundaries:
 - MCP must remain a thin adapter
@@ -137,7 +142,9 @@ Current responsibilities:
   - read-only operator attention inbox (`GET /v1/attention`) aggregating
     trust-root posture, recertification queue, ontology governance
     (operator-current posture and certified skill-area impact), pending
-    reviews, advisories, and transparency verification fail-soft per category
+    reviews, advisories, and transparency verification fail-soft per category;
+    the same aggregation is exposed via the authenticated MCP tool
+    `registry.get_attention` (no writes, gates, or automatic recertification)
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
 - manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap and public metadata/target verification routes (`docs/tuf-metadata.md`)

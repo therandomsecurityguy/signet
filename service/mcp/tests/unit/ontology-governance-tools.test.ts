@@ -583,6 +583,7 @@ function makeExecuteUseCase(overrides: {
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
+    getAttention: vi.fn(),
     search: vi.fn(),
     ...overrides.connector,
   } satisfies RegistryConnector;

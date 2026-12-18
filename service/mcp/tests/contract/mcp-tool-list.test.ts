@@ -25,6 +25,7 @@ describe('contract: MCP tools == Tool API tools', () => {
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
+      'registry.get_attention',
       'registry.search',
     ]);
   });

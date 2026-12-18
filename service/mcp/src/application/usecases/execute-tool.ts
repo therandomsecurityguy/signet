@@ -22,6 +22,7 @@ import type { RegistryGetProvenanceInput } from '../../contracts/tools/registry-
 import type { RegistryVerifyPublicationInput } from '../../contracts/tools/registry-verify-publication.js';
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
 import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
+import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-get-attention.js';
 import type { RegistryGetOntologyDriftInput } from '../../contracts/tools/registry-get-ontology-drift.js';
 import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/registry-get-ontology-impact.js';
 import type { RegistryGetPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-published-ontology-impact.js';
@@ -254,6 +255,11 @@ async function executeToolByName(
     case ToolName.RegistryGetPublishedOntologyImpact:
       return await connectors.registry.getPublishedOntologyImpact(
         parsedInput as RegistryGetPublishedOntologyImpactInput,
+        ctx,
+      );
+    case ToolName.RegistryGetAttention:
+      return await connectors.registry.getAttention(
+        parsedInput as RegistryGetAttentionInput,
         ctx,
       );
     case ToolName.RegistrySearch:
