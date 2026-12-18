@@ -16,6 +16,7 @@ RegistryListAgents: 'registry.list_agents',
   RegistryGetOntologyDrift: 'registry.get_ontology_drift',
   RegistryGetOntologyImpact: 'registry.get_ontology_impact',
   RegistryGetPublishedOntologyImpact: 'registry.get_published_ontology_impact',
+  RegistryGetAttention: 'registry.get_attention',
   RegistrySearch: 'registry.search',
 } as const;
 

@@ -54,10 +54,21 @@ All tools are read-only. The canonical list is the source of truth
   exact operator-selected published validation report against operator-current or
   an explicit target ontology; never infers the latest report and never triggers
   validation, certification, recertification, or writes
+- `registry.get_attention` — authenticated read-only, fail-soft operator/AI
+  attention inbox sharing the same registry-core aggregation as API
+  `GET /v1/attention`: trust-root posture, recertification queue and reliability
+  feedback, ontology governance (operator-current posture and certified
+  skill-area impact), pending human reviews, advisories, and transparency
+  verification/disagreements. Optional `category`, `severity`
+  (`critical`/`warning`/`info`), and trust-root `expiring_within_days` (1..365)
+  filters; failing categories degrade to `unavailable` instead of failing the
+  call. No writes, gates, or automatic recertification/certification/validation;
+  published validation-report impact attention remains deferred
 
 The ontology governance tools are advisory metadata reads: they never write,
 validate, certify, recertify, or change gates, record no usage signals, and are
-not publication reads subject to the read gates.
+not publication reads subject to the read gates. `registry.get_attention` is
+likewise read-only and writes nothing, gates nothing, and recertifies nothing.
 
 `registry.search`, `registry.list_skills`, and `registry.list_agents` accept an
 optional public `namespace_id` discovery filter and return `namespace_id` on

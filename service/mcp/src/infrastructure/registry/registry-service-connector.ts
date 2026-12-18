@@ -1,6 +1,7 @@
 import type { RegistryConnector } from '../../application/ports/registry-connector.js';
 import type { ExecutionContext } from '../../application/ports/warehouse-connector.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../domain/errors/error-codes.js';
@@ -56,6 +57,10 @@ import type {
   RegistryGetPublishedOntologyImpactInput,
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import type {
+  RegistryGetAttentionInput,
+  RegistryGetAttentionOutput,
+} from '../../contracts/tools/registry-get-attention.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -259,6 +264,21 @@ export class RegistryServiceConnector implements RegistryConnector {
     } catch (err) {
       throw mapOntologyGovernanceError(err) ?? err;
     }
+  }
+
+  async getAttention(
+    input: RegistryGetAttentionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetAttentionOutput> {
+    // Aggregation is shared with the API attention inbox and is fail-soft per
+    // category; unexpected errors surface to the execute-tool internal handler.
+    return new AttentionInboxService(this.service).execute({
+      ...(input.category !== undefined ? { category: input.category } : {}),
+      ...(input.severity !== undefined ? { severity: input.severity } : {}),
+      ...(input.expiring_within_days !== undefined
+        ? { expiring_within_days: input.expiring_within_days }
+        : {}),
+    });
   }
 
   async verifyPublication(

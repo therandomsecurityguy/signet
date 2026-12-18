@@ -25,6 +25,7 @@ describe('ToolRegistry', () => {
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
+      'registry.get_attention',
       'registry.search',
     ]);
     expect(new Set(names).size).toBe(names.length);

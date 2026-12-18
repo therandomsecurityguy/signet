@@ -316,7 +316,10 @@ warning). The read-only operator CLI (`registry-operator attention` with
 output) wraps the same inbox and writes nothing; the webapp `/attention`
 page exposes a read-only GET filter form for the same `category`, `severity`,
 and `expiring_within_days` filters (validated locally, forwarded to the API,
-no writes). Attention integration for
+no writes). The authenticated MCP tool `registry.get_attention` exposes the
+same read-only fail-soft inbox and filters through the shared registry-core
+aggregation (no writes, gates, or automatic recertification/certification/
+validation). Attention integration for
 published validation-report impact remains deferred; automatic
 recertification, corpus-wide latest-report discovery, and registry-shape
 coverage remain deferred.

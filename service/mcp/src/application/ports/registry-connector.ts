@@ -51,6 +51,10 @@ import type {
   RegistryGetPublishedOntologyImpactInput,
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import type {
+  RegistryGetAttentionInput,
+  RegistryGetAttentionOutput,
+} from '../../contracts/tools/registry-get-attention.js';
 
 export interface RegistryConnector {
   listAgents(input: RegistryListAgentsInput, ctx: ExecutionContext): Promise<RegistryListAgentsOutput>;
@@ -89,6 +93,10 @@ export interface RegistryConnector {
     input: RegistryGetPublishedOntologyImpactInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetPublishedOntologyImpactOutput>;
+  getAttention(
+    input: RegistryGetAttentionInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetAttentionOutput>;
   search(input: RegistrySearchInput, ctx: ExecutionContext): Promise<RegistrySearchOutput>;
 }
 

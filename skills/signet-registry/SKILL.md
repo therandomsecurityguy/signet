@@ -52,6 +52,10 @@ Verify the publication before relying on the artifact.
   `registry.get_published_ontology_impact` surface advisory impact views from
   exact certification/validation evidence without triggering recertification,
   certification, validation, or inferring a latest report.
+- Operator attention (read-only, fail-soft): `registry.get_attention` surfaces
+  trust-root, recertification, ontology governance, pending-review, advisory,
+  and transparency attention items with optional `category`/`severity`/
+  `expiring_within_days` filters; nothing is written, gated, or recertified.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution
@@ -95,6 +99,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_ontology_drift`
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
+- `registry.get_attention`
 
 The MCP gateway is a read-only trust surface. It does not publish, certify,
 revoke, or supersede registry state — those go through the management-plane API

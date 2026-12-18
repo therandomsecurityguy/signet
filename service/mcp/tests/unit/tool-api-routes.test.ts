@@ -38,6 +38,7 @@ describe('Tool API routes', () => {
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
+      'registry.get_attention',
       'registry.search',
     ]);
   });
@@ -214,6 +215,169 @@ describe('Tool API routes', () => {
     const body = (await res.json()) as Record<string, unknown>;
     expect(body['result']).toBeNull();
     expect(body['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  it('POST /v1/tools/registry.get_attention:execute returns the shared fail-soft inbox on a fresh registry', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+
+    const res = await app.request('/v1/tools/registry.get_attention:execute', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-agent-client': 'test',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['error']).toBeNull();
+    expect(typeof body['audit_id']).toBe('string');
+    expect(body['result']).toMatchObject({
+      evaluated_at: expect.any(String),
+      categories: [
+        { category: 'trust_roots', status: 'ok' },
+        { category: 'recertification', status: 'ok' },
+        { category: 'ontology', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
+        { category: 'reviews', status: 'ok' },
+        { category: 'advisories', status: 'ok' },
+        { category: 'transparency', status: 'ok' },
+      ],
+      items: [
+        {
+          item_id: 'ontology:current_undeclared:skill_area',
+          category: 'ontology',
+          severity: 'warning',
+          reason: 'ontology_current_undeclared',
+          subject: 'skill_area',
+          href: '/v1/ontology-current',
+        },
+      ],
+      totals: { critical: 0, warning: 1, info: 0, total: 1, unavailable_categories: 0 },
+    });
+  });
+
+  it('POST /v1/tools/registry.get_attention:execute applies category/severity/expiry filters and validates input', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.get_attention:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const ontologyFilter = await execute({ category: 'ontology', severity: 'warning' });
+    expect(ontologyFilter.status).toBe(200);
+    const ontologyBody = (await ontologyFilter.json()) as Record<string, unknown>;
+    expect(ontologyBody['error']).toBeNull();
+    expect(ontologyBody['result']).toEqual({
+      evaluated_at: expect.any(String),
+      categories: [
+        { category: 'ontology', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
+      ],
+      items: [
+        expect.objectContaining({
+          item_id: 'ontology:current_undeclared:skill_area',
+          category: 'ontology',
+          severity: 'warning',
+        }),
+      ],
+      totals: { critical: 0, warning: 1, info: 0, total: 1, unavailable_categories: 0 },
+    });
+
+    const trustFilter = await execute({ category: 'trust_roots', expiring_within_days: 7 });
+    expect(trustFilter.status).toBe(200);
+    const trustBody = (await trustFilter.json()) as Record<string, unknown>;
+    expect(trustBody['error']).toBeNull();
+    expect(trustBody['result']).toEqual({
+      evaluated_at: expect.any(String),
+      categories: [
+        { category: 'trust_roots', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
+      ],
+      items: [],
+      totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
+    });
+
+    for (const raw_input of [
+      { expiring_within_days: 0 },
+      { expiring_within_days: 366 },
+      { expiring_within_days: 1.5 },
+      { category: 'bogus' },
+    ]) {
+      const invalid = await execute(raw_input);
+      expect(invalid.status, JSON.stringify(raw_input)).toBe(400);
+      const invalidBody = (await invalid.json()) as Record<string, unknown>;
+      expect(invalidBody['result']).toBeNull();
+      expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+  });
+
+  it('POST /v1/tools/registry.get_attention:execute degrades failing sources to unavailable', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const original = deps.registryCore.listPendingReviews.bind(deps.registryCore);
+    deps.registryCore.listPendingReviews = async () => {
+      throw new Error('review store offline');
+    };
+    try {
+      const res = await app.request('/v1/tools/registry.get_attention:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ category: 'reviews' }),
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['error']).toBeNull();
+      expect(body['result']).toMatchObject({
+        items: [],
+        categories: [
+          {
+            category: 'reviews',
+            status: 'unavailable',
+            critical: 0,
+            warning: 0,
+            info: 0,
+            total: 0,
+            error: 'review store offline',
+          },
+        ],
+        totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 1 },
+      });
+    } finally {
+      deps.registryCore.listPendingReviews = original;
+    }
   });
 
   it('denies non-readonly SQL (audited) before connector execution', async () => {

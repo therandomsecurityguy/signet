@@ -2,6 +2,7 @@ import type { ArtifactStore } from '../../../../registry/domain/signet/db/graph/
 import { CasIntegrityError } from '../../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { GraphStore } from '../../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
 import { DefaultRegistryService } from '../../../../registry/application/services/default-registry-service.js';
+import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { computeFreshness, freshnessInputFromProperties } from '../../../../registry/application/services/freshness.js';
 import { effectiveNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
@@ -32,6 +33,10 @@ import type {
   RegistryGetPublishedOntologyImpactInput,
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import type {
+  RegistryGetAttentionInput,
+  RegistryGetAttentionOutput,
+} from '../../contracts/tools/registry-get-attention.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -79,6 +84,19 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     private readonly readGate: RegistryReadGate,
   ) {
     this.verifier = new DefaultRegistryService({ graph: deps.graph, cas: deps.cas });
+  }
+
+  async getAttention(
+    input: RegistryGetAttentionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetAttentionOutput> {
+    return new AttentionInboxService(this.verifier).execute({
+      ...(input.category !== undefined ? { category: input.category } : {}),
+      ...(input.severity !== undefined ? { severity: input.severity } : {}),
+      ...(input.expiring_within_days !== undefined
+        ? { expiring_within_days: input.expiring_within_days }
+        : {}),
+    });
   }
 
   async verifyPublication(

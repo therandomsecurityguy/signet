@@ -180,6 +180,7 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_ontology_drift',
           'registry.get_ontology_impact',
           'registry.get_published_ontology_impact',
+          'registry.get_attention',
           'data.query',
           'data.list_tables',
           'data.describe_table',
