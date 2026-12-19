@@ -1,0 +1,1479 @@
+"""Offline verification of Signet TUF-style root and targets metadata.
+
+Mirrors the registry core and the TypeScript SDK's ``verifyTufRootMetadata`` /
+``verifyTufTargetsMetadata`` semantics without network access. The bounded
+``signet-root-targets-v1`` parser enforces strict JSON/UTF-8, RFC 8785 JCS
+over the signed member, canonical key IDs and signatures, Ed25519/P-256
+threshold verification, expiry, root binding, and version progression.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+import re
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any, Mapping, Optional, Sequence, Union
+
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+
+BytesLike = Union[str, bytes]
+
+TUF_PROFILE = "signet-root-targets-v1"
+TUF_SPEC_VERSION = "1.0.37"
+TUF_METADATA_LIMITS = {
+    "max_document_bytes": 1024 * 1024,
+    "max_depth": 32,
+    "max_nodes": 8192,
+    "max_object_fields": 8192,
+    "max_array_items": 2048,
+    "max_json_string_characters": 16384,
+    "max_keys": 64,
+    "max_targets": 256,
+    "max_signatures": 64,
+    "max_target_hashes": 16,
+    "max_target_artifact_digests": 64,
+}
+
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+_CANONICAL_HEX_SIGNATURE = re.compile(r"^[0-9a-f]{2,144}$")
+_CANONICAL_HEX_DIGEST = re.compile(r"^(?:[0-9a-f]{2}){32,128}$")
+_REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
+_TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+_PUBLICATION_URN_PATTERN = re.compile(r"^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$")
+_EXPIRY_PATTERN = re.compile(
+    r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$"
+)
+_CANONICAL_HEX = re.compile(r"^[0-9a-f]+$")
+_PEM_PATTERN = re.compile(
+    r"-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n?"
+)
+_ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+_P256_CURVE_NAME = "secp256r1"
+_P256_SIGNATURE_MAX_BYTES = 72
+_MAX_SAFE_INTEGER = 9007199254740991
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_WINDOWS_RESERVED_TARGET_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{index}" for index in range(1, 10)),
+    *(f"LPT{index}" for index in range(1, 10)),
+}
+
+
+class _TufError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _fail(code: str, message: str) -> None:
+    raise _TufError(code, message)
+
+
+@dataclass(frozen=True)
+class TufSignatureVerdict:
+    keyid: str
+    status: str
+    reason: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TufRootChecks:
+    sha256_matches: Optional[bool]
+    root_threshold_verified: bool
+    old_root_threshold_verified: Optional[bool]
+    version_progression_verified: Optional[bool]
+    expiry_progression_verified: Optional[bool]
+    not_expired: bool
+
+
+@dataclass(frozen=True)
+class TufTargetsChecks:
+    root_sha256_matches: bool
+    root_threshold_verified: bool
+    root_not_expired: bool
+    targets_threshold_verified: bool
+    root_binding_verified: bool
+    targets_expiry_within_root: bool
+    not_expired: bool
+    version_progression_verified: Optional[bool]
+
+
+@dataclass(frozen=True)
+class TufRootVerification:
+    valid: bool
+    role: str
+    reason: str
+    document_sha256: str
+    checks: TufRootChecks
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+
+
+@dataclass(frozen=True)
+class TufTargetsVerification:
+    valid: bool
+    role: str
+    reason: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufTargetsChecks
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+
+
+@dataclass(frozen=True)
+class _ParsedMetadata:
+    role: str
+    envelope: dict[str, Any]
+    signed: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _ParsedKeyMaterial:
+    keyid: str
+    material_id: str
+    public_key: Any
+    algorithm: str
+
+
+@dataclass(frozen=True)
+class _ThresholdVerdict:
+    role: str
+    threshold: int
+    valid_key_ids: tuple[str, ...]
+    signatures: tuple[TufSignatureVerdict, ...]
+    verified: bool
+
+
+def _is_record(value: Any) -> bool:
+    return isinstance(value, dict)
+
+
+def _is_safe_integer(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    if not math.isfinite(float(value)):
+        return False
+    numeric = float(value)
+    return numeric.is_integer() and abs(numeric) <= _MAX_SAFE_INTEGER
+
+
+def _is_positive_safe_integer(value: Any) -> bool:
+    return _is_safe_integer(value) and float(value) > 0
+
+
+def _is_canonical_sha256(value: Any) -> bool:
+    return isinstance(value, str) and _SHA256_HEX.fullmatch(value) is not None
+
+
+def _sha256_hex(value: Union[str, bytes]) -> str:
+    payload = value.encode("utf-8") if isinstance(value, str) else value
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _to_bytes(value: BytesLike) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, bytearray):
+        return bytes(value)
+    if isinstance(value, str):
+        try:
+            return value.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise _TufError(
+                "TUF_DOCUMENT_ENCODING_INVALID",
+                "TUF metadata contains lossy UTF-8 text encoding.",
+            ) from error
+    _fail("TUF_DOCUMENT_INVALID", "TUF metadata must be bytes or UTF-8 text.")
+
+
+def _decode_metadata_bytes(document: Any) -> str:
+    if not isinstance(document, (bytes, bytearray)) or len(document) == 0:
+        _fail("TUF_DOCUMENT_INVALID", "TUF metadata bytes must be nonempty.")
+    if len(document) > TUF_METADATA_LIMITS["max_document_bytes"]:
+        _fail(
+            "TUF_DOCUMENT_TOO_LARGE",
+            f"TUF metadata must not exceed {TUF_METADATA_LIMITS['max_document_bytes']} UTF-8 bytes.",
+        )
+    try:
+        return bytes(document).decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise _TufError(
+            "TUF_DOCUMENT_ENCODING_INVALID",
+            "TUF metadata is not valid UTF-8.",
+        ) from error
+
+
+def _js_number_to_string(value: Union[int, float]) -> str:
+    if isinstance(value, bool):
+        _fail("TUF_SIGNED_INVALID", "JCS cannot serialize boolean values as numbers.")
+    if isinstance(value, int):
+        return str(value)
+    if not math.isfinite(value):
+        _fail("TUF_SIGNED_INVALID", "JCS cannot serialize non-finite numbers.")
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    decimal_value = Decimal(repr(abs(value)))
+    parts = decimal_value.as_tuple()
+    digits = "".join(str(digit) for digit in parts.digits).lstrip("0") or "0"
+    exponent = parts.exponent
+    while len(digits) > 1 and digits.endswith("0"):
+        digits = digits[:-1]
+        exponent += 1
+    k = len(digits)
+    n = k + exponent
+    if k <= n <= 21:
+        rendered = digits + ("0" * (n - k))
+    elif 0 < n <= 21:
+        rendered = f"{digits[:n]}.{digits[n:]}"
+    elif -6 < n <= 0:
+        rendered = f"0.{'0' * (-n)}{digits}"
+    else:
+        mantissa = digits[0] + (f".{digits[1:]}" if k > 1 else "")
+        exp = n - 1
+        rendered = f"{mantissa}e{'+' if exp >= 0 else '-'}{abs(exp)}"
+    return sign + rendered
+
+
+def _canonical_json(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return _js_number_to_string(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_json(item) for item in value) + "]"
+    if isinstance(value, dict):
+        entries = []
+        for key in sorted(value.keys(), key=lambda item: str(item).encode("utf-16-be")):
+            entries.append(
+                f"{json.dumps(str(key), ensure_ascii=False, separators=(',', ':'))}:"
+                f"{_canonical_json(value[key])}"
+            )
+        return "{" + ",".join(entries) + "}"
+    _fail("TUF_SIGNED_INVALID", f"JCS cannot serialize values of type {type(value).__name__}.")
+
+
+def _compute_tuf_key_id(key: Any) -> str:
+    return _sha256_hex(_canonical_json(key))
+
+
+def _strict_pairs(pairs: Sequence[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            _fail("TUF_DOCUMENT_DUPLICATE_KEY", f"Duplicate JSON key: {json.dumps(key)}.")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value: str) -> Any:
+    _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
+    raise AssertionError(value)
+
+
+def _parse_js_number(value: str) -> float:
+    try:
+        number = float(value)
+    except (OverflowError, ValueError) as error:
+        raise _TufError("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.") from error
+    if not math.isfinite(number):
+        _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
+    return number
+
+
+def _validate_string(value: str) -> None:
+    try:
+        utf16 = value.encode("utf-16-be")
+    except UnicodeEncodeError as error:
+        raise _TufError(
+            "TUF_DOCUMENT_ENCODING_INVALID",
+            "TUF JSON contains an unpaired Unicode surrogate.",
+        ) from error
+    if len(utf16) // 2 > TUF_METADATA_LIMITS["max_json_string_characters"]:
+        _fail(
+            "TUF_DOCUMENT_LIMIT_EXCEEDED",
+            "TUF metadata contains an excessively long JSON string.",
+        )
+
+
+def _validate_json_limits(value: Any, depth: int, state: dict[str, int]) -> None:
+    state["nodes"] += 1
+    if state["nodes"] > TUF_METADATA_LIMITS["max_nodes"]:
+        _fail("TUF_DOCUMENT_LIMIT_EXCEEDED", "TUF metadata exceeds the JSON value count limit.")
+    if depth > TUF_METADATA_LIMITS["max_depth"]:
+        _fail("TUF_DOCUMENT_DEPTH_EXCEEDED", "TUF metadata exceeds the JSON nesting depth limit.")
+    if isinstance(value, dict):
+        state["object_fields"] += len(value)
+        if state["object_fields"] > TUF_METADATA_LIMITS["max_object_fields"]:
+            _fail(
+                "TUF_DOCUMENT_LIMIT_EXCEEDED",
+                "TUF metadata exceeds the JSON object field count limit.",
+            )
+        for key, child in value.items():
+            if isinstance(key, str):
+                _validate_string(key)
+            _validate_json_limits(child, depth + 1, state)
+    elif isinstance(value, list):
+        state["array_items"] += len(value)
+        if state["array_items"] > TUF_METADATA_LIMITS["max_array_items"]:
+            _fail("TUF_DOCUMENT_LIMIT_EXCEEDED", "TUF metadata exceeds the JSON array item limit.")
+        for item in value:
+            _validate_json_limits(item, depth + 1, state)
+    elif isinstance(value, str):
+        _validate_string(value)
+    elif value is None or isinstance(value, bool):
+        return
+    elif isinstance(value, (int, float)):
+        if not math.isfinite(float(value)):
+            _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
+    else:
+        _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
+
+
+def _parse_strict_json(document: str) -> Any:
+    try:
+        parsed = json.loads(
+            document,
+            object_pairs_hook=_strict_pairs,
+            parse_constant=_reject_constant,
+            parse_int=_parse_js_number,
+            parse_float=_parse_js_number,
+        )
+    except _TufError:
+        raise
+    except RecursionError as error:
+        raise _TufError(
+            "TUF_DOCUMENT_DEPTH_EXCEEDED",
+            "TUF metadata exceeds the JSON nesting depth limit.",
+        ) from error
+    except (json.JSONDecodeError, ValueError) as error:
+        raise _TufError(
+            "TUF_DOCUMENT_JSON_INVALID",
+            "TUF metadata is not valid JSON.",
+        ) from error
+    _validate_json_limits(parsed, 0, {"nodes": 0, "object_fields": 0, "array_items": 0})
+    return parsed
+
+
+def _parse_tuf_expiry(expires: Any) -> int:
+    if not isinstance(expires, str):
+        raise _invalid_expiry()
+    match = _EXPIRY_PATTERN.fullmatch(expires)
+    if not match:
+        raise _invalid_expiry()
+    year, month, day, hour, minute, second = (int(part) for part in match.groups())
+    try:
+        parsed = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+    except ValueError as error:
+        raise _invalid_expiry() from error
+    delta = parsed - _EPOCH
+    return delta.days * 86_400_000 + delta.seconds * 1000
+
+
+def _invalid_expiry(
+    message: str = "TUF expiry must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format.",
+) -> _TufError:
+    return _TufError("TUF_EXPIRES_INVALID", message)
+
+
+def _is_expired(expires: str, now_ms: float) -> bool:
+    return now_ms >= _parse_tuf_expiry(expires)
+
+
+def _resolve_now_ms(now: Any) -> float:
+    if now is None:
+        return time.time() * 1000.0
+    if isinstance(now, bool):
+        raise _invalid_expiry("The current time is invalid.")
+    if isinstance(now, datetime):
+        try:
+            value = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+            delta = value.astimezone(timezone.utc) - _EPOCH
+            return delta.days * 86_400_000 + delta.seconds * 1000 + delta.microseconds / 1000
+        except (OverflowError, ValueError, OSError) as error:
+            raise _invalid_expiry("The current time is invalid.") from error
+    if isinstance(now, str):
+        return float(_parse_tuf_expiry(now))
+    if isinstance(now, (int, float)):
+        try:
+            value = float(now)
+        except OverflowError as error:
+            raise _invalid_expiry("The current time is invalid.") from error
+        if not math.isfinite(value):
+            raise _invalid_expiry("The current time is invalid.")
+        return value
+    raise _invalid_expiry("The current time is invalid.")
+
+
+def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
+    if keytype == "ed25519":
+        if scheme != "ed25519":
+            _fail("TUF_KEY_ALGORITHM_INVALID", "An Ed25519 TUF key must use the ed25519 scheme.")
+        if not isinstance(public, str) or _SHA256_HEX.fullmatch(public) is None or len(public) != 64:
+            _fail(
+                "TUF_KEY_PUBLIC_INVALID",
+                "Ed25519 public keys must be 32 bytes encoded as lowercase hex.",
+            )
+        try:
+            return ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(public))
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                "Ed25519 public key material is invalid.",
+            ) from error
+    if keytype == "ecdsa":
+        if scheme != "ecdsa-sha2-nistp256":
+            _fail(
+                "TUF_KEY_ALGORITHM_INVALID",
+                "An ECDSA TUF key must use the ecdsa-sha2-nistp256 scheme.",
+            )
+        if not isinstance(public, str):
+            _fail("TUF_KEY_PUBLIC_INVALID", "ECDSA public keys must be SPKI PEM strings.")
+        pem = public.replace("\r\n", "\n")
+        if _PEM_PATTERN.fullmatch(pem) is None:
+            _fail(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ECDSA public keys must contain exactly one SPKI PUBLIC KEY PEM block.",
+            )
+        der_base64 = (
+            pem.replace("-----BEGIN PUBLIC KEY-----\n", "")
+            .replace("-----END PUBLIC KEY-----", "")
+            .replace("\n", "")
+        )
+        try:
+            der = base64.b64decode(der_base64, validate=True)
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ECDSA public key PEM does not contain canonical base64.",
+            ) from error
+        if base64.b64encode(der).decode("ascii") != der_base64:
+            _fail(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ECDSA public key PEM does not contain canonical base64.",
+            )
+        try:
+            public_key = serialization.load_pem_public_key(pem.encode("utf-8"))
+            exported = public_key.public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            if (
+                not isinstance(public_key, ec.EllipticCurvePublicKey)
+                or public_key.curve.name != _P256_CURVE_NAME
+                or exported != der
+            ):
+                raise ValueError("not a canonical P-256 public key")
+            return public_key
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ECDSA public key material must be a valid P-256 SPKI key.",
+            ) from error
+    _fail(
+        "TUF_KEY_ALGORITHM_INVALID",
+        "Only Ed25519 and ECDSA P-256 TUF keys are supported.",
+    )
+
+
+def _parse_tuf_key_material(key: Any) -> _ParsedKeyMaterial:
+    if not _is_record(key) or not _is_record(key.get("keyval")):
+        _fail("TUF_KEY_INVALID", "TUF key must contain a keyval object.")
+    keytype = key.get("keytype")
+    scheme = key.get("scheme")
+    public = key["keyval"].get("public")
+    public_key = _choose_public_key(key, keytype, scheme, public)
+    der = public_key.public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return _ParsedKeyMaterial(
+        keyid=_compute_tuf_key_id(key),
+        material_id=_sha256_hex(der),
+        public_key=public_key,
+        algorithm=keytype,
+    )
+
+
+def _decode_canonical_hex_signature(value: Any) -> bytes:
+    if (
+        not isinstance(value, str)
+        or len(value) == 0
+        or len(value) > _P256_SIGNATURE_MAX_BYTES * 2
+        or len(value) % 2 != 0
+        or _CANONICAL_HEX.fullmatch(value) is None
+    ):
+        _fail(
+            "TUF_SIGNATURE_INVALID",
+            f"TUF signatures must be nonempty lowercase hex of at most {_P256_SIGNATURE_MAX_BYTES} bytes.",
+        )
+    return bytes.fromhex(value)
+
+
+def _assert_strict_ecdsa_der(signature: bytes) -> None:
+    if len(signature) < 8 or len(signature) > _P256_SIGNATURE_MAX_BYTES:
+        _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+    if signature[0] != 0x30 or signature[1] != len(signature) - 2:
+        _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+    offset = 2
+    for _ in range(2):
+        if offset + 2 > len(signature) or signature[offset] != 0x02:
+            _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+        length = signature[offset + 1]
+        if length < 1 or length > 33 or offset + 2 + length > len(signature):
+            _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+        first = signature[offset + 2]
+        second = signature[offset + 3] if offset + 3 < len(signature) else None
+        if (first & 0x80) != 0 or (
+            first == 0 and (length == 1 or second is None or (second & 0x80) == 0)
+        ):
+            _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+        offset += 2 + length
+    if offset != len(signature):
+        _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
+
+
+def _decode_tuf_signature_for_key(key: Any, signature: Any) -> bytes:
+    bytes_value = _decode_canonical_hex_signature(signature)
+    if not isinstance(key, dict):
+        _fail("TUF_KEY_INVALID", "TUF key must be an object.")
+    if key.get("keytype") == "ed25519":
+        if key.get("scheme") != "ed25519":
+            _fail("TUF_KEY_ALGORITHM_INVALID", "Ed25519 key scheme mismatch.")
+        if len(bytes_value) != 64:
+            _fail("TUF_SIGNATURE_INVALID", "Ed25519 signatures must be exactly 64 bytes.")
+        return bytes_value
+    if key.get("keytype") == "ecdsa":
+        if key.get("scheme") != "ecdsa-sha2-nistp256":
+            _fail("TUF_KEY_ALGORITHM_INVALID", "ECDSA key scheme mismatch.")
+        _assert_strict_ecdsa_der(bytes_value)
+        return bytes_value
+    _fail("TUF_KEY_ALGORITHM_INVALID", "Signature key algorithm is unsupported.")
+
+
+def _parse_role_authorization(
+    role_definition: Any,
+    keys: Mapping[str, Any],
+) -> tuple[list[str], set[str], int]:
+    if not _is_record(role_definition) or not isinstance(role_definition.get("keyids"), list):
+        _fail("TUF_ROLE_DEFINITION_INVALID", "TUF role definition must contain a keyids array.")
+    keyids_raw = role_definition["keyids"]
+    if len(keyids_raw) == 0 or len(keyids_raw) > TUF_METADATA_LIMITS["max_keys"]:
+        _fail(
+            "TUF_ROLE_KEYS_INVALID",
+            f"A TUF role must authorize between 1 and {TUF_METADATA_LIMITS['max_keys']} keys.",
+        )
+    threshold_raw = role_definition.get("threshold")
+    if (
+        not _is_safe_integer(threshold_raw)
+        or float(threshold_raw) < 1
+        or float(threshold_raw) > len(keyids_raw)
+    ):
+        _fail(
+            "TUF_THRESHOLD_INVALID",
+            "TUF role threshold must be a positive integer no greater than its key count.",
+        )
+    threshold = int(float(threshold_raw))
+    keyid_set: set[str] = set()
+    keyids: list[str] = []
+    for keyid in keyids_raw:
+        if not isinstance(keyid, str) or _SHA256_HEX.fullmatch(keyid) is None:
+            _fail(
+                "TUF_KEY_ID_INVALID",
+                "TUF role key IDs must be canonical lowercase SHA-256 hex strings.",
+            )
+        if keyid in keyid_set:
+            _fail("TUF_ROLE_KEY_DUPLICATE", f"Duplicate key ID in TUF role definition: {keyid}.")
+        if keyid not in keys:
+            _fail("TUF_ROLE_KEY_UNDEFINED", f"TUF role references an undefined key ID: {keyid}.")
+        keyid_set.add(keyid)
+        keyids.append(keyid)
+    return keyids, keyid_set, threshold
+
+
+def _validate_signature_envelope(value: Any) -> dict[str, Any]:
+    if (
+        not isinstance(value, dict)
+        or not isinstance(value.get("keyid"), str)
+        or not isinstance(value.get("sig"), str)
+    ):
+        _fail("TUF_SIGNATURE_INVALID", "TUF signature must contain keyid and sig strings.")
+    if _SHA256_HEX.fullmatch(value["keyid"]) is None:
+        _fail(
+            "TUF_KEY_ID_INVALID",
+            "TUF signature key IDs must be canonical lowercase SHA-256 hex strings.",
+        )
+    return value
+
+
+def _verify_tuf_threshold(
+    envelope: Any,
+    signed: Any,
+    role_definition: Any,
+    role: str,
+    keys: Optional[Mapping[str, Any]] = None,
+) -> _ThresholdVerdict:
+    if role not in ("root", "targets"):
+        _fail("TUF_ROLE_INVALID", "TUF role must be root or targets.")
+    if (
+        not _is_record(envelope)
+        or not isinstance(envelope.get("signatures"), list)
+        or not _is_record(signed)
+    ):
+        _fail("TUF_ENVELOPE_INVALID", "TUF envelope must contain signed data and a signatures array.")
+    if envelope.get("signed") is not signed:
+        _fail(
+            "TUF_ENVELOPE_MISMATCH",
+            "The envelope and signed argument refer to different metadata objects.",
+        )
+    if signed.get("_type") != role:
+        _fail(
+            "TUF_ROLE_MISMATCH",
+            f"Expected {role} metadata, received {signed.get('_type')}.",
+        )
+    requested_keys = keys if keys is not None else (signed.get("keys") if role == "root" else None)
+    if not _is_record(requested_keys):
+        _fail(
+            "TUF_KEYS_REQUIRED",
+            "Targets threshold verification requires the explicitly supplied trusted root key map."
+            if role == "targets"
+            else "Root threshold verification requires its root key map.",
+        )
+    trusted_keys: Mapping[str, Any] = requested_keys
+    signatures_raw = envelope["signatures"]
+    if len(signatures_raw) > TUF_METADATA_LIMITS["max_signatures"]:
+        _fail(
+            "TUF_SIGNATURE_COUNT_EXCEEDED",
+            f"At most {TUF_METADATA_LIMITS['max_signatures']} signatures are allowed.",
+        )
+
+    keyids, keyid_set, threshold = _parse_role_authorization(role_definition, trusted_keys)
+    signed_bytes = _canonical_json(signed).encode("utf-8")
+    material_by_keyid: dict[str, _ParsedKeyMaterial] = {}
+    material_id_by_keyid: dict[str, str] = {}
+    for keyid in keyids:
+        material = _parse_tuf_key_material(trusted_keys[keyid])
+        if material.keyid != keyid:
+            _fail(
+                "TUF_KEY_ID_MISMATCH",
+                f"TUF key ID does not match its complete canonical key object: {keyid}.",
+            )
+        if material.material_id in material_id_by_keyid:
+            _fail(
+                "TUF_ROLE_KEY_REUSE",
+                "A TUF role cannot count multiple key IDs with identical public material toward its threshold.",
+            )
+        material_id_by_keyid[material.material_id] = keyid
+        material_by_keyid[keyid] = material
+
+    signatures: list[TufSignatureVerdict] = []
+    valid_key_ids: list[str] = []
+    seen_signature_ids: set[str] = set()
+    for signature in signatures_raw:
+        parsed_signature = _validate_signature_envelope(signature)
+        keyid = parsed_signature["keyid"]
+        sig = parsed_signature["sig"]
+        if keyid in seen_signature_ids:
+            _fail("TUF_SIGNATURE_DUPLICATE", f"Duplicate TUF signature key ID: {keyid}.")
+        seen_signature_ids.add(keyid)
+        _decode_canonical_hex_signature(sig)
+        material = material_by_keyid.get(keyid)
+        if material is None:
+            signatures.append(
+                TufSignatureVerdict(
+                    keyid=keyid,
+                    status="unknown",
+                    reason=(
+                        "authorized_key_material_unavailable"
+                        if keyid in keyid_set
+                        else "keyid_not_authorized"
+                    ),
+                )
+            )
+            continue
+
+        try:
+            signature_bytes = _decode_tuf_signature_for_key(trusted_keys[keyid], sig)
+            if material.algorithm == "ed25519":
+                material.public_key.verify(signature_bytes, signed_bytes)
+            else:
+                material.public_key.verify(
+                    signature_bytes,
+                    signed_bytes,
+                    ec.ECDSA(hashes.SHA256()),
+                )
+            valid_key_ids.append(keyid)
+            signatures.append(TufSignatureVerdict(keyid=keyid, status="valid"))
+        except _TufError as error:
+            signatures.append(
+                TufSignatureVerdict(keyid=keyid, status="invalid", reason=error.code)
+            )
+        except Exception:
+            signatures.append(
+                TufSignatureVerdict(
+                    keyid=keyid,
+                    status="invalid",
+                    reason="signature_verification_failed",
+                )
+            )
+
+    has_invalid = any(signature.status == "invalid" for signature in signatures)
+    return _ThresholdVerdict(
+        role=role,
+        threshold=threshold,
+        valid_key_ids=tuple(valid_key_ids),
+        signatures=tuple(signatures),
+        verified=not has_invalid and len(valid_key_ids) >= threshold,
+    )
+
+
+def _assert_role(role: Any) -> None:
+    if role not in ("root", "targets"):
+        _fail("TUF_ROLE_INVALID", "TUF role must be root or targets.")
+
+
+def _assert_repository_id(value: Any) -> str:
+    if not isinstance(value, str) or _REPOSITORY_ID_PATTERN.fullmatch(value) is None:
+        _fail(
+            "TUF_REPOSITORY_INVALID",
+            "TUF repository ID must be 3-63 lowercase letters, digits, or dashes and start with a letter.",
+        )
+    return value
+
+
+def _assert_profile(value: Any) -> None:
+    if value != TUF_PROFILE:
+        _fail("TUF_PROFILE_INVALID", f"Signet TUF metadata must use profile {TUF_PROFILE}.")
+
+
+def _require_record(value: Any, code: str, message: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        _fail(code, message)
+    return value
+
+
+def _parse_base_signed(value: dict[str, Any], role: str) -> None:
+    if value.get("_type") != role:
+        _fail(
+            "TUF_ROLE_MISMATCH",
+            f"Expected TUF {role} metadata, received {value.get('_type')}.",
+        )
+    if value.get("spec_version") != TUF_SPEC_VERSION:
+        _fail(
+            "TUF_SPEC_VERSION_INVALID",
+            f"This profile only accepts TUF spec_version {TUF_SPEC_VERSION}.",
+        )
+    if not _is_positive_safe_integer(value.get("version")):
+        _fail("TUF_VERSION_INVALID", "TUF metadata version must be a positive safe integer.")
+    expires = value.get("expires")
+    if not isinstance(expires, str):
+        raise _invalid_expiry()
+    _parse_tuf_expiry(expires)
+
+
+def _parse_signet_binding(value: Any, expected_repository_id: str) -> dict[str, Any]:
+    signet = _require_record(
+        value,
+        "TUF_PROFILE_INVALID",
+        "TUF signed data must contain a Signet binding.",
+    )
+    _assert_profile(signet.get("profile"))
+    repository_id = signet.get("repository_id")
+    _assert_repository_id(repository_id)
+    if repository_id != expected_repository_id:
+        _fail("TUF_REPOSITORY_MISMATCH", "TUF metadata belongs to a different Signet repository.")
+    return signet
+
+
+def _parse_keys(value: Any) -> tuple[dict[str, Any], dict[str, _ParsedKeyMaterial]]:
+    raw_keys = _require_record(value, "TUF_KEYS_INVALID", "TUF root must contain a keys object.")
+    if len(raw_keys) == 0 or len(raw_keys) > TUF_METADATA_LIMITS["max_keys"]:
+        _fail(
+            "TUF_KEYS_INVALID",
+            f"A TUF root must contain between 1 and {TUF_METADATA_LIMITS['max_keys']} keys.",
+        )
+    keys: dict[str, Any] = {}
+    materials: dict[str, _ParsedKeyMaterial] = {}
+    for declared_key_id, raw_key in raw_keys.items():
+        if not isinstance(declared_key_id, str) or _SHA256_HEX.fullmatch(declared_key_id) is None:
+            _fail(
+                "TUF_KEY_ID_INVALID",
+                "TUF key map IDs must be canonical lowercase SHA-256 hex strings.",
+            )
+        material = _parse_tuf_key_material(raw_key)
+        if material.keyid != declared_key_id or _compute_tuf_key_id(raw_key) != declared_key_id:
+            _fail(
+                "TUF_KEY_ID_MISMATCH",
+                f"TUF key ID does not match its complete canonical key object: {declared_key_id}.",
+            )
+        keys[declared_key_id] = raw_key
+        materials[declared_key_id] = material
+    return keys, materials
+
+
+def _parse_role_definition(
+    value: Any,
+    keys: Mapping[str, Any],
+    materials: Mapping[str, _ParsedKeyMaterial],
+    role: str,
+) -> tuple[dict[str, Any], set[str]]:
+    definition = _require_record(
+        value,
+        "TUF_ROLE_DEFINITION_INVALID",
+        f"TUF {role} role definition must be an object.",
+    )
+    keyids = definition.get("keyids")
+    if (
+        not isinstance(keyids, list)
+        or len(keyids) == 0
+        or len(keyids) > TUF_METADATA_LIMITS["max_keys"]
+    ):
+        _fail(
+            "TUF_ROLE_KEYS_INVALID",
+            f"TUF {role} role must authorize between 1 and {TUF_METADATA_LIMITS['max_keys']} keys.",
+        )
+    threshold = definition.get("threshold")
+    if (
+        not _is_safe_integer(threshold)
+        or float(threshold) < 1
+        or float(threshold) > len(keyids)
+    ):
+        _fail(
+            "TUF_THRESHOLD_INVALID",
+            "TUF role threshold must be a positive integer no greater than its key count.",
+        )
+    seen: set[str] = set()
+    material_ids: set[str] = set()
+    for keyid in keyids:
+        if not isinstance(keyid, str) or _SHA256_HEX.fullmatch(keyid) is None:
+            _fail(
+                "TUF_KEY_ID_INVALID",
+                "TUF role key IDs must be canonical lowercase SHA-256 hex strings.",
+            )
+        if keyid in seen:
+            _fail("TUF_ROLE_KEY_DUPLICATE", f"Duplicate key ID in TUF {role} role: {keyid}.")
+        if keyid not in keys or keyid not in materials:
+            _fail("TUF_ROLE_KEY_UNDEFINED", f"TUF {role} role references an undefined key ID: {keyid}.")
+        material_id = materials[keyid].material_id
+        if material_id in material_ids:
+            _fail(
+                "TUF_ROLE_KEY_REUSE",
+                f"TUF {role} role must not assign multiple key IDs to the same public key material.",
+            )
+        seen.add(keyid)
+        material_ids.add(material_id)
+    return definition, material_ids
+
+
+def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    _parse_base_signed(value, "root")
+    if "consistent_snapshot" in value and value["consistent_snapshot"] is not False:
+        _fail(
+            "TUF_UNSUPPORTED_FIELD",
+            "The Signet v1 profile does not support TUF consistent snapshots.",
+        )
+    keys, materials = _parse_keys(value.get("keys"))
+    roles = _require_record(
+        value.get("roles"),
+        "TUF_ROLE_DEFINITION_INVALID",
+        "TUF root must contain a roles object.",
+    )
+    for role_name in roles:
+        if role_name not in ("root", "targets"):
+            _fail(
+                "TUF_ROLE_UNSUPPORTED",
+                f"TUF role {json.dumps(role_name)} is outside the Signet v1 profile.",
+            )
+    if "root" not in roles or "targets" not in roles:
+        _fail(
+            "TUF_ROLE_DEFINITION_INVALID",
+            "TUF root roles must contain exactly root and targets.",
+        )
+    _, root_materials = _parse_role_definition(roles["root"], keys, materials, "root")
+    _, targets_materials = _parse_role_definition(
+        roles["targets"], keys, materials, "targets"
+    )
+    if root_materials & targets_materials:
+        _fail(
+            "TUF_ROLE_KEY_REUSE",
+            "TUF root and targets roles must use distinct public key material.",
+        )
+    _parse_signet_binding(value.get("signet"), expected_repository_id)
+    return value, keys
+
+
+def _assert_target_path(path: Any) -> None:
+    if not isinstance(path, str):
+        _fail("TUF_TARGET_PATH_INVALID", "TUF target path must be a string.")
+    stem = path.split(".")[0].upper()
+    if (
+        _TARGET_PATH_PATTERN.fullmatch(path) is None
+        or ".." in path
+        or path.endswith(".")
+        or stem in _WINDOWS_RESERVED_TARGET_NAMES
+    ):
+        _fail(
+            "TUF_TARGET_PATH_INVALID",
+            "Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.",
+        )
+
+
+def _parse_target_hashes(value: Any) -> dict[str, Any]:
+    hashes = _require_record(value, "TUF_HASH_INVALID", "TUF target must contain a hashes object.")
+    if not _is_canonical_sha256(hashes.get("sha256")):
+        _fail("TUF_HASH_INVALID", "Target hashes.sha256 must be canonical lowercase SHA-256 hex.")
+    if len(hashes) > TUF_METADATA_LIMITS["max_target_hashes"]:
+        _fail(
+            "TUF_HASH_INVALID",
+            f"At most {TUF_METADATA_LIMITS['max_target_hashes']} target hashes are allowed.",
+        )
+    for algorithm, digest in hashes.items():
+        if (
+            not isinstance(algorithm, str)
+            or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", algorithm) is None
+            or not isinstance(digest, str)
+            or _CANONICAL_HEX_DIGEST.fullmatch(digest) is None
+        ):
+            _fail(
+                "TUF_HASH_INVALID",
+                "Target hash algorithms must be bounded lowercase names with canonical lowercase hex digests.",
+            )
+    return hashes
+
+
+def _parse_target(value: Any, expected_repository_id: str) -> dict[str, Any]:
+    target = _require_record(value, "TUF_TARGET_INVALID", "TUF target must be an object.")
+    length = target.get("length")
+    if not _is_safe_integer(length) or float(length) < 0:
+        _fail("TUF_TARGET_INVALID", "TUF target length must be a nonnegative safe integer.")
+    _parse_target_hashes(target.get("hashes"))
+    custom = _require_record(
+        target.get("custom"),
+        "TUF_TARGET_METADATA_INVALID",
+        "TUF target must contain a custom object.",
+    )
+    raw_signet = _require_record(
+        custom.get("signet"),
+        "TUF_TARGET_METADATA_INVALID",
+        "TUF target custom data must contain a Signet binding.",
+    )
+    _assert_profile(raw_signet.get("profile"))
+    repository_id = raw_signet.get("repository_id")
+    _assert_repository_id(repository_id)
+    if repository_id != expected_repository_id:
+        _fail("TUF_REPOSITORY_MISMATCH", "TUF metadata belongs to a different Signet repository.")
+    entity_type = raw_signet.get("entity_type")
+    if entity_type not in ("SKILL_VERSION", "AGENT_VERSION"):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Target Signet entity_type must be SKILL_VERSION or AGENT_VERSION.",
+        )
+    publication_version = raw_signet.get("publication_version")
+    if not _is_positive_safe_integer(publication_version):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Target publication_version must be a positive safe integer.",
+        )
+    if not _is_canonical_sha256(raw_signet.get("publication_envelope_sha256")):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Target publication_envelope_sha256 must be canonical lowercase SHA-256 hex.",
+        )
+    publication_urn = raw_signet.get("publication_urn")
+    urn_match = (
+        _PUBLICATION_URN_PATTERN.fullmatch(publication_urn)
+        if isinstance(publication_urn, str) and len(publication_urn) <= 512
+        else None
+    )
+    if urn_match is None:
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Target publication_urn must be a bounded urn:sg:(skill|agent)-version:...@vN URN.",
+        )
+    if (
+        int(urn_match.group(3)) != int(float(publication_version))
+        or (entity_type == "SKILL_VERSION" and urn_match.group(1) != "skill")
+        or (entity_type == "AGENT_VERSION" and urn_match.group(1) != "agent")
+    ):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Target publication URN does not match entity_type and publication_version.",
+        )
+    artifacts = raw_signet.get("artifact_sha256")
+    if not isinstance(artifacts, list) or len(artifacts) > TUF_METADATA_LIMITS[
+        "max_target_artifact_digests"
+    ]:
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            f"Target artifact_sha256 must be an array of at most {TUF_METADATA_LIMITS['max_target_artifact_digests']} digests.",
+        )
+    artifact_digests: set[str] = set()
+    for digest in artifacts:
+        if not _is_canonical_sha256(digest) or digest in artifact_digests:
+            _fail(
+                "TUF_TARGET_METADATA_INVALID",
+                "Target artifact_sha256 entries must be distinct canonical SHA-256 digests.",
+            )
+        artifact_digests.add(digest)
+    return target
+
+
+def _parse_targets_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
+    _parse_base_signed(value, "targets")
+    if "delegations" in value:
+        _fail("TUF_UNSUPPORTED_FIELD", "Delegations are outside the Signet TUF v1 profile.")
+    signet = _parse_signet_binding(value.get("signet"), expected_repository_id)
+    if not _is_positive_safe_integer(signet.get("root_version")) or not _is_canonical_sha256(
+        signet.get("root_sha256")
+    ):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Targets Signet metadata must bind a positive root_version and canonical root_sha256.",
+        )
+    raw_targets = _require_record(
+        value.get("targets"),
+        "TUF_TARGETS_COUNT_EXCEEDED",
+        "TUF targets must be an object.",
+    )
+    if len(raw_targets) > TUF_METADATA_LIMITS["max_targets"]:
+        _fail(
+            "TUF_TARGETS_COUNT_EXCEEDED",
+            f"At most {TUF_METADATA_LIMITS['max_targets']} TUF targets are allowed.",
+        )
+    for path, raw_target in raw_targets.items():
+        _assert_target_path(path)
+        _parse_target(raw_target, expected_repository_id)
+    return value
+
+
+def _parse_signatures(value: list[Any], known_keys: Optional[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    signatures: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw_signature in value:
+        signature = _require_record(
+            raw_signature,
+            "TUF_SIGNATURE_INVALID",
+            "TUF signature must be an object.",
+        )
+        keyid = signature.get("keyid")
+        sig = signature.get("sig")
+        if not isinstance(keyid, str) or _SHA256_HEX.fullmatch(keyid) is None:
+            _fail(
+                "TUF_KEY_ID_INVALID",
+                "TUF signature key IDs must be canonical lowercase SHA-256 hex strings.",
+            )
+        if not isinstance(sig, str) or _CANONICAL_HEX_SIGNATURE.fullmatch(sig) is None:
+            _fail(
+                "TUF_SIGNATURE_INVALID",
+                "TUF signatures must be nonempty even-length lowercase hex of at most 72 bytes.",
+            )
+        if keyid in seen:
+            _fail("TUF_SIGNATURE_DUPLICATE", f"Duplicate TUF signature key ID: {keyid}.")
+        if known_keys is not None and keyid in known_keys:
+            _decode_tuf_signature_for_key(known_keys[keyid], sig)
+        seen.add(keyid)
+        signatures.append(signature)
+    return signatures
+
+
+def _parse_parsed_tuf_metadata(raw: Any, expected_repository_id: str, expected_role: str) -> _ParsedMetadata:
+    _assert_role(expected_role)
+    _assert_repository_id(expected_repository_id)
+    envelope = _require_record(raw, "TUF_ENVELOPE_INVALID", "TUF metadata must be a JSON object.")
+    if "signed" not in envelope or not isinstance(envelope.get("signatures"), list):
+        _fail(
+            "TUF_ENVELOPE_INVALID",
+            "TUF envelope must contain signed data and a signatures array.",
+        )
+    raw_signatures = envelope["signatures"]
+    if len(raw_signatures) > TUF_METADATA_LIMITS["max_signatures"]:
+        _fail(
+            "TUF_SIGNATURE_COUNT_EXCEEDED",
+            f"At most {TUF_METADATA_LIMITS['max_signatures']} TUF signatures are allowed.",
+        )
+    signed = _require_record(
+        envelope.get("signed"),
+        "TUF_SIGNED_INVALID",
+        "TUF signed data must be a JSON object.",
+    )
+    known_keys: Optional[Mapping[str, Any]]
+    if expected_role == "root":
+        signed, known_keys = _parse_root_signed(signed, expected_repository_id)
+    else:
+        signed = _parse_targets_signed(signed, expected_repository_id)
+        known_keys = None
+    signatures = _parse_signatures(raw_signatures, known_keys)
+    envelope["signatures"] = signatures
+    envelope["signed"] = signed
+    return _ParsedMetadata(role=expected_role, envelope=envelope, signed=signed)
+
+
+def _parse_tuf_metadata_bytes(
+    document: bytes,
+    expected_repository_id: str,
+    expected_role: str,
+) -> _ParsedMetadata:
+    decoded = _decode_metadata_bytes(document)
+    parsed = _parse_strict_json(decoded)
+    return _parse_parsed_tuf_metadata(parsed, expected_repository_id, expected_role)
+
+
+def _parse_root_metadata_bytes(
+    document: bytes,
+    expected_repository_id: Optional[str] = None,
+) -> _ParsedMetadata:
+    decoded = _decode_metadata_bytes(document)
+    parsed = _parse_strict_json(decoded)
+    repository_id = expected_repository_id
+    if repository_id is None:
+        envelope = _require_record(
+            parsed,
+            "TUF_ENVELOPE_INVALID",
+            "TUF metadata must be a JSON object.",
+        )
+        signed = _require_record(
+            envelope.get("signed"),
+            "TUF_SIGNED_INVALID",
+            "TUF signed data must be a JSON object.",
+        )
+        signet = _require_record(
+            signed.get("signet"),
+            "TUF_PROFILE_INVALID",
+            "TUF signed data must contain a Signet binding.",
+        )
+        repository_id = _assert_repository_id(signet.get("repository_id"))
+    return _parse_parsed_tuf_metadata(parsed, repository_id, "root")
+
+
+def _canonical_signed_sha256(signed: Any) -> str:
+    return _sha256_hex(_canonical_json(signed).encode("utf-8"))
+
+
+def verify_tuf_root_metadata(
+    *,
+    root: BytesLike,
+    expected_sha256: Optional[str] = None,
+    previous_root: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufRootVerification:
+    """Verify a local TUF root document offline.
+
+    Requires at least one trust anchor: ``expected_sha256`` (exact root
+    document digest) or ``previous_root`` (or both). Returns a structured
+    verdict; profile/crypto failures return ``valid=False`` rather than
+    raising. ``now`` accepts a datetime, strict UTC ``YYYY-MM-DDTHH:MM:SSZ``
+    string, or milliseconds since the Unix epoch.
+    """
+    checks: dict[str, Any] = {
+        "sha256_matches": False if expected_sha256 is not None else None,
+        "root_threshold_verified": False,
+        "old_root_threshold_verified": None,
+        "version_progression_verified": None,
+        "expiry_progression_verified": None,
+        "not_expired": False,
+    }
+    details: dict[str, Any] = {
+        "repository_id": None,
+        "version": None,
+        "signed_sha256": None,
+        "expires": None,
+        "threshold": None,
+        "valid_signature_count": None,
+        "signature_checks": (),
+    }
+    document_sha = ""
+    try:
+        root_bytes = _to_bytes(root)
+        document_sha = _sha256_hex(root_bytes)
+        if expected_sha256 is None and previous_root is None:
+            _fail(
+                "TUF_ROOT_ANCHOR_REQUIRED",
+                "TUF root verification requires expected_sha256 or previous_root.",
+            )
+        if expected_sha256 is not None:
+            if not isinstance(expected_sha256, str) or _SHA256_HEX.fullmatch(expected_sha256) is None:
+                _fail(
+                    "TUF_ROOT_SHA256_INVALID",
+                    "Expected root SHA-256 must be 64 lowercase hex characters.",
+                )
+            checks["sha256_matches"] = document_sha == expected_sha256
+            if not checks["sha256_matches"]:
+                _fail(
+                    "TUF_ROOT_SHA256_MISMATCH",
+                    "Root document does not match the expected SHA-256.",
+                )
+        now_ms = _resolve_now_ms(now)
+        parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+        signed = parsed.signed
+        details["repository_id"] = signed["signet"]["repository_id"]
+        details["version"] = int(float(signed["version"]))
+        details["signed_sha256"] = _canonical_signed_sha256(signed)
+        details["expires"] = signed["expires"]
+        root_verdict = _verify_tuf_threshold(
+            parsed.envelope,
+            signed,
+            signed["roles"]["root"],
+            "root",
+        )
+        details["threshold"] = root_verdict.threshold
+        details["valid_signature_count"] = len(root_verdict.valid_key_ids)
+        details["signature_checks"] = root_verdict.signatures
+        checks["root_threshold_verified"] = root_verdict.verified
+        if not root_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF root signature threshold was not met.")
+        checks["not_expired"] = not _is_expired(signed["expires"], now_ms)
+        if not checks["not_expired"]:
+            _fail("TUF_METADATA_EXPIRED", "TUF root metadata is expired.")
+        if previous_root is not None:
+            previous = _parse_root_metadata_bytes(
+                _to_bytes(previous_root),
+                signed["signet"]["repository_id"],
+            )
+            previous_signed = previous.signed
+            previous_verdict = _verify_tuf_threshold(
+                previous.envelope,
+                previous_signed,
+                previous_signed["roles"]["root"],
+                "root",
+            )
+            if not previous_verdict.verified:
+                _fail(
+                    "TUF_THRESHOLD_NOT_MET",
+                    "Previous TUF root signature threshold was not met.",
+                )
+            old_threshold_verdict = _verify_tuf_threshold(
+                parsed.envelope,
+                signed,
+                previous_signed["roles"]["root"],
+                "root",
+                previous_signed["keys"],
+            )
+            checks["old_root_threshold_verified"] = old_threshold_verdict.verified
+            if not old_threshold_verdict.verified:
+                _fail(
+                    "TUF_THRESHOLD_NOT_MET",
+                    "TUF old-root signature threshold was not met.",
+                )
+            checks["version_progression_verified"] = (
+                float(signed["version"]) == float(previous_signed["version"]) + 1
+            )
+            if not checks["version_progression_verified"]:
+                _fail(
+                    "TUF_VERSION_ROLLBACK",
+                    "TUF root versions must advance by exactly one.",
+                )
+            checks["expiry_progression_verified"] = _parse_tuf_expiry(
+                signed["expires"]
+            ) > _parse_tuf_expiry(previous_signed["expires"])
+            if not checks["expiry_progression_verified"]:
+                _fail(
+                    "TUF_ROOT_EXPIRY_REGRESSION",
+                    "A new root must not shorten the root validity window.",
+                )
+        return TufRootVerification(
+            valid=True,
+            role="root",
+            reason="verified",
+            document_sha256=document_sha,
+            checks=TufRootChecks(**checks),
+            **details,
+        )
+    except _TufError as error:
+        return TufRootVerification(
+            valid=False,
+            role="root",
+            reason=error.code,
+            message=error.message,
+            document_sha256=document_sha,
+            checks=TufRootChecks(**checks),
+            **details,
+        )
+
+
+def verify_tuf_targets_metadata(
+    *,
+    root: BytesLike,
+    targets: BytesLike,
+    expected_root_sha256: str,
+    previous_targets: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufTargetsVerification:
+    """Verify local TUF targets metadata against a pinned root digest.
+
+    Checks root threshold/expiry, targets threshold under the root's targets
+    role/keys, exact root version/document-digest binding, targets expiry
+    within root expiry, and optional previous-targets version progression.
+    """
+    checks: dict[str, Any] = {
+        "root_sha256_matches": False,
+        "root_threshold_verified": False,
+        "root_not_expired": False,
+        "targets_threshold_verified": False,
+        "root_binding_verified": False,
+        "targets_expiry_within_root": False,
+        "not_expired": False,
+        "version_progression_verified": None,
+    }
+    details: dict[str, Any] = {
+        "repository_id": None,
+        "version": None,
+        "root_version": None,
+        "signed_sha256": None,
+        "expires": None,
+        "threshold": None,
+        "valid_signature_count": None,
+        "signature_checks": (),
+    }
+    root_sha = ""
+    document_sha = ""
+    try:
+        root_bytes = _to_bytes(root)
+        targets_bytes = _to_bytes(targets)
+        root_sha = _sha256_hex(root_bytes)
+        document_sha = _sha256_hex(targets_bytes)
+        if not isinstance(expected_root_sha256, str) or _SHA256_HEX.fullmatch(expected_root_sha256) is None:
+            _fail(
+                "TUF_ROOT_SHA256_INVALID",
+                "Expected root SHA-256 must be 64 lowercase hex characters.",
+            )
+        checks["root_sha256_matches"] = root_sha == expected_root_sha256
+        if not checks["root_sha256_matches"]:
+            _fail(
+                "TUF_ROOT_SHA256_MISMATCH",
+                "Root document does not match the expected SHA-256.",
+            )
+        now_ms = _resolve_now_ms(now)
+        root_parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+        root_signed = root_parsed.signed
+        details["repository_id"] = root_signed["signet"]["repository_id"]
+        details["root_version"] = int(float(root_signed["version"]))
+        root_verdict = _verify_tuf_threshold(
+            root_parsed.envelope,
+            root_signed,
+            root_signed["roles"]["root"],
+            "root",
+        )
+        checks["root_threshold_verified"] = root_verdict.verified
+        if not root_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF root signature threshold was not met.")
+        checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
+        if not checks["root_not_expired"]:
+            _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
+        parsed = _parse_tuf_metadata_bytes(
+            targets_bytes,
+            root_signed["signet"]["repository_id"],
+            "targets",
+        )
+        signed = parsed.signed
+        details["version"] = int(float(signed["version"]))
+        details["signed_sha256"] = _canonical_signed_sha256(signed)
+        details["expires"] = signed["expires"]
+        checks["root_binding_verified"] = (
+            float(signed["signet"]["root_version"]) == float(root_signed["version"])
+            and signed["signet"]["root_sha256"] == root_sha
+        )
+        if not checks["root_binding_verified"]:
+            _fail(
+                "TUF_TARGETS_ROOT_MISMATCH",
+                "Targets metadata is bound to a different root version or digest.",
+            )
+        targets_verdict = _verify_tuf_threshold(
+            parsed.envelope,
+            signed,
+            root_signed["roles"]["targets"],
+            "targets",
+            root_signed["keys"],
+        )
+        details["threshold"] = targets_verdict.threshold
+        details["valid_signature_count"] = len(targets_verdict.valid_key_ids)
+        details["signature_checks"] = targets_verdict.signatures
+        checks["targets_threshold_verified"] = targets_verdict.verified
+        if not targets_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF targets signature threshold was not met.")
+        checks["not_expired"] = not _is_expired(signed["expires"], now_ms)
+        if not checks["not_expired"]:
+            _fail("TUF_METADATA_EXPIRED", "TUF targets metadata is expired.")
+        checks["targets_expiry_within_root"] = _parse_tuf_expiry(
+            signed["expires"]
+        ) <= _parse_tuf_expiry(root_signed["expires"])
+        if not checks["targets_expiry_within_root"]:
+            _fail(
+                "TUF_TARGETS_EXPIRY_INVALID",
+                "Targets metadata cannot outlive its signing root.",
+            )
+        if previous_targets is not None:
+            previous = _parse_tuf_metadata_bytes(
+                _to_bytes(previous_targets),
+                root_signed["signet"]["repository_id"],
+                "targets",
+            )
+            checks["version_progression_verified"] = (
+                float(signed["version"]) == float(previous.signed["version"]) + 1
+            )
+            if not checks["version_progression_verified"]:
+                _fail(
+                    "TUF_VERSION_ROLLBACK",
+                    "TUF targets versions must advance by exactly one.",
+                )
+        return TufTargetsVerification(
+            valid=True,
+            role="targets",
+            reason="verified",
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufTargetsChecks(**checks),
+            **details,
+        )
+    except _TufError as error:
+        return TufTargetsVerification(
+            valid=False,
+            role="targets",
+            reason=error.code,
+            message=error.message,
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufTargetsChecks(**checks),
+            **details,
+        )
+
+
+__all__ = [
+    "TufRootChecks",
+    "TufRootVerification",
+    "TufSignatureVerdict",
+    "TufTargetsChecks",
+    "TufTargetsVerification",
+    "verify_tuf_root_metadata",
+    "verify_tuf_targets_metadata",
+]
