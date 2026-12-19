@@ -95,6 +95,26 @@ describe('MotherDuck connector (real path on a local DuckDB engine)', () => {
     const limited = await rig.connector().listTables({ limit: 1 }, ctx);
     expect(limited.tables).toHaveLength(1);
     expect(limited.truncated).toBe(true);
+
+    await rig.run('create table orders_duck(id integer)');
+    const scoped = await rig
+      .connector()
+      .listTables({ limit: 1 }, { ...ctx, table_patterns: ['orders_*'] });
+    expect(scoped.tables.map((table) => table.name)).toEqual(['orders_duck']);
+    expect(scoped.truncated).toBe(false);
+
+    const empty = await rig.connector().listTables({}, { ...ctx, table_patterns: [] });
+    expect(empty).toEqual({ tables: [], truncated: false });
+
+    const mockConnector = new MotherDuckConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['orders-*'] })).tables,
+    ).toEqual([]);
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['MOTHERDUCK_*'] })).tables,
+    ).toEqual([{ database: 'md', schema: 'main', name: 'MOTHERDUCK_TABLE', type: 'TABLE' }]);
   });
 
   it('describes a table with nullable flags', async () => {

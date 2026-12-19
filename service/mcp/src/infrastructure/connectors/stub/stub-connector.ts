@@ -1,4 +1,7 @@
-import type { WarehouseConnector } from '../../../application/ports/warehouse-connector.js';
+import type {
+  ExecutionContext,
+  WarehouseConnector,
+} from '../../../application/ports/warehouse-connector.js';
 import type {
   DataDescribeTableInput,
   DataDescribeTableOutput,
@@ -13,6 +16,7 @@ import type {
   DataQueryInput,
   DataQueryOutput,
 } from '../../../contracts/tools/data-query.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 export class StubWarehouseConnector implements WarehouseConnector {
   async executeQuery(_input: DataQueryInput): Promise<DataQueryOutput> {
@@ -28,11 +32,20 @@ export class StubWarehouseConnector implements WarehouseConnector {
 
   async listTables(
     _input: DataListTablesInput,
+    _ctx?: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const stubTables = [
+      { database: 'db', schema: 'public', name: 'example_table', type: 'TABLE' },
+    ];
+    const tablePatterns = _ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     return {
-      tables: [
-        { database: 'db', schema: 'public', name: 'example_table', type: 'TABLE' },
-      ],
+      tables:
+        tablePatterns === undefined
+          ? stubTables
+          : stubTables.filter((table) => matchesPattern(tablePatterns, table.name)),
       truncated: false,
     };
   }

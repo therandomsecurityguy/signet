@@ -104,9 +104,37 @@ describe('Kafka connector (stream metadata, real path via injected admin)', () =
     expect(filtered.tables.map((table) => table.name)).toEqual(['orders_2024']);
     expect(filtered.truncated).toBe(true);
 
+    // Entitlement patterns filter before limit/truncation so disallowed
+    // topics never consume the caller's limit.
+    const scoped = await connector.listTables({ limit: 1 }, { ...ctx, table_patterns: ['orders_*'] });
+    expect(scoped.tables.map((table) => table.name)).toEqual(['orders_2024']);
+    expect(scoped.truncated).toBe(true);
+    const exact = await connector.listTables({}, { ...ctx, table_patterns: ['users'] });
+    expect(exact.tables.map((table) => table.name)).toEqual(['users']);
+    expect(exact.truncated).toBe(false);
+
     // The seam factory returns an already-connected admin (production's
     // factory owns connecting); each call disconnects when done.
-    expect(events).toEqual(['disconnect', 'disconnect']);
+    expect(events).toEqual(['disconnect', 'disconnect', 'disconnect', 'disconnect']);
+
+    const { admin: deniedAdmin, events: deniedEvents } = fakeAdmin({
+      topics: ['users', 'orders_2024'],
+    });
+    const deniedConnector = new KafkaConnector(kafkaEnv(), async () => deniedAdmin);
+    expect(
+      await deniedConnector.listTables({}, { ...ctx, table_patterns: [] }),
+    ).toEqual({ tables: [], truncated: false });
+    expect(deniedEvents).toEqual([]);
+
+    const mockConnector = new KafkaConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['orders-*'] })).tables,
+    ).toEqual([]);
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['KAFKA_*'] })).tables,
+    ).toEqual([{ name: 'KAFKA_TOPIC', type: 'TOPIC' }]);
   });
 
   it('describes a topic: partitions, config, schema-registry columns, and consumer-group lag', async () => {

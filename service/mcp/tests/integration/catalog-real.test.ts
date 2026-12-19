@@ -114,6 +114,63 @@ describe('Snowflake real-mode catalog', () => {
 
     const limited = await connector.listTables({ database: 'demo_db', limit: 2 }, ctx);
     expect(limited.truncated).toBe(true);
+
+    const scopedConnection = fakeSnowflakeConnection();
+    scopedConnection.onExecute = (sqlText) =>
+      sqlText.includes('information_schema.tables')
+        ? {
+            rows: [
+              { database: 'DEMO_DB', schema: 'PUBLIC', name: 'USERS', type: 'BASE TABLE' },
+              { database: 'DEMO_DB', schema: 'PUBLIC', name: 'ORDERS_1', type: 'BASE TABLE' },
+              { database: 'DEMO_DB', schema: 'PUBLIC', name: 'ORDERS_2', type: 'BASE TABLE' },
+            ],
+          }
+        : { rows: [] };
+    const scopedConnector = new SnowflakeConnector(snowflakeEnv(), () => scopedConnection);
+    const scoped = await scopedConnector.listTables(
+      { database: 'demo_db', limit: 1 },
+      { ...ctx, table_patterns: ['ORDERS_*'] },
+    );
+    expect(scoped.tables.map((table) => table.name)).toEqual(['ORDERS_1']);
+    expect(scoped.truncated).toBe(true);
+    const scopedExecuted = scopedConnection.executed.find((entry) =>
+      entry.sqlText.includes('information_schema.tables'),
+    );
+    // Restricted listings over-fetch up to the existing row cap and filter
+    // locally so disallowed rows never consume the caller's limit.
+    expect(scopedExecuted?.binds).toEqual([10_000]);
+    const none = await scopedConnector.listTables(
+      { database: 'demo_db' },
+      { ...ctx, table_patterns: ['NOPE_*'] },
+    );
+    expect(none.tables).toEqual([]);
+    expect(none.truncated).toBe(false);
+
+    const emptyConnection = fakeSnowflakeConnection();
+    const empty = await new SnowflakeConnector(snowflakeEnv(), () => emptyConnection).listTables(
+      { database: 'demo_db' },
+      { ...ctx, table_patterns: [] },
+    );
+    expect(empty).toEqual({ tables: [], truncated: false });
+    expect(emptyConnection.executed).toHaveLength(0);
+
+    const wildcard = await scopedConnector.listTables(
+      { database: 'demo_db', limit: 2 },
+      { ...ctx, table_patterns: ['*'] },
+    );
+    expect(wildcard.tables).toHaveLength(2);
+    expect(wildcard.truncated).toBe(true);
+    expect(scopedConnection.executed.at(-1)?.binds).toEqual([2]);
+
+    const mockConnector = new SnowflakeConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['orders-*'] })).tables,
+    ).toEqual([]);
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['EXAMPLE_*'] })).tables,
+    ).toEqual([{ database: 'DB', schema: 'PUBLIC', name: 'EXAMPLE_TABLE', type: 'TABLE' }]);
   });
 
   it('defaults to SNOWFLAKE_DATABASE and requires a database for catalog queries', async () => {
@@ -201,12 +258,19 @@ type AthenaScript = {
   starts: Array<{ queryString: string; database?: string }>;
   results: Map<string, { header: string[]; rows: string[][] }>;
   stopped: string[];
+  resultRequests: number;
 };
 
 function fakeAthenaClient(
   resolver: (sql: string) => { header: string[]; rows: string[][] },
+  pageOptions: { pageSize?: number; headerOnLaterPages?: boolean } = {},
 ): AthenaClientLike & AthenaScript {
-  const script = { starts: [], results: new Map(), stopped: [] as string[] } as AthenaScript;
+  const script = {
+    starts: [],
+    results: new Map(),
+    stopped: [] as string[],
+    resultRequests: 0,
+  } as AthenaScript;
   const send = async (command: unknown): Promise<unknown> => {
     if (command instanceof StartQueryExecutionCommand) {
       const id = `fake-${script.starts.length + 1}`;
@@ -222,16 +286,29 @@ function fakeAthenaClient(
       return { QueryExecution: { Status: { State: 'SUCCEEDED' } } };
     }
     if (command instanceof GetQueryResultsCommand) {
+      script.resultRequests += 1;
       const result = script.results.get(command.input.QueryExecutionId ?? '');
       const header = result?.header ?? [];
       const rows = result?.rows ?? [];
+      const pageSize = pageOptions.pageSize ?? rows.length;
+      const nextToken = command.input.NextToken;
+      const offset =
+        nextToken?.startsWith('page-') === true ? Number(nextToken.slice('page-'.length)) : 0;
+      const pageRows = rows.slice(offset, offset + pageSize);
+      const hasMore = offset + pageSize < rows.length;
+      const includeHeader = offset === 0 || pageOptions.headerOnLaterPages !== false;
       return {
         ResultSet: {
           Rows: [
-            { Data: header.map((value) => ({ VarCharValue: value })) },
-            ...rows.map((row) => ({ Data: row.map((value) => ({ VarCharValue: value })) })),
+            ...(includeHeader
+              ? [{ Data: header.map((value) => ({ VarCharValue: value })) }]
+              : []),
+            ...pageRows.map((row) => ({
+              Data: row.map((value) => ({ VarCharValue: value })),
+            })),
           ],
         },
+        ...(hasMore ? { NextToken: `page-${offset + pageSize}` } : {}),
       };
     }
     if (command instanceof StopQueryExecutionCommand) {
@@ -240,7 +317,7 @@ function fakeAthenaClient(
     }
     throw new Error('unexpected command');
   };
-  return Object.assign({ send }, script) as unknown as AthenaClientLike & AthenaScript;
+  return Object.assign(script, { send }) as unknown as AthenaClientLike & AthenaScript;
 }
 
 function athenaEnv(overrides: Record<string, string> = {}) {
@@ -284,6 +361,79 @@ describe('Athena real-mode catalog', () => {
     expect(start?.queryString).toContain("lower(table_schema) = lower('public')");
     expect(start?.queryString).toContain("lower(table_name) LIKE lower('O''Brien%')");
     expect(start?.queryString).toContain('LIMIT 3');
+
+    const scopedClient = fakeAthenaClient((sql) =>
+      sql.includes('information_schema.tables')
+        ? {
+            header: ['database', 'schema', 'name', 'type'],
+            rows: [
+              ['demo_db', 'public', 'users', 'BASE TABLE'],
+              ['demo_db', 'public', 'orders_1', 'BASE TABLE'],
+              ['demo_db', 'public', 'orders_2', 'BASE TABLE'],
+            ],
+          }
+        : { header: [], rows: [] },
+    );
+    const scopedConnector = new AthenaConnector(athenaEnv(), scopedClient as AthenaClientLike);
+    const scoped = await scopedConnector.listTables(
+      { database: 'demo_db', limit: 1 },
+      { ...ctx, table_patterns: ['orders_*'] },
+    );
+    expect(scoped.tables.map((table) => table.name)).toEqual(['orders_1']);
+    expect(scoped.truncated).toBe(true);
+    expect(scopedClient.starts[0]?.queryString).toContain('LIMIT 10000');
+
+    const mockConnector = new AthenaConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['orders-*'] })).tables,
+    ).toEqual([]);
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['ATHENA_*'] })).tables,
+    ).toEqual([{ database: 'db', schema: 'default', name: 'ATHENA_TABLE', type: 'TABLE' }]);
+
+    const emptyClient = fakeAthenaClient(() => ({ header: [], rows: [] }));
+    const empty = await new AthenaConnector(athenaEnv(), emptyClient).listTables(
+      { database: 'demo_db' },
+      { ...ctx, table_patterns: [] },
+    );
+    expect(empty).toEqual({ tables: [], truncated: false });
+    expect(emptyClient.starts).toHaveLength(0);
+  });
+
+  it('paginates Athena catalog results across GetQueryResults pages for restricted listings', async () => {
+    const rows = [
+      ['demo_db', 'public', 'users', 'BASE TABLE'],
+      ['demo_db', 'public', 'orders_1', 'BASE TABLE'],
+      ['demo_db', 'public', 'orders_2', 'BASE TABLE'],
+      ['demo_db', 'public', 'orders_3', 'BASE TABLE'],
+      ['demo_db', 'public', 'orders_4', 'BASE TABLE'],
+    ];
+    for (const headerOnLaterPages of [true, false]) {
+      const client = fakeAthenaClient(
+        (sql) =>
+          sql.includes('information_schema.tables')
+            ? {
+                header: ['database', 'schema', 'name', 'type'],
+                rows,
+              }
+            : { header: [], rows: [] },
+        { pageSize: 2, headerOnLaterPages },
+      );
+      const connector = new AthenaConnector(athenaEnv(), client);
+      const listed = await connector.listTables(
+        { database: 'demo_db', limit: 3 },
+        { ...ctx, table_patterns: ['orders_*'] },
+      );
+      expect(listed.tables.map((table) => table.name)).toEqual([
+        'orders_1',
+        'orders_2',
+        'orders_3',
+      ]);
+      expect(listed.truncated).toBe(true);
+      expect(client.resultRequests).toBeGreaterThan(1);
+    }
   });
 
   it('describes a table scoped to the database with nullable flags', async () => {

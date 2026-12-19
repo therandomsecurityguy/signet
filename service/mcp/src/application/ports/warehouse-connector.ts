@@ -7,6 +7,12 @@ export type ExecutionContext = {
   request_id: string;
   client_name: string;
   /**
+   * Entitlement-derived object patterns for `data.list_tables` (absent =>
+   * unrestricted). Present patterns filter listed objects by name before the
+   * caller limit/truncation are applied; an empty list returns none.
+   */
+  table_patterns?: string[];
+  /**
    * Entitlement-derived Kafka consumer-group patterns (absent => unrestricted).
    * Present patterns constrain which consumer groups `data.describe_table`
    * may fetch lag for and expose (filtered locally after listing); an empty

@@ -165,6 +165,51 @@ describe('Kinesis connector (stream metadata, real path via injected client)', (
     const filtered = await filterConnector.listTables({ pattern: 'analytics-%', limit: 1 }, ctx);
     expect(filtered.tables.map((table) => table.name)).toEqual(['analytics-orders']);
     expect(filtered.truncated).toBe(true);
+
+    // Entitlement patterns filter before limit/truncation.
+    const { client: scopedClient } = fakeClient({
+      pages: [{ StreamNames: ['analytics-orders', 'analytics-users', 'audit-log'], HasMoreStreams: false }],
+    });
+    const scopedConnector = new KinesisConnector(
+      kinesisEnv({ KINESIS_STREAM_NAME_PREFIX: 'analytics-' }),
+      scopedClient,
+    );
+    const scoped = await scopedConnector.listTables(
+      { limit: 1 },
+      { ...ctx, table_patterns: ['analytics-users'] },
+    );
+    expect(scoped.tables.map((table) => table.name)).toEqual(['analytics-users']);
+    expect(scoped.truncated).toBe(false);
+
+    const { client: emptyClient, commands: emptyCommands } = fakeClient({
+      pages: [{ StreamNames: ['analytics-orders'], HasMoreStreams: false }],
+    });
+    const empty = await new KinesisConnector(kinesisEnv(), emptyClient).listTables(
+      {},
+      { ...ctx, table_patterns: [] },
+    );
+    expect(empty).toEqual({ tables: [], truncated: false });
+    expect(emptyCommands).toHaveLength(0);
+
+    const mockConnector = new KinesisConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (
+        await mockConnector.listTables(
+          {},
+          { ...ctx, table_patterns: ['analytics-*'] },
+        )
+      ).tables,
+    ).toEqual([]);
+    expect(
+      (
+        await mockConnector.listTables(
+          {},
+          { ...ctx, table_patterns: ['KINESIS_*'] },
+        )
+      ).tables,
+    ).toEqual([{ name: 'KINESIS_STREAM', type: 'STREAM' }]);
   });
 
   it('describes a stream: summary fields and bounded shard detail', async () => {

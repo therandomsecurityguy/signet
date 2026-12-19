@@ -32,6 +32,7 @@ import {
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production sends through a real Kinesis client; tests inject a
 // fake to exercise pagination, prefix/pattern/limit handling, summary/shard
@@ -106,11 +107,19 @@ export class KinesisConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.KINESIS_MODE === 'mock') {
+      const mockTables = [{ name: 'KINESIS_STREAM', type: 'STREAM' }];
       return {
-        tables: [{ name: 'KINESIS_STREAM', type: 'STREAM' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -139,6 +148,9 @@ export class KinesisConnector {
     let selected = names;
     if (prefix) {
       selected = selected.filter((name) => name.startsWith(prefix));
+    }
+    if (tablePatterns !== undefined) {
+      selected = selected.filter((name) => matchesPattern(tablePatterns, name));
     }
     if (input.pattern) {
       selected = selected.filter((name) => likeMatches(input.pattern ?? '', name));

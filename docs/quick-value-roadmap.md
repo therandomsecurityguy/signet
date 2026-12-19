@@ -513,11 +513,13 @@ skill drafts accept and validate the field (malformed entries refused with
 `CONNECTOR_REQUIREMENT_INVALID`), and `GET /v1/search` / `registry.search`
 filter skills by their active version's declarations (bare `<source>`
 matches the source; `<source>:<glob>` matches the requirement text; agents
-unaffected). **Authz follow-up delivered:** Kafka consumer-group authz is
+unaffected). **Authz follow-ups delivered:** Kafka consumer-group authz is
 enforced — `AUTHZ_RULES_JSON` `consumer_groups` patterns are threaded through
 the policy decision and bound both the consumer-group lag reads and the
 `data.describe_table` detail (explicit grant; absent exposes none; truncation
-counts only visible groups).
+counts only visible groups) — and `data.list_tables` results are filtered to
+the effective object allowlist (`topics` when set, otherwise `tables`) across
+all connectors before limit/truncation.
 **Worksession complete.**
 
 Goal:

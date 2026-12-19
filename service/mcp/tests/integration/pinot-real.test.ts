@@ -126,7 +126,32 @@ describe('Pinot connector (real path via injected fetch)', () => {
     expect(filtered.tables.map((table) => table.name)).toEqual(['orders_2024']);
     expect(filtered.truncated).toBe(true);
 
+    // Entitlement patterns filter before limit/truncation.
+    const scoped = await connector.listTables({ limit: 1 }, { ...ctx, table_patterns: ['users'] });
+    expect(scoped.tables.map((table) => table.name)).toEqual(['users']);
+    expect(scoped.truncated).toBe(false);
+
     expect(calls[0]?.url).toBe('http://pinot-controller:9000/tables');
+
+    const { fetchFn: emptyFetch, calls: emptyCalls } = fakeFetch({
+      'http://pinot-controller:9000/tables': () => jsonResponse(['orders_2024']),
+    });
+    const empty = await new PinotConnector(pinotEnv(), emptyFetch).listTables(
+      {},
+      { ...ctx, table_patterns: [] },
+    );
+    expect(empty).toEqual({ tables: [], truncated: false });
+    expect(emptyCalls).toHaveLength(0);
+
+    const mockConnector = new PinotConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['orders-*'] })).tables,
+    ).toEqual([]);
+    expect(
+      (await mockConnector.listTables({}, { ...ctx, table_patterns: ['PINOT_*'] })).tables,
+    ).toEqual([{ database: 'pinot', schema: 'default', name: 'PINOT_TABLE', type: 'TABLE' }]);
   });
 
   it('describes a table from fieldSpecs (and the legacy field-spec layout)', async () => {
