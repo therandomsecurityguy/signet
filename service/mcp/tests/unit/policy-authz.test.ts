@@ -351,6 +351,88 @@ describe('policy authz (phase 9)', () => {
     expect(pinotDenied.reason).toBe('table_not_allowed');
   });
 
+  it('derives Kafka consumer-group constraints for describe_table and fails closed without a grant', async () => {
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+    const policyFor = (dataSources: Record<string, unknown>) =>
+      new DefaultPolicyService(
+        loadEnv({
+          NODE_ENV: 'test',
+          AUTHZ_RULES_JSON: JSON.stringify({
+            rules: [
+              {
+                id: 'rule-1',
+                when: { any_group: ['analytics'] },
+                allow: {
+                  tools: [ToolName.DataDescribeTable],
+                  data_sources: dataSources,
+                },
+              },
+            ],
+          }),
+        }),
+      );
+    const kafkaInput = {
+      data_source: 'kafka',
+      database: 'kafka',
+      schema: 'default',
+      table: 'orders-v1',
+    };
+
+    const granted = await policyFor({
+      kafka: { topics: ['orders-*'], consumer_groups: ['analytics-*'] },
+    }).evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: kafkaInput,
+    });
+    expect(granted).toMatchObject({
+      effect: 'allow',
+      constraints: { consumer_groups: ['analytics-*'] },
+    });
+
+    const noGroupGrant = await policyFor({
+      kafka: { topics: ['orders-*'] },
+    }).evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: kafkaInput,
+    });
+    expect(noGroupGrant).toMatchObject({
+      effect: 'allow',
+      constraints: { consumer_groups: [] },
+    });
+
+    const nonKafka = await policyFor({ snowflake: {} }).evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: {
+        data_source: 'snowflake',
+        database: 'DB',
+        schema: 'PUBLIC',
+        table: 'T',
+      },
+    });
+    expect(nonKafka.effect).toBe('allow');
+    expect(nonKafka.constraints).toBeUndefined();
+
+    const noAuthz = await new DefaultPolicyService(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
+    ).evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: kafkaInput,
+    });
+    expect(noAuthz.effect).toBe('allow');
+    expect(noAuthz.constraints).toBeUndefined();
+  });
+
   it('denies an ungranted source as source_not_allowed and unknown values as missing_data_source', async () => {
     const env = loadEnv({
       NODE_ENV: 'test',

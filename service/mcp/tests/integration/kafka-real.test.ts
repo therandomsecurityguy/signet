@@ -51,12 +51,19 @@ function fakeAdmin(spec: AdminSpec): { admin: KafkaAdminLike; events: string[] }
     describeConfigs: async () => ({
       resources: [{ resourceName: spec.topicMetadata?.[0]?.name ?? '', configEntries: spec.configEntries ?? [] }],
     }),
-    listGroups: async () => ({ groups: (spec.groups ?? []).map((groupId) => ({ groupId })) }),
+    listGroups: async () => {
+      events.push('listGroups');
+      return { groups: (spec.groups ?? []).map((groupId) => ({ groupId })) };
+    },
     fetchTopicOffsets: async () => {
+      events.push('fetchTopicOffsets');
       if (spec.failOffsets) throw new Error('offsets unavailable');
       return spec.topicOffsets ?? [];
     },
-    fetchOffsets: async ({ groupId }: { groupId: string }) => spec.committed?.[groupId] ?? [],
+    fetchOffsets: async ({ groupId }: { groupId: string }) => {
+      events.push(`fetchOffsets:${groupId}`);
+      return spec.committed?.[groupId] ?? [];
+    },
   };
   return { admin: admin as unknown as KafkaAdminLike, events };
 }
@@ -161,9 +168,126 @@ describe('Kafka connector (stream metadata, real path via injected admin)', () =
     expect(described.details?.['consumer_groups']).toEqual([{ group_id: 'analytics', total_lag: 60 }]);
   });
 
+  it('filters consumer-group lag by entitlement patterns and never reads ungranted groups', async () => {
+    const { admin, events } = fakeAdmin({
+      topicMetadata: [
+        { name: 'orders', partitions: [{ partitionId: 0, leader: 1, replicas: [1], isr: [1] }] },
+      ],
+      groups: ['analytics-orders', 'analytics-billing', 'payments', '__internal'],
+      topicOffsets: [{ partition: 0, offset: '100', high: '100', low: '0' }],
+      committed: {
+        'analytics-orders': [{ topic: 'orders', partitions: [{ partition: 0, offset: '10' }] }],
+        'analytics-billing': [{ topic: 'orders', partitions: [{ partition: 0, offset: '20' }] }],
+        payments: [{ topic: 'orders', partitions: [{ partition: 0, offset: '0' }] }],
+      },
+    });
+    const connector = new KafkaConnector(kafkaEnv(), async () => admin);
+    const described = await connector.describeTable(
+      { database: 'kafka', schema: 'default', table: 'orders' },
+      { ...ctx, consumer_group_patterns: ['analytics-*'] },
+    );
+    expect(described.details?.['consumer_groups']).toEqual([
+      { group_id: 'analytics-orders', total_lag: 90 },
+      { group_id: 'analytics-billing', total_lag: 80 },
+    ]);
+    expect(events).toContain('fetchOffsets:analytics-orders');
+    expect(events).toContain('fetchOffsets:analytics-billing');
+    expect(events).not.toContain('fetchOffsets:payments');
+    expect(events).not.toContain('fetchOffsets:__internal');
+  });
+
+  it('does not flag truncation when only 10 groups match after filtering', async () => {
+    const allowedGroups = Array.from({ length: 10 }, (_, index) => `analytics-${index + 1}`);
+    const { admin, events } = fakeAdmin({
+      topicMetadata: [
+        { name: 'orders', partitions: [{ partitionId: 0, leader: 1, replicas: [1], isr: [1] }] },
+      ],
+      groups: [...allowedGroups, 'payments', '__internal'],
+      topicOffsets: [{ partition: 0, offset: '10', high: '10', low: '0' }],
+    });
+    const connector = new KafkaConnector(kafkaEnv(), async () => admin);
+    const described = await connector.describeTable(
+      { database: 'kafka', schema: 'default', table: 'orders' },
+      { ...ctx, consumer_group_patterns: ['analytics-*'] },
+    );
+    const groups = described.details?.['consumer_groups'] as Array<{ group_id: string }>;
+    expect(groups).toHaveLength(10);
+    expect(groups.every((group) => group.group_id.startsWith('analytics-'))).toBe(true);
+    expect(described.details?.['consumer_groups_truncated']).toBeUndefined();
+    expect(events).not.toContain('fetchOffsets:payments');
+    expect(events).not.toContain('fetchOffsets:__internal');
+  });
+
+  it('caps and flags consumer-group truncation after entitlement filtering', async () => {
+    const allowedGroups = Array.from({ length: 11 }, (_, index) => `analytics-${index + 1}`);
+    const { admin, events } = fakeAdmin({
+      topicMetadata: [
+        { name: 'orders', partitions: [{ partitionId: 0, leader: 1, replicas: [1], isr: [1] }] },
+      ],
+      groups: [...allowedGroups, 'payments'],
+      topicOffsets: [{ partition: 0, offset: '10', high: '10', low: '0' }],
+    });
+    const connector = new KafkaConnector(kafkaEnv(), async () => admin);
+    const described = await connector.describeTable(
+      { database: 'kafka', schema: 'default', table: 'orders' },
+      { ...ctx, consumer_group_patterns: ['analytics-*'] },
+    );
+    expect(described.details?.['consumer_groups']).toHaveLength(10);
+    expect(described.details?.['consumer_groups_truncated']).toBe(true);
+    expect(events).not.toContain('fetchOffsets:payments');
+  });
+
+  it('omits consumer-group detail and admin group reads when parameters deny all groups', async () => {
+    const { admin, events } = fakeAdmin({
+      topicMetadata: [
+        { name: 'orders', partitions: [{ partitionId: 0, leader: 1, replicas: [1], isr: [1] }] },
+      ],
+      groups: ['analytics-orders'],
+      topicOffsets: [{ partition: 0, offset: '100', high: '100', low: '0' }],
+      committed: {
+        'analytics-orders': [{ topic: 'orders', partitions: [{ partition: 0, offset: '90' }] }],
+      },
+    });
+    const connector = new KafkaConnector(kafkaEnv(), async () => admin);
+    const described = await connector.describeTable(
+      { database: 'kafka', schema: 'default', table: 'orders' },
+      { ...ctx, consumer_group_patterns: [] },
+    );
+    expect(described.details?.['partitions']).toHaveLength(1);
+    expect(described.details?.['consumer_groups']).toBeUndefined();
+    expect(events).not.toContain('listGroups');
+    expect(events).not.toContain('fetchTopicOffsets');
+    expect(events.some((event) => event.startsWith('fetchOffsets:'))).toBe(false);
+  });
+
+  it('applies consumer-group grants in mock mode', async () => {
+    const connector = new KafkaConnector(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: ':memory:' }),
+    );
+    const input = { database: 'kafka', schema: 'default', table: 'KAFKA_TOPIC' };
+    const allowed = await connector.describeTable(input, {
+      ...ctx,
+      consumer_group_patterns: ['KAFKA_*'],
+    });
+    expect(allowed.details?.['consumer_groups']).toEqual([
+      { group_id: 'KAFKA_CONSUMER_GROUP', total_lag: 0 },
+    ]);
+    const denied = await connector.describeTable(input, {
+      ...ctx,
+      consumer_group_patterns: [],
+    });
+    expect(denied.details?.['consumer_groups']).toBeUndefined();
+    const nonMatching = await connector.describeTable(input, {
+      ...ctx,
+      consumer_group_patterns: ['analytics-*'],
+    });
+    expect(nonMatching.details?.['consumer_groups']).toEqual([]);
+  });
+
   it('answers topic metadata even when lag/config/schema reads fail (best-effort detail)', async () => {
     const { admin } = fakeAdmin({
       topicMetadata: [{ name: 'orders', partitions: [{ partitionId: 0, leader: 1, replicas: [1], isr: [1] }] }],
+      groups: ['analytics'],
       failOffsets: true,
     });
     const connector = new KafkaConnector(kafkaEnv(), async () => admin);

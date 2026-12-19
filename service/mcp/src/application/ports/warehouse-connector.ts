@@ -6,6 +6,13 @@ import type { DataQueryInput, DataQueryOutput } from '../../contracts/tools/data
 export type ExecutionContext = {
   request_id: string;
   client_name: string;
+  /**
+   * Entitlement-derived Kafka consumer-group patterns (absent => unrestricted).
+   * Present patterns constrain which consumer groups `data.describe_table`
+   * may fetch lag for and expose (filtered locally after listing); an empty
+   * list skips group reads and exposes none.
+   */
+  consumer_group_patterns?: string[];
 };
 
 // Connector capability contract (roadmap worksession 43): the router consults

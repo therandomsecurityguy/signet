@@ -493,7 +493,7 @@ while the firehose stays out of the read plane; the **contract direction**
 names, env/readiness conventions); the **read-only vs operational boundary**
 table (metadata reads allowed; produce/consume/offset/admin refused; bounded
 sampling proposed, policy-gated, unscheduled); the **registry metadata
-fields** (authz `topics`/`consumer_groups`/`streams` patterns, a
+fields** (authz `topics`/`consumer_groups` patterns — stream names use `topics`, a
 `connectors` frontmatter field compiled into `connector_requirements` for
 discovery, readiness rows, ordinary ontology vocabulary); an implementation
 slicing plan; and implemented-now vs proposed-next. Pairs with WS42's SDK v3
@@ -513,7 +513,11 @@ skill drafts accept and validate the field (malformed entries refused with
 `CONNECTOR_REQUIREMENT_INVALID`), and `GET /v1/search` / `registry.search`
 filter skills by their active version's declarations (bare `<source>`
 matches the source; `<source>:<glob>` matches the requirement text; agents
-unaffected).
+unaffected). **Authz follow-up delivered:** Kafka consumer-group authz is
+enforced — `AUTHZ_RULES_JSON` `consumer_groups` patterns are threaded through
+the policy decision and bound both the consumer-group lag reads and the
+`data.describe_table` detail (explicit grant; absent exposes none; truncation
+counts only visible groups).
 **Worksession complete.**
 
 Goal:

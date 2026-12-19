@@ -132,6 +132,80 @@ describe('ExecuteToolUseCase', () => {
     expect(audit.publishToolExecution).toHaveBeenCalledTimes(1);
   });
 
+  it('threads policy consumer-group constraints into describe_table execution context', async () => {
+    const audit = {
+      publishToolExecution: vi.fn(),
+      publishAuthEvent: vi.fn(),
+    } satisfies AuditPublisher;
+    const limits = { max_rows: 50, timeout_ms: 15_000, max_output_bytes: 65_536 };
+    const evaluate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+        constraints: { consumer_groups: ['analytics-*'] },
+      })
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+        constraints: { consumer_groups: [] },
+      })
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+      });
+    const policy = { evaluate } satisfies PolicyService;
+    const contexts: Array<Record<string, unknown>> = [];
+    const describeTable = vi.fn(async (...args: unknown[]) => {
+      contexts.push(args[1] as Record<string, unknown>);
+      return {
+        database: 'kafka',
+        schema: 'default',
+        table: 'orders-v1',
+        columns: [],
+      };
+    });
+    const connector = { describeTable } as unknown as WarehouseConnector;
+
+    const useCase = new ExecuteToolUseCase({
+      registry: ToolRegistry.buildDefault(),
+      policy,
+      warehouse: connector,
+      registryConnector: noopRegistryConnector,
+      audit,
+      cognitive: noopCognitive,
+    });
+
+    const request = {
+      tool_name: 'data.describe_table',
+      principal: anonymousPrincipal,
+      raw_input: {
+        data_source: 'kafka',
+        database: 'kafka',
+        schema: 'default',
+        table: 'orders-v1',
+      },
+      ctx: { request_id: 'r1', client_name: 'test' },
+    };
+    expect((await useCase.execute(request)).error).toBeNull();
+    expect((await useCase.execute(request)).error).toBeNull();
+    expect((await useCase.execute(request)).error).toBeNull();
+
+    expect(describeTable).toHaveBeenCalledTimes(3);
+    expect(contexts[0]).toMatchObject({
+      request_id: 'r1',
+      client_name: 'test',
+      consumer_group_patterns: ['analytics-*'],
+    });
+    // An explicit empty grant must be forwarded as [] (not dropped).
+    expect(contexts[1]).toMatchObject({ consumer_group_patterns: [] });
+    // Absent constraints leave the connector context unrestricted.
+    expect(contexts[2]).not.toHaveProperty('consumer_group_patterns');
+  });
+
   it('audits and returns a deny envelope when policy denies', async () => {
     const audit = {
       publishToolExecution: vi.fn(),
