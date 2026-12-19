@@ -118,8 +118,12 @@ Governance extensions (the registry's own vocabulary for these systems):
 
    Patterns are exact names or `*` globs. `data.list_tables` /
    `describe_table` checks map naturally (`topics` covers Kafka topic names
-   and Kinesis stream names; `consumer_groups` remains declarative);
-   `data.query` on Pinot uses the existing database/schema/table extraction.
+   and Kinesis stream names; `consumer_groups` is a separate explicit grant
+   that bounds Kafka `describe_table` consumer-group lag detail — group IDs
+   are listed and filtered locally before lag reads, so only matching groups
+   have offsets/lag fetched and returned, and an absent grant neither lists
+   groups nor exposes detail); `data.query` on Pinot uses the existing
+   database/schema/table extraction.
 
 2. **Skill/agent connector declarations**: a `connectors` list in skill
    frontmatter and seed manifests, e.g.
@@ -184,7 +188,8 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Kinesis connector** (metadata class: streams, summary, bounded shard detail, best-effort consumer lag, contract refusal for queries) | **delivered** |
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
-| Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements); `consumer_groups` remains declarative |
+| Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements) |
+| Authz `consumer_groups` patterns | **delivered** (separate explicit Kafka grant; filters consumer-group lag detail before admin lag reads, absent grant exposes no consumer-group detail, truncation counted after filtering) |
 | `data.peek` sampling | **delivered** (slices 1–3): contract + gating + shape-only samples, real Kafka/Kinesis tail reads, own rate-limit bucket; value-escalation Tier 1 (`fingerprint_v1` value classes) delivered, Tier 2 parked, raw rejected (§4.1 of `docs/data-peek-design.md`) |
 
 ## 8. Non-goals

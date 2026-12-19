@@ -21,6 +21,7 @@ export class DefaultPolicyService implements PolicyService {
 
   async evaluate(input: PolicyEvaluationInput): Promise<PolicyDecision> {
     const limits = mergeLimits(this.env, input.parsed_input, input.tool_name);
+    let constraints: PolicyDecision['constraints'];
 
     // Stage 2 authorization (Phase 9): enforce entitlements when configured.
     // Rules apply to every authenticated principal type, not just Okta users —
@@ -58,6 +59,11 @@ export class DefaultPolicyService implements PolicyService {
           if (!matchesPattern(dsRule.topics, table)) return { effect: 'deny', reason: 'topic_not_allowed', limits_applied: limits };
         } else if (!matchesPattern(dsRule.tables, table)) {
           return { effect: 'deny', reason: 'table_not_allowed', limits_applied: limits };
+        }
+        // Kafka consumer-group lag detail is a separate allowlist: an absent
+        // `consumer_groups` grant exposes none (never implied by topic access).
+        if (ds === 'kafka') {
+          constraints = { consumer_groups: [...(dsRule.consumer_groups ?? [])] };
         }
       }
 
@@ -136,6 +142,7 @@ export class DefaultPolicyService implements PolicyService {
       effect: 'allow',
       reason: 'policy_allow',
       limits_applied: limits,
+      ...(constraints ? { constraints } : {}),
     };
   }
 }

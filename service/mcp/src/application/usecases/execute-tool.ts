@@ -122,10 +122,16 @@ export class ExecuteToolUseCase {
 
     const data_source = extractDataSource(parsedInput);
     const input = buildInputAudit(parsedInput, tool.name);
+    const executionCtx: ExecutionContext = {
+      ...req.ctx,
+      ...(decision.constraints?.consumer_groups !== undefined
+        ? { consumer_group_patterns: decision.constraints.consumer_groups }
+        : {}),
+    };
 
     try {
       const rawResult = await withTimeout(
-        executeToolByName(tool.name, parsedInput, req.ctx, {
+        executeToolByName(tool.name, parsedInput, executionCtx, {
           warehouse: this.deps.warehouse,
           registry: this.deps.registryConnector,
         }),

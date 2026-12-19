@@ -133,7 +133,9 @@ locally with the same LIKE semantics as the other sources.
 columns). This is the **stream-metadata class**: `list_tables` returns topics
 (internal `__` topics excluded), `describe_table` returns partitions +
 selected topic config + consumer-group lag (capped at 10 groups, best-effort
-detail) — and **`data.query` is refused by the connector contract**
+detail; under `AUTHZ_RULES_JSON` the lag detail is additionally filtered by
+the matched rule's `consumer_groups` grant, and an absent grant exposes no
+consumer-group detail) — and **`data.query` is refused by the connector contract**
 (`QUERY_NOT_SUPPORTED_FOR_SOURCE`), because catalog reads are safe while
 firehose reads are an operation (see `docs/connector-expansion.md`).
 
@@ -207,7 +209,13 @@ enabled.
   `unparseable_object_refs` for anything the extractor cannot name (table
   functions, stages, unusual unquoted identifiers). Stream sampling is a
   separate grant: `allow.data_sources.<source>.peek` patterns gate
-  `data.peek` (`peek_not_allowed` when absent or non-matching).
+  `data.peek` (`peek_not_allowed` when absent or non-matching). Kafka
+  consumer-group lag detail is also a separate explicit grant:
+  `allow.data_sources.kafka.consumer_groups` patterns bound which groups are
+  read and returned by `data.describe_table` (group IDs are listed and
+  filtered locally before lag reads — non-matching groups never have
+  offsets/lag fetched; an absent grant skips group reads entirely and exposes
+  no detail; truncation counts visible groups only).
 - **Limits**: `max_rows` defaults to 50 (hard max 500), `timeout_ms` to
   15s (hard max 60s), output to 65,536 bytes — rows are dropped and
   `truncated: true` is set when a cap is hit. Requested values are clamped,

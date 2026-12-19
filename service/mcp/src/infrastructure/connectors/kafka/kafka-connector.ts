@@ -29,6 +29,7 @@ import {
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../policy/authz-rules.js';
 
 // Test seam: production builds and connects a kafkajs admin client; tests
 // inject a fake so topic listing, metadata mapping, configs, schema-registry
@@ -153,9 +154,19 @@ export class KafkaConnector {
 
   async describeTable(
     input: { database: string; schema: string; table: string },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataDescribeTableOutput> {
+    const consumerGroupPatterns = ctx?.consumer_group_patterns;
     if (this.env.KAFKA_MODE === 'mock') {
+      const mockConsumerGroups = [{ group_id: 'KAFKA_CONSUMER_GROUP', total_lag: 0 }];
+      const visibleMockGroups =
+        consumerGroupPatterns === undefined
+          ? mockConsumerGroups
+          : consumerGroupPatterns.length === 0
+            ? undefined
+            : mockConsumerGroups.filter((group) =>
+                matchesPattern(consumerGroupPatterns, group.group_id),
+              );
       return {
         database: input.database,
         schema: input.schema,
@@ -167,7 +178,7 @@ export class KafkaConnector {
         details: {
           partitions: [{ partition: 0, leader: 1, replicas: [1], isr: [1] }],
           config: { 'retention.ms': '604800000', 'cleanup.policy': 'delete' },
-          consumer_groups: [{ group_id: 'KAFKA_CONSUMER_GROUP', total_lag: 0 }],
+          ...(visibleMockGroups ? { consumer_groups: visibleMockGroups } : {}),
         },
       };
     }
@@ -211,31 +222,42 @@ export class KafkaConnector {
       let consumerGroups: Array<{ group_id: string; total_lag: number }> | undefined;
       let consumerGroupsTruncated = false;
       try {
-        const groupIds = (await admin.listGroups()).groups
-          .map((group) => group.groupId)
-          .filter((groupId) => !groupId.startsWith('__'));
-        consumerGroupsTruncated = groupIds.length > CONSUMER_GROUP_LAG_MAX;
-        const selectedGroups = groupIds.slice(0, CONSUMER_GROUP_LAG_MAX);
-        const offsets = await admin.fetchTopicOffsets(input.table);
-        const highByPartition = new Map(offsets.map((entry) => [entry.partition, Number(entry.high)]));
-        const lowByPartition = new Map(offsets.map((entry) => [entry.partition, Number(entry.low)]));
-        consumerGroups = [];
-        for (const groupId of selectedGroups) {
-          const committed = await admin.fetchOffsets({ groupId, topics: [input.table] });
-          const partitionsForTopic = committed.find((entry) => entry.topic === input.table)?.partitions ?? [];
-          let totalLag = 0;
-          for (const partition of partitionsForTopic) {
-            const high = highByPartition.get(partition.partition) ?? 0;
-            const committedOffset = Number(partition.offset);
-            const start =
-              Number.isFinite(committedOffset) && committedOffset >= 0
-                ? committedOffset
-                : (lowByPartition.get(partition.partition) ?? 0);
-            totalLag += Math.max(0, high - start);
+        // Entitlement-derived consumer-group patterns (when present) bound
+        // both what is fetched and what is exposed; an empty list skips the
+        // admin reads entirely and omits the detail.
+        if (consumerGroupPatterns === undefined || consumerGroupPatterns.length > 0) {
+          const groupIds = (await admin.listGroups()).groups
+            .map((group) => group.groupId)
+            .filter((groupId) => !groupId.startsWith('__'))
+            .filter(
+              (groupId) =>
+                consumerGroupPatterns === undefined ||
+                matchesPattern(consumerGroupPatterns, groupId),
+            );
+          consumerGroupsTruncated = groupIds.length > CONSUMER_GROUP_LAG_MAX;
+          const selectedGroups = groupIds.slice(0, CONSUMER_GROUP_LAG_MAX);
+          const offsets =
+            selectedGroups.length > 0 ? await admin.fetchTopicOffsets(input.table) : [];
+          const highByPartition = new Map(offsets.map((entry) => [entry.partition, Number(entry.high)]));
+          const lowByPartition = new Map(offsets.map((entry) => [entry.partition, Number(entry.low)]));
+          consumerGroups = [];
+          for (const groupId of selectedGroups) {
+            const committed = await admin.fetchOffsets({ groupId, topics: [input.table] });
+            const partitionsForTopic = committed.find((entry) => entry.topic === input.table)?.partitions ?? [];
+            let totalLag = 0;
+            for (const partition of partitionsForTopic) {
+              const high = highByPartition.get(partition.partition) ?? 0;
+              const committedOffset = Number(partition.offset);
+              const start =
+                Number.isFinite(committedOffset) && committedOffset >= 0
+                  ? committedOffset
+                  : (lowByPartition.get(partition.partition) ?? 0);
+              totalLag += Math.max(0, high - start);
+            }
+            consumerGroups.push({ group_id: groupId, total_lag: totalLag });
           }
-          consumerGroups.push({ group_id: groupId, total_lag: totalLag });
+          consumerGroups.sort((left, right) => right.total_lag - left.total_lag);
         }
-        consumerGroups.sort((left, right) => right.total_lag - left.total_lag);
       } catch {
         // Ignored: lag is optional detail.
       }
