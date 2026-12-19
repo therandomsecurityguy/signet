@@ -79,8 +79,51 @@ describe('registry-operator bootstrap test command', () => {
       const manifestPath = path.join(tmp, 'bootstrap.manifest.json');
       await mkdir(path.join(tmp, 'skills'), { recursive: true });
       await mkdir(path.join(tmp, 'agents'), { recursive: true });
+      await mkdir(path.join(tmp, 'ontologies'), { recursive: true });
+      await mkdir(path.join(tmp, 'policies'), { recursive: true });
       await writeFile(path.join(tmp, 'skills', 'bootstrap-example.md'), '# Bootstrap Skill\n');
       await writeFile(path.join(tmp, 'agents', 'bootstrap-agent.md'), '# Bootstrap Agent\n');
+      await writeFile(
+        path.join(tmp, 'ontologies', 'skill-area.json'),
+        JSON.stringify({
+          kind: 'skill_area',
+          concepts: [
+            { id: 'bootstrap-verification', label: 'Bootstrap Verification' },
+            { id: 'bootstrap-extra', label: 'Bootstrap Extra' },
+          ],
+          disjoint: [],
+        }),
+      );
+      const owlTurtle = (label: string) =>
+        [
+          '@prefix owl: <http://www.w3.org/2002/07/owl#> .',
+          '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
+          '@prefix ex: <urn:sg:concept:> .',
+          `<urn:sg:ontology:bootstrap-owl> a owl:Ontology ; rdfs:label "${label}" .`,
+          'ex:bootstrap-verification a owl:Class ; rdfs:label "Bootstrap Verification" .',
+        ].join('\n');
+      await writeFile(path.join(tmp, 'ontologies', 'skill-area-owl-v1.ttl'), owlTurtle('Bootstrap OWL v1'));
+      await writeFile(path.join(tmp, 'ontologies', 'skill-area-owl-v2.ttl'), owlTurtle('Bootstrap OWL v2'));
+      await writeFile(
+        path.join(tmp, 'policies', 'bootstrap.ttl'),
+        [
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+          '<urn:policy:bootstrap-placeholder> a sh:NodeShape ;',
+          '  sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;',
+          '  sh:property [',
+          '    sh:path <urn:sg:property:bootstrap_placeholder> ;',
+          '    sh:minCount 0 ;',
+          '    sh:message "placeholder" ;',
+          '  ] .',
+        ].join('\n'),
+      );
+      await writeFile(
+        path.join(tmp, 'policies', 'bootstrap-legacy.json'),
+        JSON.stringify({
+          shapes: [{ id: 'policy/bootstrap-legacy', target: { entity_type: 'SKILL_VERSION' } }],
+          require_human_review: true,
+        }),
+      );
       await writeFile(
         manifestPath,
         JSON.stringify(
@@ -105,6 +148,43 @@ describe('registry-operator bootstrap test command', () => {
                 agent_item_ids: ['agent_cursor', 'agent_claude'],
               },
             },
+            ontology_packages: [
+              {
+                ontology_version: 'ontology/bootstrap-owl/v2',
+                ontology_path: 'ontologies/skill-area-owl-v2.ttl',
+                ontology_format: 'owl-turtle',
+                ontology_kind: 'skill_area',
+                supersedes_ontology_version: 'ontology/bootstrap-owl/v1',
+                description: 'Bootstrap OWL ontology v2',
+              },
+              {
+                ontology_version: 'ontology/bootstrap-owl/v1',
+                ontology_path: 'ontologies/skill-area-owl-v1.ttl',
+                ontology_format: 'owl-turtle',
+                ontology_kind: 'skill_area',
+                description: 'Bootstrap OWL ontology v1',
+              },
+              {
+                ontology_version: 'ontology/bootstrap-skill-area/v1',
+                ontology_path: 'ontologies/skill-area.json',
+                description: 'Bootstrap skill-area ontology',
+              },
+            ],
+            policy_packages: [
+              {
+                policy_version: 'policy/bootstrap/v1',
+                shapes_path: 'policies/bootstrap.ttl',
+                shapes_format: 'shacl-turtle',
+                description: 'Bootstrap policy package',
+                require_validation: true,
+                required_ontology_version: 'ontology/bootstrap-skill-area/v1',
+              },
+              {
+                policy_version: 'policy/bootstrap-legacy/v1',
+                shapes_path: 'policies/bootstrap-legacy.json',
+                description: 'Bootstrap legacy policy package',
+              },
+            ],
             skills: [
               {
                 item_id: 'skill_base',
@@ -113,6 +193,12 @@ describe('registry-operator bootstrap test command', () => {
                 tags: ['integration', 'bootstrap'],
                 capability_claims: ['bootstrap-verification'],
                 connectors: ['kafka:orders-*', 'Snowflake'],
+                governance: {
+                  policy_version: 'policy/bootstrap/v1',
+                  ontology_version: 'ontology/bootstrap-skill-area/v1',
+                  approver: 'bootstrap-reviewer',
+                  certification_environment: 'integration',
+                },
                 certify: true,
               },
               {
@@ -129,6 +215,10 @@ describe('registry-operator bootstrap test command', () => {
                 harness_name: 'cursor',
                 artifact_path: 'agents/bootstrap-agent.md',
                 tags: ['integration'],
+                governance: {
+                  publisher: 'governance-team',
+                  policy_version: 'policy/bootstrap/v1',
+                },
                 skill_refs: [{ skill_item_id: 'skill_base' }],
               },
               {
@@ -201,13 +291,109 @@ describe('registry-operator bootstrap test command', () => {
         'kafka:orders-*',
         'snowflake',
       ]);
+      expect(skillVersionBody.skill_version.properties).toMatchObject({
+        lifecycle_status: 'certified',
+        policy_version: 'policy/bootstrap/v1',
+        ontology_version: 'ontology/bootstrap-skill-area/v1',
+        certification_policy_version: 'policy/bootstrap/v1',
+        certification_ontology_version: 'ontology/bootstrap-skill-area/v1',
+        approved_by: 'bootstrap-reviewer',
+        certification_environment: 'integration',
+      });
+
+      const ontologyPackagesRes = await api.request('/v1/ontology-packages');
+      expect(ontologyPackagesRes.status).toBe(200);
+      const ontologyPackages = (await ontologyPackagesRes.json()) as {
+        ontology_packages: Array<{
+          ontology_version: string;
+          ontology_kind: string;
+          ontology_format?: string;
+          supersedes_ontology_version?: string;
+        }>;
+      };
+      expect(ontologyPackages.ontology_packages).toContainEqual(
+        expect.objectContaining({
+          ontology_version: 'ontology/bootstrap-skill-area/v1',
+          ontology_kind: 'skill_area',
+        }),
+      );
+      expect(ontologyPackages.ontology_packages).toContainEqual(
+        expect.objectContaining({
+          ontology_version: 'ontology/bootstrap-owl/v1',
+          ontology_kind: 'skill_area',
+          ontology_format: 'owl-turtle',
+        }),
+      );
+      expect(ontologyPackages.ontology_packages).toContainEqual(
+        expect.objectContaining({
+          ontology_version: 'ontology/bootstrap-owl/v2',
+          ontology_kind: 'skill_area',
+          ontology_format: 'owl-turtle',
+          supersedes_ontology_version: 'ontology/bootstrap-owl/v1',
+        }),
+      );
+      const policyPackagesRes = await api.request('/v1/policy-packages');
+      expect(policyPackagesRes.status).toBe(200);
+      const policyPackages = (await policyPackagesRes.json()) as {
+        policy_packages: Array<{
+          policy_version: string;
+          shapes_format: string;
+          gates: Record<string, unknown> | null;
+        }>;
+      };
+      expect(policyPackages.policy_packages).toContainEqual(
+        expect.objectContaining({
+          policy_version: 'policy/bootstrap/v1',
+          shapes_format: 'shacl-turtle',
+          gates: expect.objectContaining({
+            require_validation: true,
+            required_ontology_version: 'ontology/bootstrap-skill-area/v1',
+          }),
+        }),
+      );
+      expect(policyPackages.policy_packages).toContainEqual(
+        expect.objectContaining({
+          policy_version: 'policy/bootstrap-legacy/v1',
+          shapes_format: 'legacy-json-v1',
+          gates: expect.objectContaining({
+            require_human_review: true,
+          }),
+        }),
+      );
+
+      // Bootstrap report records seeded package identities in resolved order
+      // (lineage-sorted: v1 before superseding v2 even though the manifest
+      // listed v2 first, then the independent legacy JSON package).
+      const resume = JSON.parse(
+        await readFile(path.join(repoRoot, 'data', 'registry-operator', 'bootstrap-pack-test', 'resume.json'), 'utf8'),
+      ) as { latest_report_file: string };
+      const report = JSON.parse(await readFile(resume.latest_report_file, 'utf8')) as {
+        seeded_ontology_packages: string[];
+        seeded_policy_packages: string[];
+      };
+      expect(report.seeded_ontology_packages).toEqual([
+        'ontology/bootstrap-owl/v1',
+        'ontology/bootstrap-owl/v2',
+        'ontology/bootstrap-skill-area/v1',
+      ]);
+      expect(report.seeded_policy_packages).toEqual([
+        'policy/bootstrap/v1',
+        'policy/bootstrap-legacy/v1',
+      ]);
 
       const skillDetailRes = await api.request('/v1/skills/skill%3Abootstrap-integration');
       const skillDetail = (await skillDetailRes.json()) as { skill: { properties: Record<string, unknown> } };
       expect(skillDetail.skill.properties['tags']).toEqual(['bootstrap', 'integration']);
 
-      const agentBody = (await agentRes.json()) as { agent: { properties: Record<string, unknown> } };
+      const agentBody = (await agentRes.json()) as {
+        agent: { properties: Record<string, unknown> };
+        active_version: { agent_version: { properties: Record<string, unknown> } };
+      };
       expect(agentBody.agent.properties['tags']).toEqual(['integration']);
+      expect(agentBody.active_version.agent_version.properties).toMatchObject({
+        publisher: 'governance-team',
+        policy_version: 'policy/bootstrap/v1',
+      });
 
       const taggedListRes = await api.request('/v1/skills?tag=bootstrap');
       const taggedList = (await taggedListRes.json()) as { skills: Array<{ skill_key: string; tags?: string[] }> };
@@ -215,6 +401,41 @@ describe('registry-operator bootstrap test command', () => {
       const taggedAgentRes = await api.request('/v1/agents?tag=integration');
       const taggedAgents = (await taggedAgentRes.json()) as { agents: Array<{ agent_key: string }> };
       expect(taggedAgents.agents.map((entry) => entry.agent_key)).toContain('cursor:bootstrap-integration');
+
+      // Single-skill seeding threads governance through validate/publish/
+      // certify (not only the manifest bootstrap path).
+      const singleSpecPath = path.join(tmp, 'single-skill.json');
+      await writeFile(
+        singleSpecPath,
+        JSON.stringify({
+          skill_key: 'skill:single-seed',
+          author: 'integration',
+          artifact_path: 'skills/bootstrap-example.md',
+          capability_claims: ['bootstrap-extra'],
+          governance: {
+            policy_version: 'policy/bootstrap/v1',
+            ontology_version: 'ontology/bootstrap-skill-area/v1',
+            approver: 'single-reviewer',
+            certification_environment: 'single',
+          },
+          certify: true,
+        }),
+      );
+      await runCli(['seed', 'skill', '--spec', singleSpecPath, '--api-token', apiToken]);
+      const singleRes = await api.request('/v1/skills/skill%3Asingle-seed/versions/1');
+      expect(singleRes.status).toBe(200);
+      const singleBody = (await singleRes.json()) as {
+        skill_version: { properties: Record<string, unknown> };
+      };
+      expect(singleBody.skill_version.properties).toMatchObject({
+        lifecycle_status: 'certified',
+        policy_version: 'policy/bootstrap/v1',
+        ontology_version: 'ontology/bootstrap-skill-area/v1',
+        certification_policy_version: 'policy/bootstrap/v1',
+        certification_ontology_version: 'ontology/bootstrap-skill-area/v1',
+        approved_by: 'single-reviewer',
+        certification_environment: 'single',
+      });
     } finally {
       restoreEnvVar('API_ORIGIN', previousEnv.API_ORIGIN);
       restoreEnvVar('MCP_ORIGIN', previousEnv.MCP_ORIGIN);

@@ -365,6 +365,13 @@ Richer bootstrap pack options:
 - `--agent-item-id <item-id>`
 - `--dry-run`
 
+Bootstrap manifests may also register `ontology_packages` and `policy_packages`
+before seeding skills/agents, and bind governance on seeded skills/agents
+(`governance.policy_version`, `governance.ontology_version`, approver/certification
+metadata). Package paths are relative to the manifest; package authors
+default to `registry-operator`. See `client/registry-cli/README.md` for the
+manifest fields and shacl-turtle/owl-turtle format rules.
+
 Live Okta browser runbook:
 - `service/webapp/knowledge-manager/OKTA_BROWSER_FLOW_RUNBOOK.md`
 

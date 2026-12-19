@@ -696,6 +696,7 @@ That command seeds:
 
 The operator CLI now also supports:
 - richer multi-skill / multi-agent bootstrap packs with profiles and dependency-aware planning
+- bootstrap manifest ontology/policy package registration and skill/agent governance binding
 - a second real-Okta bootstrap verification lane for the registry-admin surface
 
 ### Fresh bootstrap path

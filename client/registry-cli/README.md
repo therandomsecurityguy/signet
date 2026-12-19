@@ -276,7 +276,48 @@ The bootstrap manifest now supports:
 - item ids and dependency ordering
 - profile-based selection
 - skill refs by `skill_item_id`, `skill_key`, or `skill_urn`
+- `ontology_packages` registration (legacy JSON or `ontology_format: "owl-turtle"` with `ontology_kind`, optional `supersedes_ontology_version`, author/description; paths relative to the manifest)
+- `policy_packages` registration (legacy JSON or `shapes_format: "shacl-turtle"` with optional top-level lifecycle gates including `required_ontology_version`)
+- skill `governance` bindings (`policy_version`, `ontology_version`, publisher/approver/certification metadata) carried through draft → validate → publish → certify, and agent `governance` bindings supported by `POST /v1/agents` (`publisher`, `policy_version`, review/approval metadata)
+- packages are seeded before skills/agents; package `author` defaults to `registry-operator`; ontology packages superseding another package in the same manifest are seeded after their predecessor (cyclic lineage is rejected)
 - `bootstrap test --lane okta-browser` for the real-Okta verification lane
+
+Example governed manifest fragment:
+
+```json
+{
+  "ontology_packages": [
+    {
+      "ontology_version": "ontology:skill-area:v1",
+      "ontology_path": "ontologies/skill-area.json"
+    }
+  ],
+  "policy_packages": [
+    {
+      "policy_version": "policy:governed:v1",
+      "shapes_path": "policies/governed.ttl",
+      "shapes_format": "shacl-turtle",
+      "require_validation": true,
+      "required_ontology_version": "ontology:skill-area:v1"
+    }
+  ],
+  "skills": [
+    {
+      "skill_key": "skill:demo",
+      "artifact_path": "skills/demo.md",
+      "governance": {
+        "policy_version": "policy:governed:v1",
+        "ontology_version": "ontology:skill-area:v1",
+        "approver": "reviewer"
+      }
+    }
+  ]
+}
+```
+
+Top-level policy gates require `shapes_format: "shacl-turtle"` (legacy JSON
+policies carry gates inside the shapes document). `ontology_kind` is required
+with `owl-turtle` and rejected for legacy JSON ontology documents.
 
 Blessed demo dry run:
 
