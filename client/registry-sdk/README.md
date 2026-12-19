@@ -135,6 +135,8 @@ import {
   verifyDetachedSignature,
   verifyEnvelopeSignatures,
   verifyRfc6962InclusionProof,
+  verifyTufRootMetadata,
+  verifyTufTargetsMetadata,
   rfc6962LeafHash,
 } from '@signet-registry/sdk';
 
@@ -160,6 +162,20 @@ const artifact = await client.fetchArtifact({ sha256: envelope.artifacts[0].sha2
 if (!artifact.digest_verified) throw new Error('artifact bytes do not match their digest');
 ```
 
+- `verifyTufRootMetadata({ root, expectedSha256 | previousRoot, previousRoot?, repositoryId?, now? })`
+  verifies a local TUF root offline (bytes or UTF-8 text) and requires at least
+  one trust anchor: exact `expectedSha256` root digest pin or `previousRoot`
+  (or both). Checks root self-threshold, non-expiry, and, with `previousRoot`,
+  old-root self-threshold, dual-threshold rotation (old root keys/role over
+  new signed bytes), version `+1`, and non-shortened expiry. Returns
+  `{ valid, reason, checks, ... }`; missing anchors and profile/crypto
+  failures return `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored)
+  rather than throwing.
+- `verifyTufTargetsMetadata({ root, targets, expectedRootSha256, previousTargets?, repositoryId?, now? })`
+  verifies local targets offline against the required pinned root digest:
+  root threshold/expiry, targets threshold under the root's targets role/keys,
+  exact root version/digest binding, targets non-expiry and expiry within root
+  expiry, and optional `previousTargets` version `+1`.
 - `verifyEnvelopeSignatures` recomputes the canonical JSON digest from the
   served bytes and checks every detached signature (digest match + Ed25519 /
   Ed448 / RSA / ECDSA / **ML-DSA-65** verification) against your trusted keys.
