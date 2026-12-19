@@ -64,15 +64,14 @@ flowchart LR
 Delivered since this list was written: explicit MCP not-found/error
 semantics, registry read gates (deny revoked by default, optionally
 unverified), durable repeatable bootstrap/ingest into the configured graph
-backend, and the release/persistence/secrets/observability posture
-(digest-pinned signed releases, IRSA, WORM reporting, alerting runbook).
+backend, bootstrap manifests that register ontology/policy packages and bind
+governance into seeded skills/agents, and the
+release/persistence/secrets/observability posture (digest-pinned signed
+releases, IRSA, WORM reporting, alerting runbook). Readiness also reports
+policy gate readability/coverage, recertification queue posture,
+operator-current ontology declarations, and ontology impact attention rows.
 
 Remaining hardening:
-- broader beta bootstrap coverage for the newest governance surfaces
-  (registering/binding policy and ontology packages from bootstrap manifests;
-  readiness now reports policy gate readability/coverage, recertification
-  queue posture, operator-current ontology declarations, and ontology impact
-  attention rows)
 - continued registry-specific authorization hardening as surfaces grow
 - artifact retrieval/reliability hardening as registry content grows
 

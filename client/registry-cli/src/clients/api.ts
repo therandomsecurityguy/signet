@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises';
 
-import type { AgentCreatePlan, SkillSeedPlan } from '../types.js';
+import type {
+  AgentCreatePlan,
+  GovernanceSeedSpec,
+  SkillSeedPlan,
+} from '../types.js';
 
 export class RegistryOperatorApiError extends Error {
   constructor(
@@ -13,13 +17,48 @@ export class RegistryOperatorApiError extends Error {
   }
 }
 
+export type CreateOntologyPackageInput = {
+  ontology_version: string;
+  supersedes_ontology_version?: string;
+  author: string;
+  ontology: unknown;
+  ontology_format?: 'owl-turtle';
+  ontology_kind?: 'registry_shape' | 'skill_area';
+  description?: string;
+};
+
+export type CreatePolicyPackageInput = {
+  policy_version: string;
+  author: string;
+  shapes: unknown;
+  shapes_format?: 'shacl-turtle';
+  description?: string;
+  require_human_review?: boolean;
+  require_validation?: boolean;
+  require_signature?: boolean;
+  require_trusted_publisher?: boolean;
+  require_build_provenance?: boolean;
+  require_sbom?: boolean;
+  require_pqc_signature?: boolean;
+  required_ontology_version?: string;
+};
+
 export type RegistryOperatorApiClient = {
   createSkillDraft(plan: SkillSeedPlan, apiToken: string): Promise<{ version: number; artifactUrn?: string }>;
   setSkillTags(skillKey: string, tags: string[], apiToken: string): Promise<void>;
   setAgentTags(agentKey: string, tags: string[], apiToken: string): Promise<void>;
-  validateSkillVersion(input: { skill_key: string; version: number; author: string; note?: string }, apiToken: string): Promise<void>;
-  publishSkillVersion(input: { skill_key: string; version: number; author: string; note?: string }, apiToken: string): Promise<void>;
-  certifySkillVersion(input: { skill_key: string; version: number; author: string; note?: string }, apiToken: string): Promise<void>;
+  validateSkillVersion(
+    input: { skill_key: string; version: number; author: string; note?: string; governance?: GovernanceSeedSpec },
+    apiToken: string,
+  ): Promise<void>;
+  publishSkillVersion(
+    input: { skill_key: string; version: number; author: string; note?: string; governance?: GovernanceSeedSpec },
+    apiToken: string,
+  ): Promise<void>;
+  certifySkillVersion(
+    input: { skill_key: string; version: number; author: string; note?: string; governance?: GovernanceSeedSpec },
+    apiToken: string,
+  ): Promise<void>;
   prepareAgentPublication(
     agentKey: string,
     version: number,
@@ -55,6 +94,8 @@ export type RegistryOperatorApiClient = {
   getAgentVersions(agentKey: string, apiToken?: string): Promise<Record<string, unknown>>;
   createAgent(plan: AgentCreatePlan, apiToken: string): Promise<Record<string, unknown>>;
   getAgent(agentKey: string, apiToken: string): Promise<Record<string, unknown>>;
+  createOntologyPackage(input: CreateOntologyPackageInput, apiToken: string): Promise<Record<string, unknown>>;
+  createPolicyPackage(input: CreatePolicyPackageInput, apiToken: string): Promise<Record<string, unknown>>;
   createTrustedPublicKey(
     input: { key_ref: string; algorithm: string; public_key_pem: string; owner: string },
     apiToken: string,
@@ -167,6 +208,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
             ? { connector_requirements: plan.draft.connector_requirements }
             : {}),
           ...(plan.draft.lineage ? { lineage: plan.draft.lineage } : {}),
+          ...(plan.draft.governance ? { governance: plan.draft.governance } : {}),
           artifact: {
             content: artifactContent,
             encoding: 'utf8',
@@ -203,7 +245,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   async validateSkillVersion(
-    input: { skill_key: string; version: number; author: string; note?: string },
+    input: { skill_key: string; version: number; author: string; note?: string; governance?: GovernanceSeedSpec },
     apiToken: string,
   ): Promise<void> {
     await this.postSkillVersionAction('validate', input, apiToken);
@@ -215,6 +257,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       version: number;
       author: string;
       note?: string;
+      governance?: GovernanceSeedSpec;
       prepared_publication_urn?: string;
       signatures?: Array<{
         signer: string;
@@ -233,7 +276,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   async prepareSkillPublication(
     skillKey: string,
     version: number,
-    input: { author: string; note?: string },
+    input: { author: string; note?: string; governance?: GovernanceSeedSpec },
     apiToken: string,
   ): Promise<Record<string, unknown>> {
     return await this.fetchJson(
@@ -243,6 +286,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
         body: JSON.stringify({
           author: input.author,
           ...(input.note ? { note: input.note } : {}),
+          ...(input.governance ? { governance: input.governance } : {}),
         }),
       },
       apiToken,
@@ -250,7 +294,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   async certifySkillVersion(
-    input: { skill_key: string; version: number; author: string; note?: string },
+    input: { skill_key: string; version: number; author: string; note?: string; governance?: GovernanceSeedSpec },
     apiToken: string,
   ): Promise<void> {
     await this.postSkillVersionAction('certify', input, apiToken);
@@ -386,6 +430,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
               }
             : {}),
           ...(plan.skill_refs.length > 0 ? { skill_refs: plan.skill_refs } : {}),
+          ...(plan.governance ? { governance: plan.governance } : {}),
         }),
       },
       apiToken,
@@ -394,6 +439,28 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getAgent(agentKey: string, apiToken: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/agents/${encodeURIComponent(agentKey)}`, undefined, apiToken);
+  }
+
+  async createOntologyPackage(
+    input: CreateOntologyPackageInput,
+    apiToken: string,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      '/v1/ontology-packages',
+      { method: 'POST', body: JSON.stringify(input) },
+      apiToken,
+    );
+  }
+
+  async createPolicyPackage(
+    input: CreatePolicyPackageInput,
+    apiToken: string,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      '/v1/policy-packages',
+      { method: 'POST', body: JSON.stringify(input) },
+      apiToken,
+    );
   }
 
   async createTrustedPublicKey(
@@ -756,6 +823,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       version: number;
       author: string;
       note?: string;
+      governance?: GovernanceSeedSpec;
       prepared_publication_urn?: string;
       signatures?: Array<{
         signer: string;
@@ -775,6 +843,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
         body: JSON.stringify({
           author: input.author,
           ...(input.note ? { note: input.note } : {}),
+          ...(input.governance ? { governance: input.governance } : {}),
           ...(input.prepared_publication_urn
             ? { prepared_publication_urn: input.prepared_publication_urn }
             : {}),

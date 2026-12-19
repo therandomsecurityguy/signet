@@ -563,6 +563,11 @@ pre-expansion 11-check run (7 ok / 4 warn / 0 fail, demo warns expected); the ce
 predict → validate → review → sign → certify → prove → hand off → recertify)
 with each step's evidence; the safe-to-use read surfaces table; and the beta
 exit checklist with honest boundaries.
+**Follow-up delivered:** bootstrap manifests can register `ontology_packages`
+and `policy_packages` (legacy JSON or authored Turtle formats, with package
+lineage/gates) and bind `governance` policy/ontology versions and metadata into
+seeded skills and agents; packages seed before skills/agents and bootstrap
+reports include seeded package identities.
 **Worksession complete.**
 
 Goal:

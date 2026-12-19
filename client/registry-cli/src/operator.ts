@@ -14,9 +14,15 @@ import {
   AgentSeedSpecSchema,
   BootstrapManifestSchema,
   type BootstrapManifest,
+  type BootstrapManifestInput,
   type AgentSeedSpec,
   type SkillSeedPlan,
   type SkillSeedSpec,
+  type OntologyPackageSeedPlan,
+  type OntologyPackageSeedSpec,
+  type PolicyPackageSeedPlan,
+  type PolicyPackageSeedSpec,
+  type GovernanceSeedSpec,
   type BootstrapProfile,
   type SkillSeedRef,
   SkillSeedSpecSchema,
@@ -90,6 +96,8 @@ export type ResolvedBootstrapManifest = {
   pack?: BootstrapManifest['pack'];
   profile?: string;
   signing?: { enabled: boolean; owner: string; algorithm: 'ml-dsa-65' | 'ed25519' };
+  ontologyPackages: OntologyPackageSeedPlan[];
+  policyPackages: PolicyPackageSeedPlan[];
   skills: SkillSeedPlan[];
   agents: AgentCreatePlan[];
 };
@@ -205,6 +213,60 @@ export function parseArgs(argv: string[]): CliCommand {
   throw new Error(`Unknown command: ${group} ${action}`);
 }
 
+export function buildOntologyPackageSeedPlan(
+  spec: OntologyPackageSeedSpec,
+  specDir: string,
+): OntologyPackageSeedPlan {
+  return {
+    itemId: spec.item_id ?? spec.ontology_version,
+    ontology_version: spec.ontology_version,
+    ontology_path: resolveSpecPath(specDir, spec.ontology_path),
+    ...(spec.ontology_format ? { ontology_format: spec.ontology_format } : {}),
+    ...(spec.ontology_kind ? { ontology_kind: spec.ontology_kind } : {}),
+    ...(spec.supersedes_ontology_version
+      ? { supersedes_ontology_version: spec.supersedes_ontology_version }
+      : {}),
+    author: spec.author ?? 'registry-operator',
+    ...(spec.description ? { description: spec.description } : {}),
+  };
+}
+
+export function buildPolicyPackageSeedPlan(
+  spec: PolicyPackageSeedSpec,
+  specDir: string,
+): PolicyPackageSeedPlan {
+  return {
+    itemId: spec.item_id ?? spec.policy_version,
+    policy_version: spec.policy_version,
+    shapes_path: resolveSpecPath(specDir, spec.shapes_path),
+    ...(spec.shapes_format ? { shapes_format: spec.shapes_format } : {}),
+    author: spec.author ?? 'registry-operator',
+    ...(spec.description ? { description: spec.description } : {}),
+    ...(spec.require_human_review !== undefined
+      ? { require_human_review: spec.require_human_review }
+      : {}),
+    ...(spec.require_validation !== undefined
+      ? { require_validation: spec.require_validation }
+      : {}),
+    ...(spec.require_signature !== undefined
+      ? { require_signature: spec.require_signature }
+      : {}),
+    ...(spec.require_trusted_publisher !== undefined
+      ? { require_trusted_publisher: spec.require_trusted_publisher }
+      : {}),
+    ...(spec.require_build_provenance !== undefined
+      ? { require_build_provenance: spec.require_build_provenance }
+      : {}),
+    ...(spec.require_sbom !== undefined ? { require_sbom: spec.require_sbom } : {}),
+    ...(spec.require_pqc_signature !== undefined
+      ? { require_pqc_signature: spec.require_pqc_signature }
+      : {}),
+    ...(spec.required_ontology_version !== undefined
+      ? { required_ontology_version: spec.required_ontology_version }
+      : {}),
+  };
+}
+
 export function buildSkillSeedPlan(spec: SkillSeedSpec, specDir: string): SkillSeedPlan {
   if (!spec.author) {
     throw new Error(`Skill ${spec.skill_key} is missing author after defaults resolution.`);
@@ -228,6 +290,7 @@ export function buildSkillSeedPlan(spec: SkillSeedSpec, specDir: string): SkillS
       ...(spec.capability_claims?.length ? { capability_claims: spec.capability_claims } : {}),
       ...(spec.connectors?.length ? { connector_requirements: spec.connectors } : {}),
       ...(spec.lineage ? { lineage: spec.lineage } : {}),
+      ...(spec.governance ? { governance: spec.governance } : {}),
     },
     ...(spec.validate_note ? { validateNote: spec.validate_note } : {}),
     ...(spec.publish_note ? { publishNote: spec.publish_note } : {}),
@@ -259,26 +322,30 @@ export function buildAgentCreatePlan(spec: AgentSeedSpec, specDir: string): Agen
             ...(value.skill_item_id ? { skill_item_id: value.skill_item_id } : {}),
           },
     ),
+    ...(spec.governance ? { governance: spec.governance } : {}),
   };
 }
 
 export function resolveBootstrapManifest(
-  manifest: BootstrapManifest,
+  manifest: BootstrapManifestInput,
   manifestPath: string,
   options: ResolveBootstrapOptions = {},
 ): ResolvedBootstrapManifest {
+  // Normalize programmatic partial input through the schema so defaulted
+  // fields, package refinements, and format rules are enforced uniformly.
+  const parsed = BootstrapManifestSchema.parse(manifest);
   const specDir = path.dirname(manifestPath);
-  const profile = options.profile ? resolveProfile(manifest, options.profile) : undefined;
+  const profile = options.profile ? resolveProfile(parsed, options.profile) : undefined;
 
-  const rawSkills = manifest.skills.map((skill) => ({
-    ...manifest.defaults?.skill,
+  const rawSkills = parsed.skills.map((skill) => ({
+    ...parsed.defaults?.skill,
     ...skill,
     item_id: skill.item_id ?? skill.skill_key,
     depends_on: skill.depends_on ?? [],
     tags: skill.tags ?? [],
   }));
-  const rawAgents = manifest.agents.map((agent) => ({
-    ...manifest.defaults?.agent,
+  const rawAgents = parsed.agents.map((agent) => ({
+    ...parsed.defaults?.agent,
     ...agent,
     item_id: agent.item_id ?? agent.agent_key,
     depends_on: agent.depends_on ?? [],
@@ -330,10 +397,33 @@ export function resolveBootstrapManifest(
     'agent',
   );
 
+  // Ontology packages are ordered so a package superseding another in the
+  // same manifest is always registered after its predecessor. Reject duplicate
+  // versions up front: lineage ordering keys by version and would otherwise
+  // collapse the duplicate silently.
+  const seenOntologyVersions = new Set<string>();
+  for (const entry of parsed.ontology_packages) {
+    if (seenOntologyVersions.has(entry.ontology_version)) {
+      throw new Error(`Duplicate ontology package version ${entry.ontology_version} in bootstrap manifest.`);
+    }
+    seenOntologyVersions.add(entry.ontology_version);
+  }
+  const ontologyPackages = topologicalOrder(
+    parsed.ontology_packages.map((entry) => buildOntologyPackageSeedPlan(entry, specDir)),
+    (item) => item.ontology_version,
+    (item) => (item.supersedes_ontology_version ? [item.supersedes_ontology_version] : []),
+    'ontology package lineage',
+  );
+  const policyPackages = parsed.policy_packages.map((entry) =>
+    buildPolicyPackageSeedPlan(entry, specDir),
+  );
+
   return {
-    ...(manifest.pack ? { pack: manifest.pack } : {}),
+    ...(parsed.pack ? { pack: parsed.pack } : {}),
     ...(options.profile ? { profile: options.profile } : {}),
-    ...(manifest.signing ? { signing: manifest.signing } : {}),
+    ...(parsed.signing ? { signing: parsed.signing } : {}),
+    ontologyPackages,
+    policyPackages,
     skills: builtSkills,
     agents: orderedAgents,
   };
@@ -393,6 +483,7 @@ async function runSeedSkill(env: Env, args: Record<string, string | boolean | st
     return;
   }
   const api = new HttpRegistryOperatorApiClient({ apiOrigin: env.API_ORIGIN, extraHeaders: cfAccessHeaders(env) });
+  const governance = plan.draft.governance;
   const drafted = await api.createSkillDraft(plan, apiToken);
   await api.validateSkillVersion(
     {
@@ -400,6 +491,7 @@ async function runSeedSkill(env: Env, args: Record<string, string | boolean | st
       version: drafted.version,
       author: plan.draft.author,
       ...(plan.validateNote ? { note: plan.validateNote } : {}),
+      ...(governance ? { governance } : {}),
     },
     apiToken,
   );
@@ -409,6 +501,7 @@ async function runSeedSkill(env: Env, args: Record<string, string | boolean | st
       version: drafted.version,
       author: plan.draft.author,
       ...(plan.publishNote ? { note: plan.publishNote } : {}),
+      ...(governance ? { governance } : {}),
     },
     apiToken,
   );
@@ -419,6 +512,7 @@ async function runSeedSkill(env: Env, args: Record<string, string | boolean | st
         version: drafted.version,
         author: plan.draft.author,
         ...(plan.certifyNote ? { note: plan.certifyNote } : {}),
+        ...(governance ? { governance } : {}),
       },
       apiToken,
     );
@@ -1759,6 +1853,8 @@ async function runBootstrapTest(env: Env, args: Record<string, string | boolean 
   const cursorMcpConfig = buildCursorMcpConfig(env, mcpKey.token);
   const nextPrompts = buildNextPrompts(resolved);
   const mockOktaDemoCommand = buildMockOktaDemoCommand(env);
+  const seededOntologyPackages = resolved.ontologyPackages.map((entry) => entry.ontology_version);
+  const seededPolicyPackages = resolved.policyPackages.map((entry) => entry.policy_version);
   const artifacts = await writeBootstrapRunArtifacts(env, {
     manifestPath,
     lane,
@@ -1771,6 +1867,8 @@ async function runBootstrapTest(env: Env, args: Record<string, string | boolean 
     mockOktaDemoCommand,
     seededSkills: verifiedSkillKeys,
     seededAgents: verifiedAgentKeys,
+    seededOntologyPackages,
+    seededPolicyPackages,
     mcpResult,
     oktaLane,
   });
@@ -1783,6 +1881,8 @@ async function runBootstrapTest(env: Env, args: Record<string, string | boolean 
         ...(resolved.pack ? { pack: resolved.pack } : {}),
         ...(resolved.profile ? { profile: resolved.profile } : {}),
         graph_backend: graphBackend,
+        seeded_ontology_packages: seededOntologyPackages,
+        seeded_policy_packages: seededPolicyPackages,
         seeded_skills: verifiedSkillKeys,
         seeded_agents: verifiedAgentKeys,
         api_token: apiKey.token,
@@ -1807,7 +1907,96 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
     ? await prepareDemoSigner(env, api, apiToken, manifest.signing.owner, manifest.signing.algorithm)
     : undefined;
 
+  for (const ontologyPackage of manifest.ontologyPackages) {
+    const text = await readFile(ontologyPackage.ontology_path, 'utf8');
+    let ontology: unknown;
+    if (ontologyPackage.ontology_format === 'owl-turtle') {
+      ontology = text;
+    } else {
+      try {
+        ontology = JSON.parse(text);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Invalid JSON in ontology package ${ontologyPackage.ontology_version} (${ontologyPackage.ontology_path}): ${detail}`,
+          { cause: error },
+        );
+      }
+    }
+    await api.createOntologyPackage(
+      {
+        ontology_version: ontologyPackage.ontology_version,
+        author: ontologyPackage.author,
+        ontology,
+        ...(ontologyPackage.ontology_format
+          ? { ontology_format: ontologyPackage.ontology_format }
+          : {}),
+        ...(ontologyPackage.ontology_kind
+          ? { ontology_kind: ontologyPackage.ontology_kind }
+          : {}),
+        ...(ontologyPackage.supersedes_ontology_version
+          ? { supersedes_ontology_version: ontologyPackage.supersedes_ontology_version }
+          : {}),
+        ...(ontologyPackage.description ? { description: ontologyPackage.description } : {}),
+      },
+      apiToken,
+    );
+  }
+
+  for (const policyPackage of manifest.policyPackages) {
+    const text = await readFile(policyPackage.shapes_path, 'utf8');
+    let shapes: unknown;
+    if (policyPackage.shapes_format === 'shacl-turtle') {
+      shapes = text;
+    } else {
+      try {
+        shapes = JSON.parse(text);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Invalid JSON in policy package ${policyPackage.policy_version} (${policyPackage.shapes_path}): ${detail}`,
+          { cause: error },
+        );
+      }
+    }
+    await api.createPolicyPackage(
+      {
+        policy_version: policyPackage.policy_version,
+        author: policyPackage.author,
+        shapes,
+        ...(policyPackage.shapes_format ? { shapes_format: policyPackage.shapes_format } : {}),
+        ...(policyPackage.description ? { description: policyPackage.description } : {}),
+        ...(policyPackage.require_human_review !== undefined
+          ? { require_human_review: policyPackage.require_human_review }
+          : {}),
+        ...(policyPackage.require_validation !== undefined
+          ? { require_validation: policyPackage.require_validation }
+          : {}),
+        ...(policyPackage.require_signature !== undefined
+          ? { require_signature: policyPackage.require_signature }
+          : {}),
+        ...(policyPackage.require_trusted_publisher !== undefined
+          ? { require_trusted_publisher: policyPackage.require_trusted_publisher }
+          : {}),
+        ...(policyPackage.require_build_provenance !== undefined
+          ? { require_build_provenance: policyPackage.require_build_provenance }
+          : {}),
+        ...(policyPackage.require_sbom !== undefined
+          ? { require_sbom: policyPackage.require_sbom }
+          : {}),
+        ...(policyPackage.require_pqc_signature !== undefined
+          ? { require_pqc_signature: policyPackage.require_pqc_signature }
+          : {}),
+        ...(policyPackage.required_ontology_version !== undefined
+          ? { required_ontology_version: policyPackage.required_ontology_version }
+          : {}),
+      },
+      apiToken,
+    );
+  }
+
   for (const skill of manifest.skills) {
+    const governance = skill.draft.governance;
     const drafted = await api.createSkillDraft(skill, apiToken);
     if (skill.tags.length > 0) {
       // Curated discovery metadata lands on the logical entity once the
@@ -1820,6 +2009,7 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
         version: drafted.version,
         author: skill.draft.author,
         ...(skill.validateNote ? { note: skill.validateNote } : {}),
+        ...(governance ? { governance } : {}),
       },
       apiToken,
     );
@@ -1829,6 +2019,7 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
         version: drafted.version,
         author: skill.draft.author,
         ...(skill.publishNote ? { note: skill.publishNote } : {}),
+        ...(governance ? { governance } : {}),
       });
     } else {
       await api.publishSkillVersion(
@@ -1837,6 +2028,7 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
           version: drafted.version,
           author: skill.draft.author,
           ...(skill.publishNote ? { note: skill.publishNote } : {}),
+          ...(governance ? { governance } : {}),
         },
         apiToken,
       );
@@ -1848,6 +2040,7 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
           version: drafted.version,
           author: skill.draft.author,
           ...(skill.certifyNote ? { note: skill.certifyNote } : {}),
+          ...(governance ? { governance } : {}),
         },
         apiToken,
       );
@@ -1937,7 +2130,13 @@ async function signAndPublishSeededSkill(
   api: HttpRegistryOperatorApiClient,
   apiToken: string,
   signer: DemoSigner,
-  input: { skill_key: string; version: number; author: string; note?: string },
+  input: {
+    skill_key: string;
+    version: number;
+    author: string;
+    note?: string;
+    governance?: GovernanceSeedSpec;
+  },
 ): Promise<void> {
   let prepared: Record<string, unknown>;
   try {
@@ -1947,6 +2146,7 @@ async function signAndPublishSeededSkill(
       {
         author: input.author,
         ...(input.note ? { note: input.note } : {}),
+        ...(input.governance ? { governance: input.governance } : {}),
       },
       apiToken,
     );
@@ -1973,6 +2173,7 @@ async function signAndPublishSeededSkill(
       version: input.version,
       author: input.author,
       ...(input.note ? { note: input.note } : {}),
+      ...(input.governance ? { governance: input.governance } : {}),
       prepared_publication_urn: preparedPublicationUrn,
       signatures: [{ signer: signer.owner, key_ref: signer.keyRef, algorithm: signer.algorithm, signature }],
     },
@@ -2760,6 +2961,8 @@ async function writeBootstrapRunArtifacts(
     mockOktaDemoCommand: string;
     seededSkills: string[];
     seededAgents: string[];
+    seededOntologyPackages: string[];
+    seededPolicyPackages: string[];
     mcpResult: unknown;
     oktaLane?: Record<string, unknown>;
   },
@@ -2779,6 +2982,8 @@ async function writeBootstrapRunArtifacts(
     ...(input.resolved.pack ? { pack: input.resolved.pack } : {}),
     ...(input.resolved.profile ? { profile: input.resolved.profile } : {}),
     graph_backend: input.graphBackend,
+    seeded_ontology_packages: input.seededOntologyPackages,
+    seeded_policy_packages: input.seededPolicyPackages,
     seeded_skills: input.seededSkills,
     seeded_agents: input.seededAgents,
     credentials: {

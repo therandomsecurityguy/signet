@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   assertResetAllowed,
   buildAgentCreatePlan,
+  buildOntologyPackageSeedPlan,
+  buildPolicyPackageSeedPlan,
   buildSkillSeedPlan,
   collectSparqlTargets,
   detectGraphBackend,
@@ -11,6 +13,11 @@ import {
   resolveBootstrapManifest,
   validateOktaConfig,
 } from '../src/operator.js';
+import {
+  BootstrapManifestSchema,
+  OntologyPackageSeedSpecSchema,
+  PolicyPackageSeedSpecSchema,
+} from '../src/types.js';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -278,6 +285,285 @@ describe('registry operator parsing and planning', () => {
     expect(minimal.profile).toBe('minimal');
     expect(minimal.skills).toHaveLength(1);
     expect(minimal.agents).toHaveLength(1);
+  });
+
+  it('builds ontology and policy package seed plans with resolved paths and defaults', () => {
+    expect(
+      buildOntologyPackageSeedPlan(
+        OntologyPackageSeedSpecSchema.parse({
+          item_id: 'skill-area-v1',
+          ontology_version: 'ontology/skill-area/v1',
+          ontology_path: 'ontologies/skill-area.ttl',
+          ontology_format: 'owl-turtle',
+          ontology_kind: 'skill_area',
+          description: 'Skill-area vocabulary',
+        }),
+        '/repo/pack',
+      ),
+    ).toEqual({
+      itemId: 'skill-area-v1',
+      ontology_version: 'ontology/skill-area/v1',
+      ontology_path: '/repo/pack/ontologies/skill-area.ttl',
+      ontology_format: 'owl-turtle',
+      ontology_kind: 'skill_area',
+      author: 'registry-operator',
+      description: 'Skill-area vocabulary',
+    });
+
+    expect(
+      buildOntologyPackageSeedPlan(
+        OntologyPackageSeedSpecSchema.parse({
+          ontology_version: 'ontology/skill-area-legacy/v1',
+          ontology_path: 'ontologies/skill-area.json',
+        }),
+        '/repo/pack',
+      ),
+    ).toEqual({
+      itemId: 'ontology/skill-area-legacy/v1',
+      ontology_version: 'ontology/skill-area-legacy/v1',
+      ontology_path: '/repo/pack/ontologies/skill-area.json',
+      author: 'registry-operator',
+    });
+
+    expect(
+      buildPolicyPackageSeedPlan(
+        PolicyPackageSeedSpecSchema.parse({
+          policy_version: 'policy/bootstrap/v1',
+          shapes_path: 'policies/bootstrap.ttl',
+          shapes_format: 'shacl-turtle',
+          author: 'governance',
+          require_validation: true,
+          require_human_review: false,
+          required_ontology_version: 'ontology/skill-area/v1',
+        }),
+        '/repo/pack',
+      ),
+    ).toEqual({
+      itemId: 'policy/bootstrap/v1',
+      policy_version: 'policy/bootstrap/v1',
+      shapes_path: '/repo/pack/policies/bootstrap.ttl',
+      shapes_format: 'shacl-turtle',
+      author: 'governance',
+      require_validation: true,
+      require_human_review: false,
+      required_ontology_version: 'ontology/skill-area/v1',
+    });
+
+    expect(
+      buildPolicyPackageSeedPlan(
+        PolicyPackageSeedSpecSchema.parse({
+          policy_version: 'policy/legacy/v1',
+          shapes_path: 'policies/legacy.json',
+        }),
+        '/repo/pack',
+      ),
+    ).toEqual({
+      itemId: 'policy/legacy/v1',
+      policy_version: 'policy/legacy/v1',
+      shapes_path: '/repo/pack/policies/legacy.json',
+      author: 'registry-operator',
+    });
+  });
+
+  it('validates package specs and manifest defaults', () => {
+    expect(() =>
+      OntologyPackageSeedSpecSchema.parse({
+        ontology_version: 'ontology/skill-area/v1',
+        ontology_path: 'ontologies/skill-area.ttl',
+        ontology_format: 'owl-turtle',
+      }),
+    ).toThrow(/ontology_kind is required/);
+    expect(() =>
+      OntologyPackageSeedSpecSchema.parse({
+        ontology_version: 'ontology/skill-area/v1',
+        ontology_path: 'ontologies/skill-area.json',
+        ontology_kind: 'skill_area',
+      }),
+    ).toThrow(/ontology_kind is only accepted/);
+    expect(() =>
+      PolicyPackageSeedSpecSchema.parse({
+        policy_version: 'policy/legacy/v1',
+        shapes_path: 'policies/legacy.json',
+        require_validation: true,
+      }),
+    ).toThrow(/top-level gates require shapes_format/);
+    const parsed = BootstrapManifestSchema.parse({
+      pack: { pack_id: 'empty', version: '0.1.0' },
+    });
+    expect(parsed.ontology_packages).toEqual([]);
+    expect(parsed.policy_packages).toEqual([]);
+    expect(parsed.skills).toEqual([]);
+    expect(parsed.agents).toEqual([]);
+  });
+
+  it('resolves package registrations and skill/agent governance bindings', () => {
+    const resolved = resolveBootstrapManifest(
+      {
+        pack: { pack_id: 'governed-pack', version: '0.1.0' },
+        defaults: {
+          skill: { author: 'operator' },
+          agent: { harness_name: 'cursor' },
+        },
+        ontology_packages: [
+          {
+            ontology_version: 'ontology/skill-area/v1',
+            ontology_path: 'ontologies/skill-area.json',
+          },
+        ],
+        policy_packages: [
+          {
+            policy_version: 'policy/governed/v1',
+            shapes_path: 'policies/governed.ttl',
+            shapes_format: 'shacl-turtle',
+            require_validation: true,
+          },
+        ],
+        skills: [
+          {
+            item_id: 'skill_governed',
+            skill_key: 'skill:governed',
+            artifact_path: 'skills/governed.md',
+            governance: {
+              policy_version: 'policy/governed/v1',
+              ontology_version: 'ontology/skill-area/v1',
+              approver: 'reviewer',
+            },
+          },
+        ],
+        agents: [
+          {
+            item_id: 'agent_governed',
+            agent_key: 'cursor:governed',
+            artifact_path: 'agents/governed.md',
+            governance: {
+              publisher: 'governance-team',
+              policy_version: 'policy/governed/v1',
+            },
+            skill_refs: [{ skill_item_id: 'skill_governed' }],
+          },
+        ],
+      },
+      '/repo/pack/bootstrap.manifest.json',
+    );
+
+    expect(resolved.ontologyPackages).toEqual([
+      {
+        itemId: 'ontology/skill-area/v1',
+        ontology_version: 'ontology/skill-area/v1',
+        ontology_path: '/repo/pack/ontologies/skill-area.json',
+        author: 'registry-operator',
+      },
+    ]);
+    expect(resolved.policyPackages).toEqual([
+      {
+        itemId: 'policy/governed/v1',
+        policy_version: 'policy/governed/v1',
+        shapes_path: '/repo/pack/policies/governed.ttl',
+        shapes_format: 'shacl-turtle',
+        author: 'registry-operator',
+        require_validation: true,
+      },
+    ]);
+    expect(resolved.skills[0]?.draft.governance).toEqual({
+      policy_version: 'policy/governed/v1',
+      ontology_version: 'ontology/skill-area/v1',
+      approver: 'reviewer',
+    });
+    expect(resolved.agents[0]?.governance).toEqual({
+      publisher: 'governance-team',
+      policy_version: 'policy/governed/v1',
+    });
+  });
+
+  it('orders ontology package lineage and rejects invalid package entries', () => {
+    const resolved = resolveBootstrapManifest(
+      {
+        ontology_packages: [
+          {
+            ontology_version: 'ontology/skill-area/v2',
+            ontology_path: 'ontologies/skill-area-v2.json',
+            supersedes_ontology_version: 'ontology/skill-area/v1',
+          },
+          {
+            ontology_version: 'ontology/skill-area/v1',
+            ontology_path: 'ontologies/skill-area.json',
+          },
+        ],
+      },
+      '/repo/pack/bootstrap.manifest.json',
+    );
+    expect(resolved.ontologyPackages.map((entry) => entry.ontology_version)).toEqual([
+      'ontology/skill-area/v1',
+      'ontology/skill-area/v2',
+    ]);
+
+    expect(() =>
+      resolveBootstrapManifest(
+        {
+          ontology_packages: [
+            {
+              ontology_version: 'ontology/cycle/a',
+              ontology_path: 'a.json',
+              supersedes_ontology_version: 'ontology/cycle/b',
+            },
+            {
+              ontology_version: 'ontology/cycle/b',
+              ontology_path: 'b.json',
+              supersedes_ontology_version: 'ontology/cycle/a',
+            },
+          ],
+        },
+        '/repo/pack/bootstrap.manifest.json',
+      ),
+    ).toThrow(/Cycle detected in ontology package lineage dependencies/);
+
+    expect(() =>
+      resolveBootstrapManifest(
+        {
+          ontology_packages: [
+            {
+              ontology_version: 'ontology/duplicate/v1',
+              ontology_path: 'ontologies/duplicate-a.json',
+            },
+            {
+              ontology_version: 'ontology/duplicate/v1',
+              ontology_path: 'ontologies/duplicate-b.json',
+            },
+          ],
+        },
+        '/repo/pack/bootstrap.manifest.json',
+      ),
+    ).toThrow(/Duplicate ontology package version ontology\/duplicate\/v1/);
+
+    expect(() =>
+      resolveBootstrapManifest(
+        {
+          ontology_packages: [
+            {
+              ontology_version: 'ontology/skill-area/owl',
+              ontology_path: 'ontologies/skill-area.ttl',
+              ontology_format: 'owl-turtle',
+            },
+          ],
+        },
+        '/repo/pack/bootstrap.manifest.json',
+      ),
+    ).toThrow(/ontology_kind is required/);
+
+    expect(() =>
+      resolveBootstrapManifest(
+        {
+          policy_packages: [
+            {
+              policy_version: 'policy/legacy/v1',
+              shapes_path: 'policies/legacy.json',
+              require_validation: true,
+            },
+          ],
+        },
+        '/repo/pack/bootstrap.manifest.json',
+      ),
+    ).toThrow(/top-level gates require shapes_format/);
   });
 
   it('requires force for reset', () => {
