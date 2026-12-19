@@ -35,6 +35,15 @@ from .verify import (
     verify_provenance_signature,
     verify_rfc6962_inclusion_proof,
 )
+from .tuf_verify import (
+    TufRootChecks,
+    TufRootVerification,
+    TufSignatureVerdict,
+    TufTargetsChecks,
+    TufTargetsVerification,
+    verify_tuf_root_metadata,
+    verify_tuf_targets_metadata,
+)
 
 __all__ = [
     "ArtifactFetch",
@@ -45,7 +54,12 @@ __all__ = [
     "RegistryClient",
     "RegistryClientError",
     "TufMetadataFetch",
+    "TufRootChecks",
+    "TufRootVerification",
+    "TufSignatureVerdict",
     "TufTargetContentFetch",
+    "TufTargetsChecks",
+    "TufTargetsVerification",
     "content_digest_matches",
     "parse_artifact_sha256",
     "rfc6962_leaf_hash",
@@ -54,4 +68,6 @@ __all__ = [
     "verify_envelope_signatures",
     "verify_provenance_signature",
     "verify_rfc6962_inclusion_proof",
+    "verify_tuf_root_metadata",
+    "verify_tuf_targets_metadata",
 ]

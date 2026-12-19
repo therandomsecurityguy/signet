@@ -6,12 +6,16 @@ TypeScript SDK (`@signet-registry/sdk`) verdict semantics exactly, and
 `RegistryClient` exposes the same discovery/trust read surfaces.
 
 ```python
+from datetime import datetime, timezone
+
 from signet_registry import (
     RegistryClient,
     sha256_hex,
     verify_detached_signature,
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
+    verify_tuf_root_metadata,
+    verify_tuf_targets_metadata,
 )
 
 client = RegistryClient("http://localhost:3100")
@@ -57,6 +61,21 @@ raw_root = client.fetch_tuf_metadata("signet", role="root")
 assert raw_root.digest_verified
 target_content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
 tuf_verdict = client.verify_tuf_target("signet", "skill-demo-v1.json")
+
+# Offline TUF metadata verification (bytes or UTF-8 text, no network)
+local_root = verify_tuf_root_metadata(
+    root=root_bytes,
+    expected_sha256="<64-hex-root-sha256>",
+    now=datetime.now(timezone.utc),
+)
+local_targets = verify_tuf_targets_metadata(
+    root=root_bytes,
+    targets=targets_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    previous_targets=previous_targets_bytes,
+    now=datetime.now(timezone.utc),
+)
+assert local_root.valid and local_targets.valid
 ```
 
 What you get:
@@ -77,6 +96,14 @@ What you get:
   `digest_verified`), `fetch_tuf_target_content`, and `verify_tuf_target`.
   Parsed metadata reads fail closed when `Content-Digest` is missing or
   mismatched; no TUF writes are exposed.
+- Offline TUF verifiers — `verify_tuf_root_metadata` and
+  `verify_tuf_targets_metadata` reproduce the TS SDK/CLI bounded parser and
+  crypto semantics locally: root digest pin or `previous_root` anchor
+  (required), self/old-root thresholds, dual-threshold rotation, expiry, root
+  binding, and version progression. Missing anchors and profile/crypto
+  failures return structured `valid=False` verdicts
+  (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
+  network request is made.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,
