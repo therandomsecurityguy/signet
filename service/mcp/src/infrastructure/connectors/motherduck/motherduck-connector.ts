@@ -9,6 +9,7 @@ import type { DataDescribeTableOutput } from '../../../contracts/tools/data-desc
 import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production creates MotherDuck instances through DuckDB's shared
 // instance cache (MotherDuck's Node client does not cache automatically);
@@ -137,11 +138,19 @@ export class MotherDuckConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.MOTHERDUCK_MODE === 'mock') {
+      const mockTables = [{ database: 'md', schema: 'main', name: 'MOTHERDUCK_TABLE', type: 'TABLE' }];
       return {
-        tables: [{ database: 'md', schema: 'main', name: 'MOTHERDUCK_TABLE', type: 'TABLE' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -165,6 +174,12 @@ export class MotherDuckConnector {
       Math.max(input.limit ?? LIST_TABLES_DEFAULT_LIMIT, 1),
       LIST_TABLES_MAX_LIMIT,
     );
+    const restrictedTablePatterns =
+      tablePatterns !== undefined && !tablePatterns.includes('*');
+    // Entitlement filtering is local (case-sensitive glob semantics match
+    // describe/query checks); over-fetch up to the existing row cap so a
+    // restricted caller's requested limit is filled from allowed rows.
+    const fetchLimit = restrictedTablePatterns ? LIST_TABLES_MAX_LIMIT : limit;
     const sql = [
       'SELECT table_catalog AS "database", table_schema AS "schema", table_name AS "name", table_type AS "type"',
       'FROM information_schema.tables',
@@ -176,16 +191,23 @@ export class MotherDuckConnector {
       .join('\n');
 
     return await this.withConnection(async (connection) => {
-      const reader = await connection.runAndReadAll(sql, [...values, limit]);
+      const reader = await connection.runAndReadAll(sql, [...values, fetchLimit]);
       const rows = reader.getRowObjectsJson() as Array<Record<string, unknown>>;
+      const matchedRows = restrictedTablePatterns
+        ? rows.filter((row) =>
+            matchesPattern(tablePatterns, row['name'] !== null ? String(row['name']) : undefined),
+          )
+        : rows;
       return {
-        tables: rows.map((row) => ({
+        tables: matchedRows.slice(0, limit).map((row) => ({
           ...(row['database'] !== null ? { database: String(row['database']) } : {}),
           ...(row['schema'] !== null ? { schema: String(row['schema']) } : {}),
           name: String(row['name']),
           ...(row['type'] !== null ? { type: String(row['type']) } : {}),
         })),
-        truncated: rows.length >= limit,
+        truncated: restrictedTablePatterns
+          ? matchedRows.length > limit || rows.length >= fetchLimit
+          : rows.length >= limit,
       };
     });
   }

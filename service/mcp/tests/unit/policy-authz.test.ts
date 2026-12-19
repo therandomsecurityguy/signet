@@ -433,6 +433,99 @@ describe('policy authz (phase 9)', () => {
     expect(noAuthz.constraints).toBeUndefined();
   });
 
+  it('derives table/topic constraints for list_tables from the effective object allowlist', async () => {
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+    const policyFor = (dataSources: Record<string, unknown>) =>
+      new DefaultPolicyService(
+        loadEnv({
+          NODE_ENV: 'test',
+          AUTHZ_RULES_JSON: JSON.stringify({
+            rules: [
+              {
+                id: 'rule-1',
+                when: { any_group: ['analytics'] },
+                allow: {
+                  tools: [ToolName.DataListTables],
+                  data_sources: dataSources,
+                },
+              },
+            ],
+          }),
+        }),
+      );
+
+    const kafka = await policyFor({ kafka: { topics: ['orders-*'] } }).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kafka' },
+    });
+    expect(kafka).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: ['orders-*'] },
+    });
+
+    const kinesis = await policyFor({ kinesis: { topics: ['analytics-*'] } }).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kinesis' },
+    });
+    expect(kinesis).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: ['analytics-*'] },
+    });
+
+    const snowflake = await policyFor({ snowflake: { tables: ['ORDERS_*'] } }).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'snowflake' },
+    });
+    expect(snowflake).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: ['ORDERS_*'] },
+    });
+
+    const defaultAllow = await policyFor({ kafka: {} }).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kafka' },
+    });
+    expect(defaultAllow).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: ['*'] },
+    });
+
+    // `topics` takes precedence over `tables` when set, including an explicit
+    // empty list (deny all listings).
+    const topicsPrecedence = await policyFor({
+      kafka: { topics: [], tables: ['orders-*'] },
+    }).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kafka' },
+    });
+    expect(topicsPrecedence).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: [] },
+    });
+
+    const noAuthz = await new DefaultPolicyService(
+      loadEnv({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
+    ).evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'kafka' },
+    });
+    expect(noAuthz.effect).toBe('allow');
+    expect(noAuthz.constraints).toBeUndefined();
+  });
+
   it('denies an ungranted source as source_not_allowed and unknown values as missing_data_source', async () => {
     const env = loadEnv({
       NODE_ENV: 'test',

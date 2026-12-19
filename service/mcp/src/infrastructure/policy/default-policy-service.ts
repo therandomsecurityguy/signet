@@ -72,6 +72,9 @@ export class DefaultPolicyService implements PolicyService {
         const schema = getString(input.parsed_input, 'schema');
         if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
         if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
+        // Listings expose only objects the same effective allowlist permits
+        // (`topics` when present, otherwise `tables`).
+        constraints = { table_patterns: [...(dsRule.topics ?? dsRule.tables)] };
       }
 
       // Bounded sampling (docs/data-peek-design.md) needs its own grant:

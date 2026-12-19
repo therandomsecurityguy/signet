@@ -29,7 +29,7 @@ import {
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
-import { matchesPattern } from '../../policy/authz-rules.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production builds and connects a kafkajs admin client; tests
 // inject a fake so topic listing, metadata mapping, configs, schema-registry
@@ -122,11 +122,19 @@ export class KafkaConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.KAFKA_MODE === 'mock') {
+      const mockTables = [{ name: 'KAFKA_TOPIC', type: 'TOPIC' }];
       return {
-        tables: [{ name: 'KAFKA_TOPIC', type: 'TOPIC' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -135,6 +143,9 @@ export class KafkaConnector {
     const admin = await this.createAdmin();
     try {
       let topics = (await admin.listTopics()).filter((name) => !name.startsWith('__'));
+      if (tablePatterns !== undefined) {
+        topics = topics.filter((name) => matchesPattern(tablePatterns, name));
+      }
       if (input.pattern) {
         topics = topics.filter((name) => likeMatches(input.pattern ?? '', name));
       }

@@ -207,7 +207,11 @@ enabled.
   objects extracted — including comma-separated source lists and quoted
   identifiers — and checked against the same allowlists, denying
   `unparseable_object_refs` for anything the extractor cannot name (table
-  functions, stages, unusual unquoted identifiers). Stream sampling is a
+  functions, stages, unusual unquoted identifiers). `data.list_tables`
+  results are scoped to the same effective object allowlist (`topics` when
+  set, otherwise `tables`) before limit/truncation, so disallowed names are
+  never listed (SQL catalog sources over-fetch up to the existing 10,000-row
+  cap and filter locally to preserve the caller's limit). Stream sampling is a
   separate grant: `allow.data_sources.<source>.peek` patterns gate
   `data.peek` (`peek_not_allowed` when absent or non-matching). Kafka
   consumer-group lag detail is also a separate explicit grant:

@@ -124,6 +124,9 @@ export class ExecuteToolUseCase {
     const input = buildInputAudit(parsedInput, tool.name);
     const executionCtx: ExecutionContext = {
       ...req.ctx,
+      ...(decision.constraints?.table_patterns !== undefined
+        ? { table_patterns: decision.constraints.table_patterns }
+        : {}),
       ...(decision.constraints?.consumer_groups !== undefined
         ? { consumer_group_patterns: decision.constraints.consumer_groups }
         : {}),

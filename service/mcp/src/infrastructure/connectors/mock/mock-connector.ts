@@ -8,6 +8,7 @@ import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/dat
 import { FINGERPRINT_VERSION } from '../../../contracts/tools/data-peek.js';
 import type { DataQueryOutput } from '../../../contracts/tools/data-query.js';
 import { shapeOfValue } from '../../../domain/data/peek-shaping.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 import type { ExecutionContext } from '../../../application/ports/warehouse-connector.js';
 
 export class MockConnector {
@@ -29,10 +30,20 @@ export class MockConnector {
 
   async listTables(
     _input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const mockTables = [
+      { database: 'db', schema: 'public', name: `${this.sourceLabel}_table`, type: 'TABLE' },
+    ];
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     return {
-      tables: [{ database: 'db', schema: 'public', name: `${this.sourceLabel}_table`, type: 'TABLE' }],
+      tables:
+        tablePatterns === undefined
+          ? mockTables
+          : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
       truncated: false,
     };
   }

@@ -9,6 +9,7 @@ import type { DataDescribeTableOutput } from '../../../contracts/tools/data-desc
 import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production talks HTTP to the configured endpoints; tests inject a
 // fake fetch so SQL construction, response mapping, timeouts, and error
@@ -116,11 +117,19 @@ export class PinotConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.PINOT_MODE === 'mock') {
+      const mockTables = [{ database: 'pinot', schema: 'default', name: 'PINOT_TABLE', type: 'TABLE' }];
       return {
-        tables: [{ database: 'pinot', schema: 'default', name: 'PINOT_TABLE', type: 'TABLE' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -142,9 +151,13 @@ export class PinotConnector {
       });
     }
 
-    // Pinot tables are flat (no databases/schemas); caller pattern/limit apply
-    // locally, matching the LIKE semantics of the other sources.
+    // Pinot tables are flat (no databases/schemas); entitlement and caller
+    // patterns plus limit apply locally, matching the LIKE semantics of the
+    // other sources.
     let names = payload.filter((name): name is string => typeof name === 'string');
+    if (tablePatterns !== undefined) {
+      names = names.filter((name) => matchesPattern(tablePatterns, name));
+    }
     if (input.pattern) {
       names = names.filter((name) => likeMatches(input.pattern ?? '', name));
     }

@@ -11,6 +11,7 @@ import type {
 } from '../../../application/ports/warehouse-connector.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production creates real connections through the driver; tests
 // inject a fake connection to exercise SQL construction, binds, row mapping,
@@ -122,11 +123,19 @@ export class SnowflakeConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.SNOWFLAKE_MODE === 'mock') {
+      const mockTables = [{ database: 'DB', schema: 'PUBLIC', name: 'EXAMPLE_TABLE', type: 'TABLE' }];
       return {
-        tables: [{ database: 'DB', schema: 'PUBLIC', name: 'EXAMPLE_TABLE', type: 'TABLE' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -147,6 +156,12 @@ export class SnowflakeConnector {
       Math.max(input.limit ?? LIST_TABLES_DEFAULT_LIMIT, 1),
       LIST_TABLES_MAX_LIMIT,
     );
+    const restrictedTablePatterns =
+      tablePatterns !== undefined && !tablePatterns.includes('*');
+    // Entitlement filtering is local (case-sensitive glob semantics match
+    // describe/query checks); over-fetch up to the existing row cap so a
+    // restricted caller's requested limit is filled from allowed rows.
+    const fetchLimit = restrictedTablePatterns ? LIST_TABLES_MAX_LIMIT : limit;
     const sql = [
       'SELECT table_catalog AS "database", table_schema AS "schema", table_name AS "name", table_type AS "type"',
       `FROM ${target}`,
@@ -157,18 +172,25 @@ export class SnowflakeConnector {
 
     const rows = await this.withConnection(async (connection) => {
       const timeoutMs = this.env.TOOL_TIMEOUT_MS_HARD_MAX;
-      const result = await this.runStatement(connection, sql, timeoutMs, [...binds, limit]);
+      const result = await this.runStatement(connection, sql, timeoutMs, [...binds, fetchLimit]);
       return result.rows;
     });
+    const matchedRows = restrictedTablePatterns
+      ? rows.filter((row) =>
+          matchesPattern(tablePatterns, row['name'] != null ? String(row['name']) : undefined),
+        )
+      : rows;
 
     return {
-      tables: rows.map((row) => ({
+      tables: matchedRows.slice(0, limit).map((row) => ({
         ...(row['database'] != null ? { database: String(row['database']) } : {}),
         ...(row['schema'] != null ? { schema: String(row['schema']) } : {}),
         name: String(row['name']),
         ...(row['type'] != null ? { type: String(row['type']) } : {}),
       })),
-      truncated: rows.length >= limit,
+      truncated: restrictedTablePatterns
+        ? matchedRows.length > limit || rows.length >= fetchLimit
+        : rows.length >= limit,
     };
   }
 

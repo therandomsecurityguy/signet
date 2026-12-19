@@ -206,6 +206,65 @@ describe('ExecuteToolUseCase', () => {
     expect(contexts[2]).not.toHaveProperty('consumer_group_patterns');
   });
 
+  it('threads policy table constraints into list_tables execution context', async () => {
+    const audit = {
+      publishToolExecution: vi.fn(),
+      publishAuthEvent: vi.fn(),
+    } satisfies AuditPublisher;
+    const limits = { max_rows: 50, timeout_ms: 15_000, max_output_bytes: 65_536 };
+    const evaluate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+        constraints: { table_patterns: ['orders-*'] },
+      })
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+        constraints: { table_patterns: [] },
+      })
+      .mockResolvedValueOnce({
+        effect: 'allow' as const,
+        reason: 'ok',
+        limits_applied: limits,
+      });
+    const contexts: Array<Record<string, unknown>> = [];
+    const listTables = vi.fn(async (...args: unknown[]) => {
+      contexts.push(args[1] as Record<string, unknown>);
+      return { tables: [], truncated: false };
+    });
+    const useCase = new ExecuteToolUseCase({
+      registry: ToolRegistry.buildDefault(),
+      policy: { evaluate } satisfies PolicyService,
+      warehouse: { listTables } as unknown as WarehouseConnector,
+      registryConnector: noopRegistryConnector,
+      audit,
+      cognitive: noopCognitive,
+    });
+    const request = {
+      tool_name: 'data.list_tables',
+      principal: anonymousPrincipal,
+      raw_input: { data_source: 'kafka' },
+      ctx: { request_id: 'r1', client_name: 'test' },
+    };
+    expect((await useCase.execute(request)).error).toBeNull();
+    expect((await useCase.execute(request)).error).toBeNull();
+    expect((await useCase.execute(request)).error).toBeNull();
+
+    expect(listTables).toHaveBeenCalledTimes(3);
+    expect(contexts[0]).toMatchObject({
+      request_id: 'r1',
+      client_name: 'test',
+      table_patterns: ['orders-*'],
+    });
+    expect(contexts[0]).not.toHaveProperty('consumer_group_patterns');
+    expect(contexts[1]).toMatchObject({ table_patterns: [] });
+    expect(contexts[2]).not.toHaveProperty('table_patterns');
+  });
+
   it('audits and returns a deny envelope when policy denies', async () => {
     const audit = {
       publishToolExecution: vi.fn(),

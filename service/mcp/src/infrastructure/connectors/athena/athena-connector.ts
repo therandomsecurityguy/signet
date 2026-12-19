@@ -15,6 +15,7 @@ import type { DataDescribeTableOutput } from '../../../contracts/tools/data-desc
 import type { DataPeekInput, DataPeekOutput } from '../../../contracts/tools/data-peek.js';
 import { DomainError } from '../../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../../domain/errors/error-codes.js';
+import { matchesPattern } from '../../../domain/policy/pattern-match.js';
 
 // Test seam: production sends through a real Athena client; tests inject a
 // fake client to exercise SQL construction, literal escaping, execution
@@ -93,11 +94,19 @@ export class AthenaConnector {
 
   async listTables(
     input: { database?: string; schema?: string; pattern?: string; limit?: number },
-    _ctx: ExecutionContext,
+    ctx: ExecutionContext,
   ): Promise<DataListTablesOutput> {
+    const tablePatterns = ctx?.table_patterns;
+    if (tablePatterns !== undefined && tablePatterns.length === 0) {
+      return { tables: [], truncated: false };
+    }
     if (this.env.ATHENA_MODE === 'mock') {
+      const mockTables = [{ database: 'db', schema: 'default', name: 'ATHENA_TABLE', type: 'TABLE' }];
       return {
-        tables: [{ database: 'db', schema: 'default', name: 'ATHENA_TABLE', type: 'TABLE' }],
+        tables:
+          tablePatterns === undefined
+            ? mockTables
+            : mockTables.filter((table) => matchesPattern(tablePatterns, table.name)),
         truncated: false,
       };
     }
@@ -114,23 +123,36 @@ export class AthenaConnector {
       Math.max(input.limit ?? LIST_TABLES_DEFAULT_LIMIT, 1),
       LIST_TABLES_MAX_LIMIT,
     );
+    const restrictedTablePatterns =
+      tablePatterns !== undefined && !tablePatterns.includes('*');
+    // Entitlement filtering is local (case-sensitive glob semantics match
+    // describe/query checks); over-fetch up to the existing row cap so a
+    // restricted caller's requested limit is filled from allowed rows.
+    const fetchLimit = restrictedTablePatterns ? LIST_TABLES_MAX_LIMIT : limit;
     const sql = [
       'SELECT table_catalog AS "database", table_schema AS "schema", table_name AS "name", table_type AS "type"',
       'FROM information_schema.tables',
       `WHERE ${clauses.join(' AND ')}`,
       'ORDER BY table_schema, table_name',
-      `LIMIT ${limit}`,
+      `LIMIT ${fetchLimit}`,
     ].join('\n');
 
-    const result = await this.runQuery(sql, { database });
+    const result = await this.runQuery(sql, { database, maxResultRows: fetchLimit });
+    const matchedRows = restrictedTablePatterns
+      ? result.rows.filter((row) =>
+          matchesPattern(tablePatterns, row['name'] != null ? String(row['name']) : undefined),
+        )
+      : result.rows;
     return {
-      tables: result.rows.map((row) => ({
+      tables: matchedRows.slice(0, limit).map((row) => ({
         ...(row['database'] != null ? { database: String(row['database']) } : {}),
         ...(row['schema'] != null ? { schema: String(row['schema']) } : {}),
         name: String(row['name']),
         ...(row['type'] != null ? { type: String(row['type']) } : {}),
       })),
-      truncated: result.rows.length >= limit,
+      truncated: restrictedTablePatterns
+        ? matchedRows.length > limit || result.rows.length >= fetchLimit
+        : result.rows.length >= limit,
     };
   }
 
@@ -183,7 +205,7 @@ export class AthenaConnector {
 
   private async runQuery(
     sql: string,
-    opts: { database?: string; timeoutMs?: number },
+    opts: { database?: string; timeoutMs?: number; maxResultRows?: number },
   ): Promise<CatalogQueryResult> {
     const timeoutMs = Math.min(
       Math.max(opts.timeoutMs ?? this.env.TOOL_TIMEOUT_MS_DEFAULT, 1),
@@ -239,25 +261,50 @@ export class AthenaConnector {
       await sleep(750);
     }
 
-    const results = await this.client.send(
-      new GetQueryResultsCommand({ QueryExecutionId: queryExecutionId }),
+    // GetQueryResults is paged (NextToken). Catalog listings paginate up to
+    // their bounded fetch cap; other callers keep the single-page behavior.
+    let header: string[] | undefined;
+    const outRows: Record<string, unknown>[] = [];
+    let nextToken: string | undefined;
+    let firstPage = true;
+    do {
+      const results = await this.client.send(
+        new GetQueryResultsCommand({
+          QueryExecutionId: queryExecutionId,
+          ...(nextToken ? { NextToken: nextToken } : {}),
+        }),
+      );
+      const rows = results.ResultSet?.Rows ?? [];
+      const rowHeader = rows[0]?.Data?.map((d) => d.VarCharValue ?? '') ?? [];
+      if (firstPage) {
+        header = rowHeader;
+        firstPage = false;
+      }
+      const columnNames = header ?? [];
+      const repeatedHeader =
+        rows.length > 0 &&
+        columnNames.length > 0 &&
+        rowHeader.length === columnNames.length &&
+        rowHeader.every((value, index) => value === columnNames[index]);
+      const dataRows = repeatedHeader ? rows.slice(1) : rows;
+      for (const r of dataRows) {
+        if (opts.maxResultRows !== undefined && outRows.length >= opts.maxResultRows) break;
+        const cells = r.Data ?? [];
+        const obj: Record<string, unknown> = {};
+        columnNames.forEach((h, i) => {
+          obj[h || `col_${i}`] = cells[i]?.VarCharValue ?? null;
+        });
+        outRows.push(obj);
+      }
+      nextToken = results.NextToken;
+    } while (
+      nextToken !== undefined &&
+      opts.maxResultRows !== undefined &&
+      outRows.length < opts.maxResultRows
     );
 
-    // Minimal v1 parsing: return raw rows as objects where possible.
-    const rows = results.ResultSet?.Rows ?? [];
-    const header = rows[0]?.Data?.map((d) => d.VarCharValue ?? '') ?? [];
-    const dataRows = rows.slice(1);
-    const outRows: Record<string, unknown>[] = dataRows.map((r) => {
-      const cells = r.Data ?? [];
-      const obj: Record<string, unknown> = {};
-      header.forEach((h, i) => {
-        obj[h || `col_${i}`] = cells[i]?.VarCharValue ?? null;
-      });
-      return obj;
-    });
-
     return {
-      columns: header.map((name) => ({ name })),
+      columns: (header ?? []).map((name) => ({ name })),
       rows: outRows,
       queryExecutionId,
     };
