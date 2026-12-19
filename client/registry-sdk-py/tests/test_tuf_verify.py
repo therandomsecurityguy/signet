@@ -1,0 +1,814 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+
+from signet_registry import (
+    verify_tuf_root_metadata,
+    verify_tuf_targets_metadata,
+)
+from signet_registry.tuf_verify import _canonical_json
+
+REPOSITORY_ID = "signet-local-test"
+ROOT_EXPIRES = "2035-01-02T03:04:05Z"
+TARGETS_EXPIRES = "2035-01-01T00:00:00Z"
+ROTATED_ROOT_EXPIRES = "2036-01-02T03:04:05Z"
+NOW = "2030-01-01T00:00:00Z"
+SHA256_DIGEST = "ab" * 32
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def sha256_hex(value: str | bytes) -> str:
+    data = value.encode("utf-8") if isinstance(value, str) else value
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass(frozen=True)
+class GeneratedKey:
+    key: dict[str, Any]
+    private_key: Any
+
+
+def generate_key(algorithm: str) -> GeneratedKey:
+    if algorithm == "ed25519":
+        private_key = ed25519.Ed25519PrivateKey.generate()
+        public_hex = private_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        ).hex()
+        return GeneratedKey(
+            key={
+                "keytype": "ed25519",
+                "scheme": "ed25519",
+                "keyval": {"public": public_hex},
+            },
+            private_key=private_key,
+        )
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    public_pem = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    ).decode("utf-8")
+    return GeneratedKey(
+        key={
+            "keytype": "ecdsa",
+            "scheme": "ecdsa-sha2-nistp256",
+            "keyval": {"public": public_pem},
+        },
+        private_key=private_key,
+    )
+
+
+def key_id(key: dict[str, Any]) -> str:
+    return sha256_hex(canonical_json(key))
+
+
+def signature_for(entry: GeneratedKey, signed: Any) -> dict[str, str]:
+    data = canonical_json(signed).encode("utf-8")
+    if entry.key["keytype"] == "ed25519":
+        sig = entry.private_key.sign(data).hex()
+    else:
+        sig = entry.private_key.sign(data, ec.ECDSA(hashes.SHA256())).hex()
+    return {"keyid": key_id(entry.key), "sig": sig}
+
+
+def serialize(envelope: dict[str, Any]) -> dict[str, Any]:
+    text = json.dumps(envelope, indent=2)
+    return {
+        "envelope": envelope,
+        "signed": envelope["signed"],
+        "text": text,
+        "document_sha256": sha256_hex(text),
+    }
+
+
+def make_target(repository_id: str = REPOSITORY_ID) -> dict[str, Any]:
+    return {
+        "length": 321,
+        "hashes": {"sha256": SHA256_DIGEST},
+        "custom": {
+            "signet": {
+                "profile": "signet-root-targets-v1",
+                "repository_id": repository_id,
+                "publication_urn": "urn:sg:skill-version:skill:fixture@v1",
+                "entity_type": "SKILL_VERSION",
+                "publication_version": 1,
+                "publication_envelope_sha256": SHA256_DIGEST,
+                "artifact_sha256": [SHA256_DIGEST],
+            }
+        },
+    }
+
+
+def create_root_document(
+    *,
+    repository_id: str = REPOSITORY_ID,
+    version: int = 1,
+    expires: str = ROOT_EXPIRES,
+    root_keys: list[GeneratedKey],
+    targets_keys: list[GeneratedKey] | None = None,
+    root_threshold: int | None = None,
+    targets_threshold: int | None = None,
+    signers: list[GeneratedKey] | None = None,
+) -> dict[str, Any]:
+    targets_keys = targets_keys if targets_keys is not None else [generate_key("ecdsa")]
+    signed = {
+        "_type": "root",
+        "spec_version": "1.0.37",
+        "version": version,
+        "expires": expires,
+        "keys": {
+            **{key_id(entry.key): entry.key for entry in root_keys},
+            **{key_id(entry.key): entry.key for entry in targets_keys},
+        },
+        "roles": {
+            "root": {
+                "keyids": [key_id(entry.key) for entry in root_keys],
+                "threshold": root_threshold if root_threshold is not None else 1,
+            },
+            "targets": {
+                "keyids": [key_id(entry.key) for entry in targets_keys],
+                "threshold": targets_threshold if targets_threshold is not None else 1,
+            },
+        },
+        "signet": {"profile": "signet-root-targets-v1", "repository_id": repository_id},
+    }
+    return serialize(
+        {
+            "signed": signed,
+            "signatures": [
+                signature_for(entry, signed) for entry in (signers or root_keys)
+            ],
+        }
+    )
+
+
+def create_targets_document(
+    *,
+    root: dict[str, Any],
+    version: int = 1,
+    expires: str = TARGETS_EXPIRES,
+    targets_keys: list[GeneratedKey],
+    targets_threshold: int | None = None,
+    signers: list[GeneratedKey] | None = None,
+    root_version: int | None = None,
+    root_sha256: str | None = None,
+    targets: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    signed = {
+        "_type": "targets",
+        "spec_version": "1.0.37",
+        "version": version,
+        "expires": expires,
+        "targets": targets
+        if targets is not None
+        else {"skill-publication.json": make_target()},
+        "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": root["signed"]["signet"]["repository_id"],
+            "root_version": root_version
+            if root_version is not None
+            else root["signed"]["version"],
+            "root_sha256": root_sha256
+            if root_sha256 is not None
+            else root["document_sha256"],
+        },
+    }
+    return serialize(
+        {
+            "signed": signed,
+            "signatures": [
+                signature_for(entry, signed)
+                for entry in (signers or targets_keys)
+            ],
+        }
+    )
+
+
+def create_repository(algorithm: str = "ed25519") -> dict[str, Any]:
+    root_key = generate_key(algorithm)
+    targets_key = generate_key("ecdsa" if algorithm == "ed25519" else "ed25519")
+    root = create_root_document(root_keys=[root_key], targets_keys=[targets_key])
+    targets = create_targets_document(root=root, targets_keys=[targets_key])
+    return {
+        "root_key": root_key,
+        "targets_key": targets_key,
+        "root": root,
+        "targets": targets,
+    }
+
+
+def test_jcs_canonicalization_matches_js_number_and_utf16_order():
+    assert _canonical_json(
+        {"b": 1, "a": 1.0, "n": 1e20, "u": "\x0b\u2028/é"}
+    ) == '{"a":1,"b":1,"n":100000000000000000000,"u":"\\u000b\u2028/é"}'
+    assert _canonical_json({"\ue000": 1, "\U00010000": 2}) == '{"\U00010000":2,"\ue000":1}'
+
+
+class TestVerifyTufRootMetadata:
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa"])
+    def test_verifies_pinned_root_and_reports_checks(self, algorithm):
+        root_key = generate_key(algorithm)
+        targets_key = generate_key("ecdsa" if algorithm == "ed25519" else "ed25519")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+        )
+
+        result = verify_tuf_root_metadata(
+            root=root["text"].encode("utf-8"),
+            expected_sha256=root["document_sha256"],
+            now=NOW,
+        )
+
+        assert result.valid is True
+        assert result.role == "root"
+        assert result.reason == "verified"
+        assert result.repository_id == REPOSITORY_ID
+        assert result.version == 1
+        assert result.document_sha256 == root["document_sha256"]
+        assert result.signed_sha256 == sha256_hex(canonical_json(root["signed"]))
+        assert result.expires == ROOT_EXPIRES
+        assert result.threshold == 1
+        assert result.valid_signature_count == 1
+        assert result.checks.sha256_matches is True
+        assert result.checks.root_threshold_verified is True
+        assert result.checks.old_root_threshold_verified is None
+        assert result.checks.version_progression_verified is None
+        assert result.checks.expiry_progression_verified is None
+        assert result.checks.not_expired is True
+
+    def test_requires_anchor(self):
+        repository = create_repository()
+        result = verify_tuf_root_metadata(
+            root=repository["root"]["text"],
+            now=datetime(2030, 1, 1, tzinfo=timezone.utc),
+        )
+        assert result.valid is False
+        assert result.reason == "TUF_ROOT_ANCHOR_REQUIRED"
+        assert result.document_sha256 == repository["root"]["document_sha256"]
+        assert result.checks.sha256_matches is None
+        assert result.checks.root_threshold_verified is False
+
+    def test_rejects_pin_mismatch_invalid_pin_expiry_and_threshold(self):
+        repository = create_repository()
+        root = repository["root"]
+
+        mismatch = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256="cd" * 32,
+            now=NOW,
+        )
+        assert mismatch.valid is False
+        assert mismatch.reason == "TUF_ROOT_SHA256_MISMATCH"
+        assert mismatch.checks.sha256_matches is False
+
+        invalid_pin = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256="not-a-sha",
+            now=NOW,
+        )
+        assert invalid_pin.valid is False
+        assert invalid_pin.reason == "TUF_ROOT_SHA256_INVALID"
+
+        expired = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256=root["document_sha256"],
+            now=ROOT_EXPIRES,
+        )
+        assert expired.valid is False
+        assert expired.reason == "TUF_METADATA_EXPIRED"
+        assert expired.checks.not_expired is False
+
+        second_key = generate_key("ed25519")
+        below_threshold = create_root_document(
+            root_keys=[repository["root_key"], second_key],
+            targets_keys=[repository["targets_key"]],
+            root_threshold=2,
+            signers=[repository["root_key"]],
+        )
+        result = verify_tuf_root_metadata(
+            root=below_threshold["text"],
+            expected_sha256=below_threshold["document_sha256"],
+            now=NOW,
+        )
+        assert result.valid is False
+        assert result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert result.threshold == 2
+        assert result.valid_signature_count == 1
+
+    def test_enforces_dual_threshold_rotation_version_and_expiry_progression(self):
+        repository = create_repository()
+        new_root_key = generate_key("ed25519")
+        rotated = create_root_document(
+            version=2,
+            expires=ROTATED_ROOT_EXPIRES,
+            root_keys=[new_root_key],
+            targets_keys=[repository["targets_key"]],
+            signers=[repository["root_key"], new_root_key],
+        )
+        result = verify_tuf_root_metadata(
+            root=rotated["text"],
+            expected_sha256=rotated["document_sha256"],
+            previous_root=repository["root"]["text"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.version == 2
+        assert result.checks.sha256_matches is True
+        assert result.checks.root_threshold_verified is True
+        assert result.checks.old_root_threshold_verified is True
+        assert result.checks.version_progression_verified is True
+        assert result.checks.expiry_progression_verified is True
+        assert result.checks.not_expired is True
+
+        unilateral = create_root_document(
+            version=2,
+            expires=ROTATED_ROOT_EXPIRES,
+            root_keys=[new_root_key],
+            targets_keys=[repository["targets_key"]],
+            signers=[new_root_key],
+        )
+        unilateral_result = verify_tuf_root_metadata(
+            root=unilateral["text"],
+            previous_root=repository["root"]["text"],
+            now=NOW,
+        )
+        assert unilateral_result.valid is False
+        assert unilateral_result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert unilateral_result.checks.old_root_threshold_verified is False
+
+        skipped = create_root_document(
+            version=3,
+            expires=ROTATED_ROOT_EXPIRES,
+            root_keys=[new_root_key],
+            targets_keys=[repository["targets_key"]],
+            signers=[repository["root_key"], new_root_key],
+        )
+        skipped_result = verify_tuf_root_metadata(
+            root=skipped["text"],
+            previous_root=repository["root"]["text"],
+            now=NOW,
+        )
+        assert skipped_result.valid is False
+        assert skipped_result.reason == "TUF_VERSION_ROLLBACK"
+        assert skipped_result.checks.version_progression_verified is False
+
+        expiry_regression = create_root_document(
+            version=2,
+            expires=ROOT_EXPIRES,
+            root_keys=[new_root_key],
+            targets_keys=[repository["targets_key"]],
+            signers=[repository["root_key"], new_root_key],
+        )
+        expiry_result = verify_tuf_root_metadata(
+            root=expiry_regression["text"],
+            previous_root=repository["root"]["text"],
+            now=NOW,
+        )
+        assert expiry_result.valid is False
+        assert expiry_result.reason == "TUF_ROOT_EXPIRY_REGRESSION"
+        assert expiry_result.checks.expiry_progression_verified is False
+
+    def test_rejects_malformed_duplicate_bom_repository_and_unsupported_documents(self):
+        repository = create_repository()
+        document = repository["root"]["text"]
+
+        duplicate_text = document.replace('"version": 1', '"version": 1, "version": 2')
+        duplicate = verify_tuf_root_metadata(
+            root=duplicate_text,
+            expected_sha256=sha256_hex(duplicate_text),
+            now=NOW,
+        )
+        assert duplicate.valid is False
+        assert duplicate.reason == "TUF_DOCUMENT_DUPLICATE_KEY"
+
+        bom_bytes = b"\xef\xbb\xbf" + document.encode("utf-8")
+        bom = verify_tuf_root_metadata(
+            root=bom_bytes,
+            expected_sha256=sha256_hex(bom_bytes),
+            now=NOW,
+        )
+        assert bom.valid is False
+        assert bom.reason == "TUF_DOCUMENT_JSON_INVALID"
+
+        wrong_repo = verify_tuf_root_metadata(
+            root=document,
+            expected_sha256=repository["root"]["document_sha256"],
+            repository_id="different-repository",
+            now=NOW,
+        )
+        assert wrong_repo.valid is False
+        assert wrong_repo.reason == "TUF_REPOSITORY_MISMATCH"
+
+        unknown_role = json.loads(document)
+        unknown_role["signed"]["roles"]["snapshot"] = {"keyids": [], "threshold": 1}
+        unknown_role_text = json.dumps(unknown_role)
+        unknown_role_result = verify_tuf_root_metadata(
+            root=unknown_role_text,
+            expected_sha256=sha256_hex(unknown_role_text),
+            now=NOW,
+        )
+        assert unknown_role_result.valid is False
+        assert unknown_role_result.reason == "TUF_ROLE_UNSUPPORTED"
+
+        lossy = verify_tuf_root_metadata(
+            root="\ud800",
+            expected_sha256="a" * 64,
+            now=NOW,
+        )
+        assert lossy.valid is False
+        assert lossy.reason == "TUF_DOCUMENT_ENCODING_INVALID"
+        assert lossy.document_sha256 == ""
+
+
+class TestVerifyTufTargetsMetadata:
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa"])
+    def test_verifies_targets_against_pinned_root(self, algorithm):
+        repository = create_repository(algorithm)
+        result = verify_tuf_targets_metadata(
+            root=repository["root"]["text"].encode("utf-8"),
+            targets=repository["targets"]["text"].encode("utf-8"),
+            expected_root_sha256=repository["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.role == "targets"
+        assert result.reason == "verified"
+        assert result.repository_id == REPOSITORY_ID
+        assert result.version == 1
+        assert result.root_version == 1
+        assert result.root_sha256 == repository["root"]["document_sha256"]
+        assert result.document_sha256 == repository["targets"]["document_sha256"]
+        assert result.signed_sha256 == sha256_hex(
+            canonical_json(repository["targets"]["signed"])
+        )
+        assert result.expires == TARGETS_EXPIRES
+        assert result.threshold == 1
+        assert result.valid_signature_count == 1
+        assert result.checks.root_sha256_matches is True
+        assert result.checks.root_threshold_verified is True
+        assert result.checks.root_not_expired is True
+        assert result.checks.targets_threshold_verified is True
+        assert result.checks.root_binding_verified is True
+        assert result.checks.targets_expiry_within_root is True
+        assert result.checks.not_expired is True
+        assert result.checks.version_progression_verified is None
+
+    def test_verifies_targets_version_progression(self):
+        repository = create_repository()
+        targets_v2 = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            version=2,
+        )
+        result = verify_tuf_targets_metadata(
+            root=repository["root"]["text"],
+            targets=targets_v2["text"],
+            expected_root_sha256=repository["root"]["document_sha256"],
+            previous_targets=repository["targets"]["text"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.version == 2
+        assert result.checks.version_progression_verified is True
+
+        unicode_targets = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            targets={
+                "skill-publication.json": {
+                    **make_target(),
+                    "extension": "café",
+                }
+            },
+        )
+        unicode_result = verify_tuf_targets_metadata(
+            root=repository["root"]["text"],
+            targets=unicode_targets["text"],
+            expected_root_sha256=repository["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert unicode_result.valid is True
+
+        invalid_path_targets = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            targets={"../escape": make_target()},
+        )
+        invalid_path = verify_tuf_targets_metadata(
+            root=repository["root"]["text"],
+            targets=invalid_path_targets["text"],
+            expected_root_sha256=repository["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert invalid_path.valid is False
+        assert invalid_path.reason == "TUF_TARGET_PATH_INVALID"
+
+        skipped = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            version=3,
+        )
+        skipped_result = verify_tuf_targets_metadata(
+            root=repository["root"]["text"],
+            targets=skipped["text"],
+            expected_root_sha256=repository["root"]["document_sha256"],
+            previous_targets=repository["targets"]["text"],
+            now=NOW,
+        )
+        assert skipped_result.valid is False
+        assert skipped_result.reason == "TUF_VERSION_ROLLBACK"
+        assert skipped_result.checks.version_progression_verified is False
+
+    def test_fails_closed_on_pin_signature_binding_and_expiry_errors(self):
+        repository = create_repository()
+        root_text = repository["root"]["text"]
+        targets_text = repository["targets"]["text"]
+        root_sha = repository["root"]["document_sha256"]
+
+        pin_mismatch = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=targets_text,
+            expected_root_sha256="cd" * 32,
+            now=NOW,
+        )
+        assert pin_mismatch.valid is False
+        assert pin_mismatch.reason == "TUF_ROOT_SHA256_MISMATCH"
+        assert pin_mismatch.checks.root_sha256_matches is False
+
+        invalid_pin = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=targets_text,
+            expected_root_sha256="bad",
+            now=NOW,
+        )
+        assert invalid_pin.valid is False
+        assert invalid_pin.reason == "TUF_ROOT_SHA256_INVALID"
+
+        wrong_signer = generate_key("ed25519")
+        bad_signature = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            signers=[wrong_signer],
+        )
+        bad_signature_result = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=bad_signature["text"],
+            expected_root_sha256=root_sha,
+            now=NOW,
+        )
+        assert bad_signature_result.valid is False
+        assert bad_signature_result.reason == "TUF_THRESHOLD_NOT_MET"
+
+        wrong_binding = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            root_version=2,
+        )
+        wrong_binding_result = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=wrong_binding["text"],
+            expected_root_sha256=root_sha,
+            now=NOW,
+        )
+        assert wrong_binding_result.valid is False
+        assert wrong_binding_result.reason == "TUF_TARGETS_ROOT_MISMATCH"
+        assert wrong_binding_result.checks.root_binding_verified is False
+
+        expired = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=targets_text,
+            expected_root_sha256=root_sha,
+            now=TARGETS_EXPIRES,
+        )
+        assert expired.valid is False
+        assert expired.reason == "TUF_METADATA_EXPIRED"
+        assert expired.checks.not_expired is False
+
+        root_expired = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=targets_text,
+            expected_root_sha256=root_sha,
+            now=ROOT_EXPIRES,
+        )
+        assert root_expired.valid is False
+        assert root_expired.reason == "TUF_ROOT_EXPIRED"
+        assert root_expired.checks.root_not_expired is False
+
+        outlives_root = create_targets_document(
+            root=repository["root"],
+            targets_keys=[repository["targets_key"]],
+            expires=ROTATED_ROOT_EXPIRES,
+        )
+        outlives_result = verify_tuf_targets_metadata(
+            root=root_text,
+            targets=outlives_root["text"],
+            expected_root_sha256=root_sha,
+            now=NOW,
+        )
+        assert outlives_result.valid is False
+        assert outlives_result.reason == "TUF_TARGETS_EXPIRY_INVALID"
+        assert outlives_result.checks.targets_expiry_within_root is False
+
+    def test_rejects_invalid_recognized_signature_encoding(self):
+        repository = create_repository()
+        document = json.loads(repository["root"]["text"])
+        document["signatures"][0]["sig"] = "00" * 64
+        text = json.dumps(document, indent=2)
+        result = verify_tuf_root_metadata(
+            root=text,
+            expected_sha256=sha256_hex(text),
+            now=NOW,
+        )
+        assert result.valid is False
+        assert result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert result.valid_signature_count == 0
+        assert result.signature_checks[0].status == "invalid"
+
+        ecdsa_root = create_root_document(
+            root_keys=[generate_key("ecdsa")],
+            targets_keys=[generate_key("ed25519")],
+        )
+        ecdsa_document = json.loads(ecdsa_root["text"])
+        ecdsa_document["signatures"][0]["sig"] = "3006020101020101aa"
+        ecdsa_text = json.dumps(ecdsa_document, indent=2)
+        ecdsa_result = verify_tuf_root_metadata(
+            root=ecdsa_text,
+            expected_sha256=sha256_hex(ecdsa_text),
+            now=NOW,
+        )
+        assert ecdsa_result.valid is False
+        assert ecdsa_result.reason == "TUF_SIGNATURE_INVALID"
+
+        truncated_integer = json.loads(ecdsa_root["text"])
+        truncated_integer["signatures"][0]["sig"] = "3006020401020000"
+        truncated_text = json.dumps(truncated_integer, indent=2)
+        truncated_result = verify_tuf_root_metadata(
+            root=truncated_text,
+            expected_sha256=sha256_hex(truncated_text),
+            now=NOW,
+        )
+        assert truncated_result.valid is False
+        assert truncated_result.reason == "TUF_SIGNATURE_INVALID"
+
+    def test_rejects_non_ascii_digits_and_invalid_now(self):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        unicode_expiry = create_root_document(
+            expires="٢٠٣٥-٠١-٠٢T٠٣:٠٤:٠٥Z",
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+        )
+        unicode_result = verify_tuf_root_metadata(
+            root=unicode_expiry["text"],
+            expected_sha256=unicode_expiry["document_sha256"],
+            now=NOW,
+        )
+        assert unicode_result.valid is False
+        assert unicode_result.reason == "TUF_EXPIRES_INVALID"
+
+        repository = create_repository()
+        unicode_now = verify_tuf_root_metadata(
+            root=repository["root"]["text"],
+            expected_sha256=repository["root"]["document_sha256"],
+            now="٢٠٣٠-٠١-٠١T٠٠:٠٠:٠٠Z",
+        )
+        assert unicode_now.valid is False
+        assert unicode_now.reason == "TUF_EXPIRES_INVALID"
+
+        overflowing_now = verify_tuf_root_metadata(
+            root=repository["root"]["text"],
+            expected_sha256=repository["root"]["document_sha256"],
+            now=datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=1))),
+        )
+        assert overflowing_now.valid is False
+        assert overflowing_now.reason == "TUF_EXPIRES_INVALID"
+
+        huge_integer_now = verify_tuf_root_metadata(
+            root=repository["root"]["text"],
+            expected_sha256=repository["root"]["document_sha256"],
+            now=10**400,
+        )
+        assert huge_integer_now.valid is False
+        assert huge_integer_now.reason == "TUF_EXPIRES_INVALID"
+
+    def test_rejects_malformed_keys_limits_and_key_reuse(self):
+        repository = create_repository()
+        document = json.loads(repository["root"]["text"])
+        key_ids = list(document["signed"]["keys"].keys())
+        document["signed"]["keys"]["00" * 32] = document["signed"]["keys"].pop(
+            key_ids[0]
+        )
+        mismatch_text = json.dumps(document, indent=2)
+        mismatch = verify_tuf_root_metadata(
+            root=mismatch_text,
+            expected_sha256=sha256_hex(mismatch_text),
+            now=NOW,
+        )
+        assert mismatch.valid is False
+        assert mismatch.reason == "TUF_KEY_ID_MISMATCH"
+
+        p384_private = ec.generate_private_key(ec.SECP384R1())
+        p384_key = {
+            "keytype": "ecdsa",
+            "scheme": "ecdsa-sha2-nistp256",
+            "keyval": {
+                "public": p384_private.public_key()
+                .public_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PublicFormat.SubjectPublicKeyInfo,
+                )
+                .decode("utf-8")
+            },
+        }
+        p384_root = create_root_document(
+            root_keys=[GeneratedKey(key=p384_key, private_key=p384_private)],
+            targets_keys=[generate_key("ed25519")],
+        )
+        p384_result = verify_tuf_root_metadata(
+            root=p384_root["text"],
+            expected_sha256=p384_root["document_sha256"],
+            now=NOW,
+        )
+        assert p384_result.valid is False
+        assert p384_result.reason == "TUF_KEY_PUBLIC_INVALID"
+
+        malformed_key_private = generate_key("ecdsa")
+        malformed_key = dict(malformed_key_private.key)
+        malformed_key["keyval"] = {
+            "public": "-----BEGIN PUBLIC KEY-----\nnot-base64!\n-----END PUBLIC KEY-----\n"
+        }
+        malformed_root = create_root_document(
+            root_keys=[
+                GeneratedKey(key=malformed_key, private_key=malformed_key_private.private_key)
+            ],
+            targets_keys=[generate_key("ed25519")],
+        )
+        malformed_result = verify_tuf_root_metadata(
+            root=malformed_root["text"],
+            expected_sha256=malformed_root["document_sha256"],
+            now=NOW,
+        )
+        assert malformed_result.valid is False
+        assert malformed_result.reason == "TUF_KEY_PUBLIC_INVALID"
+
+        shared_key = generate_key("ed25519")
+        reuse_root = create_root_document(
+            root_keys=[shared_key],
+            targets_keys=[shared_key],
+        )
+        reuse_result = verify_tuf_root_metadata(
+            root=reuse_root["text"],
+            expected_sha256=reuse_root["document_sha256"],
+            now=NOW,
+        )
+        assert reuse_result.valid is False
+        assert reuse_result.reason == "TUF_ROLE_KEY_REUSE"
+
+        escaped_duplicate = repository["root"]["text"].replace(
+            '"version": 1,',
+            '"version": 1, "ver\\u0073ion": 2,',
+        )
+        escaped = verify_tuf_root_metadata(
+            root=escaped_duplicate,
+            expected_sha256=sha256_hex(escaped_duplicate),
+            now=NOW,
+        )
+        assert escaped.valid is False
+        assert escaped.reason == "TUF_DOCUMENT_DUPLICATE_KEY"
+
+        deep = json.loads(repository["root"]["text"])
+        deep["signed"]["deep"] = []
+        cursor = deep["signed"]["deep"]
+        for _ in range(33):
+            child: list[Any] = []
+            cursor.append(child)
+            cursor = child
+        deep_text = json.dumps(deep)
+        deep_result = verify_tuf_root_metadata(
+            root=deep_text,
+            expected_sha256=sha256_hex(deep_text),
+            now=NOW,
+        )
+        assert deep_result.valid is False
+        assert deep_result.reason == "TUF_DOCUMENT_DEPTH_EXCEEDED"
+
+        huge = json.loads(repository["root"]["text"])
+        huge["signed"]["huge"] = "a" * 16385
+        huge_text = json.dumps(huge)
+        huge_result = verify_tuf_root_metadata(
+            root=huge_text,
+            expected_sha256=sha256_hex(huge_text),
+            now=NOW,
+        )
+        assert huge_result.valid is False
+        assert huge_result.reason == "TUF_DOCUMENT_LIMIT_EXCEEDED"
