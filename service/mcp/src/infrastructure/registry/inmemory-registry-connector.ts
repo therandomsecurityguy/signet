@@ -67,6 +67,18 @@ import type {
   RegistryGetTransparencyLogTimelineOutput,
 } from '../../contracts/tools/registry-get-transparency-log-timeline.js';
 import type {
+  RegistryGetRecertificationQueueInput,
+  RegistryGetRecertificationQueueOutput,
+} from '../../contracts/tools/registry-get-recertification-queue.js';
+import type {
+  RegistryListRevalidationJobsInput,
+  RegistryListRevalidationJobsOutput,
+} from '../../contracts/tools/registry-list-revalidation-jobs.js';
+import type {
+  RegistryGetRevalidationJobInput,
+  RegistryGetRevalidationJobOutput,
+} from '../../contracts/tools/registry-get-revalidation-job.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -84,6 +96,7 @@ import {
   mapTransparencyReadError,
   transparencyLogNotFoundError,
 } from './transparency-error-mapping.js';
+import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -221,6 +234,34 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     const got = await this.verifier.getTransparencyLogTimeline({ log_id: input.log_id });
     if (!got) throw transparencyLogNotFoundError();
     return got;
+  }
+
+  async getRecertificationQueue(
+    input: RegistryGetRecertificationQueueInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetRecertificationQueueOutput> {
+    return await this.verifier.getRecertificationQueue({
+      ...(input.state !== undefined ? { state: input.state } : {}),
+      ...(input.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...(input.offset !== undefined ? { offset: input.offset } : {}),
+    });
+  }
+
+  async listRevalidationJobs(
+    _input: RegistryListRevalidationJobsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListRevalidationJobsOutput> {
+    return await this.verifier.listRevalidationJobs();
+  }
+
+  async getRevalidationJob(
+    input: RegistryGetRevalidationJobInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetRevalidationJobOutput> {
+    const got = await this.verifier.getRevalidationJob({ job_id: input.job_id });
+    if (!got) throw revalidationJobNotFoundError();
+    return { revalidation_job: got };
   }
 
   async getTufStatus(

@@ -77,6 +77,12 @@ Verify the publication before relying on the artifact.
   returns the re-verified verdict including witness checks and disagreements;
   `registry.get_transparency_log_timeline` returns the chronological timeline.
   Missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes.
+- Recertification/revalidation inspection (read-only):
+  `registry.get_recertification_queue` returns the freshness-derived
+  due/approaching queue with optional state/entity_type/limit/offset filters;
+  `registry.list_revalidation_jobs` and `registry.get_revalidation_job` expose
+  durable job records (missing jobs return `REVALIDATION_JOB_NOT_FOUND`). No
+  writes, job execution, or automatic recertification.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
   plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
   returns digest-verified details and the exact JSON document for `root`,
@@ -136,6 +142,9 @@ Re-run the trust step when a skill changes.
 - `registry.get_transparency_log`
 - `registry.get_transparency_log_verification`
 - `registry.get_transparency_log_timeline`
+- `registry.get_recertification_queue`
+- `registry.list_revalidation_jobs`
+- `registry.get_revalidation_job`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`

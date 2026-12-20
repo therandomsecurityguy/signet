@@ -1,8 +1,9 @@
 """Typed read client for the Signet registry API (stdlib transport).
 
 Discovery, lifecycle, verification, provenance, transparency, graph, task,
-attention, feedback, read-only advisory ontology governance, and read-only TUF
-metadata inspection reads use the same contract as the TypeScript SDK.
+attention, feedback, recertification/revalidation, read-only advisory ontology
+governance, and read-only TUF metadata inspection reads use the same contract
+as the TypeScript SDK.
 Content-addressed artifact and TUF metadata/target bytes are verified locally
 (re-hash + ``Content-Digest`` header), and the helpers in
 :mod:`signet_registry.verify` can reproduce signature/transparency verdicts
@@ -413,6 +414,37 @@ class RegistryClient:
                 }
             ),
         )
+
+    # ---- Recertification queue + revalidation jobs (read-only) ----
+
+    def get_recertification_queue(
+        self,
+        *,
+        state: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Read the recertification queue derived on read from freshness."""
+        return self._get_json(
+            "/v1/recertification/queue",
+            _without_none(
+                {
+                    "state": state,
+                    "entity_type": entity_type,
+                    "limit": limit,
+                    "offset": offset,
+                }
+            ),
+        )
+
+    def list_revalidation_jobs(self) -> dict[str, Any]:
+        """List durable scheduled revalidation job records (read-only)."""
+        return self._get_json("/v1/revalidation-jobs")
+
+    def get_revalidation_job(self, job_id: str) -> dict[str, Any]:
+        """Inspect one durable scheduled revalidation job (read-only)."""
+        return self._get_json(f"/v1/revalidation-jobs/{_segment(job_id)}")
 
     # ---- TUF metadata (read-only) ----
 

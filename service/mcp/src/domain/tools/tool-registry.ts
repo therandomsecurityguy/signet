@@ -83,6 +83,18 @@ import {
   RegistryGetTransparencyLogTimelineOutputSchema,
 } from '../../contracts/tools/registry-get-transparency-log-timeline.js';
 import {
+  RegistryGetRecertificationQueueInputSchema,
+  RegistryGetRecertificationQueueOutputSchema,
+} from '../../contracts/tools/registry-get-recertification-queue.js';
+import {
+  RegistryListRevalidationJobsInputSchema,
+  RegistryListRevalidationJobsOutputSchema,
+} from '../../contracts/tools/registry-list-revalidation-jobs.js';
+import {
+  RegistryGetRevalidationJobInputSchema,
+  RegistryGetRevalidationJobOutputSchema,
+} from '../../contracts/tools/registry-get-revalidation-job.js';
+import {
   RegistryGetTufStatusInputSchema,
   RegistryGetTufStatusOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -330,6 +342,33 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTransparencyLogTimelineInputSchema,
         outputSchema: RegistryGetTransparencyLogTimelineOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetRecertificationQueue,
+        version: '1.0.0',
+        description:
+          'Read-only recertification queue derived on read from version freshness: lifecycle live skill/agent versions whose verification is due or approaching, ordered worst-first with freshness evidence, reasons, revalidation status, and aggregate usage/reliability context. Optional state (due/approaching/all), entity_type (skill/agent/all), limit (1..200), and offset pagination. No writes and no automatic recertification.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetRecertificationQueueInputSchema,
+        outputSchema: RegistryGetRecertificationQueueOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListRevalidationJobs,
+        version: '1.0.0',
+        description:
+          'Read-only list of durable scheduled revalidation jobs (URN plus recorded properties such as status, scope, entity_type, limit, timestamps, and execution counts). No writes or job execution.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListRevalidationJobsInputSchema,
+        outputSchema: RegistryListRevalidationJobsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetRevalidationJob,
+        version: '1.0.0',
+        description:
+          'Read-only inspection of one durable scheduled revalidation job by exact job_id (URN plus recorded properties; status, scope, counts, timestamps, result digests). Missing jobs return REVALIDATION_JOB_NOT_FOUND; no writes or job execution.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetRevalidationJobInputSchema,
+        outputSchema: RegistryGetRevalidationJobOutputSchema,
       },
       {
         name: ToolName.RegistryGetTufStatus,

@@ -133,6 +133,11 @@ What you get:
   (`consistent`/`companion_empty`/`divergent`; 409
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion is not
   configured).
+- `get_recertification_queue(state=..., entity_type=..., limit=..., offset=...)`
+  — read-only freshness-derived recertification queue; no writes or automatic
+  recertification.
+- `list_revalidation_jobs()` / `get_revalidation_job(job_id)` — read-only
+  durable revalidation job records; no writes or job execution.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,

@@ -572,6 +572,13 @@ Suggested slice:
 
 ### Worksession 45. Beta trustability package
 
+**Follow-up delivered:** recertification queue and revalidation job inspection
+is exposed read-only through MCP (`registry.get_recertification_queue`,
+`registry.list_revalidation_jobs`, `registry.get_revalidation_job`), TS/Python
+SDKs, and CLI (`registry-operator recertification queue`,
+`revalidation jobs|job`), with missing jobs failing explicitly and no writes or
+job execution.
+
 **Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
 the operator-facing package: the five beta guarantees and where they bind; an
 **14-check readiness battery** (ok / WARN / FAIL with evidence; WARNs honest

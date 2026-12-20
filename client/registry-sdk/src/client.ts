@@ -457,6 +457,44 @@ export class RegistryClient {
     );
   }
 
+  // ---- Recertification queue + revalidation jobs (read-only) ----
+
+  /**
+   * Read the recertification queue derived on read from version freshness.
+   * Read-only: nothing is written and no automatic recertification occurs.
+   */
+  async getRecertificationQueue(input?: {
+    state?: 'due' | 'approaching' | 'all';
+    entity_type?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/recertification/queue', {
+        params: {
+          query: {
+            ...(input?.state !== undefined ? { state: input.state } : {}),
+            ...(input?.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+            ...(input?.limit !== undefined ? { limit: input.limit } : {}),
+            ...(input?.offset !== undefined ? { offset: input.offset } : {}),
+          },
+        },
+      }),
+    );
+  }
+
+  /** List durable scheduled revalidation job records (read-only; no execution). */
+  async listRevalidationJobs() {
+    return this.unwrap(await this.client.GET('/v1/revalidation-jobs', {}));
+  }
+
+  /** Inspect one durable scheduled revalidation job (read-only; no execution). */
+  async getRevalidationJob(jobId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/revalidation-jobs/{jobId}', { params: { path: { jobId } } }),
+    );
+  }
+
   // ---- TUF metadata (read-only) ----
 
   /**

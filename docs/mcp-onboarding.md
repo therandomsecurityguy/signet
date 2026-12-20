@@ -103,6 +103,18 @@ All tools are read-only. The canonical list is the source of truth
   for one transparency log (`checkpoint`, `observation`,
   `witness_attestation`, `gossip`, `disagreement`) with related URNs; missing
   logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+- `registry.get_recertification_queue` — read-only recertification queue
+  derived on read from version freshness: live skill/agent versions whose
+  verification is due or approaching, ordered worst-first with freshness
+  reasons, revalidation status, and aggregate usage/reliability context;
+  optional `state` (`due`/`approaching`/`all`), `entity_type`
+  (`skill`/`agent`/`all`), `limit` (1..200), and `offset` pagination; no writes
+  and no automatic recertification
+- `registry.list_revalidation_jobs` — read-only list of durable scheduled
+  revalidation jobs (URN plus recorded properties); no writes or job execution
+- `registry.get_revalidation_job` — read-only inspection of one revalidation
+  job by exact `job_id`; missing jobs return `REVALIDATION_JOB_NOT_FOUND`; no
+  writes or job execution
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp posture (current metadata details and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a

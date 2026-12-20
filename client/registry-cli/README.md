@@ -33,7 +33,7 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, trust-root posture, witness
   coverage, governance transparency comparison, transparency log inspection,
-  and TUF inspection reads) and
+  recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -87,6 +87,12 @@ Its first job is local-first bootstrap:
   ontology) on one selected published validation report
 - `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
   — read-only operator attention inbox (`GET /v1/attention`)
+- `registry-operator recertification queue [--state due|approaching|all] [--entity-type skill|agent|all] [--limit 1..200] [--offset >=0]`
+  — read-only freshness-derived recertification queue (`GET /v1/recertification/queue`)
+- `registry-operator revalidation jobs`
+  — read-only list of durable revalidation jobs (`GET /v1/revalidation-jobs`)
+- `registry-operator revalidation job --job-id <id>`
+  — read-only inspection of one revalidation job (`GET /v1/revalidation-jobs/{jobId}`)
 - `registry-operator trust-root posture [--expiring-within-days 1..365]`
   — read-only trust-root rotation posture: key windows, rotation chain
   links/evidence, and the expiring/expired/revoked/superseded attention list
@@ -172,6 +178,25 @@ Filters: `--category` (`trust_roots` | `recertification` | `ontology` |
 `reviews` | `advisories` | `transparency`), `--severity` (`critical` |
 `warning` | `info`), and `--expiring-within-days` (integer 1..365, forwarded
 to the trust-root posture window).
+
+### Recertification queue and revalidation jobs
+
+`registry-operator recertification queue` and
+`registry-operator revalidation jobs|job` wrap the anonymous read-only
+`GET /v1/recertification/queue` and `/v1/revalidation-jobs` endpoints
+(Cloudflare Access headers applied when configured, JSON stdout, no writes or
+job execution). Queue filters are validated locally (`--state`
+`due`/`approaching`/`all`, `--entity-type` `skill`/`agent`/`all`, `--limit`
+1..200, `--offset` >=0). Missing jobs fail with the API's
+`REVALIDATION_JOB_NOT_FOUND` error.
+
+```bash
+registry-operator recertification queue --state due --entity-type skill
+
+registry-operator revalidation jobs
+
+registry-operator revalidation job --job-id job-1
+```
 
 ### Trust-root rotation posture
 

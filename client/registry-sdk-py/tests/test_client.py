@@ -177,6 +177,13 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/public-keys": {"public_keys": []},
         f"{base}/v1/public-keys/kms%3A%2F%2Fkeys%2Ftest": {"public_key": {}},
         f"{base}/v1/public-keys/trust-root-posture?expiring_within_days=30": {"keys": [], "attention": []},
+        f"{base}/v1/recertification/queue": {"items": [], "total": 0},
+        f"{base}/v1/recertification/queue?state=due&entity_type=agent&limit=10&offset=5": {
+            "items": [],
+            "total": 0,
+        },
+        f"{base}/v1/revalidation-jobs": {"jobs": []},
+        f"{base}/v1/revalidation-jobs/job-1": {"revalidation_job": {"urn": "urn"}},
         f"{base}/v1/transparency-logs": {"transparency_logs": []},
         f"{base}/v1/transparency-logs/log-1": {"transparency_log": {}},
         f"{base}/v1/transparency-logs/log-1/verification": {"verified": True},
@@ -258,6 +265,15 @@ def test_read_surface_parity_and_auth_headers():
             "urn:sg:skill-version:skill:foo@v1",
             f"urn:sg:artifact:sha256:{'a' * 64}",
         ), {"target_ontology_version": "skill-area/v2"}),
+        ("get_recertification_queue", (), {}),
+        ("get_recertification_queue", (), {
+            "state": "due",
+            "entity_type": "agent",
+            "limit": 10,
+            "offset": 5,
+        }),
+        ("list_revalidation_jobs", (), {}),
+        ("get_revalidation_job", ("job-1",), {}),
     ]
     for name, args, kwargs in calls:
         result = getattr(client, name)(*args, **kwargs)

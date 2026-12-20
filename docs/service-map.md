@@ -69,6 +69,11 @@ Current responsibilities:
   `registry.get_transparency_log_timeline`) over the shared registry core;
   missing logs return `TRANSPARENCY_LOG_NOT_FOUND`, and no writes or
   transparency mutations are exposed
+- expose read-only recertification/revalidation inspection tools
+  (`registry.get_recertification_queue`, `registry.list_revalidation_jobs`,
+  `registry.get_revalidation_job`) over the shared registry core; missing jobs
+  return `REVALIDATION_JOB_NOT_FOUND`, and no writes or job execution are
+  exposed
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or

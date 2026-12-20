@@ -46,6 +46,9 @@ describe('Tool API routes', () => {
       'registry.get_transparency_log',
       'registry.get_transparency_log_verification',
       'registry.get_transparency_log_timeline',
+      'registry.get_recertification_queue',
+      'registry.list_revalidation_jobs',
+      'registry.get_revalidation_job',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',
@@ -570,6 +573,67 @@ describe('Tool API routes', () => {
       result: null,
       error: { code: 'VALIDATION_ERROR' },
     });
+  });
+
+  it('POST /v1/tools/revalidation tools:execute reads queue/jobs and maps missing jobs', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const queueRes = await execute('registry.get_recertification_queue', {});
+    expect(queueRes.status).toBe(200);
+    const queueBody = (await queueRes.json()) as Record<string, unknown>;
+    expect(queueBody['error']).toBeNull();
+    expect(queueBody['result']).toEqual({
+      items: [],
+      total: 0,
+      due_count: 0,
+      approaching_count: 0,
+    });
+
+    const jobsRes = await execute('registry.list_revalidation_jobs', {});
+    expect(jobsRes.status).toBe(200);
+    const jobsBody = (await jobsRes.json()) as Record<string, unknown>;
+    expect(jobsBody['error']).toBeNull();
+    expect(jobsBody['result']).toEqual({ jobs: [] });
+
+    const missingRes = await execute('registry.get_revalidation_job', { job_id: 'missing' });
+    expect(missingRes.status).toBe(200);
+    const missingBody = (await missingRes.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'REVALIDATION_JOB_NOT_FOUND',
+      message: 'Revalidation job not found.',
+    });
+
+    for (const [tool, raw_input] of [
+      ['registry.get_recertification_queue', { limit: 0 }],
+      ['registry.get_recertification_queue', { state: 'bogus' }],
+      ['registry.get_revalidation_job', { job_id: '' }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
   });
 
   it('POST /v1/tools/registry.get_tuf_status:execute returns TUF_DISABLED when TUF is disabled', async () => {

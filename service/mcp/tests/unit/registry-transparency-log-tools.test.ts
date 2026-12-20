@@ -316,7 +316,8 @@ describe('transparency log tool registry metadata', () => {
       start + 2,
       start + 3,
     ]);
-    expect(names.indexOf('registry.get_tuf_status')).toBe(start + 4);
+    expect(names.indexOf('registry.get_recertification_queue')).toBe(start + 4);
+    expect(names.indexOf('registry.get_tuf_status')).toBe(start + 7);
   });
 });
 
@@ -476,6 +477,9 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),
     getTransparencyLogTimeline: vi.fn(),
+    getRecertificationQueue: vi.fn(),
+    listRevalidationJobs: vi.fn(),
+    getRevalidationJob: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),
