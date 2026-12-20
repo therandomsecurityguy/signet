@@ -307,6 +307,23 @@ export class RegistryClient {
     );
   }
 
+  /**
+   * Read-only cross-log witness coverage from cryptographic evidence with
+   * optional advisory trust scoring (`include_scoring`); never read by gates.
+   */
+  async getWitnessCoverage(input?: { include_scoring?: boolean }) {
+    return this.unwrap(
+      await this.client.GET('/v1/transparency-logs/witness/coverage', {
+        params: {
+          query:
+            input?.include_scoring !== undefined
+              ? { include_scoring: input.include_scoring ? ('true' as const) : ('false' as const) }
+              : {},
+        },
+      }),
+    );
+  }
+
   async getGovernanceLog() {
     return this.unwrap(await this.client.GET('/v1/governance-log', {}));
   }

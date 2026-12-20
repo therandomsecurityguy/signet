@@ -212,6 +212,28 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads cross-log witness coverage with optional advisory scoring', async () => {
+    const seenUrls: string[] = [];
+    const coverage = {
+      totals: { logs: 2, witnesses: 2, cross_log_witnesses: 1 },
+      witnesses: [],
+    };
+    const fetchFn = async (input: Request | string) => {
+      seenUrls.push(typeof input === 'string' ? input : input.url);
+      return jsonResponse(coverage);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    await expect(client.getWitnessCoverage()).resolves.toEqual(coverage);
+    await expect(client.getWitnessCoverage({ include_scoring: true })).resolves.toEqual(coverage);
+    await expect(client.getWitnessCoverage({ include_scoring: false })).resolves.toEqual(coverage);
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/transparency-logs/witness/coverage',
+      'http://registry.test/v1/transparency-logs/witness/coverage?include_scoring=true',
+      'http://registry.test/v1/transparency-logs/witness/coverage?include_scoring=false',
+    ]);
+  });
+
   it('reads the attention inbox with query filters', async () => {
     let seenUrl = '';
     const inbox = {

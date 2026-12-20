@@ -204,6 +204,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPublishedOntologyImpact: vi.fn(),
     getAttention: vi.fn(),
     getTrustRootPosture: vi.fn(),
+    getWitnessCoverage: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),

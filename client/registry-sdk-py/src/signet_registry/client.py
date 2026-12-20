@@ -286,6 +286,21 @@ class RegistryClient:
     def get_transparency_log_timeline(self, log_id: str) -> dict[str, Any]:
         return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}/timeline")
 
+    def get_witness_coverage(
+        self, *, include_scoring: Optional[bool] = None
+    ) -> dict[str, Any]:
+        """Read-only cross-log witness coverage; optional advisory scoring."""
+        return self._get_json(
+            "/v1/transparency-logs/witness/coverage",
+            _without_none(
+                {
+                    "include_scoring": None
+                    if include_scoring is None
+                    else ("true" if include_scoring else "false")
+                }
+            ),
+        )
+
     def get_governance_log(self) -> dict[str, Any]:
         return self._get_json("/v1/governance-log")
 

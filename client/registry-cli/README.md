@@ -31,8 +31,8 @@ Its first job is local-first bootstrap:
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
-  (including ontology governance, attention, trust-root posture, and TUF
-  inspection reads) and
+  (including ontology governance, attention, trust-root posture, witness
+  coverage, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -90,6 +90,9 @@ Its first job is local-first bootstrap:
   — read-only trust-root rotation posture: key windows, rotation chain
   links/evidence, and the expiring/expired/revoked/superseded attention list
   (`GET /v1/public-keys/trust-root-posture`)
+- `registry-operator transparency coverage [--include-scoring]`
+  — read-only cross-log witness coverage from cryptographic evidence
+  (`GET /v1/transparency-logs/witness/coverage`; optional advisory scoring)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
   root/targets/snapshot/timestamp validity posture
 - `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]`
@@ -168,6 +171,22 @@ expiring/expired/revoked/superseded-without-successor attention list.
 registry-operator trust-root posture
 
 registry-operator trust-root posture --expiring-within-days 7
+```
+
+### Witness coverage
+
+`registry-operator transparency coverage` wraps the anonymous read-only
+`GET /v1/transparency-logs/witness/coverage` endpoint (Cloudflare Access
+headers applied when configured, JSON stdout, no writes). It reports
+per-witness per-log and total checkpoints witnessed from cryptographic
+evidence, last-witnessed recency, and cross-log witness totals. Passing
+`--include-scoring` adds advisory deterministic trust scoring (components,
+weights, evidence); nothing in validation, quorum, or gating reads it.
+
+```bash
+registry-operator transparency coverage
+
+registry-operator transparency coverage --include-scoring
 ```
 
 ### TUF metadata reads

@@ -119,6 +119,7 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `getTransparencyLog(logId)`
 - `getTransparencyLogVerification(logId)`
 - `getTransparencyLogTimeline(logId)`
+- `getWitnessCoverage({ include_scoring? })` — read-only cross-log witness coverage from cryptographic evidence (per-log/total checkpoints witnessed, recency, cross-log totals); optional boolean `include_scoring` adds advisory deterministic trust scoring never read by gates
 - `getGovernanceLog()`
 - `getGraphSubgraph({ root_urn, depth? })`
 - `listTasks({ limit?, offset?, operation?, skill_key?, agent_key? })` / `getTask(taskUrn)` — lifecycle task lineage

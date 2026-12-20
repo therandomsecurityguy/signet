@@ -59,6 +59,10 @@ import {
   RegistryGetTrustRootPostureOutputSchema,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import {
+  RegistryGetWitnessCoverageInputSchema,
+  RegistryGetWitnessCoverageOutputSchema,
+} from '../../contracts/tools/registry-get-witness-coverage.js';
+import {
   RegistryGetTufStatusInputSchema,
   RegistryGetTufStatusOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -252,6 +256,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTrustRootPostureInputSchema,
         outputSchema: RegistryGetTrustRootPostureOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetWitnessCoverage,
+        version: '1.0.0',
+        description:
+          'Read-only cross-log witness coverage derived only from cryptographic evidence: every attached witness with per-log and total checkpoints witnessed, last-witnessed recency, and cross-log witness totals. Optional include_scoring (boolean) adds advisory deterministic trust scoring (breadth, participation, data-relative recency components, weights, and evidence); nothing in validation, quorum, or gating reads it. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetWitnessCoverageInputSchema,
+        outputSchema: RegistryGetWitnessCoverageOutputSchema,
       },
       {
         name: ToolName.RegistryGetTufStatus,

@@ -67,6 +67,10 @@ import type {
   RegistryGetTrustRootPostureOutput,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type {
+  RegistryGetWitnessCoverageInput,
+  RegistryGetWitnessCoverageOutput,
+} from '../../contracts/tools/registry-get-witness-coverage.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -308,6 +312,17 @@ export class RegistryServiceConnector implements RegistryConnector {
     return await this.service.getTrustRootPosture(
       input.expiring_within_days !== undefined
         ? { expiring_within_days: input.expiring_within_days }
+        : undefined,
+    );
+  }
+
+  async getWitnessCoverage(
+    input: RegistryGetWitnessCoverageInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetWitnessCoverageOutput> {
+    return await this.service.getTransparencyWitnessCoverage(
+      input.include_scoring !== undefined
+        ? { include_scoring: input.include_scoring }
         : undefined,
     );
   }

@@ -182,6 +182,7 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_published_ontology_impact',
           'registry.get_attention',
           'registry.get_trust_root_posture',
+          'registry.get_witness_coverage',
           'registry.get_tuf_status',
           'registry.get_tuf_metadata',
           'registry.verify_tuf_target',

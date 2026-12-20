@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
+import { GetTransparencyWitnessCoverageOutputSchema } from '../../src/contracts/transparency-logs/get-transparency-witness-coverage.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 
 // Shared oracle with the Go runtime tests (service/tessera-runtime).
@@ -1517,6 +1518,7 @@ describe('transparency log routes', () => {
         };
       }>;
     };
+    expect(GetTransparencyWitnessCoverageOutputSchema.safeParse(body).success).toBe(true);
     expect(body.totals).toEqual({ logs: 2, witnesses: 2, cross_log_witnesses: 1 });
     const alpha = body.witnesses[0] as (typeof body.witnesses)[number];
     expect(alpha.witness_id).toBe('coverage-alpha');
@@ -1538,6 +1540,7 @@ describe('transparency log routes', () => {
     const scored = await app.request('/v1/transparency-logs/witness/coverage?include_scoring=true');
     expect(scored.status).toBe(200);
     const scoredBody = (await scored.json()) as typeof body;
+    expect(GetTransparencyWitnessCoverageOutputSchema.safeParse(scoredBody).success).toBe(true);
     const scoredAlpha = scoredBody.witnesses[0] as (typeof body.witnesses)[number];
     expect(scoredAlpha.scoring?.score).toBe(100);
     expect(scoredAlpha.scoring?.components).toEqual({ breadth: 1, participation: 1, recency: 1 });

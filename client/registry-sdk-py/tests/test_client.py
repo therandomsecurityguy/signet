@@ -321,6 +321,39 @@ def test_trust_root_posture_optional_defaults():
         assert request.get_header("Cf-access-client-id") == "cf-id"
 
 
+def test_witness_coverage_reads_and_scoring_flag():
+    base = "https://registry.test"
+    coverage = {"totals": {"logs": 0, "witnesses": 0, "cross_log_witnesses": 0}, "witnesses": []}
+    routes = {
+        f"{base}/v1/transparency-logs/witness/coverage": coverage,
+        f"{base}/v1/transparency-logs/witness/coverage?include_scoring=true": {
+            **coverage,
+            "scored": True,
+        },
+        f"{base}/v1/transparency-logs/witness/coverage?include_scoring=false": {
+            **coverage,
+            "scored": False,
+        },
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(
+        base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener
+    )
+    assert client.get_witness_coverage() == coverage
+    assert client.get_witness_coverage(include_scoring=True)["scored"] is True
+    assert client.get_witness_coverage(include_scoring=False)["scored"] is False
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/transparency-logs/witness/coverage",
+        f"{base}/v1/transparency-logs/witness/coverage?include_scoring=true",
+        f"{base}/v1/transparency-logs/witness/coverage?include_scoring=false",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
 def test_tuf_read_surface_and_local_digest_verification():
     base = "https://registry.test"
     root_text = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}'

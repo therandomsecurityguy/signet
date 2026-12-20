@@ -40,6 +40,7 @@ describe('Tool API routes', () => {
       'registry.get_published_ontology_impact',
       'registry.get_attention',
       'registry.get_trust_root_posture',
+      'registry.get_witness_coverage',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',
@@ -428,6 +429,52 @@ describe('Tool API routes', () => {
       { expiring_within_days: 366 },
       { expiring_within_days: 1.5 },
       { expiring_within_days: '30' },
+    ]) {
+      const invalidRes = await execute(raw_input);
+      expect(invalidRes.status).toBe(400);
+      const invalidBody = (await invalidRes.json()) as Record<string, unknown>;
+      expect(invalidBody['result']).toBeNull();
+      expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
+    }
+  });
+
+  it('POST /v1/tools/registry.get_witness_coverage:execute returns coverage and validates include_scoring', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.get_witness_coverage:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    for (const raw_input of [{}, { include_scoring: true }, { include_scoring: false }]) {
+      const res = await execute(raw_input);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['error']).toBeNull();
+      expect(typeof body['audit_id']).toBe('string');
+      expect(body['result']).toEqual({
+        totals: { logs: 0, witnesses: 0, cross_log_witnesses: 0 },
+        witnesses: [],
+      });
+    }
+
+    for (const raw_input of [
+      { include_scoring: 'true' },
+      { include_scoring: 1 },
+      { include_scoring: null },
     ]) {
       const invalidRes = await execute(raw_input);
       expect(invalidRes.status).toBe(400);

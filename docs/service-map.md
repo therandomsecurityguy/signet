@@ -54,6 +54,10 @@ Current responsibilities:
   `registry.get_trust_root_posture` over the shared registry core (key
   windows, rotation chain evidence, and expiring/expired/revoked/superseded
   attention list; optional `expiring_within_days` 1..365; no writes)
+- expose read-only cross-log witness coverage as
+  `registry.get_witness_coverage` over the shared registry core (per-witness
+  per-log/total evidence counts, recency, cross-log totals, optional advisory
+  scoring opt-in; no writes)
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or

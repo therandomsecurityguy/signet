@@ -307,7 +307,10 @@ logs witnessed / logs; participation = checkpoints witnessed / checkpoints
 available across attached logs; recency = 1 - age/30d against the newest
 checkpoint in the network, never wall clock), documented weights
 (0.4/0.4/0.2), and the raw evidence — nothing in validation, quorum, or
-gating reads it.
+gating reads it. The same read-only coverage is exposed through MCP
+`registry.get_witness_coverage` (optional boolean `include_scoring`),
+TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, and anonymous CLI
+`registry-operator transparency coverage [--include-scoring]`.
 | GET | `/v1/governance-log` | Internal governance Merkle log |
 | GET | `/v1/governance-log/proofs/{leafIndex}` | Inclusion proof |
 | GET | `/v1/governance-log/replay` | Verifier replay |
