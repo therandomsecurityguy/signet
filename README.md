@@ -293,10 +293,11 @@ Validation (five layers):
   aggregate of trust-root posture, recertification queue, pending reviews,
   advisories, transparency verification, and ontology governance signals
   (invalid operator-current declarations critical, undeclared/cleared
-  `skill_area` current warning, and certified skill-area ontology impact rows
-  when current is declared — `evidence_mismatch` critical,
-  `drift_detected`/`ontology_unreadable` warning, truncation info, and
-  fail-closed not-evaluated warning); deterministic ids, canonical-surface
+  `skill_area` current warning, and certified ontology impact rows for each
+  declared `skill_area`/`registry_shape` current — `evidence_mismatch`
+  critical, `drift_detected`/`ontology_unreadable` warning, truncation info,
+  fail-closed not-evaluated and per-kind unavailable warnings); deterministic
+  ids, canonical-surface
   hrefs, category/severity/expiring-within-days filters, and no writes or
   gating; exposed read-only via the operator CLI (`registry-operator
   attention`, anonymous with Cloudflare Access headers when configured), the

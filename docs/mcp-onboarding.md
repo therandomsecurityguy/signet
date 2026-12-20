@@ -59,7 +59,8 @@ All tools are read-only. The canonical list is the source of truth
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability
   feedback, ontology governance (operator-current posture and certified
-  skill-area impact), pending human reviews, advisories, and transparency
+  `skill_area`/`registry_shape` impact per declared current), pending human
+  reviews, advisories, and transparency
   verification/disagreements. Optional `category`, `severity`
   (`critical`/`warning`/`info`), and trust-root `expiring_within_days` (1..365)
   filters; failing categories degrade to `unavailable` instead of failing the

@@ -322,10 +322,14 @@ read-only advisory surfaces; impact wrappers default to `skill_area` and accept
 webapp kind selector). The operator attention inbox (`GET /v1/attention`)
 now includes an `ontology` category surfacing invalid operator-current
 declarations (critical), undeclared/cleared `skill_area` current posture
-(warning), and certified skill-area impact rows when a current is declared
-(`evidence_mismatch` critical, `drift_detected`/`ontology_unreadable`
-warning, truncation info, and a fail-closed `ontology_impact_not_evaluated`
-warning). The read-only operator CLI (`registry-operator attention` with
+(warning), and certified impact rows for each declared `skill_area` and/or
+`registry_shape` current (`evidence_mismatch` critical,
+`drift_detected`/`ontology_unreadable` warning, kind-labeled truncation info
+and fail-closed `ontology_impact_not_evaluated`/per-kind
+`ontology_impact_unavailable` warnings; legal publications bound to the other
+declared kind are not surfaced as cross-kind mismatches even when aligned, and
+duplicate unreadable rows are emitted once). The read-only operator CLI
+(`registry-operator attention` with
 `--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
 output) wraps the same inbox and writes nothing; the webapp `/attention`
 page exposes a read-only GET filter form for the same `category`, `severity`,
@@ -335,9 +339,7 @@ same read-only fail-soft inbox and filters through the shared registry-core
 aggregation (no writes, gates, or automatic recertification/certification/
 validation). Attention integration for
 published validation-report impact remains deferred; automatic
-recertification and corpus-wide latest-report discovery remain deferred (the
-attention inbox remains skill-area-only while the impact queue supports both
-ontology kinds).
+recertification and corpus-wide latest-report discovery remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 

@@ -152,29 +152,31 @@ function impactItem(input: {
 }
 
 function impactReport(input: {
+  ontology_kind?: RegistryOntologyRecertificationImpact['ontology_kind'];
   evaluated?: boolean;
   items?: OntologyRecertificationImpactItem[];
   total?: number;
   current?: RegistryOntologyRecertificationImpact['current'];
 } = {}): RegistryOntologyRecertificationImpact {
   const items = input.items ?? [];
+  const ontologyKind = input.ontology_kind ?? 'skill_area';
   return {
     advisory: true,
     read_only: true,
     automatic_recertification: false,
     evaluated: input.evaluated ?? true,
-    ontology_kind: 'skill_area',
+    ontology_kind: ontologyKind,
     lifecycle: 'certified',
     base_ontology_version: null,
     current: input.current ?? {
-      ontology_kind: 'skill_area',
+      ontology_kind: ontologyKind,
       status: 'declared',
       declaration_sha256: 'd'.repeat(64),
       ontology_package: {
         artifact_urn: `urn:sg:artifact:sha256:${'e'.repeat(64)}`,
         sha256: 'e'.repeat(64),
-        ontology_version: 'skill-area:2',
-        ontology_kind: 'skill_area',
+        ontology_version: ontologyKind === 'registry_shape' ? 'registry-shape:2' : 'skill-area:2',
+        ontology_kind: ontologyKind,
         ontology_format: 'legacy-json-v1',
         canonical_rdf_sha256: 'f'.repeat(64),
       },
@@ -641,6 +643,302 @@ describe('operator attention inbox', () => {
         info: 1,
         total: 4,
       });
+    } finally {
+      restore();
+    }
+  });
+
+  it('aggregates declared registry_shape impact and skips duplicate cross-kind mismatch rows', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const skillUrn = 'urn:sg:skill-version:skill:shape-skill@v1';
+    const shapeUrn = 'urn:sg:skill-version:skill:shape-bound@v1';
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        if (input.ontology_kind === 'registry_shape') {
+          return impactReport({
+            ontology_kind: 'registry_shape',
+            items: [
+              impactItem({
+                publication_urn: shapeUrn,
+                logical_key: 'skill:shape-bound',
+                version: 1,
+                assessment: 'drift_detected',
+                reasons: ['operator_current_ontology_differs'],
+              }),
+            ],
+            total: 2,
+          });
+        }
+        return impactReport({
+          items: [
+            impactItem({
+              publication_urn: skillUrn,
+              logical_key: 'skill:shape-skill',
+              version: 1,
+              assessment: 'drift_detected',
+              reasons: ['operator_current_ontology_differs'],
+            }),
+            // Legal registry_shape evidence appears as a soft kind mismatch
+            // in the skill_area impact; the registry_shape pass covers it.
+            impactItem({
+              publication_urn: shapeUrn,
+              logical_key: 'skill:shape-bound',
+              version: 1,
+              assessment: 'evidence_mismatch',
+              reasons: ['ontology_evidence_kind_mismatch'],
+              reason: 'Certification evidence is bound to an ontology kind outside skill_area impact scope.',
+            }),
+          ],
+          total: 2,
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 },
+        { ontology_kind: 'registry_shape', lifecycle: 'certified', limit: 200 },
+      ]);
+      expect(body.items.map((item) => item.item_id)).toEqual([
+        `ontology:impact:drift_detected:${shapeUrn}`,
+        `ontology:impact:drift_detected:${skillUrn}`,
+        'ontology:impact_truncated:registry_shape',
+      ]);
+      const bySubject = new Map(body.items.map((item) => [item.subject, item]));
+      expect(bySubject.get(shapeUrn)).toMatchObject({
+        severity: 'warning',
+        reason: 'ontology_impact_drift_detected',
+        href: '/v1/recertification/ontology-impact?ontology_kind=registry_shape',
+      });
+      expect(bySubject.get(shapeUrn)?.detail).toContain('current ontology registry-shape:2');
+      expect(bySubject.get(skillUrn)).toMatchObject({
+        severity: 'warning',
+        title: 'Ontology drift detected: skill:shape-skill@v1',
+        href: '/v1/recertification/ontology-impact?ontology_kind=skill_area',
+      });
+      expect(bySubject.get('registry_shape')).toMatchObject({
+        item_id: 'ontology:impact_truncated:registry_shape',
+        severity: 'info',
+        href: '/v1/recertification/ontology-impact?ontology_kind=registry_shape',
+      });
+      expect(body.items.some((item) => item.item_id === `ontology:impact:evidence_mismatch:${shapeUrn}`)).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('does not surface cross-kind mismatches for aligned publications when both kinds are declared', async () => {
+    const { app, deps } = await buildTestApp();
+    const shapeUrn = 'urn:sg:skill-version:skill:shape-aligned@v1';
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        if (input.ontology_kind === 'registry_shape') {
+          // Aligned publications are counted but omitted from impact items.
+          return impactReport({ ontology_kind: 'registry_shape', items: [], total: 0 });
+        }
+        return impactReport({
+          items: [
+            impactItem({
+              publication_urn: shapeUrn,
+              logical_key: 'skill:shape-aligned',
+              version: 1,
+              assessment: 'evidence_mismatch',
+              reasons: ['ontology_evidence_kind_mismatch'],
+              reason: 'Certification evidence is bound to an ontology kind outside skill_area impact scope.',
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 },
+        { ontology_kind: 'registry_shape', lifecycle: 'certified', limit: 200 },
+      ]);
+      expect(body.items).toEqual([]);
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+        status: 'ok',
+        critical: 0,
+        warning: 0,
+        info: 0,
+        total: 0,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('deduplicates an unreadable bound ontology row across declared kinds', async () => {
+    const { app, deps } = await buildTestApp();
+    const unreadableUrn = 'urn:sg:skill-version:skill:unreadable-both@v1';
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        return impactReport({
+          ontology_kind: input.ontology_kind,
+          items: [
+            impactItem({
+              publication_urn: unreadableUrn,
+              logical_key: 'skill:unreadable-both',
+              version: 1,
+              assessment: 'ontology_unreadable',
+              reasons: ['bound_ontology_unreadable'],
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 },
+        { ontology_kind: 'registry_shape', lifecycle: 'certified', limit: 200 },
+      ]);
+      expect(body.items).toHaveLength(1);
+      expect(body.items[0]).toMatchObject({
+        item_id: `ontology:impact:ontology_unreadable:${unreadableUrn}`,
+        severity: 'warning',
+        reason: 'ontology_impact_ontology_unreadable',
+        href: '/v1/recertification/ontology-impact?ontology_kind=skill_area',
+      });
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+        status: 'ok',
+        critical: 0,
+        warning: 1,
+        info: 0,
+        total: 1,
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps successful kind items when the other declared kind impact read fails', async () => {
+    const { app, deps } = await buildTestApp();
+    const driftUrn = 'urn:sg:skill-version:skill:failure-isolated@v1';
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        if (input.ontology_kind === 'registry_shape') {
+          throw new Error('registry shape impact store offline');
+        }
+        return impactReport({
+          items: [
+            impactItem({
+              publication_urn: driftUrn,
+              logical_key: 'skill:failure-isolated',
+              version: 1,
+              assessment: 'drift_detected',
+              reasons: ['operator_current_ontology_differs'],
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'skill_area', lifecycle: 'certified', limit: 200 },
+        { ontology_kind: 'registry_shape', lifecycle: 'certified', limit: 200 },
+      ]);
+      expect(body.categories.find((entry) => entry.category === 'ontology')).toMatchObject({
+        status: 'ok',
+        warning: 2,
+        total: 2,
+      });
+      const byId = new Map(body.items.map((item) => [item.item_id, item]));
+      expect(byId.get(`ontology:impact:drift_detected:${driftUrn}`)).toBeDefined();
+      expect(byId.get('ontology:impact_unavailable:registry_shape')).toMatchObject({
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_impact_unavailable',
+        subject: 'registry_shape',
+        title: 'Ontology impact unavailable',
+        href: '/v1/recertification/ontology-impact?ontology_kind=registry_shape',
+      });
+      expect(byId.get('ontology:impact_unavailable:registry_shape')?.detail).toContain(
+        'registry shape impact store offline',
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('emits a registry_shape impact-not-evaluated warning when its declared current fails closed', async () => {
+    const { app, deps } = await buildTestApp();
+    const calls: OntologyRecertificationImpactQuery[] = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'undeclared'),
+        ],
+      }),
+      impact: async (input) => {
+        calls.push(input);
+        return impactReport({
+          ontology_kind: 'registry_shape',
+          evaluated: false,
+          current: {
+            ontology_kind: 'registry_shape',
+            status: 'invalid',
+            declaration_sha256: null,
+            ontology_package: null,
+            reason: 'current declaration target unreadable',
+          },
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'registry_shape', lifecycle: 'certified', limit: 200 },
+      ]);
+      const notEvaluated = body.items.find(
+        (item) => item.item_id === 'ontology:impact_not_evaluated:registry_shape',
+      );
+      expect(notEvaluated).toMatchObject({
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_impact_not_evaluated',
+        subject: 'registry_shape',
+        title: 'Ontology impact not evaluated',
+        href: '/v1/recertification/ontology-impact?ontology_kind=registry_shape',
+      });
+      expect(notEvaluated?.detail).toContain('operator-current registry_shape ontology is invalid');
+      expect(notEvaluated?.detail).toContain('current declaration target unreadable');
+      expect(body.items.some((item) => item.item_id === 'ontology:current_undeclared:skill_area')).toBe(true);
     } finally {
       restore();
     }
