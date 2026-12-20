@@ -309,7 +309,7 @@ describe('transparency log tool registry metadata', () => {
     );
     const names = registry.list().map((entry) => entry.name);
     const start = names.indexOf('registry.list_transparency_logs');
-    expect(start).toBe(names.indexOf('registry.get_governance_transparency_comparison') + 1);
+    expect(start).toBe(names.indexOf('registry.get_governance_transparency_comparison') + 4);
     expect(expected.map((name) => names.indexOf(name))).toEqual([
       start,
       start + 1,
@@ -473,6 +473,9 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),
     getGovernanceTransparencyComparison: vi.fn(),
+    getGovernanceLog: vi.fn(),
+    getGovernanceLogProof: vi.fn(),
+    getGovernanceLogReplay: vi.fn(),
     listTransparencyLogs: vi.fn(),
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),

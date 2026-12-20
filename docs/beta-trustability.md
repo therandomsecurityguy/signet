@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance, attention, trust-root posture, witness coverage, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
+(including ontology governance, attention, trust-root posture, witness coverage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 31 tools including `data.peek`, and six data-source
+(Current surface: 34 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -97,6 +97,7 @@ leaves behind:
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
 | What trust-root rotation posture applies? | `GET /v1/public-keys/trust-root-posture?expiring_within_days=N`, MCP `registry.get_trust_root_posture`, TS/Python SDK `getTrustRootPosture`/`get_trust_root_posture`, or `registry-operator trust-root posture [--expiring-within-days 1..365]` (read-only key windows, rotation chain evidence, and expiring/expired/revoked/superseded attention list; no writes or secrets) |
 | What cross-log witness coverage and advisory scoring exist? | `GET /v1/transparency-logs/witness/coverage[?include_scoring=true]`, MCP `registry.get_witness_coverage` (optional boolean `include_scoring`), TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, or `registry-operator transparency coverage [--include-scoring]` (read-only cryptographic-evidence coverage: per-log/total checkpoints witnessed, recency, cross-log totals, optional advisory deterministic scoring; never read by gates) |
+| What is the internal governance Merkle log state, are leaf proofs available, and does replay match? | `GET /v1/governance-log`, `/v1/governance-log/proofs/{leafIndex}`, `/v1/governance-log/replay`, MCP `registry.get_governance_log`, `registry.get_governance_log_proof`, `registry.get_governance_log_replay`, TS/Python SDK `getGovernanceLog`, `getGovernanceLogProof`/`get_governance_log_proof`, `replayGovernanceLog`/`replay_governance_log`, or CLI `registry-operator governance-log state|proof --leaf-index <n>|replay` (read-only; missing leaves fail explicitly; no writes) |
 | Is the internal governance log anchored in the companion transparency log? | `GET /v1/governance-log/transparency-comparison`, MCP `registry.get_governance_transparency_comparison`, TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`, or `registry-operator transparency comparison` (read-only anchoring verdicts `consistent`/`companion_empty`/`divergent`; a missing companion fails explicitly with `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`, matching the API's 409) |
 | Which transparency logs exist, are they verified, and what happened over time? | API `GET /v1/transparency-logs`, `/v1/transparency-logs/{logId}`, `/verification`, `/timeline`, MCP `registry.list_transparency_logs`, `registry.get_transparency_log`, `registry.get_transparency_log_verification`, `registry.get_transparency_log_timeline`, TS/Python SDK `listTransparencyLogs`/`list_transparency_logs`, `getTransparencyLog`/`get_transparency_log`, `getTransparencyLogVerification`/`get_transparency_log_verification`, `getTransparencyLogTimeline`/`get_transparency_log_timeline`, or CLI `registry-operator transparency logs|log|log-verification|log-timeline` (read-only; missing logs fail explicitly; no writes) |
 | Which versions are due or approaching recertification, and what revalidation jobs exist? | API `GET /v1/recertification/queue`, `GET /v1/revalidation-jobs`, `GET /v1/revalidation-jobs/{jobId}`, MCP `registry.get_recertification_queue`, `registry.list_revalidation_jobs`, `registry.get_revalidation_job`, TS/Python SDK `getRecertificationQueue`/`get_recertification_queue`, `listRevalidationJobs`/`list_revalidation_jobs`, `getRevalidationJob`/`get_revalidation_job`, or CLI `registry-operator recertification queue [--state ...] [--entity-type ...] [--limit ...] [--offset ...]` / `revalidation jobs|job --job-id <id>` (read-only; missing jobs fail explicitly; no writes, job execution, or automatic recertification) |

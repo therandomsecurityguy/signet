@@ -305,6 +305,18 @@ class RegistryClient:
     def get_governance_log(self) -> dict[str, Any]:
         return self._get_json("/v1/governance-log")
 
+    def get_governance_log_proof(self, leaf_index: int) -> dict[str, Any]:
+        """Read-only RFC 6962 inclusion proof for one governance log leaf."""
+        if not isinstance(leaf_index, int) or isinstance(leaf_index, bool) or leaf_index < 0:
+            raise RegistryClientError(
+                "leaf_index must be a non-negative integer.", 400
+            )
+        return self._get_json(f"/v1/governance-log/proofs/{leaf_index}")
+
+    def replay_governance_log(self) -> dict[str, Any]:
+        """Read-only governance log replay/root-recomputation check."""
+        return self._get_json("/v1/governance-log/replay")
+
     def get_governance_transparency_comparison(self) -> dict[str, Any]:
         """Read-only governance-log/companion-log anchoring comparison."""
         return self._get_json("/v1/governance-log/transparency-comparison")

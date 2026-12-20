@@ -67,6 +67,18 @@ import {
   RegistryGetGovernanceTransparencyComparisonOutputSchema,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import {
+  RegistryGetGovernanceLogInputSchema,
+  RegistryGetGovernanceLogOutputSchema,
+} from '../../contracts/tools/registry-get-governance-log.js';
+import {
+  RegistryGetGovernanceLogProofInputSchema,
+  RegistryGetGovernanceLogProofOutputSchema,
+} from '../../contracts/tools/registry-get-governance-log-proof.js';
+import {
+  RegistryGetGovernanceLogReplayInputSchema,
+  RegistryGetGovernanceLogReplayOutputSchema,
+} from '../../contracts/tools/registry-get-governance-log-replay.js';
+import {
   RegistryListTransparencyLogsInputSchema,
   RegistryListTransparencyLogsOutputSchema,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -306,6 +318,33 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetGovernanceTransparencyComparisonInputSchema,
         outputSchema: RegistryGetGovernanceTransparencyComparisonOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetGovernanceLog,
+        version: '1.0.0',
+        description:
+          'Read-only internal governance Merkle log state: log_id, tree_size, current root hash (or null), optional updated_at, and leaves with leaf index, RFC 6962 leaf hash, and event artifact URN. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetGovernanceLogInputSchema,
+        outputSchema: RegistryGetGovernanceLogOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetGovernanceLogProof,
+        version: '1.0.0',
+        description:
+          'Read-only RFC 6962 inclusion proof for one internal governance log leaf by leaf_index: leaf hash, proof hashes, root hash, tree size, and optional event artifact URN. Missing leaves return GOVERNANCE_LOG_LEAF_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetGovernanceLogProofInputSchema,
+        outputSchema: RegistryGetGovernanceLogProofOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetGovernanceLogReplay,
+        version: '1.0.0',
+        description:
+          'Read-only governance log replay check: recomputes the Merkle root from recorded leaf hashes and reports recorded_root_hash, recomputed_root_hash, tree_size, and consistent. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetGovernanceLogReplayInputSchema,
+        outputSchema: RegistryGetGovernanceLogReplayOutputSchema,
       },
       {
         name: ToolName.RegistryListTransparencyLogs,

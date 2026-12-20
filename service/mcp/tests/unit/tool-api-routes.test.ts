@@ -42,6 +42,9 @@ describe('Tool API routes', () => {
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
       'registry.get_governance_transparency_comparison',
+      'registry.get_governance_log',
+      'registry.get_governance_log_proof',
+      'registry.get_governance_log_replay',
       'registry.list_transparency_logs',
       'registry.get_transparency_log',
       'registry.get_transparency_log_verification',
@@ -628,6 +631,69 @@ describe('Tool API routes', () => {
       ['registry.get_revalidation_job', { job_id: '' }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/governance log tools:execute reads state/replay and maps missing leaves', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const stateRes = await execute('registry.get_governance_log', {});
+    expect(stateRes.status).toBe(200);
+    const stateBody = (await stateRes.json()) as Record<string, unknown>;
+    expect(stateBody['error']).toBeNull();
+    expect(stateBody['result']).toEqual({
+      log_id: 'registry-governance',
+      tree_size: 0,
+      root_hash: null,
+      leaves: [],
+    });
+
+    const replayRes = await execute('registry.get_governance_log_replay', {});
+    expect(replayRes.status).toBe(200);
+    const replayBody = (await replayRes.json()) as Record<string, unknown>;
+    expect(replayBody['error']).toBeNull();
+    expect(replayBody['result']).toEqual({
+      log_id: 'registry-governance',
+      tree_size: 0,
+      recorded_root_hash: null,
+      recomputed_root_hash: null,
+      consistent: true,
+    });
+
+    const missingRes = await execute('registry.get_governance_log_proof', { leaf_index: 0 });
+    expect(missingRes.status).toBe(200);
+    const missingBody = (await missingRes.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'GOVERNANCE_LOG_LEAF_NOT_FOUND',
+      message: 'Governance log leaf not found.',
+    });
+
+    for (const raw_input of [{}, { leaf_index: -1 }, { leaf_index: 1.5 }, { leaf_index: '0' }]) {
+      const invalidRes = await execute('registry.get_governance_log_proof', raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
         result: null,

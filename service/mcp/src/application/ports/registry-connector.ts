@@ -68,6 +68,18 @@ import type {
   RegistryGetGovernanceTransparencyComparisonOutput,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import type {
+  RegistryGetGovernanceLogInput,
+  RegistryGetGovernanceLogOutput,
+} from '../../contracts/tools/registry-get-governance-log.js';
+import type {
+  RegistryGetGovernanceLogProofInput,
+  RegistryGetGovernanceLogProofOutput,
+} from '../../contracts/tools/registry-get-governance-log-proof.js';
+import type {
+  RegistryGetGovernanceLogReplayInput,
+  RegistryGetGovernanceLogReplayOutput,
+} from '../../contracts/tools/registry-get-governance-log-replay.js';
+import type {
   RegistryListTransparencyLogsInput,
   RegistryListTransparencyLogsOutput,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -161,6 +173,18 @@ export interface RegistryConnector {
     input: RegistryGetGovernanceTransparencyComparisonInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetGovernanceTransparencyComparisonOutput>;
+  getGovernanceLog(
+    input: RegistryGetGovernanceLogInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogOutput>;
+  getGovernanceLogProof(
+    input: RegistryGetGovernanceLogProofInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogProofOutput>;
+  getGovernanceLogReplay(
+    input: RegistryGetGovernanceLogReplayInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogReplayOutput>;
   listTransparencyLogs(
     input: RegistryListTransparencyLogsInput,
     ctx: ExecutionContext,

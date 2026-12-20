@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
+import {
+  GovernanceLogProofOutputSchema,
+  GovernanceLogReplayOutputSchema,
+  GovernanceLogStateOutputSchema,
+} from '../../src/contracts/governance-log.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { computeMerkleRoot, rfc6962LeafHash } from '../../../registry/application/services/merkle-log.js';
 
@@ -56,6 +61,7 @@ describe('internal governance event log', () => {
     const state = await app.request('/v1/governance-log');
     expect(state.status).toBe(200);
     const stateBody = (await state.json()) as LogState;
+    expect(GovernanceLogStateOutputSchema.safeParse(stateBody).success).toBe(true);
     expect(stateBody.log_id).toBe('registry-governance');
     expect(stateBody.tree_size).toBe(6);
     expect(stateBody.root_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -91,6 +97,7 @@ describe('internal governance event log', () => {
         root_hash: string;
         event_artifact_urn?: string;
       };
+      expect(GovernanceLogProofOutputSchema.safeParse(proofBody).success).toBe(true);
       expect(proofBody.leaf_index).toBe(i);
       expect(proofBody.tree_size).toBe(6);
       expect(proofBody.leaf_hash).toBe(`hex:${stateBody.leaves[i]?.leaf_hash}`);
@@ -105,7 +112,9 @@ describe('internal governance event log', () => {
     // Replay recomputes the root from the event stream and matches.
     const replay = await app.request('/v1/governance-log/replay');
     expect(replay.status).toBe(200);
-    await expect(replay.json()).resolves.toMatchObject({
+    const replayBody = (await replay.json()) as Record<string, unknown>;
+    expect(GovernanceLogReplayOutputSchema.safeParse(replayBody).success).toBe(true);
+    expect(replayBody).toMatchObject({
       log_id: 'registry-governance',
       tree_size: 6,
       consistent: true,

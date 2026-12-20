@@ -32,8 +32,9 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, trust-root posture, witness
-  coverage, governance transparency comparison, transparency log inspection,
-  recertification/revalidation inspection, and TUF inspection reads) and
+  coverage, governance-log inspection, governance transparency comparison,
+  transparency log inspection, recertification/revalidation inspection, and
+  TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -103,6 +104,14 @@ Its first job is local-first bootstrap:
 - `registry-operator transparency comparison`
   — read-only governance-log/companion-log anchoring comparison
   (`GET /v1/governance-log/transparency-comparison`)
+- `registry-operator governance-log state`
+  — read-only internal governance Merkle log state (`GET /v1/governance-log`)
+- `registry-operator governance-log proof --leaf-index <n>`
+  — read-only RFC 6962 inclusion proof for one governance log leaf
+  (`GET /v1/governance-log/proofs/{leafIndex}`)
+- `registry-operator governance-log replay`
+  — read-only governance log replay/root check
+  (`GET /v1/governance-log/replay`)
 - `registry-operator transparency logs [--limit 1..500] [--offset >=0]`
   — read-only transparency log list (`GET /v1/transparency-logs`)
 - `registry-operator transparency log --log-id <id>`
@@ -240,6 +249,22 @@ error; the structured error code is `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`
 
 ```bash
 registry-operator transparency comparison
+```
+
+### Governance log reads
+
+`registry-operator governance-log state|proof|replay` wrap the anonymous
+read-only `GET /v1/governance-log`, `/proofs/{leafIndex}`, and `/replay`
+endpoints (Cloudflare Access headers applied when configured, JSON stdout, no
+writes). `proof` validates `--leaf-index` locally as a non-negative integer;
+missing leaves fail with the API's `GOVERNANCE_LOG_LEAF_NOT_FOUND` error.
+
+```bash
+registry-operator governance-log state
+
+registry-operator governance-log proof --leaf-index 0
+
+registry-operator governance-log replay
 ```
 
 ### Transparency log reads
