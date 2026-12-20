@@ -526,6 +526,196 @@ describe('policy authz (phase 9)', () => {
     expect(noAuthz.constraints).toBeUndefined();
   });
 
+  it('applies the effective topics-over-tables allowlist consistently to describe, list, and query', async () => {
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+    const policy = new DefaultPolicyService(
+      loadEnv({
+        NODE_ENV: 'test',
+        AUTHZ_RULES_JSON: JSON.stringify({
+          rules: [
+            {
+              id: 'rule-1',
+              when: { any_group: ['analytics'] },
+              allow: {
+                tools: [
+                  ToolName.DataDescribeTable,
+                  ToolName.DataListTables,
+                  ToolName.DataQuery,
+                ],
+                data_sources: {
+                  // `topics` replaces the default `tables: ['*']` for every
+                  // object-name check, including data.query.
+                  pinot: { topics: ['orders-*'] },
+                },
+              },
+            },
+          ],
+        }),
+      }),
+    );
+
+    const describeAllowed = await policy.evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: {
+        data_source: 'pinot',
+        database: 'pinot',
+        schema: 'default',
+        table: 'orders-v1',
+      },
+    });
+    expect(describeAllowed.effect).toBe('allow');
+
+    const describeDenied = await policy.evaluate({
+      tool_name: ToolName.DataDescribeTable,
+      principal,
+      parsed_input: {
+        data_source: 'pinot',
+        database: 'pinot',
+        schema: 'default',
+        table: 'users-v1',
+      },
+    });
+    expect(describeDenied).toMatchObject({ effect: 'deny', reason: 'topic_not_allowed' });
+
+    const list = await policy.evaluate({
+      tool_name: ToolName.DataListTables,
+      principal,
+      parsed_input: { data_source: 'pinot' },
+    });
+    expect(list).toMatchObject({
+      effect: 'allow',
+      constraints: { table_patterns: ['orders-*'] },
+    });
+
+    const queryAllowed = await policy.evaluate({
+      tool_name: ToolName.DataQuery,
+      principal,
+      parsed_input: { data_source: 'pinot', sql: 'select * from `orders-v1`' },
+    });
+    expect(queryAllowed.effect).toBe('allow');
+
+    const queryDenied = await policy.evaluate({
+      tool_name: ToolName.DataQuery,
+      principal,
+      parsed_input: { data_source: 'pinot', sql: 'select * from `users-v1`' },
+    });
+    expect(queryDenied).toMatchObject({ effect: 'deny', reason: 'topic_not_allowed' });
+
+    // An explicit empty `topics` grant denies queries even though `tables`
+    // defaults to wildcard.
+    const emptyPolicy = new DefaultPolicyService(
+      loadEnv({
+        NODE_ENV: 'test',
+        AUTHZ_RULES_JSON: JSON.stringify({
+          rules: [
+            {
+              id: 'rule-empty',
+              when: { any_group: ['analytics'] },
+              allow: {
+                tools: [ToolName.DataQuery, ToolName.DataDescribeTable],
+                data_sources: { pinot: { topics: [] } },
+              },
+            },
+          ],
+        }),
+      }),
+    );
+    const emptyQuery = await emptyPolicy.evaluate({
+      tool_name: ToolName.DataQuery,
+      principal,
+      parsed_input: { data_source: 'pinot', sql: 'select * from `orders-v1`' },
+    });
+    expect(emptyQuery).toMatchObject({ effect: 'deny', reason: 'topic_not_allowed' });
+
+    const emptyDescribe = await policyForEmptyTopicsEvaluate('data.describe_table');
+    expect(emptyDescribe).toMatchObject({ effect: 'deny', reason: 'topic_not_allowed' });
+
+    async function policyForEmptyTopicsEvaluate(tool: string) {
+      return await emptyPolicy.evaluate({
+        tool_name: tool,
+        principal,
+        parsed_input: {
+          data_source: 'pinot',
+          database: 'pinot',
+          schema: 'default',
+          table: 'orders-v1',
+        },
+      });
+    }
+  });
+
+  it('fails closed when query references omit a restricted database or schema', async () => {
+    const principal: OktaUserPrincipal = {
+      type: 'okta_user',
+      id: 'u1',
+      scopes: [],
+      groups: ['analytics'],
+      claims: {},
+      authMethod: 'okta_access_token',
+    };
+    const policyFor = (dataSources: Record<string, unknown>) =>
+      new DefaultPolicyService(
+        loadEnv({
+          NODE_ENV: 'test',
+          AUTHZ_RULES_JSON: JSON.stringify({
+            rules: [
+              {
+                id: 'rule-1',
+                when: { any_group: ['analytics'] },
+                allow: {
+                  tools: [ToolName.DataQuery],
+                  data_sources: dataSources,
+                },
+              },
+            ],
+          }),
+        }),
+      );
+    const evaluateSql = (
+      policy: DefaultPolicyService,
+      sql: string,
+    ) =>
+      policy.evaluate({
+        tool_name: ToolName.DataQuery,
+        principal,
+        parsed_input: { data_source: 'snowflake', sql },
+      });
+
+    const restrictedDatabases = policyFor({
+      snowflake: { databases: ['ANALYTICS'], schemas: ['*'], tables: ['*'] },
+    });
+    expect(
+      (await evaluateSql(restrictedDatabases, 'select * from ANALYTICS.PUBLIC.orders')).effect,
+    ).toBe('allow');
+    expect(
+      await evaluateSql(restrictedDatabases, 'select * from orders'),
+    ).toMatchObject({ effect: 'deny', reason: 'database_not_allowed' });
+    expect(
+      await evaluateSql(restrictedDatabases, 'select * from OTHER.PUBLIC.orders'),
+    ).toMatchObject({ effect: 'deny', reason: 'database_not_allowed' });
+
+    const restrictedSchemas = policyFor({
+      snowflake: { databases: ['*'], schemas: ['PUBLIC'], tables: ['*'] },
+    });
+    expect(
+      (await evaluateSql(restrictedSchemas, 'select * from PUBLIC.orders')).effect,
+    ).toBe('allow');
+    expect(
+      await evaluateSql(restrictedSchemas, 'select * from orders'),
+    ).toMatchObject({ effect: 'deny', reason: 'schema_not_allowed' });
+    expect(
+      await evaluateSql(restrictedSchemas, 'select * from OTHER.orders'),
+    ).toMatchObject({ effect: 'deny', reason: 'schema_not_allowed' });
+  });
+
   it('denies an ungranted source as source_not_allowed and unknown values as missing_data_source', async () => {
     const env = loadEnv({
       NODE_ENV: 'test',

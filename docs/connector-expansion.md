@@ -117,15 +117,19 @@ Governance extensions (the registry's own vocabulary for these systems):
    ```
 
    Patterns are exact names or `*` globs. `data.list_tables` /
-   `describe_table` checks map naturally (`topics` covers Kafka topic names
-   and Kinesis stream names; `consumer_groups` is a separate explicit grant
+   `describe_table` / `data.query` object checks share one effective
+   allowlist (`topics` covers Kafka topic names and Kinesis stream names and,
+   when set, replaces `tables` consistently for describe/query/list;
+   `consumer_groups` is a separate explicit grant
    that bounds Kafka `describe_table` consumer-group lag detail — group IDs
    are listed and filtered locally before lag reads, so only matching groups
    have offsets/lag fetched and returned, and an absent grant neither lists
    groups nor exposes detail); `data.list_tables` results are filtered to the
    same effective object allowlist (`topics` when set, otherwise `tables`)
    before limit/truncation, so disallowed names are never listed; `data.query`
-   on Pinot uses the existing database/schema/table extraction.
+   on Pinot uses the existing database/schema/table extraction. Restricted
+   database/schema allowlists fail closed when a query reference omits that
+   scope rather than resolving against connector defaults.
 
 2. **Skill/agent connector declarations**: a `connectors` list in skill
    frontmatter and seed manifests, e.g.
@@ -190,7 +194,7 @@ Governance extensions (the registry's own vocabulary for these systems):
 | **Kinesis connector** (metadata class: streams, summary, bounded shard detail, best-effort consumer lag, contract refusal for queries) | **delivered** |
 | Kinesis consumer-lag metrics (CloudWatch `IteratorAge`) | **delivered** (best-effort describe detail; period clamped to [60, 3600]s via `KINESIS_LAG_PERIOD_SECONDS`, window = 3 periods) |
 | `connectors` frontmatter/manifest key + `connector_requirements` draft field + `connector` search filter | **delivered** (compiler parses with warnings; drafts validate and refuse malformed entries; `GET /v1/search` / `registry.search` filter by active-version declarations) |
-| Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe; all six sources recognized under entitlements) |
+| Authz `topics` patterns (Kafka topics and Kinesis stream names) with `*` globs | **delivered** (checked on describe, query, and list; `topics` replaces `tables` consistently across all three; all six sources recognized under entitlements) |
 | Authz object-scoped `data.list_tables` filtering | **delivered** (`topics` when set, otherwise `tables`, applied to listings before limit/truncation across all connectors; SQL catalog sources over-fetch up to the existing 10,000-row cap and filter locally) |
 | Authz `consumer_groups` patterns | **delivered** (separate explicit Kafka grant; filters consumer-group lag detail before admin lag reads, absent grant exposes no consumer-group detail, truncation counted after filtering) |
 | `data.peek` sampling | **delivered** (slices 1–3): contract + gating + shape-only samples, real Kafka/Kinesis tail reads, own rate-limit bucket; value-escalation Tier 1 (`fingerprint_v1` value classes) delivered, Tier 2 parked, raw rejected (§4.1 of `docs/data-peek-design.md`) |
