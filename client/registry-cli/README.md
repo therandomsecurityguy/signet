@@ -32,9 +32,9 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, trust-root posture, witness
-  coverage, governance-log inspection, governance transparency comparison,
-  transparency log inspection, recertification/revalidation inspection, and
-  TUF inspection reads) and
+  coverage, task lineage, governance-log inspection, governance transparency
+  comparison, transparency log inspection, recertification/revalidation
+  inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -104,6 +104,11 @@ Its first job is local-first bootstrap:
 - `registry-operator transparency comparison`
   — read-only governance-log/companion-log anchoring comparison
   (`GET /v1/governance-log/transparency-comparison`)
+- `registry-operator tasks list [--operation <name>] [--skill-key <key>] [--agent-key <key>] [--limit 1..200] [--offset >=0]`
+  — read-only lifecycle task list (`GET /v1/tasks`)
+- `registry-operator tasks get --task-urn <urn>`
+  — read-only task detail with actors/roles and used evidence
+  (`GET /v1/tasks/{taskUrn}`)
 - `registry-operator governance-log state`
   — read-only internal governance Merkle log state (`GET /v1/governance-log`)
 - `registry-operator governance-log proof --leaf-index <n>`
@@ -249,6 +254,22 @@ error; the structured error code is `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`
 
 ```bash
 registry-operator transparency comparison
+```
+
+### Task lineage reads
+
+`registry-operator tasks list|get` wrap the anonymous read-only
+`GET /v1/tasks` and `/v1/tasks/{taskUrn}` endpoints (Cloudflare Access headers
+applied when configured, JSON stdout, no writes). List rows are lean (empty
+lineage arrays) and accept exact `--operation`, `--skill-key`, and
+`--agent-key` filters plus `--limit` (1..200) and `--offset` (>=0); detail
+rows include actors/roles and used evidence. Missing tasks fail with the API's
+`TASK_NOT_FOUND` error.
+
+```bash
+registry-operator tasks list --operation publish --limit 10
+
+registry-operator tasks get --task-urn urn:sg:task:abc
 ```
 
 ### Governance log reads

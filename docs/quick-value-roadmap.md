@@ -454,7 +454,7 @@ run through the full lifecycle like every other skill; the operational
 happy-path walkthrough (`docs/process-skills.md`), verified live (draft →
 validate → editorial approval → publish → certify → verify → pull); and the
 **process/task lineage view** — `GET /v1/tasks` (filters + paging) and
-`GET /v1/tasks/{taskUrn}` over the TASK/PROV-O records, plus the webapp
+`GET /v1/tasks/{taskUrn}` over the TASK/PROV-O records, exposed read-only via MCP `registry.list_tasks`/`registry.get_task`, TS/Python SDK task reads, and CLI `registry-operator tasks list|get --task-urn <urn>` (missing tasks fail explicitly; no writes), plus the webapp
 **Activity** surface listing lifecycle tasks with a per-task detail view
 (actors with roles, used evidence), with typed SDK methods.
 **Worksession complete.**

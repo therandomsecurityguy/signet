@@ -23,6 +23,8 @@ import type { RegistryVerifyPublicationInput } from '../../contracts/tools/regis
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
 import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
 import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-get-attention.js';
+import type { RegistryListTasksInput } from '../../contracts/tools/registry-list-tasks.js';
+import type { RegistryGetTaskInput } from '../../contracts/tools/registry-get-task.js';
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
@@ -258,6 +260,10 @@ async function executeToolByName(
       return await connectors.registry.getArtifact(parsedInput as RegistryGetArtifactInput, ctx);
     case ToolName.RegistryGetProvenance:
       return await connectors.registry.getProvenance(parsedInput as RegistryGetProvenanceInput, ctx);
+    case ToolName.RegistryListTasks:
+      return await connectors.registry.listTasks(parsedInput as RegistryListTasksInput, ctx);
+    case ToolName.RegistryGetTask:
+      return await connectors.registry.getTask(parsedInput as RegistryGetTaskInput, ctx);
     case ToolName.RegistryVerifyPublication:
       return await connectors.registry.verifyPublication(parsedInput as RegistryVerifyPublicationInput, ctx);
     case ToolName.RegistryGetAttestations:

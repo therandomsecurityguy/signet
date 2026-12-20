@@ -77,6 +77,8 @@ jq -e --argjson want '[
       "registry.search",
       "registry.get_skill",
       "registry.verify_publication",
+      "registry.list_tasks",
+      "registry.get_task",
       "registry.get_ontology_current",
       "registry.get_ontology_drift",
       "registry.get_ontology_impact",

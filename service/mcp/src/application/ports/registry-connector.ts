@@ -52,6 +52,14 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryListTasksInput,
+  RegistryListTasksOutput,
+} from '../../contracts/tools/registry-list-tasks.js';
+import type {
+  RegistryGetTaskInput,
+  RegistryGetTaskOutput,
+} from '../../contracts/tools/registry-get-task.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -133,6 +141,11 @@ export interface RegistryConnector {
     input: RegistryGetProvenanceInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetProvenanceOutput>;
+  listTasks(
+    input: RegistryListTasksInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListTasksOutput>;
+  getTask(input: RegistryGetTaskInput, ctx: ExecutionContext): Promise<RegistryGetTaskOutput>;
   verifyPublication(
     input: RegistryVerifyPublicationInput,
     ctx: ExecutionContext,

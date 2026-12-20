@@ -39,6 +39,8 @@ assert artifact.digest_verified
 
 # Discovery, graph, activity, attention, and advisory reliability summaries
 results = client.search("pii handling", mode="semantic", entity_type="skill")
+tasks = client.list_tasks(operation="publish", limit=10)
+task = client.get_task("urn:sg:task:abc")
 graph = client.get_graph_subgraph("urn:sg:skill:skill:foo", depth=2)
 inbox = client.get_attention(category="recertification")
 feedback = client.get_usage_feedback("urn:sg:skill-version:skill:foo@v1", window_days=30)

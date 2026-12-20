@@ -35,6 +35,14 @@ import {
   RegistryGetAttestationsOutputSchema,
 } from '../../contracts/tools/registry-get-attestations.js';
 import {
+  RegistryListTasksInputSchema,
+  RegistryListTasksOutputSchema,
+} from '../../contracts/tools/registry-list-tasks.js';
+import {
+  RegistryGetTaskInputSchema,
+  RegistryGetTaskOutputSchema,
+} from '../../contracts/tools/registry-get-task.js';
+import {
   RegistryGetOntologyCurrentInputSchema,
   RegistryGetOntologyCurrentOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -228,6 +236,24 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetProvenanceInputSchema,
         outputSchema: RegistryGetProvenanceOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListTasks,
+        version: '1.0.0',
+        description:
+          'Read-only lifecycle task list, newest first (task URN, operation, status, author, occurred_at, optional version/skill_key/agent_key/note/review/policy/target fields). Optional limit (1..200), offset, and exact operation/skill_key/agent_key filters. List rows carry empty lineage arrays; use registry.get_task for actors and used evidence. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListTasksInputSchema,
+        outputSchema: RegistryListTasksOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTask,
+        version: '1.0.0',
+        description:
+          'Read-only lifecycle task detail by exact task_urn: task record plus actors (prov:wasAssociatedWith with roles) and used evidence (prov:used with entity types). Missing tasks return TASK_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTaskInputSchema,
+        outputSchema: RegistryGetTaskOutputSchema,
       },
       {
         name: ToolName.RegistryVerifyPublication,

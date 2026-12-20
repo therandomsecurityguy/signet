@@ -19,6 +19,8 @@ describe('contract: MCP tools == Tool API tools', () => {
       'registry.get_skill',
       'registry.get_artifact',
       'registry.get_provenance',
+      'registry.list_tasks',
+      'registry.get_task',
       'registry.verify_publication',
       'registry.get_attestations',
       'registry.get_ontology_current',

@@ -130,6 +130,14 @@ export type RegistryOperatorApiClient = {
   getTransparencyLogTimeline(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
   getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
   getGovernanceTransparencyComparison(): Promise<Record<string, unknown>>;
+  listTasks(options?: {
+    limit?: number;
+    offset?: number;
+    operation?: string;
+    skillKey?: string;
+    agentKey?: string;
+  }): Promise<Record<string, unknown>>;
+  getTask(taskUrn: string): Promise<Record<string, unknown>>;
   getGovernanceLog(): Promise<Record<string, unknown>>;
   getGovernanceLogProof(leafIndex: number): Promise<Record<string, unknown>>;
   replayGovernanceLog(): Promise<Record<string, unknown>>;
@@ -600,6 +608,29 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getGovernanceTransparencyComparison(): Promise<Record<string, unknown>> {
     return await this.fetchJson('/v1/governance-log/transparency-comparison');
+  }
+
+  async listTasks(
+    options: {
+      limit?: number;
+      offset?: number;
+      operation?: string;
+      skillKey?: string;
+      agentKey?: string;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    if (options.operation) query.set('operation', options.operation);
+    if (options.skillKey) query.set('skill_key', options.skillKey);
+    if (options.agentKey) query.set('agent_key', options.agentKey);
+    const search = query.toString();
+    return await this.fetchJson(`/v1/tasks${search ? `?${search}` : ''}`);
+  }
+
+  async getTask(taskUrn: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/tasks/${encodeURIComponent(taskUrn)}`);
   }
 
   async getGovernanceLog(): Promise<Record<string, unknown>> {

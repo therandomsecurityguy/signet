@@ -52,6 +52,11 @@ Verify the publication before relying on the artifact.
   `registry.get_published_ontology_impact` surface advisory impact views from
   exact certification/validation evidence without triggering recertification,
   certification, validation, or inferring a latest report.
+- Task lineage (read-only): `registry.list_tasks` returns lifecycle tasks
+  newest-first with optional operation/skill/agent filters and pagination
+  (list rows have empty lineage arrays); `registry.get_task` returns task
+  detail with actors/roles and used evidence. Missing tasks return
+  `TASK_NOT_FOUND`; no writes.
 - Operator attention (read-only, fail-soft): `registry.get_attention` surfaces
   trust-root, recertification, ontology governance, pending-review, advisory,
   and transparency attention items with optional `category`/`severity`/
@@ -136,6 +141,8 @@ Re-run the trust step when a skill changes.
 - `registry.verify_publication`
 - `registry.get_attestations`
 - `registry.get_provenance`
+- `registry.list_tasks`
+- `registry.get_task`
 - `registry.get_ontology_current`
 - `registry.get_ontology_drift`
 - `registry.get_ontology_impact`
