@@ -183,7 +183,10 @@ consumer:
   every artifact re-hash are checked before anything is written; the output
   directory carries the artifacts, the exact frozen `envelope.json`, and a
   `manifest.json` recording digests, signature counts, and frozen-envelope
-  facts for later comparison.
+  facts for later comparison. Repeated pulls reuse locally re-hashed unchanged
+  artifacts via conditional `If-None-Match` GETs (digest-verified server-side
+  before 304; `reused: true` in the manifest), falling back to a full fetch
+  when the local copy is missing or corrupt.
 - Validation reports carry a `sh:ValidationReport` JSON-LD representation
   with its own RDFC-1.0 canonical digest + artifact, and are signable by
   trusted keys over that canonical RDF (`GET|POST .../report-signatures`),

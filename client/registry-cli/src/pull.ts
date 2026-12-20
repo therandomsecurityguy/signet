@@ -8,6 +8,8 @@ export type PullManifestArtifact = {
   sha256: string;
   file: string;
   media_type?: string;
+  /** True when unchanged verified local bytes were reused via a 304 response. */
+  reused?: true;
 };
 
 export type PullManifest = {

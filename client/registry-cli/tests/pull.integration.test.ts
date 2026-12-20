@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createServer } from 'node:net';
@@ -170,10 +170,104 @@ describe('registry-operator pull', () => {
     expect(manifest.artifacts[0]?.sha256).toBe(version.artifacts[0]?.sha256);
   });
 
-  it('accepts pinned versions and refreshes idempotently', async () => {
-    await runCli(['pull', 'skill:pull-me@1', '--out', outDir]);
-    const pullDir = targetDirectory(outDir, 'skill', 'skill:pull-me', 1);
+  it('accepts pinned versions and reuses locally verified artifacts via conditional GET', async () => {
+    const reuseOutDir = path.join(tmp, 'materialized-reuse');
+    const setupSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await runCli(['pull', 'skill:pull-me@1', '--out', reuseOutDir]);
+    } finally {
+      setupSpy.mockRestore();
+    }
+    const pullDir = targetDirectory(reuseOutDir, 'skill', 'skill:pull-me', 1);
     expect((await stat(path.join(pullDir, 'manifest.json'))).isFile()).toBe(true);
+    const beforeManifest = JSON.parse(await readFile(path.join(pullDir, 'manifest.json'), 'utf8')) as {
+      artifacts: Array<{ sha256: string; file: string; media_type?: string }>;
+    };
+    const artifact = beforeManifest.artifacts[0];
+    if (!artifact) throw new Error('Expected a pulled artifact.');
+    const beforeSignal = await apiDeps.registryCore.getUsageSignal({
+      artifact_sha256: artifact.sha256,
+    });
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await runCli(['pull', 'skill:pull-me@1', '--out', reuseOutDir]);
+      const summary = JSON.parse(String(logSpy.mock.calls.at(-1)?.[0])) as {
+        pulled: Array<{
+          artifacts: Array<{ sha256: string; reused?: boolean; media_type?: string }>;
+        }>;
+      };
+      expect(summary.pulled[0]?.artifacts[0]).toMatchObject({
+        sha256: artifact.sha256,
+        reused: true,
+        ...(artifact.media_type ? { media_type: artifact.media_type } : {}),
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+    const refreshedManifest = JSON.parse(await readFile(path.join(pullDir, 'manifest.json'), 'utf8')) as {
+      artifacts: Array<{ sha256: string; reused?: boolean }>;
+    };
+    expect(refreshedManifest.artifacts[0]).toMatchObject({
+      sha256: artifact.sha256,
+      reused: true,
+    });
+    // A 304 serves no bytes, so the artifact fetch usage signal is unchanged.
+    const afterReuseSignal = await apiDeps.registryCore.getUsageSignal({
+      artifact_sha256: artifact.sha256,
+    });
+    expect(afterReuseSignal?.artifact_fetch_count ?? 0).toBe(
+      beforeSignal?.artifact_fetch_count ?? 0,
+    );
+
+    // A corrupted local copy fails the local re-hash and is refetched/rewritten.
+    const artifactPath = path.join(pullDir, artifact.file);
+    await writeFile(artifactPath, 'corrupted local bytes');
+    const repairSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await runCli(['pull', 'skill:pull-me@1', '--out', reuseOutDir]);
+      const summary = JSON.parse(String(repairSpy.mock.calls.at(-1)?.[0])) as {
+        pulled: Array<{
+          artifacts: Array<{ sha256: string; reused?: boolean }>;
+        }>;
+      };
+      expect(summary.pulled[0]?.artifacts[0]?.reused).toBeUndefined();
+    } finally {
+      repairSpy.mockRestore();
+    }
+    await expect(readFile(artifactPath, 'utf8')).resolves.toBe('# skill:pull-me v1');
+    const repairedManifest = JSON.parse(await readFile(path.join(pullDir, 'manifest.json'), 'utf8')) as {
+      artifacts: Array<{ sha256: string; reused?: boolean }>;
+    };
+    expect(repairedManifest.artifacts[0]?.reused).toBeUndefined();
+    const afterRepairSignal = await apiDeps.registryCore.getUsageSignal({
+      artifact_sha256: artifact.sha256,
+    });
+    expect(afterRepairSignal?.artifact_fetch_count ?? 0).toBe(
+      (afterReuseSignal?.artifact_fetch_count ?? 0) + 1,
+    );
+
+    // A missing local copy also falls back to a full fetch.
+    await rm(artifactPath);
+    const missingSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await runCli(['pull', 'skill:pull-me@1', '--out', reuseOutDir]);
+      const summary = JSON.parse(String(missingSpy.mock.calls.at(-1)?.[0])) as {
+        pulled: Array<{
+          artifacts: Array<{ sha256: string; reused?: boolean }>;
+        }>;
+      };
+      expect(summary.pulled[0]?.artifacts[0]?.reused).toBeUndefined();
+    } finally {
+      missingSpy.mockRestore();
+    }
+    await expect(readFile(artifactPath, 'utf8')).resolves.toBe('# skill:pull-me v1');
+    const afterMissingSignal = await apiDeps.registryCore.getUsageSignal({
+      artifact_sha256: artifact.sha256,
+    });
+    expect(afterMissingSignal?.artifact_fetch_count ?? 0).toBe(
+      (afterRepairSignal?.artifact_fetch_count ?? 0) + 1,
+    );
   });
 
   it('fails closed for unsigned packs under --strict', async () => {
