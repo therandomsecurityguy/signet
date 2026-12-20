@@ -46,6 +46,13 @@ export class DefaultPolicyService implements PolicyService {
       const dsRule = rule.allow.data_sources[ds];
       if (!dsRule) return { effect: 'deny', reason: 'source_not_allowed', limits_applied: limits };
 
+      // One effective object allowlist for describe/query/list: when `topics`
+      // is set it replaces `tables` (Kafka topics / Kinesis stream names, and
+      // consistently for any source where an operator configures it).
+      const useTopics = dsRule.topics !== undefined;
+      const objectPatterns = useTopics ? dsRule.topics ?? [] : dsRule.tables;
+      const objectDenyReason = useTopics ? 'topic_not_allowed' : 'table_not_allowed';
+
       // For metadata tools, enforce database/schema/table patterns if fields are provided.
       if (input.tool_name === ToolName.DataDescribeTable) {
         const database = getString(input.parsed_input, 'database');
@@ -53,12 +60,8 @@ export class DefaultPolicyService implements PolicyService {
         const table = getString(input.parsed_input, 'table');
         if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
         if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
-        // Stream sources pattern `topics`; when present it replaces `tables`
-        // for the topic-level check.
-        if (dsRule.topics) {
-          if (!matchesPattern(dsRule.topics, table)) return { effect: 'deny', reason: 'topic_not_allowed', limits_applied: limits };
-        } else if (!matchesPattern(dsRule.tables, table)) {
-          return { effect: 'deny', reason: 'table_not_allowed', limits_applied: limits };
+        if (!matchesPattern(objectPatterns, table)) {
+          return { effect: 'deny', reason: objectDenyReason, limits_applied: limits };
         }
         // Kafka consumer-group lag detail is a separate allowlist: an absent
         // `consumer_groups` grant exposes none (never implied by topic access).
@@ -72,9 +75,8 @@ export class DefaultPolicyService implements PolicyService {
         const schema = getString(input.parsed_input, 'schema');
         if (!matchesPattern(dsRule.databases, database)) return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
         if (!matchesPattern(dsRule.schemas, schema)) return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
-        // Listings expose only objects the same effective allowlist permits
-        // (`topics` when present, otherwise `tables`).
-        constraints = { table_patterns: [...(dsRule.topics ?? dsRule.tables)] };
+        // Listings expose only objects the same effective allowlist permits.
+        constraints = { table_patterns: [...objectPatterns] };
       }
 
       // Bounded sampling (docs/data-peek-design.md) needs its own grant:
@@ -107,14 +109,17 @@ export class DefaultPolicyService implements PolicyService {
             return { effect: 'deny', reason: 'unparseable_object_refs', limits_applied: limits };
           }
           for (const ref of refs) {
-            if (ref.database && !matchesPattern(dsRule.databases, ref.database)) {
+            // Unqualified references resolve against connector defaults; when
+            // a database/schema allowlist is restricted, an omitted scope
+            // cannot be verified and fails closed instead of bypassing it.
+            if (!matchesPattern(dsRule.databases, ref.database)) {
               return { effect: 'deny', reason: 'database_not_allowed', limits_applied: limits };
             }
-            if (ref.schema && !matchesPattern(dsRule.schemas, ref.schema)) {
+            if (!matchesPattern(dsRule.schemas, ref.schema)) {
               return { effect: 'deny', reason: 'schema_not_allowed', limits_applied: limits };
             }
-            if (!matchesPattern(dsRule.tables, ref.table)) {
-              return { effect: 'deny', reason: 'table_not_allowed', limits_applied: limits };
+            if (!matchesPattern(objectPatterns, ref.table)) {
+              return { effect: 'deny', reason: objectDenyReason, limits_applied: limits };
             }
           }
         }

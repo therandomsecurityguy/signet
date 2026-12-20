@@ -200,14 +200,20 @@ enabled.
   (`allow.tools`, `allow.data_sources.<source>.{databases,schemas,tables}`)
   covering every data source — warehouse engines, Pinot, and the stream
   sources (`topics` patterns cover Kafka topic names and Kinesis stream
-  names). Patterns are exact matches or `*` globs (`orders-*`). When
+  names; when `topics` is set it replaces `tables` for every object-name
+  check — describe, query, and list — so it cannot leave query on a wildcard
+  `tables` default). Patterns are exact matches or `*` globs (`orders-*`). When
   configured, every principal type is checked and unmatched requests fail
   closed (`no_matching_entitlement`, `source_not_allowed`,
   `table_not_allowed`, …). `data.query` statements have their referenced
   objects extracted — including comma-separated source lists and quoted
   identifiers — and checked against the same allowlists, denying
   `unparseable_object_refs` for anything the extractor cannot name (table
-  functions, stages, unusual unquoted identifiers). `data.list_tables`
+  functions, stages, unusual unquoted identifiers). When a database or schema
+  allowlist is restricted, query references must carry that scope: an
+  unqualified reference fails closed (`database_not_allowed` /
+  `schema_not_allowed`) instead of resolving against a connector default.
+  `data.list_tables`
   results are scoped to the same effective object allowlist (`topics` when
   set, otherwise `tables`) before limit/truncation, so disallowed names are
   never listed (SQL catalog sources over-fetch up to the existing 10,000-row

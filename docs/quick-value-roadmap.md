@@ -519,7 +519,11 @@ the policy decision and bound both the consumer-group lag reads and the
 `data.describe_table` detail (explicit grant; absent exposes none; truncation
 counts only visible groups) — and `data.list_tables` results are filtered to
 the effective object allowlist (`topics` when set, otherwise `tables`) across
-all connectors before limit/truncation.
+all connectors before limit/truncation. Object-pattern resolution is unified:
+`data.query` now honors `topics` the same way as describe/list, so a rule
+configuring `topics` cannot leave queries on the default `tables` wildcard;
+query references that omit a restricted database/schema scope fail closed
+instead of resolving against connector defaults.
 **Worksession complete.**
 
 Goal:
