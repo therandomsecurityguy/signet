@@ -52,6 +52,8 @@ export class RegistryOperatorMcpClient {
         'registry.get_artifact',
         'registry.verify_publication',
         'registry.get_provenance',
+        'registry.list_tasks',
+        'registry.get_task',
         'registry.get_attestations',
         'registry.get_ontology_current',
         'registry.get_ontology_drift',

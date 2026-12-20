@@ -72,6 +72,8 @@ Registry (graph + CAS, mock-first):
 - `registry.get_skill`
 - `registry.get_artifact`
 - `registry.get_provenance`
+- `registry.list_tasks`
+- `registry.get_task`
 - `registry.verify_publication`
 - `registry.get_attestations`
 - `registry.get_ontology_current`
@@ -101,6 +103,7 @@ Current registry behavior:
 - missing registry entities now return explicit not-found errors instead of empty placeholders
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)
+- task lineage is read-only over the shared registry core: `registry.list_tasks` returns lifecycle tasks newest-first with optional `limit` (1..200), `offset`, and exact `operation`/`skill_key`/`agent_key` filters (list rows carry empty lineage arrays); `registry.get_task` returns full task detail with actors/roles and used evidence for an exact `task_urn` (missing tasks return `TASK_NOT_FOUND`). No writes
 - `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation
 - `registry.get_trust_root_posture` exposes read-only trust-root rotation posture over the shared registry core: key windows, supersession chain links and rotation evidence, and the expiring/expired/revoked/superseded-without-successor attention list, with optional `expiring_within_days` (1..365); no writes, gates, or secrets
 - `registry.get_witness_coverage` exposes read-only cross-log witness coverage from cryptographic evidence over the shared registry core: per-witness per-log and total checkpoints witnessed, last-witnessed recency, and cross-log witness totals; optional boolean `include_scoring` adds advisory deterministic trust scoring (breadth, participation, data-relative recency components, weights, and evidence), which nothing in validation, quorum, or gating reads; no writes

@@ -50,6 +50,10 @@ Current responsibilities:
   as `GET /v1/attention` (category/severity/expiring-within-days filters;
   trust roots, recertification, ontology governance, reviews, advisories,
   transparency; no writes, gates, or automatic recertification)
+- expose read-only lifecycle task lineage as `registry.list_tasks` and
+  `registry.get_task` over the shared registry core (newest-first filters and
+  task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
+  no writes)
 - expose read-only trust-root rotation posture as
   `registry.get_trust_root_posture` over the shared registry core (key
   windows, rotation chain evidence, and expiring/expired/revoked/superseded

@@ -43,6 +43,14 @@ import type {
   RegistryGetAttestationsOutput,
 } from '../../contracts/tools/registry-get-attestations.js';
 import type {
+  RegistryListTasksInput,
+  RegistryListTasksOutput,
+} from '../../contracts/tools/registry-list-tasks.js';
+import type {
+  RegistryGetTaskInput,
+  RegistryGetTaskOutput,
+} from '../../contracts/tools/registry-get-task.js';
+import type {
   RegistryGetOntologyCurrentInput,
   RegistryGetOntologyCurrentOutput,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -134,6 +142,7 @@ import {
 } from './transparency-error-mapping.js';
 import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
 import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.js';
+import { taskNotFoundError } from './task-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -246,6 +255,28 @@ export class RegistryServiceConnector implements RegistryConnector {
       }
     }
     return { ...got, ...(trustSummary ? { trust_summary: trustSummary } : {}) };
+  }
+
+  async listTasks(
+    input: RegistryListTasksInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListTasksOutput> {
+    return await this.service.listTasks({
+      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+      ...(input.operation !== undefined ? { operation: input.operation } : {}),
+      ...(input.skill_key !== undefined ? { skill_key: input.skill_key } : {}),
+      ...(input.agent_key !== undefined ? { agent_key: input.agent_key } : {}),
+    });
+  }
+
+  async getTask(
+    input: RegistryGetTaskInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTaskOutput> {
+    const got = await this.service.getTask({ task_urn: input.task_urn });
+    if (!got) throw taskNotFoundError();
+    return got;
   }
 
   async getAttestations(

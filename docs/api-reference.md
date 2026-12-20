@@ -442,6 +442,12 @@ target version (`sg:targets` / `prov:wasGeneratedBy`), associated actors
 ontology packages, validation reports, certification evidence, …). List
 rows carry the core properties plus the target; detail rows add the actor
 and used-entity sets. The webapp `/activity` surface reads this directly.
+The same read-only task reads are exposed through MCP `registry.list_tasks`
+and `registry.get_task`, the TS/Python SDKs (`listTasks`/`list_tasks`,
+`getTask`/`get_task`), and anonymous CLI `registry-operator tasks list`
+(with optional exact filters and pagination) and
+`registry-operator tasks get --task-urn <urn>`; missing tasks fail explicitly
+(`TASK_NOT_FOUND`) and none of these surfaces writes task state.
 
 ### Policy / ontology / vocabulary
 

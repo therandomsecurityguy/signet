@@ -66,6 +66,14 @@ All tools are read-only. The canonical list is the source of truth
   filters; failing categories degrade to `unavailable` instead of failing the
   call. No writes, gates, or automatic recertification/certification/validation;
   published validation-report impact attention remains deferred
+- `registry.list_tasks` — read-only lifecycle tasks newest-first (task URN,
+  operation, status, author, occurred_at, optional version/skill/agent/note/
+  review/policy/target fields); optional `limit` (1..200), `offset`, and exact
+  `operation`/`skill_key`/`agent_key` filters; list rows carry empty lineage
+  arrays; no writes
+- `registry.get_task` — read-only lifecycle task detail by exact `task_urn`
+  including actors/roles and used evidence; missing tasks return
+  `TASK_NOT_FOUND`; no writes
 - `registry.get_trust_root_posture` — read-only trust-root rotation posture:
   key windows, supersession chain links and rotation evidence, and the
   expiring/expired/revoked/superseded-without-successor attention list;
