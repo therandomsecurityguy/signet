@@ -66,6 +66,11 @@ All tools are read-only. The canonical list is the source of truth
   filters; failing categories degrade to `unavailable` instead of failing the
   call. No writes, gates, or automatic recertification/certification/validation;
   published validation-report impact attention remains deferred
+- `registry.get_trust_root_posture` — read-only trust-root rotation posture:
+  key windows, supersession chain links and rotation evidence, and the
+  expiring/expired/revoked/superseded-without-successor attention list;
+  optional `expiring_within_days` (1..365) sets the expiry warning window; no
+  writes, gates, or secrets
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp posture (current metadata details and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a

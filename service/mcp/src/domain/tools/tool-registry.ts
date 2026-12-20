@@ -55,6 +55,10 @@ import {
   RegistryGetAttentionOutputSchema,
 } from '../../contracts/tools/registry-get-attention.js';
 import {
+  RegistryGetTrustRootPostureInputSchema,
+  RegistryGetTrustRootPostureOutputSchema,
+} from '../../contracts/tools/registry-get-trust-root-posture.js';
+import {
   RegistryGetTufStatusInputSchema,
   RegistryGetTufStatusOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -239,6 +243,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAttentionInputSchema,
         outputSchema: RegistryGetAttentionOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTrustRootPosture,
+        version: '1.0.0',
+        description:
+          'Read-only trust-root rotation posture: trusted public-key windows, supersession chain links and rotation evidence, and the expiring/expired/revoked/superseded-without-successor attention list. Optional expiring_within_days (1..365) sets the expiry warning window. Derived from existing public-key records; no writes, gates, or secrets.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTrustRootPostureInputSchema,
+        outputSchema: RegistryGetTrustRootPostureOutputSchema,
       },
       {
         name: ToolName.RegistryGetTufStatus,

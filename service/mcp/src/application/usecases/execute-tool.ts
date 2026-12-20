@@ -23,6 +23,7 @@ import type { RegistryVerifyPublicationInput } from '../../contracts/tools/regis
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
 import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
 import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-get-attention.js';
+import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetTufStatusInput } from '../../contracts/tools/registry-get-tuf-status.js';
 import type { RegistryGetTufMetadataInput } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -272,6 +273,11 @@ async function executeToolByName(
     case ToolName.RegistryGetAttention:
       return await connectors.registry.getAttention(
         parsedInput as RegistryGetAttentionInput,
+        ctx,
+      );
+    case ToolName.RegistryGetTrustRootPosture:
+      return await connectors.registry.getTrustRootPosture(
+        parsedInput as RegistryGetTrustRootPostureInput,
         ctx,
       );
     case ToolName.RegistryGetTufStatus:

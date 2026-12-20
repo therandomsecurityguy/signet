@@ -302,16 +302,18 @@ describe('TUF tool input/output schemas', () => {
 });
 
 describe('TUF tool registry metadata', () => {
-  it('registers three READ_ONLY version 1.0.0 tools ordered after attention and before search', () => {
+  it('registers three READ_ONLY version 1.0.0 tools ordered after trust-root posture and before search', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((tool) => tool.name);
     const attention = names.indexOf('registry.get_attention');
+    const trustRootPosture = names.indexOf('registry.get_trust_root_posture');
     const tufStatus = names.indexOf('registry.get_tuf_status');
     const tufMetadata = names.indexOf('registry.get_tuf_metadata');
     const verifyTarget = names.indexOf('registry.verify_tuf_target');
     const search = names.indexOf('registry.search');
 
-    expect(tufStatus).toBe(attention + 1);
+    expect(trustRootPosture).toBe(attention + 1);
+    expect(tufStatus).toBe(trustRootPosture + 1);
     expect(tufMetadata).toBe(tufStatus + 1);
     expect(verifyTarget).toBe(tufMetadata + 1);
     expect(search).toBe(verifyTarget + 1);
@@ -716,6 +718,7 @@ function makeExecuteUseCase(overrides: {
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
     getAttention: vi.fn(),
+    getTrustRootPosture: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),

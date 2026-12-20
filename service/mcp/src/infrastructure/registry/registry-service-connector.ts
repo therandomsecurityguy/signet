@@ -63,6 +63,10 @@ import type {
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
 import type {
+  RegistryGetTrustRootPostureInput,
+  RegistryGetTrustRootPostureOutput,
+} from '../../contracts/tools/registry-get-trust-root-posture.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -295,6 +299,17 @@ export class RegistryServiceConnector implements RegistryConnector {
         ? { expiring_within_days: input.expiring_within_days }
         : {}),
     });
+  }
+
+  async getTrustRootPosture(
+    input: RegistryGetTrustRootPostureInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTrustRootPostureOutput> {
+    return await this.service.getTrustRootPosture(
+      input.expiring_within_days !== undefined
+        ? { expiring_within_days: input.expiring_within_days }
+        : undefined,
+    );
   }
 
   async getTufStatus(

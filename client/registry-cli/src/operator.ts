@@ -31,6 +31,7 @@ import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clien
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
 import { runAttentionCommand } from './attention.js';
 import { runOntologyCommand } from './ontology.js';
+import { runTrustRootCommand } from './trust-root.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -80,6 +81,7 @@ type CliCommand =
       args: Record<string, string | boolean | string[] | undefined>;
     }
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'trust-root'; action: 'posture'; args: Record<string, string | boolean | string[] | undefined> }
   | {
       group: 'tuf';
       action: 'status' | 'metadata' | 'target-content' | 'verify-target';
@@ -147,6 +149,8 @@ export async function runCli(argv: string[]) {
       return await runOntologyCommand(env, command.action, command.args);
     case 'attention':
       return await runAttentionCommand(env, command.args);
+    case 'trust-root':
+      return await runTrustRootCommand(env, command.args);
     case 'tuf':
       return await runTufCommand(env, command.action, command.args);
   }
@@ -199,6 +203,9 @@ export function parseArgs(argv: string[]): CliCommand {
     (action === 'current' || action === 'drift' || action === 'impact' || action === 'report-impact')
   ) {
     return { group: 'ontology', action, args };
+  }
+  if (group === 'trust-root' && action === 'posture') {
+    return { group: 'trust-root', action, args };
   }
   if (
     group === 'tuf' &&

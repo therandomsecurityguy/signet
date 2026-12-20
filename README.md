@@ -178,6 +178,10 @@ Canonicalization and signatures:
   anonymous advisory ontology governance queries (operator-current
   declarations, drift reports, skill_area or registry_shape recertification
   impact queue, and published validation-report impact) with JSON output
+- `registry-operator trust-root posture [--expiring-within-days 1..365]`:
+  read-only, anonymous trust-root rotation posture (key windows, rotation
+  chain evidence, expiring/expired/revoked/superseded attention list) with
+  JSON output and no writes
 - `registry-operator tuf status|metadata|target-content|verify-target`:
   read-only, anonymous TUF inspection commands with local argument validation
   (`metadata --role root|targets|snapshot|timestamp`), local `Content-Digest`
@@ -342,7 +346,10 @@ Transparency and provenance:
   (superseded/expired keys verify historically; revocation stops
   verification everywhere immediately);
   `GET /v1/public-keys/trust-root-posture` reports expiring/expired/revoked
-  keys needing attention
+  keys needing attention, with read-only parity through MCP
+  `registry.get_trust_root_posture`, TS/Python SDK
+  `getTrustRootPosture`/`get_trust_root_posture`, and
+  `registry-operator trust-root posture [--expiring-within-days 1..365]`
 - transparency checkpoint registration, checkpoint history, and
   RFC 6962 consistency-proof validation
 - witness attestations, quorum checks, checkpoint observations,
@@ -785,10 +792,10 @@ Current implementation status (incremental):
 ### Agent integration surfaces
 Signet is designed to be available to every agent workflow. The current surfaces:
 - **OpenAPI 3.1 spec + Swagger UI** — `GET /v1/openapi.json` and `GET /v1/docs` on `service/api`. See `docs/api-reference.md`.
-- **Typed read-first SDKs** — `@signet-registry/sdk` under `client/registry-sdk` (generated from the spec) and the Python `signet-registry` SDK under `client/registry-sdk-py`; both include the read-only advisory ontology governance reads (`getOntologyCurrent`/`get_ontology_current`, `getOntologyDrift`/`get_ontology_drift`, `getOntologyImpact`/`get_ontology_impact`, `getPublishedOntologyImpact`/`get_published_ontology_impact`) and read-only TUF inspection reads (`getTufStatus`/`get_tuf_status`, `getTufMetadata`/`get_tuf_metadata`, `fetchTufMetadata`/`fetch_tuf_metadata`, `fetchTufTargetContent`/`fetch_tuf_target_content`, `verifyTufTarget`/`verify_tuf_target`), and offline TUF verifier helpers in TypeScript (`verifyTufRootMetadata`/`verifyTufTargetsMetadata`) and Python (`verify_tuf_root_metadata`/`verify_tuf_targets_metadata`). See `client/registry-sdk/README.md` and `client/registry-sdk-py/README.md`.
-- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, `registry.get_attestations`, the read-only advisory ontology governance tools `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, and `registry.get_published_ontology_impact`, the read-only fail-soft attention inbox tool `registry.get_attention` sharing the API attention aggregation with category/severity/expiry filters and no writes or gates, and the read-only TUF inspection tools `registry.get_tuf_status`, `registry.get_tuf_metadata`, and `registry.verify_tuf_target` using the same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` configuration with no TUF writes via MCP) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
+- **Typed read-first SDKs** — `@signet-registry/sdk` under `client/registry-sdk` (generated from the spec) and the Python `signet-registry` SDK under `client/registry-sdk-py`; both include the read-only advisory ontology governance reads (`getOntologyCurrent`/`get_ontology_current`, `getOntologyDrift`/`get_ontology_drift`, `getOntologyImpact`/`get_ontology_impact`, `getPublishedOntologyImpact`/`get_published_ontology_impact`), read-only trust-root rotation posture (`getTrustRootPosture`/`get_trust_root_posture`), and read-only TUF inspection reads (`getTufStatus`/`get_tuf_status`, `getTufMetadata`/`get_tuf_metadata`, `fetchTufMetadata`/`fetch_tuf_metadata`, `fetchTufTargetContent`/`fetch_tuf_target_content`, `verifyTufTarget`/`verify_tuf_target`), and offline TUF verifier helpers in TypeScript (`verifyTufRootMetadata`/`verifyTufTargetsMetadata`) and Python (`verify_tuf_root_metadata`/`verify_tuf_targets_metadata`). See `client/registry-sdk/README.md` and `client/registry-sdk-py/README.md`.
+- **MCP gateway** — `service/mcp` exposes read-only `registry.*` tools (including `registry.search`, `registry.verify_publication`, `registry.get_attestations`, the read-only advisory ontology governance tools `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, and `registry.get_published_ontology_impact`, the read-only fail-soft attention inbox tool `registry.get_attention` sharing the API attention aggregation with category/severity/expiry filters and no writes or gates, the read-only trust-root rotation-posture tool `registry.get_trust_root_posture` (optional `expiring_within_days` 1..365), and the read-only TUF inspection tools `registry.get_tuf_status`, `registry.get_tuf_metadata`, and `registry.verify_tuf_target` using the same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` configuration with no TUF writes via MCP) over Streamable HTTP at `/mcp`, plus native resources (`signet://skill/{key}`, `signet://agent/{key}`, and the `signet://index` catalog) so harnesses can attach verified bodies directly. The same gateway serves approved **data sources** read-only (`data.query`, `data.list_tables`, `data.describe_table`, and bounded `data.peek` sampling for stream sources — off by default; `GET /v1/data-sources` reports per-source readiness) — see `docs/mcp-data-access.md` for the golden path and `docs/mcp-onboarding.md` for per-harness config (Claude Code, Cursor, opencode, generic MCP clients).
 - **Cognitive layer** — opt-in token-context estimation + summarization in `service/mcp` (see `service/mcp/README.md`).
-- **Operator CLI** — `@signet-registry/operator` under `client/registry-cli`, packaged for CLI-first agents, including read-only ontology governance, attention, and `tuf status|metadata|target-content|verify-target` inspection reads (see `client/registry-cli/README.md`).
+- **Operator CLI** — `@signet-registry/operator` under `client/registry-cli`, packaged for CLI-first agents, including read-only ontology governance, attention, trust-root posture, and `tuf status|metadata|target-content|verify-target` inspection reads (see `client/registry-cli/README.md`).
 - **Onboarding skill** — a distributable `signet-registry` skill teaching the discover → inspect → load → trust → use flow (see `skills/` and `.cursor/skills/signet-registry/`).
 
 ### Infrastructure

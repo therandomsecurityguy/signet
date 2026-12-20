@@ -56,6 +56,10 @@ import type {
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
 import type {
+  RegistryGetTrustRootPostureInput,
+  RegistryGetTrustRootPostureOutput,
+} from '../../contracts/tools/registry-get-trust-root-posture.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -109,6 +113,10 @@ export interface RegistryConnector {
     input: RegistryGetAttentionInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAttentionOutput>;
+  getTrustRootPosture(
+    input: RegistryGetTrustRootPostureInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTrustRootPostureOutput>;
   getTufStatus(
     input: RegistryGetTufStatusInput,
     ctx: ExecutionContext,

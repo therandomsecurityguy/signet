@@ -176,6 +176,7 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/agents/agent%3Afoo/versions/2/provenance": {"replay": []},
         f"{base}/v1/public-keys": {"public_keys": []},
         f"{base}/v1/public-keys/kms%3A%2F%2Fkeys%2Ftest": {"public_key": {}},
+        f"{base}/v1/public-keys/trust-root-posture?expiring_within_days=30": {"keys": [], "attention": []},
         f"{base}/v1/transparency-logs": {"transparency_logs": []},
         f"{base}/v1/transparency-logs/log-1": {"transparency_log": {}},
         f"{base}/v1/transparency-logs/log-1/verification": {"verified": True},
@@ -220,6 +221,7 @@ def test_read_surface_parity_and_auth_headers():
         ("get_agent_provenance", ("agent:foo", 2), {}),
         ("list_public_keys", (), {}),
         ("get_public_key", ("kms://keys/test",), {}),
+        ("get_trust_root_posture", (), {"expiring_within_days": 30}),
         ("list_transparency_logs", (), {}),
         ("get_transparency_log", ("log-1",), {}),
         ("get_transparency_log_verification", ("log-1",), {}),
@@ -286,6 +288,36 @@ def test_ontology_governance_optional_defaults():
     ]
     for request in opener.requests:
         assert request.get_header("Authorization") is None
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_trust_root_posture_optional_defaults():
+    base = "https://registry.test"
+    routes = {
+        f"{base}/v1/public-keys/trust-root-posture": {
+            "evaluated_at": "2026-12-20T00:00:00.000Z",
+            "expiring_within_days": 30,
+            "keys": [],
+            "attention": [],
+        },
+        f"{base}/v1/public-keys/trust-root-posture?expiring_within_days=14": {
+            "expiring_within_days": 14,
+        },
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+    assert client.get_trust_root_posture()["expiring_within_days"] == 30
+    assert client.get_trust_root_posture(expiring_within_days=14) == {
+        "expiring_within_days": 14
+    }
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/public-keys/trust-root-posture",
+        f"{base}/v1/public-keys/trust-root-posture?expiring_within_days=14",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Accept") == "application/json"
         assert request.get_header("Cf-access-client-id") == "cf-id"
 
 
