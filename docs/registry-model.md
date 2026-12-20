@@ -215,9 +215,10 @@ changes the live derivation, not the published payload:
   self-reference or shift the semantic digest
 
 Artifact bytes are transported by `service/api` at
-`GET|HEAD /v1/artifacts/{sha256}` with `Content-Digest` and
-`x-artifact-digest-verified`; objects that fail their digest check are never
-served (see `docs/artifact-storage.md`).
+`GET|HEAD /v1/artifacts/{sha256}` with `Content-Digest`,
+`x-artifact-digest-verified`, strong `ETag`, immutable caching, and verified
+`If-None-Match` 304s; objects that fail their digest check are never served or
+reported unchanged (see `docs/artifact-storage.md`).
 
 ### Ingest behavior today
 The current ingest flow:

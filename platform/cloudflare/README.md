@@ -91,7 +91,8 @@ each against its own wrangler config, covering:
   D1, write auth with a D1-backed key (401 without; created skill visible on
   the next read), DO-backed rate-limit headers, and `/v1/artifacts/{sha256}`
   over R2 with the fail-closed HTTP contract (`Content-Digest` + verified
-  marker; tampered bytes → 409, even in `warn` mode).
+  marker, strong ETag/immutable caching, verified `If-None-Match` 304s;
+  tampered bytes → 409, even in `warn` mode).
 - `tests/{mcp,api}/*-module-graph.spec.ts` — regression guards: both
   Workers' shared module graphs (composition root, HTTP app, registry core)
   stay loadable under workerd.

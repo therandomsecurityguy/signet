@@ -760,7 +760,7 @@ as W3C SHACL Core and stores a machine-readable report per run
 ### Artifacts
 | Method | Path | Description |
 |---|---|---|
-| GET | `/v1/artifacts/{sha256}` | Fetch content-addressed artifact bytes |
+| GET, HEAD | `/v1/artifacts/{sha256}` | Fetch content-addressed artifact bytes (ETag / immutable cache / conditional 304 supported) |
 | GET | `/v1/artifacts/{sha256}/retention` | Immutability report (S3 Object Lock mode/retention/legal hold) for the artifact |
 
 `GET /v1/artifacts/{sha256}/retention` reports what the storage backend
@@ -774,12 +774,21 @@ bucket.
 
 `GET /v1/artifacts/{sha256}` returns the raw object bytes with
 `Content-Digest` (RFC 9530, `sha-256=:...:`) and
-`x-artifact-digest-verified: true`. HEAD returns the same headers with no body.
-A stored object that fails its digest verification is never transported: the
-endpoint answers `409 ARTIFACT_DIGEST_MISMATCH` instead (independent of the
-CAS `warn`/`enforce` mode). Unknown digests return `404`, malformed digests
-`400`. Bytes and metadata stay separate planes; this endpoint is transport
-only.
+`x-artifact-digest-verified: true`, plus a strong `ETag: "sha256:<hex>"` and
+`Cache-Control: public, max-age=31536000, immutable` (artifacts are
+content-addressed and anonymous-read at the origin). `public` reflects that
+origin-level read model: deployments that gate `/v1/artifacts/*` at an edge
+(such as Cloudflare Access) should not enable shared edge caching on that
+path, or should replace the cache directive at the edge. A matching
+`If-None-Match` value (strong, weak `W/`, list, or `*`; malformed entity-tag
+lists are ignored) returns `304 Not Modified` with no body and the same
+validator/digest headers. Digest verification runs before the
+conditional check, so a stored object that fails verification is never
+reported as unchanged: the endpoint answers `409 ARTIFACT_DIGEST_MISMATCH`
+instead (independent of the CAS `warn`/`enforce` mode). HEAD returns the same
+headers and status with no body. Unknown digests return `404`, malformed
+digests `400`. Bytes and metadata stay separate planes; this endpoint is
+transport only.
 
 ### Attestations
 | Method | Path | Description |

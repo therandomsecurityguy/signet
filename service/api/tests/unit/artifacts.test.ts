@@ -29,7 +29,7 @@ async function buildTestApp() {
   const deps = buildAppDependencies(env);
   await deps.ready();
   const { token } = await deps.apiKeys.create({ owner_label: 'Artifact Reader' });
-  return { app: buildApp(deps), token, objectsDir };
+  return { app: buildApp(deps), token, objectsDir, deps };
 }
 
 type TestAppLike = {
@@ -94,6 +94,8 @@ describe('artifact byte endpoint', () => {
     expect(response.headers.get('content-type')).toContain('text/markdown');
     expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
     expect(response.headers.get('x-artifact-digest-verified')).toBe('true');
+    expect(response.headers.get('etag')).toBe(`"sha256:${sha256}"`);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     await expect(response.text()).resolves.toBe(content);
   });
 
@@ -109,8 +111,81 @@ describe('artifact byte endpoint', () => {
     const response = await app.request(`/v1/artifacts/${sha256}`, { method: 'HEAD' });
     expect(response.status).toBe(200);
     expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
+    expect(response.headers.get('etag')).toBe(`"sha256:${sha256}"`);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(response.headers.get('content-length')).toBe(String(Buffer.byteLength(content, 'utf8')));
     await expect(response.text()).resolves.toBe('');
+  });
+
+  it('serves verified 304 responses for matching If-None-Match validators', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const content = '# Conditional artifact\n';
+    const sha256 = await publishSkillWithArtifact(app, token, {
+      skillKey: 'skill:artifact-conditional',
+      artifactContent: content,
+      mediaType: 'text/markdown',
+    });
+    const etag = `"sha256:${sha256}"`;
+
+    for (const header of [etag, `W/${etag}`, `"other", ${etag}`, '"a,b", ' + etag, '*']) {
+      const response = await app.request(`/v1/artifacts/${sha256}`, {
+        headers: { 'if-none-match': header },
+      });
+      expect(response.status).toBe(304);
+      expect(response.headers.get('etag')).toBe(etag);
+      expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(response.headers.get('content-digest')).toBe(expectedContentDigest(sha256));
+      expect(response.headers.get('x-artifact-digest-verified')).toBe('true');
+      expect(response.headers.get('content-type')).toBeNull();
+      expect(response.headers.get('content-length')).toBeNull();
+      await expect(response.arrayBuffer()).resolves.toHaveProperty('byteLength', 0);
+
+      const head = await app.request(`/v1/artifacts/${sha256}`, {
+        method: 'HEAD',
+        headers: { 'if-none-match': header },
+      });
+      expect(head.status).toBe(304);
+      expect(head.headers.get('etag')).toBe(etag);
+      expect(head.headers.get('content-length')).toBeNull();
+      await expect(head.text()).resolves.toBe('');
+    }
+
+    // 304 responses serve no bytes and do not increment the artifact fetch
+    // usage signal; a 200 fetch does.
+    const beforeFetch = await deps.registryCore.getUsageSignal({ artifact_sha256: sha256 });
+    expect(beforeFetch?.artifact_fetch_count ?? 0).toBe(0);
+
+    // Malformed entity-tag lists are ignored (RFC 9110): full 200 response.
+    for (const header of [
+      `w/${etag}`,
+      `W/ ${etag}`,
+      `"other", *`,
+      '"unterminated',
+      '""',
+    ]) {
+      const malformedMatch = await app.request(`/v1/artifacts/${sha256}`, {
+        headers: { 'if-none-match': header },
+      });
+      expect(malformedMatch.status).toBe(200);
+      await expect(malformedMatch.text()).resolves.toBe(content);
+    }
+    const afterMalformed = await deps.registryCore.getUsageSignal({ artifact_sha256: sha256 });
+    expect(afterMalformed?.artifact_fetch_count).toBe(5);
+
+    const nonMatching = await app.request(`/v1/artifacts/${sha256}`, {
+      headers: { 'if-none-match': '"sha256:other"' },
+    });
+    expect(nonMatching.status).toBe(200);
+    await expect(nonMatching.text()).resolves.toBe(content);
+
+    const unknown = await app.request(`/v1/artifacts/${'c'.repeat(64)}`, {
+      headers: { 'if-none-match': '*' },
+    });
+    expect(unknown.status).toBe(404);
+    const malformed = await app.request('/v1/artifacts/not-a-digest', {
+      headers: { 'if-none-match': '*' },
+    });
+    expect(malformed.status).toBe(400);
   });
 
   it('rejects unknown and malformed digests', async () => {
@@ -143,6 +218,20 @@ describe('artifact byte endpoint', () => {
 
     const head = await app.request(`/v1/artifacts/${sha256}`, { method: 'HEAD' });
     expect(head.status).toBe(409);
+
+    // A matching validator must never mask a corrupted stored object.
+    const conditional = await app.request(`/v1/artifacts/${sha256}`, {
+      headers: { 'if-none-match': `"sha256:${sha256}"` },
+    });
+    expect(conditional.status).toBe(409);
+    await expect(conditional.json()).resolves.toMatchObject({
+      error: { code: 'ARTIFACT_DIGEST_MISMATCH' },
+    });
+    const conditionalHead = await app.request(`/v1/artifacts/${sha256}`, {
+      method: 'HEAD',
+      headers: { 'if-none-match': `"sha256:${sha256}"` },
+    });
+    expect(conditionalHead.status).toBe(409);
   });
 
   it('reports artifact retention: fs backends cannot enforce WORM', async () => {

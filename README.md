@@ -133,8 +133,9 @@ Canonicalization and signatures:
   every read (`warn` by default, `enforce` opt-in), and explicit live-drift
   reporting in publication verification
 - HTTP artifact byte access (`GET|HEAD /v1/artifacts/{sha256}`) with
-  `Content-Digest` and fail-closed verification (unverified bytes are never
-  transported)
+  `Content-Digest`, strong `ETag` + immutable caching with verified
+  `If-None-Match` 304s, and fail-closed verification (unverified bytes are
+  never transported)
 - DSSE/in-toto attestation ingestion (`POST /v1/attestations`) with PAE
   signature verification against trusted keys, subject binding to publication
   artifacts, `sg:attestedBy` evidence links, and aggregates in publication

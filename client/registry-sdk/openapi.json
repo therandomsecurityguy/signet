@@ -41500,7 +41500,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Artifact bytes (content-addressed; see Content-Digest header)",
+            "description": "Artifact bytes (content-addressed; see Content-Digest and ETag headers)",
             "content": {
               "application/octet-stream": {
                 "schema": {
@@ -41509,6 +41509,9 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched the verified artifact ETag)"
           },
           "400": {
             "description": "Invalid artifact digest",

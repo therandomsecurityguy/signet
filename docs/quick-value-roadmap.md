@@ -577,7 +577,9 @@ exit checklist with honest boundaries.
 and `policy_packages` (legacy JSON or authored Turtle formats, with package
 lineage/gates) and bind `governance` policy/ontology versions and metadata into
 seeded skills and agents; packages seed before skills/agents and bootstrap
-reports include seeded package identities.
+reports include seeded package identities. Artifact retrieval hardening:
+`GET|HEAD /v1/artifacts/{sha256}` now serves a strong `ETag` and immutable
+`Cache-Control` with digest-verified `If-None-Match` 304 responses.
 **Worksession complete.**
 
 Goal:

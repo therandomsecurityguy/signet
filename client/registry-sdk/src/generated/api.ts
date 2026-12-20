@@ -17163,7 +17163,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Artifact bytes (content-addressed; see Content-Digest header) */
+                /** @description Artifact bytes (content-addressed; see Content-Digest and ETag headers) */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -17171,6 +17171,13 @@ export interface paths {
                     content: {
                         "application/octet-stream": string;
                     };
+                };
+                /** @description Not modified (If-None-Match matched the verified artifact ETag) */
+                304: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
                 };
                 /** @description Invalid artifact digest */
                 400: {
