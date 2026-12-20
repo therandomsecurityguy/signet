@@ -85,6 +85,16 @@ All tools are read-only. The canonical list is the source of truth
   are `consistent`, `companion_empty`, or `divergent`; fails with
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion log is not
   configured (matching the API's 409); no writes
+- `registry.get_governance_log` — read-only internal governance Merkle log
+  state: log_id, tree_size, current root hash (or null), optional updated_at,
+  and leaves with leaf index, RFC 6962 leaf hash, and event artifact URN; no
+  writes
+- `registry.get_governance_log_proof` — read-only RFC 6962 inclusion proof for
+  one internal governance log leaf by `leaf_index`; missing leaves return
+  `GOVERNANCE_LOG_LEAF_NOT_FOUND`; no writes
+- `registry.get_governance_log_replay` — read-only replay check recomputing
+  the Merkle root from recorded leaves and reporting `recorded_root_hash`,
+  `recomputed_root_hash`, and `consistent`; no writes
 - `registry.list_transparency_logs` — read-only list of registered
   transparency logs (log URN, log_id, origin, checkpoint_key_ref, optional
   trust_status) with optional `limit` (1..500) and `offset` pagination; no

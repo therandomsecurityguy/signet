@@ -325,6 +325,19 @@ TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, and anonymous CLI
 | GET | `/v1/governance-log/replay` | Verifier replay |
 | GET | `/v1/governance-log/transparency-comparison` | Cross-log anchoring comparison against the companion transparency log |
 
+The read-only internal governance log reads (`GET /v1/governance-log`,
+`GET /v1/governance-log/proofs/{leafIndex}`, and
+`GET /v1/governance-log/replay`) are also exposed through MCP
+`registry.get_governance_log`, `registry.get_governance_log_proof`, and
+`registry.get_governance_log_replay`, the TS/Python SDKs
+(`getGovernanceLogProof`/`get_governance_log_proof`,
+`replayGovernanceLog`/`replay_governance_log`), and anonymous CLI
+`registry-operator governance-log state|proof --leaf-index <n>|replay`.
+Missing leaves fail explicitly (`GOVERNANCE_LOG_LEAF_NOT_FOUND`); none of these
+surfaces writes log state. State responses expose bare 64-hex
+`root_hash`/`leaves[].leaf_hash` values, while inclusion proofs use
+`hex:`-prefixed `leaf_hash`, `proof_hashes`, and `root_hash` values.
+
 **Cross-log comparison** (`GET /v1/governance-log/transparency-comparison`,
 read-only): the internal governance Merkle log hashes canonical
 governance-event bytes while the companion stages append-intent records, so

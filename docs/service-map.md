@@ -63,6 +63,10 @@ Current responsibilities:
   core (`consistent`/`companion_empty`/`divergent`; explicit
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching the API's
   409 when the companion is not configured; no writes)
+- expose read-only internal governance Merkle log inspection as
+  `registry.get_governance_log`, `registry.get_governance_log_proof`, and
+  `registry.get_governance_log_replay` over the shared registry core; missing
+  leaves return `GOVERNANCE_LOG_LEAF_NOT_FOUND`, and no writes are exposed
 - expose read-only transparency log inspection tools
   (`registry.list_transparency_logs`, `registry.get_transparency_log`,
   `registry.get_transparency_log_verification`,

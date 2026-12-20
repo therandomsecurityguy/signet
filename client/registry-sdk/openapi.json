@@ -12753,7 +12753,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "tree_size": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "root_hash": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updated_at": {
+                      "type": "string"
+                    },
+                    "leaves": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "leaf_index": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "leaf_hash": {
+                            "type": "string"
+                          },
+                          "event_artifact_urn": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "leaf_index",
+                          "leaf_hash"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "log_id",
+                    "tree_size",
+                    "root_hash",
+                    "leaves"
+                  ]
                 }
               }
             }
@@ -12779,7 +12823,43 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "leaf_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "tree_size": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "leaf_hash": {
+                      "type": "string"
+                    },
+                    "proof_hashes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "root_hash": {
+                      "type": "string"
+                    },
+                    "event_artifact_urn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "log_id",
+                    "leaf_index",
+                    "tree_size",
+                    "leaf_hash",
+                    "proof_hashes",
+                    "root_hash"
+                  ]
                 }
               }
             }
@@ -12855,7 +12935,34 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "tree_size": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "recorded_root_hash": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "recomputed_root_hash": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "consistent": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "log_id",
+                    "tree_size",
+                    "recorded_root_hash",
+                    "recomputed_root_hash",
+                    "consistent"
+                  ]
                 }
               }
             }

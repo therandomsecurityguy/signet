@@ -328,6 +328,20 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/governance-log', {}));
   }
 
+  /** Read-only RFC 6962 inclusion proof for one internal governance log leaf. */
+  async getGovernanceLogProof(leafIndex: number) {
+    return this.unwrap(
+      await this.client.GET('/v1/governance-log/proofs/{leafIndex}', {
+        params: { path: { leafIndex: String(leafIndex) } },
+      }),
+    );
+  }
+
+  /** Read-only governance log replay/root-recomputation check. */
+  async replayGovernanceLog() {
+    return this.unwrap(await this.client.GET('/v1/governance-log/replay', {}));
+  }
+
   /**
    * Read-only cross-log anchoring comparison of the internal governance
    * Merkle log against the companion transparency log. Throws a 409

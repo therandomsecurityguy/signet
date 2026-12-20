@@ -34,6 +34,7 @@ import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
 import { runGovernanceTransparencyCommand } from './governance-transparency.js';
+import { runGovernanceLogCommand } from './governance-log.js';
 import { runTransparencyLogsCommand } from './transparency-logs.js';
 import { runRecertificationCommand, runRevalidationCommand } from './revalidation.js';
 import { runTufCommand } from './tuf.js';
@@ -87,6 +88,11 @@ type CliCommand =
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'governance-log';
+      action: 'state' | 'proof' | 'replay';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
   | { group: 'trust-root'; action: 'posture'; args: Record<string, string | boolean | string[] | undefined> }
   | {
       group: 'transparency';
@@ -164,6 +170,8 @@ export async function runCli(argv: string[]) {
       return await runRecertificationCommand(env, command.args);
     case 'revalidation':
       return await runRevalidationCommand(env, command.action, command.args);
+    case 'governance-log':
+      return await runGovernanceLogCommand(env, command.action, command.args);
     case 'trust-root':
       return await runTrustRootCommand(env, command.args);
     case 'transparency':
@@ -232,6 +240,12 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'revalidation' && (action === 'jobs' || action === 'job')) {
     return { group: 'revalidation', action, args };
+  }
+  if (
+    group === 'governance-log' &&
+    (action === 'state' || action === 'proof' || action === 'replay')
+  ) {
+    return { group: 'governance-log', action, args };
   }
   if (group === 'trust-root' && action === 'posture') {
     return { group: 'trust-root', action, args };

@@ -4,6 +4,11 @@ import { z } from 'zod';
 
 import type { GovernanceLogUseCase } from '../../application/usecases/governance-log.js';
 import { GovernanceTransparencyComparisonOutputSchema } from '../../contracts/governance-transparency-comparison.js';
+import {
+  GovernanceLogProofOutputSchema,
+  GovernanceLogReplayOutputSchema,
+  GovernanceLogStateOutputSchema,
+} from '../../contracts/governance-log.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import type { AppEnv } from '../server.js';
@@ -12,7 +17,10 @@ const getGovernanceLogStateRoute = createRoute({
   method: 'get',
   path: '/v1/governance-log',
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'Governance log state' },
+    200: {
+      content: { 'application/json': { schema: GovernanceLogStateOutputSchema } },
+      description: 'Governance log state',
+    },
   },
 });
 
@@ -21,7 +29,10 @@ const getGovernanceLogProofRoute = createRoute({
   path: '/v1/governance-log/proofs/{leafIndex}',
   request: { params: z.object({ leafIndex: z.string() }) },
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'Governance log proof' },
+    200: {
+      content: { 'application/json': { schema: GovernanceLogProofOutputSchema } },
+      description: 'Governance log proof',
+    },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid leaf index' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Leaf not found' },
   },
@@ -31,7 +42,10 @@ const replayGovernanceLogRoute = createRoute({
   method: 'get',
   path: '/v1/governance-log/replay',
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'Governance log replay' },
+    200: {
+      content: { 'application/json': { schema: GovernanceLogReplayOutputSchema } },
+      description: 'Governance log replay',
+    },
   },
 });
 

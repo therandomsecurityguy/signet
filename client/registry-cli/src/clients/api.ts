@@ -130,6 +130,9 @@ export type RegistryOperatorApiClient = {
   getTransparencyLogTimeline(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
   getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
   getGovernanceTransparencyComparison(): Promise<Record<string, unknown>>;
+  getGovernanceLog(): Promise<Record<string, unknown>>;
+  getGovernanceLogProof(leafIndex: number): Promise<Record<string, unknown>>;
+  replayGovernanceLog(): Promise<Record<string, unknown>>;
   getSkillPublicationEnvelope(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getAgentPublicationEnvelope(agentKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getSkillPublicationVerification(
@@ -597,6 +600,18 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getGovernanceTransparencyComparison(): Promise<Record<string, unknown>> {
     return await this.fetchJson('/v1/governance-log/transparency-comparison');
+  }
+
+  async getGovernanceLog(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/governance-log');
+  }
+
+  async getGovernanceLogProof(leafIndex: number): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/governance-log/proofs/${leafIndex}`);
+  }
+
+  async replayGovernanceLog(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/governance-log/replay');
   }
 
   async getSkillPublicationEnvelope(

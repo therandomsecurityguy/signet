@@ -26,6 +26,9 @@ import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-g
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
+import type { RegistryGetGovernanceLogInput } from '../../contracts/tools/registry-get-governance-log.js';
+import type { RegistryGetGovernanceLogProofInput } from '../../contracts/tools/registry-get-governance-log-proof.js';
+import type { RegistryGetGovernanceLogReplayInput } from '../../contracts/tools/registry-get-governance-log-replay.js';
 import type { RegistryListTransparencyLogsInput } from '../../contracts/tools/registry-list-transparency-logs.js';
 import type { RegistryGetTransparencyLogInput } from '../../contracts/tools/registry-get-transparency-log.js';
 import type { RegistryGetTransparencyLogVerificationInput } from '../../contracts/tools/registry-get-transparency-log-verification.js';
@@ -297,6 +300,21 @@ async function executeToolByName(
     case ToolName.RegistryGetGovernanceTransparencyComparison:
       return await connectors.registry.getGovernanceTransparencyComparison(
         parsedInput as RegistryGetGovernanceTransparencyComparisonInput,
+        ctx,
+      );
+    case ToolName.RegistryGetGovernanceLog:
+      return await connectors.registry.getGovernanceLog(
+        parsedInput as RegistryGetGovernanceLogInput,
+        ctx,
+      );
+    case ToolName.RegistryGetGovernanceLogProof:
+      return await connectors.registry.getGovernanceLogProof(
+        parsedInput as RegistryGetGovernanceLogProofInput,
+        ctx,
+      );
+    case ToolName.RegistryGetGovernanceLogReplay:
+      return await connectors.registry.getGovernanceLogReplay(
+        parsedInput as RegistryGetGovernanceLogReplayInput,
         ctx,
       );
     case ToolName.RegistryListTransparencyLogs:

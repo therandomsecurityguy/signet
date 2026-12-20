@@ -4964,7 +4964,17 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            log_id: string;
+                            tree_size: number;
+                            root_hash: string | null;
+                            updated_at?: string;
+                            leaves: {
+                                leaf_index: number;
+                                leaf_hash: string;
+                                event_artifact_urn?: string;
+                            }[];
+                        };
                     };
                 };
             };
@@ -5001,7 +5011,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            log_id: string;
+                            leaf_index: number;
+                            tree_size: number;
+                            leaf_hash: string;
+                            proof_hashes: string[];
+                            root_hash: string;
+                            event_artifact_urn?: string;
+                        };
                     };
                 };
                 /** @description Invalid leaf index */
@@ -5064,7 +5082,13 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            log_id: string;
+                            tree_size: number;
+                            recorded_root_hash: string | null;
+                            recomputed_root_hash: string | null;
+                            consistent: boolean;
+                        };
                     };
                 };
             };

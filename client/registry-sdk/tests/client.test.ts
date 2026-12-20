@@ -212,6 +212,56 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads governance log state, inclusion proofs, and replay checks', async () => {
+    const seenUrls: string[] = [];
+    const state = { log_id: 'registry-governance', tree_size: 1, root_hash: null, leaves: [] };
+    const proof = {
+      log_id: 'registry-governance',
+      leaf_index: 0,
+      tree_size: 1,
+      leaf_hash: 'hex:aa',
+      proof_hashes: [],
+      root_hash: 'hex:aa',
+    };
+    const replay = {
+      log_id: 'registry-governance',
+      tree_size: 1,
+      recorded_root_hash: null,
+      recomputed_root_hash: null,
+      consistent: true,
+    };
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      seenUrls.push(url);
+      if (url.endsWith('/proofs/0')) return jsonResponse(proof);
+      if (url.endsWith('/replay')) return jsonResponse(replay);
+      return jsonResponse(state);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    await expect(client.getGovernanceLog()).resolves.toEqual(state);
+    await expect(client.getGovernanceLogProof(0)).resolves.toEqual(proof);
+    await expect(client.replayGovernanceLog()).resolves.toEqual(replay);
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/governance-log',
+      'http://registry.test/v1/governance-log/proofs/0',
+      'http://registry.test/v1/governance-log/replay',
+    ]);
+
+    const missingClient = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: async () =>
+        jsonResponse(
+          { error: { code: 'GOVERNANCE_LOG_LEAF_NOT_FOUND', message: 'Governance log leaf not found.' } },
+          404,
+        ),
+    });
+    await expect(missingClient.getGovernanceLogProof(99)).rejects.toMatchObject({
+      status: 404,
+      code: 'GOVERNANCE_LOG_LEAF_NOT_FOUND',
+    });
+  });
+
   it('reads the recertification queue and revalidation job records', async () => {
     const seenUrls: string[] = [];
     const queue = { items: [], total: 0, due_count: 0, approaching_count: 0 };

@@ -65,6 +65,12 @@ Verify the publication before relying on the artifact.
   recency, and cross-log totals; optional boolean `include_scoring` adds
   advisory deterministic scoring that nothing in validation, quorum, or
   gating reads.
+- Governance log inspection (read-only): `registry.get_governance_log`
+  returns internal governance Merkle log state/leaves;
+  `registry.get_governance_log_proof` returns a leaf inclusion proof (missing
+  leaves return `GOVERNANCE_LOG_LEAF_NOT_FOUND`); and
+  `registry.get_governance_log_replay` recomputes the root and reports
+  `consistent`. No writes.
 - Governance transparency comparison (read-only):
   `registry.get_governance_transparency_comparison` reports whether every
   internal governance event is anchored in the companion transparency log
@@ -138,6 +144,9 @@ Re-run the trust step when a skill changes.
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`
 - `registry.get_governance_transparency_comparison`
+- `registry.get_governance_log`
+- `registry.get_governance_log_proof`
+- `registry.get_governance_log_replay`
 - `registry.list_transparency_logs`
 - `registry.get_transparency_log`
 - `registry.get_transparency_log_verification`

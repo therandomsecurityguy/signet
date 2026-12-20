@@ -51,6 +51,18 @@ import type {
   RegistryGetGovernanceTransparencyComparisonOutput,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import type {
+  RegistryGetGovernanceLogInput,
+  RegistryGetGovernanceLogOutput,
+} from '../../contracts/tools/registry-get-governance-log.js';
+import type {
+  RegistryGetGovernanceLogProofInput,
+  RegistryGetGovernanceLogProofOutput,
+} from '../../contracts/tools/registry-get-governance-log-proof.js';
+import type {
+  RegistryGetGovernanceLogReplayInput,
+  RegistryGetGovernanceLogReplayOutput,
+} from '../../contracts/tools/registry-get-governance-log-replay.js';
+import type {
   RegistryListTransparencyLogsInput,
   RegistryListTransparencyLogsOutput,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -97,6 +109,7 @@ import {
   transparencyLogNotFoundError,
 } from './transparency-error-mapping.js';
 import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
+import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -197,6 +210,29 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     } catch (err) {
       throw mapTransparencyReadError(err) ?? err;
     }
+  }
+
+  async getGovernanceLog(
+    _input: RegistryGetGovernanceLogInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogOutput> {
+    return await this.verifier.getGovernanceLogState();
+  }
+
+  async getGovernanceLogProof(
+    input: RegistryGetGovernanceLogProofInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogProofOutput> {
+    const got = await this.verifier.getGovernanceLogProof({ leaf_index: input.leaf_index });
+    if (!got) throw governanceLogLeafNotFoundError();
+    return got;
+  }
+
+  async getGovernanceLogReplay(
+    _input: RegistryGetGovernanceLogReplayInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceLogReplayOutput> {
+    return await this.verifier.replayGovernanceLog();
   }
 
   async listTransparencyLogs(

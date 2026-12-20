@@ -128,6 +128,10 @@ What you get:
   coverage from cryptographic evidence (per-log/total checkpoints witnessed,
   recency, cross-log totals); optional keyword boolean `include_scoring` adds
   advisory deterministic trust scoring never read by gates.
+- `get_governance_log()` / `get_governance_log_proof(leaf_index)` /
+  `replay_governance_log()` — read-only internal governance Merkle log state,
+  per-leaf RFC 6962 inclusion proof, and root-recomputation replay check
+  (404 `GOVERNANCE_LOG_LEAF_NOT_FOUND` for missing leaves; no writes).
 - `get_governance_transparency_comparison()` — read-only
   governance-log/companion-log anchoring comparison
   (`consistent`/`companion_empty`/`divergent`; 409
