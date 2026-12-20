@@ -93,6 +93,9 @@ Its first job is local-first bootstrap:
 - `registry-operator transparency coverage [--include-scoring]`
   — read-only cross-log witness coverage from cryptographic evidence
   (`GET /v1/transparency-logs/witness/coverage`; optional advisory scoring)
+- `registry-operator transparency comparison`
+  — read-only governance-log/companion-log anchoring comparison
+  (`GET /v1/governance-log/transparency-comparison`)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
   root/targets/snapshot/timestamp validity posture
 - `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]`
@@ -187,6 +190,20 @@ weights, evidence); nothing in validation, quorum, or gating reads it.
 registry-operator transparency coverage
 
 registry-operator transparency coverage --include-scoring
+```
+
+### Governance transparency comparison
+
+`registry-operator transparency comparison` wraps the anonymous read-only
+`GET /v1/governance-log/transparency-comparison` endpoint (Cloudflare Access
+headers applied when configured, JSON stdout, no writes). It reports
+`consistent`, `companion_empty`, or `divergent` anchoring of the internal
+governance Merkle log in the companion transparency log, and exits non-zero
+when the companion log is not configured (print-side message carries the API
+error; the structured error code is `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`).
+
+```bash
+registry-operator transparency comparison
 ```
 
 ### TUF metadata reads

@@ -3,6 +3,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 
 import type { GovernanceLogUseCase } from '../../application/usecases/governance-log.js';
+import { GovernanceTransparencyComparisonOutputSchema } from '../../contracts/governance-transparency-comparison.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import type { AppEnv } from '../server.js';
@@ -39,7 +40,7 @@ const compareGovernanceTransparencyRoute = createRoute({
   path: '/v1/governance-log/transparency-comparison',
   responses: {
     200: {
-      content: { 'application/json': { schema: z.any() } },
+      content: { 'application/json': { schema: GovernanceTransparencyComparisonOutputSchema } },
       description: 'Cross-log consistency comparison against the companion transparency log',
     },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Companion log not configured' },

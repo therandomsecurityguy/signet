@@ -12871,7 +12871,97 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "internal_tree_size": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "companion_tree_size": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "internal_events_anchored": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "missing_anchors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "leaf_index": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "event_artifact_urn": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "leaf_index",
+                          "event_artifact_urn"
+                        ]
+                      }
+                    },
+                    "missing_anchor_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "companion_records_verified": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "companion_record_mismatches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "companion_leaf_index": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "companion_leaf_hash": {
+                            "type": "string"
+                          },
+                          "derived_leaf_hash": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "companion_leaf_index",
+                          "companion_leaf_hash",
+                          "derived_leaf_hash"
+                        ]
+                      }
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "consistent",
+                        "companion_empty",
+                        "divergent"
+                      ]
+                    },
+                    "compared_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "log_id",
+                    "internal_tree_size",
+                    "companion_tree_size",
+                    "internal_events_anchored",
+                    "missing_anchors",
+                    "missing_anchor_count",
+                    "companion_records_verified",
+                    "companion_record_mismatches",
+                    "status",
+                    "compared_at"
+                  ]
                 }
               }
             }

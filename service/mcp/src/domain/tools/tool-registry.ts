@@ -63,6 +63,10 @@ import {
   RegistryGetWitnessCoverageOutputSchema,
 } from '../../contracts/tools/registry-get-witness-coverage.js';
 import {
+  RegistryGetGovernanceTransparencyComparisonInputSchema,
+  RegistryGetGovernanceTransparencyComparisonOutputSchema,
+} from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
+import {
   RegistryGetTufStatusInputSchema,
   RegistryGetTufStatusOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -265,6 +269,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetWitnessCoverageInputSchema,
         outputSchema: RegistryGetWitnessCoverageOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetGovernanceTransparencyComparison,
+        version: '1.0.0',
+        description:
+          'Read-only cross-log anchoring comparison of the internal governance Merkle log against the companion transparency log: every internal event (position + event artifact urn) must be anchored by a companion record carrying the same position and urn, and companion leaf hashes are re-derived from the record bytes served (mismatches reported rather than trusted). Returns verdicts consistent, companion_empty, or divergent; fails with error code TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED when the companion log is not configured (matching the API 409 response). No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetGovernanceTransparencyComparisonInputSchema,
+        outputSchema: RegistryGetGovernanceTransparencyComparisonOutputSchema,
       },
       {
         name: ToolName.RegistryGetTufStatus,

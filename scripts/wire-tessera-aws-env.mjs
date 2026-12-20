@@ -61,13 +61,14 @@ function printHelp() {
 Reads Terraform outputs from the Tessera AWS backend example and writes
 managed override blocks into the Compose env files used by:
 - service/api
+- service/mcp
 - service/tessera-sidecar
 - service/tessera-runtime
 
 Options:
   --terraform-dir <path>   Terraform directory with applied state
-  --append-log-id <value>  Transparency append log ID for service/api
-  --sidecar-url <value>    Tessera sidecar URL for service/api
+  --append-log-id <value>  Transparency append log ID for service/api and service/mcp
+  --sidecar-url <value>    Tessera sidecar URL for service/api and service/mcp
   --dry-run                Print planned updates without writing files
   --help                   Show this help
 `);
@@ -161,6 +162,16 @@ function main() {
 
   writeEnvFile(
     path.join(repoRoot, "service/api/infra/.env"),
+    [
+      ...registryArtifactEnv,
+      `TESSERA_SIDECAR_URL=${options.sidecarUrl}`,
+      `TRANSPARENCY_APPEND_LOG_ID=${options.appendLogId}`,
+    ],
+    options.dryRun,
+  );
+
+  writeEnvFile(
+    path.join(repoRoot, "service/mcp/infra/.env"),
     [
       ...registryArtifactEnv,
       `TESSERA_SIDECAR_URL=${options.sidecarUrl}`,

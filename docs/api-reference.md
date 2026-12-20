@@ -326,7 +326,13 @@ are additionally re-derived from the record bytes served, so a lying hash is
 reported (`companion_record_mismatches`) rather than trusted. Verdicts:
 `consistent`, `companion_empty` (nothing staged), or `divergent`
 (missing/mis-indexed anchors or record mismatches); 409 when the companion
-log is not configured.
+log is not configured. The same read-only comparison is exposed through MCP
+`registry.get_governance_transparency_comparison`, TS/Python SDK
+`getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`,
+and anonymous CLI `registry-operator transparency comparison` (the MCP tool
+maps a missing companion configuration to an explicit
+`TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching this route's
+409; no writes).
 | GET | `/v1/governance-log/transparency-comparison` | Cross-log anchoring comparison against the companion transparency log |
 
 Publication verification responses include frozen-envelope fields:

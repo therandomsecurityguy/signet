@@ -182,6 +182,18 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/transparency-logs/log-1/verification": {"verified": True},
         f"{base}/v1/transparency-logs/log-1/timeline": {"events": []},
         f"{base}/v1/governance-log": {"tree_size": 0},
+        f"{base}/v1/governance-log/transparency-comparison": {
+            "log_id": "signet-governance",
+            "internal_tree_size": 0,
+            "companion_tree_size": 0,
+            "internal_events_anchored": 0,
+            "missing_anchors": [],
+            "missing_anchor_count": 0,
+            "companion_records_verified": 0,
+            "companion_record_mismatches": [],
+            "status": "consistent",
+            "compared_at": "2026-12-20T00:00:00.000Z",
+        },
         f"{base}/v1/graph/subgraph?root_urn=urn%3Asg%3Askill%3Afoo&depth=2": {"nodes": []},
         f"{base}/v1/attention?category=recertification&severity=warning&expiring_within_days=7": {"items": []},
         f"{base}/v1/usage-feedback?publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1&window_days=90": {"report_count": 1},
@@ -227,6 +239,7 @@ def test_read_surface_parity_and_auth_headers():
         ("get_transparency_log_verification", ("log-1",), {}),
         ("get_transparency_log_timeline", ("log-1",), {}),
         ("get_governance_log", (), {}),
+        ("get_governance_transparency_comparison", (), {}),
         ("get_graph_subgraph", ("urn:sg:skill:foo",), {"depth": 2}),
         ("get_attention", (), {"category": "recertification", "severity": "warning", "expiring_within_days": 7}),
         ("get_usage_feedback", ("urn:sg:skill-version:skill:foo@v1",), {"window_days": 90}),
@@ -352,6 +365,35 @@ def test_witness_coverage_reads_and_scoring_flag():
         assert request.get_header("Authorization") is None
         assert request.get_header("Accept") == "application/json"
         assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_governance_transparency_comparison_maps_409():
+    base = "https://registry.test"
+
+    def opener(request):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            409,
+            "Conflict",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {
+                        "error": {
+                            "code": "TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED",
+                            "message": "comparison requires a companion log",
+                        }
+                    }
+                ).encode()
+            ),
+        )
+
+    client = RegistryClient(base, opener=opener)
+    with pytest.raises(RegistryClientError) as exc_info:
+        client.get_governance_transparency_comparison()
+    assert exc_info.value.status == 409
+    assert exc_info.value.code == "TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED"
+    assert "comparison requires a companion log" in str(exc_info.value)
 
 
 def test_tuf_read_surface_and_local_digest_verification():

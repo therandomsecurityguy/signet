@@ -35,6 +35,7 @@ const noopRegistryConnector = {
   getAttention: vi.fn(),
   getTrustRootPosture: vi.fn(),
   getWitnessCoverage: vi.fn(),
+  getGovernanceTransparencyComparison: vi.fn(),
   getTufStatus: vi.fn(),
   getTufMetadata: vi.fn(),
   verifyTufTarget: vi.fn(),

@@ -72,6 +72,16 @@ const EnvSchema = z.object({
   REGISTRY_S3_SECRET_ACCESS_KEY: z.string().optional(),
   REGISTRY_S3_SESSION_TOKEN: z.string().optional(),
 
+  // Optional Tessera companion log, mirroring service/api. Enables the
+  // read-only governance-log/companion-log anchoring comparison when
+  // TESSERA_SIDECAR_URL, TRANSPARENCY_APPEND_LOG_ID, and one checkpoint trust
+  // key (legacy PEM or spec note verifier) are set.
+  TESSERA_SIDECAR_URL: z.string().optional(),
+  TESSERA_SIDECAR_AUTH_TOKEN: z.string().optional(),
+  TRANSPARENCY_APPEND_LOG_ID: z.string().optional(),
+  TESSERA_LOG_PUBLIC_KEY: z.string().optional(),
+  TESSERA_LOG_NOTE_VERIFIER: z.string().optional(),
+
   // Signet TUF-style root/targets profile. Disabled by default; bootstrap
   // digests are pinned out of band so a metadata upload cannot create trust.
   // MCP exposes read-only inspection only; TUF writes remain API-only.
@@ -228,6 +238,13 @@ const EnvSchema = z.object({
     ctx.addIssue({
       code: 'custom',
       message: err instanceof Error ? err.message : 'Invalid TUF_ROOT_BOOTSTRAP.',
+    });
+  }
+  if (env.TESSERA_LOG_PUBLIC_KEY && env.TESSERA_LOG_NOTE_VERIFIER) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'TESSERA_LOG_PUBLIC_KEY and TESSERA_LOG_NOTE_VERIFIER are mutually exclusive; configure the spec note verifier key or the legacy PEM, not both.',
     });
   }
   // Mock auth is dev/test-only when Okta auth is actually selected: staging,

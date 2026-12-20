@@ -64,6 +64,10 @@ import type {
   RegistryGetWitnessCoverageOutput,
 } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type {
+  RegistryGetGovernanceTransparencyComparisonInput,
+  RegistryGetGovernanceTransparencyComparisonOutput,
+} from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -125,6 +129,10 @@ export interface RegistryConnector {
     input: RegistryGetWitnessCoverageInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetWitnessCoverageOutput>;
+  getGovernanceTransparencyComparison(
+    input: RegistryGetGovernanceTransparencyComparisonInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceTransparencyComparisonOutput>;
   getTufStatus(
     input: RegistryGetTufStatusInput,
     ctx: ExecutionContext,

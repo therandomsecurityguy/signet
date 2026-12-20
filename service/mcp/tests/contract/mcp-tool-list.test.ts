@@ -28,6 +28,7 @@ describe('contract: MCP tools == Tool API tools', () => {
       'registry.get_attention',
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
+      'registry.get_governance_transparency_comparison',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',

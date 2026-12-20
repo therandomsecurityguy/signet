@@ -17,6 +17,7 @@ export const ErrorCode = {
   PublishedValidationEvidenceInvalid: 'PUBLISHED_VALIDATION_EVIDENCE_INVALID',
   OntologyRecertificationImpactTooLarge: 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
   PublishedOntologyImpactTooLarge: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE',
+  TransparencyReconciliationNotConfigured: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
   TufDisabled: 'TUF_DISABLED',
   TufBootstrapNotConfigured: 'TUF_BOOTSTRAP_NOT_CONFIGURED',
   TufRepositoryNotBootstrapped: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',

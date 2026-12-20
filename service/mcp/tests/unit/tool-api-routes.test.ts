@@ -41,6 +41,7 @@ describe('Tool API routes', () => {
       'registry.get_attention',
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
+      'registry.get_governance_transparency_comparison',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',
@@ -482,6 +483,39 @@ describe('Tool API routes', () => {
       expect(invalidBody['result']).toBeNull();
       expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
     }
+  });
+
+  it('POST /v1/tools/registry.get_governance_transparency_comparison:execute requires a companion log', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+
+    const res = await app.request(
+      '/v1/tools/registry.get_governance_transparency_comparison:execute',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({}),
+      },
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['result']).toBeNull();
+    expect(body['error']).toEqual({
+      code: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+      message: 'Governance transparency comparison is not configured.',
+    });
   });
 
   it('POST /v1/tools/registry.get_tuf_status:execute returns TUF_DISABLED when TUF is disabled', async () => {

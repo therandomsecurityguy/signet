@@ -5099,7 +5099,26 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            log_id: string;
+                            internal_tree_size: number;
+                            companion_tree_size: number;
+                            internal_events_anchored: number;
+                            missing_anchors: {
+                                leaf_index: number;
+                                event_artifact_urn: string;
+                            }[];
+                            missing_anchor_count: number;
+                            companion_records_verified: number;
+                            companion_record_mismatches: {
+                                companion_leaf_index: number;
+                                companion_leaf_hash: string;
+                                derived_leaf_hash: string;
+                            }[];
+                            /** @enum {string} */
+                            status: "consistent" | "companion_empty" | "divergent";
+                            compared_at: string;
+                        };
                     };
                 };
                 /** @description Companion log not configured */

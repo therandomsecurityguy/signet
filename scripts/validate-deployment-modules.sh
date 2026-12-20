@@ -152,6 +152,16 @@ else
   bad "chart failed to render with defaults"
 fi
 
+# 6. Transparency companion trust keys and sidecar auth token reach both read
+#    and management planes (api stages/reconciles; mcp verifies/compares).
+if tc_render="$(render_chart --set tesseraSidecar.logNoteVerifier='example+deadbeef+AAAA' 2>&1)"; then
+  ok "chart renders with transparency companion trust config"
+  check_count "transparency verifier injected in api and mcp" "$tc_render" 'name: TESSERA_LOG_NOTE_VERIFIER' 2
+  check_count "transparency sidecar auth token secret ref in api and mcp" "$tc_render" 'key: tessera-sidecar-auth-token' 2
+else
+  bad "chart failed to render with transparency companion trust config"
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo
   echo "deployment module validation failed"

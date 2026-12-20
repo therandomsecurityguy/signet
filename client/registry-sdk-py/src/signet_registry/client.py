@@ -304,6 +304,10 @@ class RegistryClient:
     def get_governance_log(self) -> dict[str, Any]:
         return self._get_json("/v1/governance-log")
 
+    def get_governance_transparency_comparison(self) -> dict[str, Any]:
+        """Read-only governance-log/companion-log anchoring comparison."""
+        return self._get_json("/v1/governance-log/transparency-comparison")
+
     def get_graph_subgraph(
         self, root_urn: str, depth: Optional[int] = None
     ) -> dict[str, Any]:

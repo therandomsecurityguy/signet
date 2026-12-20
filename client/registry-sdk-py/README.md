@@ -128,6 +128,11 @@ What you get:
   coverage from cryptographic evidence (per-log/total checkpoints witnessed,
   recency, cross-log totals); optional keyword boolean `include_scoring` adds
   advisory deterministic trust scoring never read by gates.
+- `get_governance_transparency_comparison()` — read-only
+  governance-log/companion-log anchoring comparison
+  (`consistent`/`companion_empty`/`divergent`; 409
+  `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion is not
+  configured).
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,
