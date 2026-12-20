@@ -16238,7 +16238,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    ontology_kind: "skill_area";
+                    ontology_kind: "registry_shape" | "skill_area";
                     lifecycle?: "certified" | "deprecated" | "all";
                     entity_type?: "skill" | "agent" | "all";
                     base_ontology_version?: string;
@@ -16266,13 +16266,11 @@ export interface paths {
                             automatic_recertification: false;
                             evaluated: boolean;
                             /** @enum {string} */
-                            ontology_kind: "skill_area";
+                            ontology_kind: "registry_shape" | "skill_area";
                             /** @enum {string} */
                             lifecycle: "certified" | "deprecated" | "all";
                             base_ontology_version: string | null;
                             current: {
-                                /** @enum {string} */
-                                ontology_kind: "skill_area";
                                 /** @enum {string} */
                                 status: "undeclared" | "declared" | "cleared" | "invalid";
                                 declaration_sha256: string | null;
@@ -16287,6 +16285,8 @@ export interface paths {
                                     canonical_rdf_sha256: string;
                                 } | null;
                                 reason?: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
                             };
                             counts: {
                                 scanned_count: number;
@@ -16524,8 +16524,6 @@ export interface paths {
                             } | null;
                             current: {
                                 /** @enum {string} */
-                                ontology_kind: "skill_area";
-                                /** @enum {string} */
                                 status: "undeclared" | "declared" | "cleared" | "invalid";
                                 declaration_sha256: string | null;
                                 ontology_package: {
@@ -16539,6 +16537,8 @@ export interface paths {
                                     canonical_rdf_sha256: string;
                                 } | null;
                                 reason?: string;
+                                /** @enum {string} */
+                                ontology_kind: "skill_area";
                             };
                             item: {
                                 publication_urn: string;

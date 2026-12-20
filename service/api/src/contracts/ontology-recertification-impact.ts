@@ -4,8 +4,10 @@ import { OntologyDriftPackageSchema, OntologyDriftReportSchema } from './ontolog
 
 export const OntologyImpactLifecycleScopeSchema = z.enum(['certified', 'deprecated', 'all']);
 
+export const OntologyImpactKindSchema = z.enum(['registry_shape', 'skill_area']);
+
 export const OntologyRecertificationImpactQuerySchema = z.object({
-  ontology_kind: z.literal('skill_area'),
+  ontology_kind: OntologyImpactKindSchema,
   lifecycle: OntologyImpactLifecycleScopeSchema.default('certified'),
   entity_type: z.enum(['skill', 'agent', 'all']).default('all'),
   base_ontology_version: z.string().min(1).max(200).optional(),
@@ -13,13 +15,22 @@ export const OntologyRecertificationImpactQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
 });
 
-export const OntologyRecertificationImpactCurrentSchema = z.object({
-  ontology_kind: z.literal('skill_area'),
+const OntologyRecertificationImpactCurrentBaseSchema = z.object({
   status: z.enum(['undeclared', 'declared', 'cleared', 'invalid']),
   declaration_sha256: z.string().nullable(),
   ontology_package: OntologyDriftPackageSchema.nullable(),
   reason: z.string().optional(),
 });
+
+export const OntologyRecertificationImpactCurrentSchema =
+  OntologyRecertificationImpactCurrentBaseSchema.extend({
+    ontology_kind: OntologyImpactKindSchema,
+  });
+
+export const SkillAreaOntologyImpactCurrentSchema =
+  OntologyRecertificationImpactCurrentBaseSchema.extend({
+    ontology_kind: z.literal('skill_area'),
+  });
 
 export const OntologyRecertificationImpactCountsSchema = z.object({
   scanned_count: z.number().int().nonnegative(),
@@ -68,7 +79,7 @@ export const OntologyRecertificationImpactOutputSchema = z.object({
   read_only: z.literal(true),
   automatic_recertification: z.literal(false),
   evaluated: z.boolean(),
-  ontology_kind: z.literal('skill_area'),
+  ontology_kind: OntologyImpactKindSchema,
   lifecycle: OntologyImpactLifecycleScopeSchema,
   base_ontology_version: z.string().nullable(),
   current: OntologyRecertificationImpactCurrentSchema,

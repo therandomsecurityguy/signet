@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { OntologyDriftPackageSchema } from './ontology-drift.js';
 import {
-  OntologyRecertificationImpactCurrentSchema,
+  SkillAreaOntologyImpactCurrentSchema,
   OntologyRecertificationImpactDriftRefSchema,
   OntologyRecertificationImpactDriftReportSchema,
 } from './ontology-recertification-impact.js';
@@ -52,7 +52,7 @@ export const PublishedOntologyImpactOutputSchema = z.object({
   ontology_kind: z.literal('skill_area'),
   target_source: z.enum(['current', 'explicit']),
   target_ontology: OntologyDriftPackageSchema.nullable(),
-  current: OntologyRecertificationImpactCurrentSchema,
+  current: SkillAreaOntologyImpactCurrentSchema,
   item: PublishedOntologyImpactItemSchema.nullable(),
   drift_reports: z.array(OntologyRecertificationImpactDriftReportSchema),
 });

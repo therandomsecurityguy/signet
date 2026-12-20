@@ -293,9 +293,11 @@ surfaces into a bounded operator inspection queue for lifecycle-certified skill
 and agent versions, with opt-in `lifecycle=deprecated` or
 `lifecycle=all` (the two certification-bearing lifecycles) because deprecated
 versions retain exact certification evidence and remain recertifiable. It
-requires an atomically recorded current-artifact pointer
-to exact `sg:certificationEvidence` CAS bytes with package and canonical-RDF
-fingerprints, compares each distinct bound skill-area ontology once per request,
+accepts `ontology_kind=skill_area|registry_shape` (required), requires an
+atomically recorded current-artifact pointer to exact
+`sg:certificationEvidence` CAS bytes with package and canonical-RDF
+fingerprints, compares each distinct bound ontology of the requested kind once
+per request (evidence bound to the other kind is a soft `evidence_mismatch`),
 and exposes sorted exact-evidence rows, complete counts, pagination, and one
 de-duplicated drift report per bound ontology. The loader verifies selected
 lifecycle afresh. Legacy, stale, hint-only, published, and otherwise unassessable
@@ -315,7 +317,9 @@ read-only MCP tools (`registry.get_ontology_current`,
 `registry.get_ontology_drift`, `registry.get_ontology_impact`, and
 `registry.get_published_ontology_impact`) wrap the four ontology governance
 GETs (current, drift, impact, and published validation-report impact) as
-read-only advisory surfaces. The operator attention inbox (`GET /v1/attention`)
+read-only advisory surfaces; impact wrappers default to `skill_area` and accept
+`registry_shape` (CLI `--ontology-kind`, SDK `ontology_kind`, MCP input, and a
+webapp kind selector). The operator attention inbox (`GET /v1/attention`)
 now includes an `ontology` category surfacing invalid operator-current
 declarations (critical), undeclared/cleared `skill_area` current posture
 (warning), and certified skill-area impact rows when a current is declared
@@ -331,8 +335,9 @@ same read-only fail-soft inbox and filters through the shared registry-core
 aggregation (no writes, gates, or automatic recertification/certification/
 validation). Attention integration for
 published validation-report impact remains deferred; automatic
-recertification, corpus-wide latest-report discovery, and registry-shape
-coverage remain deferred.
+recertification and corpus-wide latest-report discovery remain deferred (the
+attention inbox remains skill-area-only while the impact queue supports both
+ontology kinds).
 
 ## Advisory published validation-report impact (delivered)
 

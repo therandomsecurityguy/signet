@@ -12,13 +12,14 @@ export type RunOntologyOptions = {
 
 const ONTOLOGY_LIFECYCLES = ['certified', 'deprecated', 'all'] as const;
 const ONTOLOGY_ENTITY_TYPES = ['skill', 'agent', 'all'] as const;
+const ONTOLOGY_IMPACT_KINDS = ['skill_area', 'registry_shape'] as const;
 
 const USAGE = {
   current: 'registry-operator ontology current',
   drift:
     'registry-operator ontology drift --base-ontology-version <v> [--target-ontology-version <v>]',
   impact:
-    'registry-operator ontology impact [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]',
+    'registry-operator ontology impact [--ontology-kind skill_area|registry_shape] [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]',
   'report-impact':
     'registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
 } as const;
@@ -109,12 +110,14 @@ export async function runOntologyCommand(
     );
   } else if (action === 'impact') {
     const usage = USAGE.impact;
+    const ontologyKind = readOptionalEnumArg(args, 'ontology-kind', ONTOLOGY_IMPACT_KINDS, usage);
     const lifecycle = readOptionalEnumArg(args, 'lifecycle', ONTOLOGY_LIFECYCLES, usage);
     const entityType = readOptionalEnumArg(args, 'entity-type', ONTOLOGY_ENTITY_TYPES, usage);
     const baseOntologyVersion = readOptionalStringArg(args, 'base-ontology-version', usage);
     const limit = readOptionalIntegerArg(args, 'limit', usage, { min: 1, max: 200 });
     const offset = readOptionalIntegerArg(args, 'offset', usage, { min: 0 });
     result = await api.getOntologyImpact({
+      ...(ontologyKind ? { ontologyKind } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(entityType ? { entityType } : {}),
       ...(baseOntologyVersion ? { baseOntologyVersion } : {}),

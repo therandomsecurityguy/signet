@@ -292,6 +292,7 @@ function makeGovernanceApp(
       opts?: { targetOntologyVersion?: string },
     ) => Promise<OntologyDriftReport>;
     getOntologyImpact?: (opts?: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
       lifecycle?: 'certified' | 'deprecated' | 'all';
       entityType?: 'skill' | 'agent' | 'all';
       baseOntologyVersion?: string;
@@ -321,6 +322,7 @@ function makeGovernanceApp(
       return driftFixture;
     },
     getOntologyImpact: async (opts?: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
       lifecycle?: 'certified' | 'deprecated' | 'all';
       entityType?: 'skill' | 'agent' | 'all';
       baseOntologyVersion?: string;
@@ -386,6 +388,7 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
     await client.getOntologyDrift('skill:area/v1', { targetOntologyVersion: 'skill-area/v2' });
     await client.getOntologyImpact();
     await client.getOntologyImpact({
+      ontologyKind: 'registry_shape',
       lifecycle: 'all',
       entityType: 'agent',
       baseOntologyVersion: 'skill-area/v1',
@@ -407,7 +410,7 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
       `${apiOrigin}/v1/ontology-drift/skill%3Aarea%2Fv1`,
       `${apiOrigin}/v1/ontology-drift/skill%3Aarea%2Fv1?target_ontology_version=skill-area%2Fv2`,
       `${apiOrigin}/v1/recertification/ontology-impact?ontology_kind=skill_area`,
-      `${apiOrigin}/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=all&entity_type=agent&base_ontology_version=skill-area%2Fv1&limit=50&offset=10`,
+      `${apiOrigin}/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=all&entity_type=agent&base_ontology_version=skill-area%2Fv1&limit=50&offset=10`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}&target_ontology_version=skill-area%2Fv2`,
     ]);
@@ -570,7 +573,7 @@ describe('GET /ontology-governance', () => {
     const { app, calls } = makeGovernanceApp();
 
     const res = await app.request(
-      '/ontology-governance?impact_run=1&impact_lifecycle=all&impact_entity_type=skill&impact_base=skill-area%2Fv1&impact_limit=50&impact_offset=10',
+      '/ontology-governance?impact_run=1&impact_ontology_kind=registry_shape&impact_lifecycle=all&impact_entity_type=skill&impact_base=skill-area%2Fv1&impact_limit=50&impact_offset=10',
     );
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -580,6 +583,7 @@ describe('GET /ontology-governance', () => {
       method: 'getOntologyImpact',
       args: [
         {
+          ontologyKind: 'registry_shape',
           lifecycle: 'all',
           entityType: 'skill',
           baseOntologyVersion: 'skill-area/v1',
@@ -620,6 +624,7 @@ describe('GET /ontology-governance', () => {
     expect(html).toContain('value="skill-area/v1"');
     expect(html).toContain('value="50"');
     expect(html).toContain('value="10"');
+    expect(html).toMatch(/<option value="registry_shape" selected>registry_shape<\/option>/);
     expect(html).toMatch(/<option value="all" selected>all<\/option>/);
     expect(html).toMatch(/<option value="skill" selected>skill<\/option>/);
   });
@@ -633,12 +638,14 @@ describe('GET /ontology-governance', () => {
 
     expect(calls).toHaveLength(2);
     expect(calls[1]).toEqual({ method: 'getOntologyImpact', args: [{}] });
+    expect(html).toContain('<option value="skill_area" selected>skill_area</option>');
     expect(html).toContain('<option value="certified" selected>certified</option>');
     expect(html).toContain('<option value="all" selected>all</option>');
   });
 
   it('rejects invalid impact enums and integer bounds locally without an API call', async () => {
     const invalidCases: Array<[string, string]> = [
+      ['impact_ontology_kind=domain', 'Ontology kind must be registry_shape or skill_area.'],
       ['impact_lifecycle=bogus', 'Lifecycle must be certified, deprecated, or all.'],
       ['impact_entity_type=bogus', 'Entity type must be skill, agent, or all.'],
       ['impact_limit=0', 'Limit must be an integer between 1 and 200.'],
@@ -656,6 +663,34 @@ describe('GET /ontology-governance', () => {
       expect(calls.map((call) => call.method)).toEqual(['getOntologyCurrent']);
       expect(html).toContain(expectedError);
     }
+  });
+
+  it('renders registry_shape impact labels and fail-closed copy dynamically', async () => {
+    const registryShapeImpact: OntologyRecertificationImpact = {
+      ...impactFixture,
+      ontology_kind: 'registry_shape',
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'undeclared',
+        declaration_sha256: null,
+        ontology_package: null,
+      },
+      evaluated: false,
+      items: [],
+      drift_reports: [],
+      total: 0,
+    };
+    const { app } = makeGovernanceApp({
+      getOntologyImpact: async () => registryShapeImpact,
+    });
+    const res = await app.request('/ontology-governance?impact_run=1&impact_ontology_kind=registry_shape');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('Current registry-shape ontology');
+    expect(html).toContain(
+      'Not evaluated: operator-current registry-shape ontology is undeclared.',
+    );
+    expect(html).toMatch(/<option value="registry_shape" selected>registry_shape<\/option>/);
   });
 
   it('renders evaluated=false impact fail-closed explanation with no rows', async () => {

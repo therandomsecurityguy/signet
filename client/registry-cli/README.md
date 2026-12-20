@@ -77,8 +77,8 @@ Its first job is local-first bootstrap:
 - `registry-operator ontology drift --base-ontology-version <v> [--target-ontology-version <v>]`
   — advisory ontology drift report between two packages or a package and
   operator-current
-- `registry-operator ontology impact [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]`
-  — read-only `skill_area` ontology recertification impact queue
+- `registry-operator ontology impact [--ontology-kind skill_area|registry_shape] [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]`
+  — read-only `skill_area` (default) or `registry_shape` ontology recertification impact queue
 - `registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]`
   — read-only advisory impact of operator-current (or an explicit target
   ontology) on one selected published validation report
@@ -120,6 +120,7 @@ registry-operator ontology drift \
   --target-ontology-version ontology:skill-area:v2
 
 registry-operator ontology impact \
+  --ontology-kind registry_shape \
   --lifecycle certified --entity-type skill --limit 25 --offset 0
 
 registry-operator ontology report-impact \

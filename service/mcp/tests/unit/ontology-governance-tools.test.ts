@@ -203,6 +203,7 @@ describe('ontology governance input/output schemas', () => {
     expect(RegistryGetOntologyImpactInputSchema.safeParse({}).success).toBe(true);
     expect(
       RegistryGetOntologyImpactInputSchema.safeParse({
+        ontology_kind: 'registry_shape',
         lifecycle: 'all',
         entity_type: 'agent',
         base_ontology_version: 'skill-area/v1',
@@ -211,6 +212,7 @@ describe('ontology governance input/output schemas', () => {
       }).success,
     ).toBe(true);
     const invalid = [
+      { ontology_kind: 'domain' },
       { lifecycle: 'published' },
       { entity_type: 'skill_version' },
       { base_ontology_version: '' },
@@ -227,6 +229,13 @@ describe('ontology governance input/output schemas', () => {
       );
     }
     expect(RegistryGetOntologyImpactOutputSchema.safeParse(impactOutput).success).toBe(true);
+    expect(
+      RegistryGetOntologyImpactOutputSchema.safeParse({
+        ...impactOutput,
+        ontology_kind: 'registry_shape',
+        current: { ...impactOutput.current, ontology_kind: 'registry_shape' },
+      }).success,
+    ).toBe(true);
   });
 
   it('validates registry.get_published_ontology_impact inputs and outputs', () => {
@@ -358,7 +367,7 @@ describe('RegistryServiceConnector ontology governance reads', () => {
     });
   });
 
-  it('forwards get_ontology_impact forcing ontology_kind=skill_area and omitting unspecified optionals', async () => {
+  it('forwards get_ontology_impact with default skill_area or explicit registry_shape and omits unspecified optionals', async () => {
     const getOntologyRecertificationImpact = vi.fn(async () => impactOutput);
     const connector = makeConnector({ getOntologyRecertificationImpact });
 
@@ -368,6 +377,7 @@ describe('RegistryServiceConnector ontology governance reads', () => {
 
     await connector.getOntologyImpact(
       {
+        ontology_kind: 'registry_shape',
         lifecycle: 'deprecated',
         entity_type: 'skill',
         base_ontology_version: 'skill-area/v1',
@@ -377,7 +387,7 @@ describe('RegistryServiceConnector ontology governance reads', () => {
       ctx,
     );
     expect(getOntologyRecertificationImpact).toHaveBeenLastCalledWith({
-      ontology_kind: 'skill_area',
+      ontology_kind: 'registry_shape',
       lifecycle: 'deprecated',
       entity_type: 'skill',
       base_ontology_version: 'skill-area/v1',

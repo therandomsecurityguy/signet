@@ -598,7 +598,7 @@ export type OntologyImpactLifecycle = 'certified' | 'deprecated' | 'all';
 export type OntologyImpactEntityType = 'skill' | 'agent' | 'all';
 
 export type OntologyRecertificationImpactCurrent = {
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyKind;
   status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
   declaration_sha256: string | null;
   ontology_package: OntologyDriftPackage | null;
@@ -652,7 +652,7 @@ export type OntologyRecertificationImpact = {
   read_only: true;
   automatic_recertification: false;
   evaluated: boolean;
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyKind;
   lifecycle: OntologyImpactLifecycle;
   base_ontology_version: string | null;
   current: OntologyRecertificationImpactCurrent;
@@ -698,7 +698,7 @@ export type PublishedOntologyImpact = {
   ontology_kind: 'skill_area';
   target_source: 'current' | 'explicit';
   target_ontology: OntologyDriftPackage | null;
-  current: OntologyRecertificationImpactCurrent;
+  current: OntologyRecertificationImpactCurrent & { ontology_kind: 'skill_area' };
   item: PublishedOntologyImpactItem | null;
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };
@@ -913,6 +913,7 @@ export interface RegistryApiClient {
     opts?: { targetOntologyVersion?: string },
   ): Promise<OntologyDriftReport>;
   getOntologyImpact(opts?: {
+    ontologyKind?: OntologyKind;
     lifecycle?: OntologyImpactLifecycle;
     entityType?: OntologyImpactEntityType;
     baseOntologyVersion?: string;
@@ -1247,13 +1248,14 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   }
 
   async getOntologyImpact(opts?: {
+    ontologyKind?: OntologyKind;
     lifecycle?: OntologyImpactLifecycle;
     entityType?: OntologyImpactEntityType;
     baseOntologyVersion?: string;
     limit?: number;
     offset?: number;
   }): Promise<OntologyRecertificationImpact> {
-    const query = new URLSearchParams({ ontology_kind: 'skill_area' });
+    const query = new URLSearchParams({ ontology_kind: opts?.ontologyKind ?? 'skill_area' });
     if (opts?.lifecycle) query.set('lifecycle', opts.lifecycle);
     if (opts?.entityType) query.set('entity_type', opts.entityType);
     if (opts?.baseOntologyVersion) query.set('base_ontology_version', opts.baseOntologyVersion);

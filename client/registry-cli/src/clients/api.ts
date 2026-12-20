@@ -164,6 +164,7 @@ export type RegistryOperatorApiClient = {
     options?: { targetOntologyVersion?: string },
   ): Promise<Record<string, unknown>>;
   getOntologyImpact(options?: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
     lifecycle?: 'certified' | 'deprecated' | 'all';
     entityType?: 'skill' | 'agent' | 'all';
     baseOntologyVersion?: string;
@@ -767,13 +768,14 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   async getOntologyImpact(options: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
     lifecycle?: 'certified' | 'deprecated' | 'all';
     entityType?: 'skill' | 'agent' | 'all';
     baseOntologyVersion?: string;
     limit?: number;
     offset?: number;
   } = {}): Promise<Record<string, unknown>> {
-    const query = new URLSearchParams({ ontology_kind: 'skill_area' });
+    const query = new URLSearchParams({ ontology_kind: options.ontologyKind ?? 'skill_area' });
     if (options.lifecycle) query.set('lifecycle', options.lifecycle);
     if (options.entityType) query.set('entity_type', options.entityType);
     if (options.baseOntologyVersion) query.set('base_ontology_version', options.baseOntologyVersion);

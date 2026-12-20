@@ -1799,6 +1799,21 @@ export class DefaultRegistryService implements RegistryService {
     };
   }
 
+  private async resolveCertificationOntologyPackage(ontologyVersion: string): Promise<{
+    version: string;
+    artifact_urn: string;
+    sha256: string;
+    canonical_rdf_sha256: string;
+  }> {
+    const snapshot = await this.resolveOntologyPackageSnapshot(ontologyVersion);
+    return {
+      version: snapshot.package.ontology_version,
+      artifact_urn: snapshot.package.artifact_urn,
+      sha256: snapshot.package.sha256,
+      canonical_rdf_sha256: snapshot.package.canonical_rdf_sha256,
+    };
+  }
+
   private async findOntologyPackageNode(
     ontologyVersion: string,
     options?: { strictErrorCode?: string | undefined },
@@ -6052,6 +6067,16 @@ export class DefaultRegistryService implements RegistryService {
       suppliedOntologyVersion: input.governance?.ontology_version,
       suppliedPolicyVersion: input.governance?.policy_version,
     });
+    const certificationOntology = requiredOntology
+      ? {
+          version: requiredOntology.version,
+          artifact_urn: requiredOntology.artifact_urn,
+          sha256: requiredOntology.sha256,
+          canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+        }
+      : input.governance?.ontology_version
+        ? await this.resolveCertificationOntologyPackage(input.governance.ontology_version)
+        : undefined;
     await this.enforcePublicationTrustGates({
       publication_urn: version.skill_version.urn,
       properties: version.skill_version.properties,
@@ -6092,16 +6117,14 @@ export class DefaultRegistryService implements RegistryService {
         approved_by: input.governance?.approver ?? input.author,
         approved_role: input.governance?.approver_role ?? 'certifier',
         policy_version: certificationPolicyVersion,
-        ...(requiredOntology
+        ...(certificationOntology
           ? {
-              ontology_version: requiredOntology.version,
-              ontology_package_artifact_urn: requiredOntology.artifact_urn,
-              ontology_package_sha256: requiredOntology.sha256,
-              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+              ontology_version: certificationOntology.version,
+              ontology_package_artifact_urn: certificationOntology.artifact_urn,
+              ontology_package_sha256: certificationOntology.sha256,
+              ontology_canonical_rdf_sha256: certificationOntology.canonical_rdf_sha256,
             }
-          : input.governance?.ontology_version
-            ? { ontology_version: input.governance.ontology_version }
-            : {}),
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6122,11 +6145,9 @@ export class DefaultRegistryService implements RegistryService {
         certification_policy_version: certificationPolicyVersion,
         certification_evidence_artifact_urn: certificationArtifact.artifact_urn,
         certification_evidence_sha256: certificationArtifact.sha256,
-        ...(requiredOntology
-          ? { certification_ontology_version: requiredOntology.version }
-          : input.governance?.ontology_version
-            ? { certification_ontology_version: input.governance.ontology_version }
-            : {}),
+        ...(certificationOntology
+          ? { certification_ontology_version: certificationOntology.version }
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6235,6 +6256,16 @@ export class DefaultRegistryService implements RegistryService {
       suppliedOntologyVersion: input.governance?.ontology_version,
       suppliedPolicyVersion: input.governance?.policy_version,
     });
+    const certificationOntology = requiredOntology
+      ? {
+          version: requiredOntology.version,
+          artifact_urn: requiredOntology.artifact_urn,
+          sha256: requiredOntology.sha256,
+          canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+        }
+      : input.governance?.ontology_version
+        ? await this.resolveCertificationOntologyPackage(input.governance.ontology_version)
+        : undefined;
     const { failures, used_urns: validationUsedUrns } = await this.runPublicationValidation({
       entity_type: 'SKILL_VERSION',
       logical_key: input.skill_key,
@@ -6314,16 +6345,14 @@ export class DefaultRegistryService implements RegistryService {
         policy_version: certificationPolicyVersion,
         recertification: true,
         previous_certified_at: stringOrUndefined(version.skill_version.properties['certified_at']) ?? null,
-        ...(requiredOntology
+        ...(certificationOntology
           ? {
-              ontology_version: requiredOntology.version,
-              ontology_package_artifact_urn: requiredOntology.artifact_urn,
-              ontology_package_sha256: requiredOntology.sha256,
-              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+              ontology_version: certificationOntology.version,
+              ontology_package_artifact_urn: certificationOntology.artifact_urn,
+              ontology_package_sha256: certificationOntology.sha256,
+              ontology_canonical_rdf_sha256: certificationOntology.canonical_rdf_sha256,
             }
-          : input.governance?.ontology_version
-            ? { ontology_version: input.governance.ontology_version }
-            : {}),
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -6354,11 +6383,9 @@ export class DefaultRegistryService implements RegistryService {
         certification_policy_version: certificationPolicyVersion,
         certification_evidence_artifact_urn: certificationArtifact.artifact_urn,
         certification_evidence_sha256: certificationArtifact.sha256,
-        ...(requiredOntology
-          ? { certification_ontology_version: requiredOntology.version }
-          : input.governance?.ontology_version
-            ? { certification_ontology_version: input.governance.ontology_version }
-            : {}),
+        ...(certificationOntology
+          ? { certification_ontology_version: certificationOntology.version }
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -7593,6 +7620,16 @@ export class DefaultRegistryService implements RegistryService {
       suppliedOntologyVersion: input.governance?.ontology_version,
       suppliedPolicyVersion: input.governance?.policy_version,
     });
+    const certificationOntology = requiredOntology
+      ? {
+          version: requiredOntology.version,
+          artifact_urn: requiredOntology.artifact_urn,
+          sha256: requiredOntology.sha256,
+          canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+        }
+      : input.governance?.ontology_version
+        ? await this.resolveCertificationOntologyPackage(input.governance.ontology_version)
+        : undefined;
     await this.enforcePublicationTrustGates({
       publication_urn: version.agent_version.urn,
       properties: version.agent_version.properties,
@@ -7633,16 +7670,14 @@ export class DefaultRegistryService implements RegistryService {
         approved_by: input.governance?.approver ?? input.author,
         approved_role: input.governance?.approver_role ?? 'certifier',
         policy_version: certificationPolicyVersion,
-        ...(requiredOntology
+        ...(certificationOntology
           ? {
-              ontology_version: requiredOntology.version,
-              ontology_package_artifact_urn: requiredOntology.artifact_urn,
-              ontology_package_sha256: requiredOntology.sha256,
-              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+              ontology_version: certificationOntology.version,
+              ontology_package_artifact_urn: certificationOntology.artifact_urn,
+              ontology_package_sha256: certificationOntology.sha256,
+              ontology_canonical_rdf_sha256: certificationOntology.canonical_rdf_sha256,
             }
-          : input.governance?.ontology_version
-            ? { ontology_version: input.governance.ontology_version }
-            : {}),
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -7663,11 +7698,9 @@ export class DefaultRegistryService implements RegistryService {
         certification_policy_version: certificationPolicyVersion,
         certification_evidence_artifact_urn: certificationArtifact.artifact_urn,
         certification_evidence_sha256: certificationArtifact.sha256,
-        ...(requiredOntology
-          ? { certification_ontology_version: requiredOntology.version }
-          : input.governance?.ontology_version
-            ? { certification_ontology_version: input.governance.ontology_version }
-            : {}),
+        ...(certificationOntology
+          ? { certification_ontology_version: certificationOntology.version }
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -7769,6 +7802,16 @@ export class DefaultRegistryService implements RegistryService {
       suppliedOntologyVersion: input.governance?.ontology_version,
       suppliedPolicyVersion: input.governance?.policy_version,
     });
+    const certificationOntology = requiredOntology
+      ? {
+          version: requiredOntology.version,
+          artifact_urn: requiredOntology.artifact_urn,
+          sha256: requiredOntology.sha256,
+          canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+        }
+      : input.governance?.ontology_version
+        ? await this.resolveCertificationOntologyPackage(input.governance.ontology_version)
+        : undefined;
     const { failures, used_urns: validationUsedUrns } = await this.runPublicationValidation({
       entity_type: 'AGENT_VERSION',
       logical_key: input.agent_key,
@@ -7848,16 +7891,14 @@ export class DefaultRegistryService implements RegistryService {
         policy_version: certificationPolicyVersion,
         recertification: true,
         previous_certified_at: stringOrUndefined(version.agent_version.properties['certified_at']) ?? null,
-        ...(requiredOntology
+        ...(certificationOntology
           ? {
-              ontology_version: requiredOntology.version,
-              ontology_package_artifact_urn: requiredOntology.artifact_urn,
-              ontology_package_sha256: requiredOntology.sha256,
-              ontology_canonical_rdf_sha256: requiredOntology.canonical_rdf_sha256,
+              ontology_version: certificationOntology.version,
+              ontology_package_artifact_urn: certificationOntology.artifact_urn,
+              ontology_package_sha256: certificationOntology.sha256,
+              ontology_canonical_rdf_sha256: certificationOntology.canonical_rdf_sha256,
             }
-          : input.governance?.ontology_version
-            ? { ontology_version: input.governance.ontology_version }
-            : {}),
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),
@@ -7888,11 +7929,9 @@ export class DefaultRegistryService implements RegistryService {
         certification_policy_version: certificationPolicyVersion,
         certification_evidence_artifact_urn: certificationArtifact.artifact_urn,
         certification_evidence_sha256: certificationArtifact.sha256,
-        ...(requiredOntology
-          ? { certification_ontology_version: requiredOntology.version }
-          : input.governance?.ontology_version
-            ? { certification_ontology_version: input.governance.ontology_version }
-            : {}),
+        ...(certificationOntology
+          ? { certification_ontology_version: certificationOntology.version }
+          : {}),
         ...(input.governance?.certification_expires_at
           ? { certification_expires_at: input.governance.certification_expires_at }
           : {}),

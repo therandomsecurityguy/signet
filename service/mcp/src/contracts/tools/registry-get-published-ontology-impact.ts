@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import {
   OntologyDriftPackageSchema,
-  OntologyRecertificationImpactCurrentSchema,
+  SkillAreaOntologyImpactCurrentSchema,
   OntologyRecertificationImpactDriftReportSchema,
   PublishedOntologyImpactItemSchema,
 } from './ontology-schemas.js';
@@ -33,7 +33,7 @@ export const RegistryGetPublishedOntologyImpactOutputSchema = z.object({
   ontology_kind: z.literal('skill_area'),
   target_source: z.enum(['current', 'explicit']),
   target_ontology: OntologyDriftPackageSchema.nullable(),
-  current: OntologyRecertificationImpactCurrentSchema,
+  current: SkillAreaOntologyImpactCurrentSchema,
   item: PublishedOntologyImpactItemSchema.nullable(),
   drift_reports: z.array(OntologyRecertificationImpactDriftReportSchema),
 });

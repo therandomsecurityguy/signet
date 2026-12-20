@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  OntologyImpactKindSchema,
   OntologyImpactLifecycleScopeSchema,
   OntologyRecertificationImpactCountsSchema,
   OntologyRecertificationImpactCurrentSchema,
@@ -9,6 +10,7 @@ import {
 } from './ontology-schemas.js';
 
 export const RegistryGetOntologyImpactInputSchema = z.object({
+  ontology_kind: OntologyImpactKindSchema.optional(),
   lifecycle: OntologyImpactLifecycleScopeSchema.optional(),
   entity_type: z.enum(['skill', 'agent', 'all']).optional(),
   base_ontology_version: z.string().min(1).max(200).optional(),
@@ -21,7 +23,7 @@ export const RegistryGetOntologyImpactOutputSchema = z.object({
   read_only: z.literal(true),
   automatic_recertification: z.literal(false),
   evaluated: z.boolean(),
-  ontology_kind: z.literal('skill_area'),
+  ontology_kind: OntologyImpactKindSchema,
   lifecycle: OntologyImpactLifecycleScopeSchema,
   base_ontology_version: z.string().nullable(),
   current: OntologyRecertificationImpactCurrentSchema,

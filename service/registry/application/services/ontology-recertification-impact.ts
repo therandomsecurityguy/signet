@@ -57,7 +57,7 @@ type Candidate = {
 
 type OntologyRecertificationImpactDependencies = {
   graph: GraphStore;
-  getCurrent(kind: 'skill_area'): Promise<RegistryOntologyCurrentStatus>;
+  getCurrent(kind: 'registry_shape' | 'skill_area'): Promise<RegistryOntologyCurrentStatus>;
   resolvePackage(ontology_version: string): Promise<OntologyDriftPackageSnapshot>;
   loadCertificationEvidence(
     publication_urn: string,
@@ -70,12 +70,13 @@ export class OntologyRecertificationImpact {
   constructor(private readonly deps: OntologyRecertificationImpactDependencies) {}
 
   async get(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact> {
-    const current = await this.deps.getCurrent('skill_area');
+    const ontologyKind = input.ontology_kind;
+    const current = await this.deps.getCurrent(ontologyKind);
     const lifecycle = input.lifecycle ?? 'certified';
     const counts = emptyCounts();
     const limit = normalizeLimit(input.limit);
     const offset = normalizeOffset(input.offset);
-    const posture = currentPosture(current);
+    const posture = currentPosture(current, ontologyKind);
     const notEvaluated = (
       reason?: string,
       invalidCurrent = false,
@@ -85,19 +86,19 @@ export class OntologyRecertificationImpact {
       read_only: true,
       automatic_recertification: false,
       evaluated: false,
-      ontology_kind: 'skill_area',
+      ontology_kind: ontologyKind,
       lifecycle,
       base_ontology_version: input.base_ontology_version ?? null,
       current: invalidCurrent
         ? {
-            ontology_kind: 'skill_area',
+            ontology_kind: ontologyKind,
             status: 'invalid',
             declaration_sha256: null,
             ontology_package: null,
             ...(reason ? { reason } : {}),
           }
         : {
-            ...currentPosture(latest),
+            ...currentPosture(latest, ontologyKind),
             ...(reason ? { reason } : {}),
           },
       counts: emptyCounts(),
@@ -121,7 +122,7 @@ export class OntologyRecertificationImpact {
     try {
       target = await this.deps.resolvePackage(currentOntologyVersion);
       if (
-        target.package.ontology_kind !== 'skill_area' ||
+        target.package.ontology_kind !== ontologyKind ||
         canonicalJsonString(target.package) !== canonicalJsonString(current.current_ontology)
       ) {
         return notEvaluated('Current ontology target no longer matches the declaration.', true);
@@ -237,13 +238,13 @@ export class OntologyRecertificationImpact {
         })));
         continue;
       }
-      if (base.package.ontology_kind !== 'skill_area') {
+      if (base.package.ontology_kind !== ontologyKind) {
         counts.evidence_mismatch_count += group.length;
         items.push(...group.map((candidate) => impactItem(candidate, {
           assessment: 'evidence_mismatch',
           reasons: ['ontology_evidence_kind_mismatch'],
           drift_ref: null,
-          reason: 'Certification evidence is bound to an ontology kind outside skill_area impact scope.',
+          reason: `Certification evidence is bound to an ontology kind outside ${ontologyKind} impact scope.`,
         })));
         continue;
       }
@@ -285,7 +286,7 @@ export class OntologyRecertificationImpact {
       })));
     }
 
-    const latest = await this.deps.getCurrent('skill_area');
+    const latest = await this.deps.getCurrent(ontologyKind);
     if (
       latest.status !== current.status ||
       latest.current_declaration?.declaration_sha256 !== declarationSha ||
@@ -313,7 +314,7 @@ export class OntologyRecertificationImpact {
       read_only: true,
       automatic_recertification: false,
       evaluated: true,
-      ontology_kind: 'skill_area',
+      ontology_kind: ontologyKind,
       lifecycle,
       base_ontology_version: input.base_ontology_version ?? null,
       current: posture,
@@ -364,9 +365,12 @@ function impactItem(
   };
 }
 
-function currentPosture(status: RegistryOntologyCurrentStatus): OntologyRecertificationImpactCurrent {
+function currentPosture(
+  status: RegistryOntologyCurrentStatus,
+  ontologyKind: 'registry_shape' | 'skill_area',
+): OntologyRecertificationImpactCurrent {
   return {
-    ontology_kind: 'skill_area',
+    ontology_kind: ontologyKind,
     status: status.status,
     declaration_sha256: status.current_declaration?.declaration_sha256 ?? null,
     ontology_package: status.current_ontology,

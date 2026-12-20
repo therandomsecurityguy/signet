@@ -46,7 +46,12 @@ feedback = client.get_usage_feedback("urn:sg:skill-version:skill:foo@v1", window
 # Read-only advisory ontology governance
 current = client.get_ontology_current()
 drift = client.get_ontology_drift("skill-area/v1", target_ontology_version="skill-area/v2")
-impact = client.get_ontology_impact(lifecycle="certified", entity_type="skill", limit=25)
+impact = client.get_ontology_impact(
+    ontology_kind="skill_area",  # or "registry_shape"
+    lifecycle="certified",
+    entity_type="skill",
+    limit=25,
+)
 published = client.get_published_ontology_impact(
     "urn:sg:skill-version:skill:foo@v1",
     "urn:sg:artifact:sha256:<64 lowercase hex>",

@@ -288,6 +288,7 @@ describe('RegistryClient', () => {
     results.push(await client.getOntologyImpact());
     results.push(
       await client.getOntologyImpact({
+        ontology_kind: 'registry_shape',
         lifecycle: 'deprecated',
         entity_type: 'agent',
         base_ontology_version: 'skill:area/v1',
@@ -316,7 +317,7 @@ describe('RegistryClient', () => {
       'http://registry.test/v1/ontology-drift/skill%3Aarea%2Fv1',
       'http://registry.test/v1/ontology-drift/skill%3Aarea%2Fv1?target_ontology_version=skill%3Aarea%2Fv2',
       'http://registry.test/v1/recertification/ontology-impact?ontology_kind=skill_area',
-      'http://registry.test/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill%3Aarea%2Fv1&limit=25&offset=50',
+      'http://registry.test/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill%3Aarea%2Fv1&limit=25&offset=50',
       `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}`,
       `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}&target_ontology_version=skill%3Aarea%2Fv2`,
     ]);

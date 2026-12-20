@@ -1,5 +1,5 @@
 import type {
-  OntologyImpactLifecycleScope,
+  OntologyRecertificationImpactQuery,
   RegistryOntologyRecertificationImpact,
   RegistryPublishedOntologyImpact,
   RegistryRecertificationQueue,
@@ -20,14 +20,9 @@ export class RevalidationUseCase {
     return await this.registry.getRecertificationQueue(input);
   }
 
-  async getOntologyImpact(input: {
-    ontology_kind: 'skill_area';
-    lifecycle?: OntologyImpactLifecycleScope;
-    entity_type?: 'skill' | 'agent' | 'all';
-    base_ontology_version?: string;
-    limit?: number;
-    offset?: number;
-  }): Promise<RegistryOntologyRecertificationImpact> {
+  async getOntologyImpact(
+    input: OntologyRecertificationImpactQuery,
+  ): Promise<RegistryOntologyRecertificationImpact> {
     return await this.registry.getOntologyRecertificationImpact(input);
   }
 

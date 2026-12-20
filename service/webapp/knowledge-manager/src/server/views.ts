@@ -1624,9 +1624,12 @@ function renderOntologyImpactResult(impact: OntologyRecertificationImpact): stri
     ['Count', 'Value'],
     IMPACT_COUNT_ROWS.map(([key, label]) => [escapeHtml(label), escapeHtml(String(impact.counts[key]))]),
   );
+  const kindLabel = impact.ontology_kind === 'registry_shape' ? 'registry-shape' : 'skill-area';
   let evaluation: string;
   if (!impact.evaluated) {
-    evaluation = `<div class="empty"><p>Not evaluated: operator-current skill-area ontology is ${escapeHtml(
+    evaluation = `<div class="empty"><p>Not evaluated: operator-current ${escapeHtml(
+      kindLabel,
+    )} ontology is ${escapeHtml(
       current.status,
     )}${current.reason ? ` (${escapeHtml(current.reason)})` : ''}. No impact rows were evaluated and no comparison was inferred from the latest package.</p></div>`;
   } else if (impact.items.length === 0) {
@@ -1637,7 +1640,7 @@ function renderOntologyImpactResult(impact: OntologyRecertificationImpact): stri
   return `<div class="ontology-impact-result">
     ${chips}
     <div class="kv-list">${summaryRows}</div>
-    <h3>Current skill-area ontology</h3>
+    <h3>Current ${escapeHtml(kindLabel)} ontology</h3>
     <div class="kv-list">${currentRows}</div>
     <h3>Counts</h3>
     ${countsTable}
@@ -1782,6 +1785,7 @@ export function renderOntologyGovernance(input: {
   impact?: OntologyRecertificationImpact;
   impactError?: string;
   impactValues?: {
+    ontologyKind?: string;
     lifecycle?: string;
     entityType?: string;
     base?: string;
@@ -1796,6 +1800,10 @@ export function renderOntologyGovernance(input: {
   const driftValues = input.driftValues ?? {};
   const impactValues = input.impactValues ?? {};
   const reportValues = input.reportValues ?? {};
+  const ontologyKindValue =
+    impactValues.ontologyKind && ['skill_area', 'registry_shape'].includes(impactValues.ontologyKind)
+      ? impactValues.ontologyKind
+      : 'skill_area';
   const lifecycleValue =
     impactValues.lifecycle && ['certified', 'deprecated', 'all'].includes(impactValues.lifecycle)
       ? impactValues.lifecycle
@@ -1857,9 +1865,19 @@ export function renderOntologyGovernance(input: {
       }
       <section class="panel">
         <h2>Certified / deprecated impact queue</h2>
-        <p class="muted">Bounded exact-evidence inspection queue for lifecycle-certified (or opt-in deprecated) skill and agent versions against verified operator-current skill-area ontology. Advisory only; never triggers recertification or validation.</p>
+        <p class="muted">Bounded exact-evidence inspection queue for lifecycle-certified (or opt-in deprecated) skill and agent versions against verified operator-current skill-area or registry-shape ontology. Advisory only; never triggers recertification or validation.</p>
         <form method="get" action="/ontology-governance">
           <input type="hidden" name="impact_run" value="1" />
+          <label for="impact_ontology_kind">Ontology kind</label>
+          <select id="impact_ontology_kind" name="impact_ontology_kind">
+            ${renderSelectOptions(
+              [
+                ['skill_area', 'skill_area'],
+                ['registry_shape', 'registry_shape'],
+              ],
+              ontologyKindValue,
+            )}
+          </select>
           <label for="impact_lifecycle">Lifecycle</label>
           <select id="impact_lifecycle" name="impact_lifecycle">
             ${renderSelectOptions(
