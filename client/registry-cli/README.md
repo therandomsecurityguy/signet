@@ -68,7 +68,10 @@ Its first job is local-first bootstrap:
 - `registry-operator pull <target> --out <dir>` — materialize verified
   bytes: revocation, frozen-envelope digest, detached signatures, and every
   artifact re-hash are checked before anything is written; outputs the
-  artifacts, the exact frozen `envelope.json`, and a `manifest.json`
+  artifacts, the exact frozen `envelope.json`, and a `manifest.json`.
+  Repeated pulls reuse locally re-hashed unchanged artifacts via conditional
+  `If-None-Match` GETs (recorded as `reused: true`), and refetch when the local
+  copy is missing or corrupt
 - `registry-operator ontology current` — list operator-approved current
   ontology declarations (read-only, anonymous)
 - `registry-operator ontology drift --base-ontology-version <v> [--target-ontology-version <v>]`

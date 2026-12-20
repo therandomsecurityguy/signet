@@ -141,7 +141,17 @@ export type RegistryOperatorApiClient = {
   ): Promise<Record<string, unknown>>;
   listPublicKeys(apiToken?: string): Promise<Record<string, unknown>>;
   getPublicKey(keyRef: string, apiToken?: string): Promise<Record<string, unknown>>;
-  getArtifactBytes(sha256: string, apiToken?: string): Promise<{ bytes: Uint8Array; contentDigest?: string; mediaType?: string }>;
+  getArtifactBytes(
+    sha256: string,
+    apiToken?: string,
+    options?: { ifNoneMatch?: string },
+  ): Promise<{
+    bytes: Uint8Array;
+    contentDigest?: string;
+    mediaType?: string;
+    etag?: string;
+    notModified?: true;
+  }>;
   createSkillDetachedSignature(
     skillKey: string,
     version: number,
@@ -678,11 +688,31 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   async getArtifactBytes(
     sha256: string,
     apiToken?: string,
-  ): Promise<{ bytes: Uint8Array; contentDigest?: string; mediaType?: string }> {
+    options?: { ifNoneMatch?: string },
+  ): Promise<{
+    bytes: Uint8Array;
+    contentDigest?: string;
+    mediaType?: string;
+    etag?: string;
+    notModified?: true;
+  }> {
     const headers = this.buildHeaders(undefined, apiToken);
+    if (options?.ifNoneMatch) {
+      headers.set('if-none-match', options.ifNoneMatch);
+    }
     const response = await (this.deps.fetchFn ?? fetch)(new URL(`/v1/artifacts/${sha256}`, this.deps.apiOrigin), {
       headers,
     });
+    if (response.status === 304) {
+      const contentDigest = response.headers.get('content-digest');
+      const etag = response.headers.get('etag');
+      return {
+        bytes: new Uint8Array(0),
+        notModified: true,
+        ...(contentDigest ? { contentDigest } : {}),
+        ...(etag ? { etag } : {}),
+      };
+    }
     if (!response.ok) {
       const errorBody = (await response.json().catch(() => undefined)) as
         | { error?: { code?: string; message?: string } }
@@ -696,10 +726,12 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     const bytes = new Uint8Array(await response.arrayBuffer());
     const contentDigest = response.headers.get('content-digest');
     const mediaType = response.headers.get('content-type') ?? undefined;
+    const etag = response.headers.get('etag');
     return {
       bytes,
       ...(contentDigest ? { contentDigest } : {}),
       ...(mediaType ? { mediaType: mediaType.split(';')[0]?.trim() } : {}),
+      ...(etag ? { etag } : {}),
     };
   }
 

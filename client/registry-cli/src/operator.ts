@@ -1605,6 +1605,10 @@ async function pullTarget(
     : [];
   const pullDir = targetDirectory(outDir, target.type, target.key, version);
   await mkdir(pullDir, { recursive: true });
+  // Existing manifest entries can be reused only after their local bytes
+  // re-hash to the expected digest; the conditional GET then confirms the
+  // unchanged immutable artifact without re-transferring it.
+  const reusableArtifacts = await readReusableArtifacts(pullDir);
   const written: PullManifest['artifacts'] = [];
   const multiple = artifacts.length > 1;
   const sourceBase = sourceFileBaseName(
@@ -1619,10 +1623,38 @@ async function pullTarget(
     if (!sha) {
       throw new Error(`${target.key}@${version} has an artifact without a digest; refusing to pull.`);
     }
-    const { bytes, mediaType } = await api.getArtifactBytes(sha);
+    const prior = reusableArtifacts.get(sha);
+    let localBytes: Uint8Array | undefined;
+    if (prior) {
+      try {
+        const candidate = await readFile(path.join(pullDir, prior.file));
+        if (sha256Hex(candidate) === sha) localBytes = new Uint8Array(candidate);
+      } catch {
+        // Missing/unreadable local copy: fall through to a full fetch.
+      }
+    }
+    const fetched = await api.getArtifactBytes(
+      sha,
+      undefined,
+      localBytes ? { ifNoneMatch: `"sha256:${sha}"` } : undefined,
+    );
+    let bytes: Uint8Array;
+    let reused = false;
+    if (fetched.notModified) {
+      if (!localBytes) {
+        throw new Error(
+          `${target.key}@${version} artifact ${sha} answered not-modified without verified local bytes; refusing to pull.`,
+        );
+      }
+      bytes = localBytes;
+      reused = true;
+    } else {
+      bytes = fetched.bytes;
+    }
     if (sha256Hex(bytes) !== sha) {
       throw new Error(`${target.key}@${version} artifact ${sha} failed local re-hash; refusing to write.`);
     }
+    const mediaType = fetched.mediaType ?? prior?.media_type;
     const file = sourceBase
       ? multiple || usedNames.has(sourceBase)
         ? `${sha.slice(0, 8)}-${sourceBase}`
@@ -1630,7 +1662,12 @@ async function pullTarget(
       : artifactFileName({ mediaType, sha256: sha, multiple });
     usedNames.add(file);
     await writeFile(path.join(pullDir, file), bytes);
-    written.push({ sha256: sha, file, ...(mediaType ? { media_type: mediaType } : {}) });
+    written.push({
+      sha256: sha,
+      file,
+      ...(mediaType ? { media_type: mediaType } : {}),
+      ...(reused ? { reused: true } : {}),
+    });
   }
   await writeFile(path.join(pullDir, 'envelope.json'), canonicalJson, 'utf8');
   const manifest: PullManifest = {
@@ -1662,6 +1699,38 @@ async function pullTarget(
     server_verification_status: serverStatus,
     valid_signatures: validSignatures,
   };
+}
+
+async function readReusableArtifacts(
+  pullDir: string,
+): Promise<Map<string, { file: string; media_type?: string }>> {
+  const reusable = new Map<string, { file: string; media_type?: string }>();
+  try {
+    const raw = await readFile(path.join(pullDir, 'manifest.json'), 'utf8');
+    const parsed = JSON.parse(raw) as {
+      artifacts?: Array<{ sha256?: unknown; file?: unknown; media_type?: unknown }>;
+    };
+    for (const entry of parsed.artifacts ?? []) {
+      if (
+        typeof entry.sha256 !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(entry.sha256) ||
+        typeof entry.file !== 'string' ||
+        entry.file.length === 0 ||
+        entry.file === '.' ||
+        entry.file === '..' ||
+        entry.file !== path.basename(entry.file)
+      ) {
+        continue;
+      }
+      reusable.set(entry.sha256, {
+        file: entry.file,
+        ...(typeof entry.media_type === 'string' ? { media_type: entry.media_type } : {}),
+      });
+    }
+  } catch {
+    // Missing or unreadable manifest: no reuse candidates.
+  }
+  return reusable;
 }
 
 async function fetchLockedVersion(

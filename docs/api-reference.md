@@ -787,8 +787,9 @@ conditional check, so a stored object that fails verification is never
 reported as unchanged: the endpoint answers `409 ARTIFACT_DIGEST_MISMATCH`
 instead (independent of the CAS `warn`/`enforce` mode). HEAD returns the same
 headers and status with no body. Unknown digests return `404`, malformed
-digests `400`. Bytes and metadata stay separate planes; this endpoint is
-transport only.
+digests `400`. `registry-operator pull` uses this conditional path to reuse
+locally re-hashed unchanged artifacts on repeated pulls. Bytes and metadata
+stay separate planes; this endpoint is transport only.
 
 ### Attestations
 | Method | Path | Description |
