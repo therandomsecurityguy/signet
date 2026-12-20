@@ -293,12 +293,10 @@ Honest boundaries:
   root→targets→snapshot→timestamp chain enforcement for target reads when those
   roles are configured, and signed allowlisting of exact frozen publication
   envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces and offline
-  root/targets metadata verification via `registry-operator verify
-  tuf-root|tuf-targets` and TypeScript/Python SDK verifier helpers (no TUF
-  writes outside the API; offline targets verification fails closed for roots
-  declaring snapshot/timestamp roles until offline chain verification lands).
-  It does not replace `PUBLIC_KEY` or existing publication verification.
-  Offline snapshot/timestamp chain verification, consistent snapshots,
+  root/targets/snapshot/timestamp metadata verification via
+  `registry-operator verify tuf-root|tuf-targets` and TypeScript/Python SDK
+  verifier helpers (no TUF writes outside the API). It does not replace
+  `PUBLIC_KEY` or existing publication verification. Consistent snapshots,
   delegation, and `python-tuf`/`go-tuf` updater interoperability remain
   proposed; see `docs/tuf-metadata.md`. Key-rotation POLICY for detached
   publication keys remains independently implemented.

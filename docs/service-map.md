@@ -54,7 +54,7 @@ Current responsibilities:
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or
   unbootstrapped repositories fail explicitly and TUF writes
-  (bootstrap/root/targets) stay API-only
+  (bootstrap/root/targets/snapshot/timestamp) stay API-only
 
 Important boundaries:
 - MCP must remain a thin adapter

@@ -232,13 +232,12 @@ CLI reads are delivered over the same core (metadata role input accepts
 TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
 `verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/
 `verify_tuf_targets_metadata`) for root pins, self/old-root thresholds,
-expiry, root binding, and version progression; TUF writes remain API-only.
-Raw reads re-hash exact bytes locally and fail closed without a matching
-`Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. Offline snapshot/timestamp chain verification in the SDK/CLI
-helpers and full updater interoperability remain follow-up work; offline
-targets verification fails closed for roots declaring snapshot/timestamp roles.
-See `docs/tuf-metadata.md`.
+expiry, root binding, version progression, and full snapshot/timestamp chain
+verification when configured; TUF writes remain API-only. Raw reads re-hash
+exact bytes locally and fail closed without a matching `Content-Digest`.
+Existing `PUBLIC_KEY` and publication verification semantics are unchanged.
+Full updater interoperability remains follow-up work. See
+`docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

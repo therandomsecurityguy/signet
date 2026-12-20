@@ -19,6 +19,8 @@ from signet_registry.tuf_verify import _canonical_json
 REPOSITORY_ID = "signet-local-test"
 ROOT_EXPIRES = "2035-01-02T03:04:05Z"
 TARGETS_EXPIRES = "2035-01-01T00:00:00Z"
+SNAPSHOT_EXPIRES = "2034-06-01T00:00:00Z"
+TIMESTAMP_EXPIRES = "2034-01-01T00:00:00Z"
 ROTATED_ROOT_EXPIRES = "2036-01-02T03:04:05Z"
 NOW = "2030-01-01T00:00:00Z"
 SHA256_DIGEST = "ab" * 32
@@ -214,6 +216,102 @@ def create_targets_document(
             "signatures": [
                 signature_for(entry, signed)
                 for entry in (signers or targets_keys)
+            ],
+        }
+    )
+
+
+def create_snapshot_document(
+    *,
+    root: dict[str, Any],
+    targets: dict[str, Any],
+    version: int = 1,
+    expires: str = SNAPSHOT_EXPIRES,
+    snapshot_keys: list[GeneratedKey],
+    signers: list[GeneratedKey] | None = None,
+    root_version: int | None = None,
+    root_sha256: str | None = None,
+    targets_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    targets_meta = targets_meta or {}
+    signed = {
+        "_type": "snapshot",
+        "spec_version": "1.0.37",
+        "version": version,
+        "expires": expires,
+        "meta": {
+            "targets.json": {
+                "version": targets_meta.get("version", targets["signed"]["version"]),
+                "length": targets_meta.get("length", len(targets["text"].encode("utf-8"))),
+                "hashes": {
+                    "sha256": targets_meta.get("sha256", targets["document_sha256"])
+                },
+            }
+        },
+        "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": root["signed"]["signet"]["repository_id"],
+            "root_version": root_version
+            if root_version is not None
+            else root["signed"]["version"],
+            "root_sha256": root_sha256
+            if root_sha256 is not None
+            else root["document_sha256"],
+        },
+    }
+    return serialize(
+        {
+            "signed": signed,
+            "signatures": [
+                signature_for(entry, signed) for entry in (signers or snapshot_keys)
+            ],
+        }
+    )
+
+
+def create_timestamp_document(
+    *,
+    root: dict[str, Any],
+    snapshot: dict[str, Any],
+    version: int = 1,
+    expires: str = TIMESTAMP_EXPIRES,
+    timestamp_keys: list[GeneratedKey],
+    signers: list[GeneratedKey] | None = None,
+    root_version: int | None = None,
+    root_sha256: str | None = None,
+    snapshot_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    snapshot_meta = snapshot_meta or {}
+    signed = {
+        "_type": "timestamp",
+        "spec_version": "1.0.37",
+        "version": version,
+        "expires": expires,
+        "meta": {
+            "snapshot.json": {
+                "version": snapshot_meta.get("version", snapshot["signed"]["version"]),
+                "length": snapshot_meta.get("length", len(snapshot["text"].encode("utf-8"))),
+                "hashes": {
+                    "sha256": snapshot_meta.get("sha256", snapshot["document_sha256"])
+                },
+            }
+        },
+        "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": root["signed"]["signet"]["repository_id"],
+            "root_version": root_version
+            if root_version is not None
+            else root["signed"]["version"],
+            "root_sha256": root_sha256
+            if root_sha256 is not None
+            else root["document_sha256"],
+        },
+    }
+    return serialize(
+        {
+            "signed": signed,
+            "signatures": [
+                signature_for(entry, signed) for entry in (signers or timestamp_keys)
             ],
         }
     )
@@ -460,22 +558,6 @@ class TestVerifyTufRootMetadata:
             now=NOW,
         )
         assert optional_root_result.valid is True
-        optional_role_targets = create_targets_document(
-            root=optional_role_root,
-            targets_keys=[targets_key],
-        )
-        optional_targets_result = verify_tuf_targets_metadata(
-            root=optional_role_root["text"],
-            targets=optional_role_targets["text"],
-            expected_root_sha256=optional_role_root["document_sha256"],
-            now=NOW,
-        )
-        assert optional_targets_result.valid is False
-        assert (
-            optional_targets_result.reason
-            == "TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED"
-        )
-
         unpaired_root = json.loads(optional_role_root["text"])
         del unpaired_root["signed"]["roles"]["timestamp"]
         unpaired_text = json.dumps(unpaired_root)
@@ -610,6 +692,276 @@ class TestVerifyTufTargetsMetadata:
         assert skipped_result.valid is False
         assert skipped_result.reason == "TUF_VERSION_ROLLBACK"
         assert skipped_result.checks.version_progression_verified is False
+
+    def test_verifies_snapshot_timestamp_chain_and_fails_closed_on_errors(self):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key],
+            timestamp_keys=[timestamp_key],
+        )
+        targets = create_targets_document(root=root, targets_keys=[targets_key])
+        snapshot = create_snapshot_document(
+            root=root, targets=targets, snapshot_keys=[snapshot_key]
+        )
+        timestamp = create_timestamp_document(
+            root=root, snapshot=snapshot, timestamp_keys=[timestamp_key]
+        )
+
+        def verify_chain(**overrides: Any) -> Any:
+            kwargs: dict[str, Any] = {
+                "root": root["text"],
+                "targets": targets["text"],
+                "snapshot": snapshot["text"],
+                "timestamp": timestamp["text"],
+                "expected_root_sha256": root["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_targets_metadata(**kwargs)
+
+        verified = verify_chain()
+        assert verified.valid is True
+        assert verified.reason == "verified"
+        assert verified.snapshot_document_sha256 == snapshot["document_sha256"]
+        assert verified.snapshot_version == 1
+        assert verified.snapshot_expires == SNAPSHOT_EXPIRES
+        assert verified.snapshot_threshold == 1
+        assert verified.snapshot_valid_signature_count == 1
+        assert verified.timestamp_document_sha256 == timestamp["document_sha256"]
+        assert verified.timestamp_version == 1
+        assert verified.timestamp_expires == TIMESTAMP_EXPIRES
+        assert verified.timestamp_threshold == 1
+        assert verified.timestamp_valid_signature_count == 1
+        assert verified.checks.snapshot_threshold_verified is True
+        assert verified.checks.snapshot_root_binding_verified is True
+        assert verified.checks.snapshot_targets_binding_verified is True
+        assert verified.checks.snapshot_not_expired is True
+        assert verified.checks.snapshot_expiry_within_root is True
+        assert verified.checks.snapshot_version_progression_verified is None
+        assert verified.checks.timestamp_threshold_verified is True
+        assert verified.checks.timestamp_root_binding_verified is True
+        assert verified.checks.timestamp_snapshot_binding_verified is True
+        assert verified.checks.timestamp_not_expired is True
+        assert verified.checks.timestamp_expiry_within_root is True
+        assert verified.checks.timestamp_expiry_within_snapshot is True
+        assert verified.checks.timestamp_version_progression_verified is None
+
+        snapshot_v2 = create_snapshot_document(
+            root=root, targets=targets, version=2, snapshot_keys=[snapshot_key]
+        )
+        timestamp_v2 = create_timestamp_document(
+            root=root,
+            snapshot=snapshot_v2,
+            version=2,
+            timestamp_keys=[timestamp_key],
+        )
+        progressed = verify_chain(
+            snapshot=snapshot_v2["text"],
+            previous_snapshot=snapshot["text"],
+            timestamp=timestamp_v2["text"],
+            previous_timestamp=timestamp["text"],
+        )
+        assert progressed.valid is True
+        assert progressed.checks.snapshot_version_progression_verified is True
+        assert progressed.checks.timestamp_version_progression_verified is True
+
+        missing_snapshot = verify_chain(snapshot=None)
+        assert missing_snapshot.valid is False
+        assert missing_snapshot.reason == "TUF_SNAPSHOT_REQUIRED"
+        missing_timestamp = verify_chain(timestamp=None)
+        assert missing_timestamp.valid is False
+        assert missing_timestamp.reason == "TUF_TIMESTAMP_REQUIRED"
+
+        malformed_snapshot = json.loads(snapshot["text"])
+        malformed_snapshot["signed"]["meta"]["extra.json"] = snapshot["signed"][
+            "meta"
+        ]["targets.json"]
+        malformed_snapshot_result = verify_chain(
+            snapshot=json.dumps(malformed_snapshot)
+        )
+        assert malformed_snapshot_result.valid is False
+        assert malformed_snapshot_result.reason == "TUF_SNAPSHOT_META_INVALID"
+
+        malformed_timestamp = json.loads(timestamp["text"])
+        malformed_timestamp["signed"]["meta"]["extra.json"] = timestamp["signed"][
+            "meta"
+        ]["snapshot.json"]
+        malformed_timestamp_result = verify_chain(
+            timestamp=json.dumps(malformed_timestamp)
+        )
+        assert malformed_timestamp_result.valid is False
+        assert malformed_timestamp_result.reason == "TUF_TIMESTAMP_META_INVALID"
+
+        legacy = create_repository()
+        unexpected = verify_tuf_targets_metadata(
+            root=legacy["root"]["text"],
+            targets=legacy["targets"]["text"],
+            snapshot=snapshot["text"],
+            timestamp=timestamp["text"],
+            expected_root_sha256=legacy["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert unexpected.valid is False
+        assert unexpected.reason == "TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED"
+        for extra in (
+            {"previous_snapshot": snapshot["text"]},
+            {"previous_timestamp": timestamp["text"]},
+        ):
+            unexpected_extra = verify_tuf_targets_metadata(
+                root=legacy["root"]["text"],
+                targets=legacy["targets"]["text"],
+                expected_root_sha256=legacy["root"]["document_sha256"],
+                now=NOW,
+                **extra,
+            )
+            assert unexpected_extra.valid is False
+            assert unexpected_extra.reason == "TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED"
+
+        wrong_snapshot_signer = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+            signers=[timestamp_key],
+        )
+        result = verify_chain(snapshot=wrong_snapshot_signer["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert result.checks.snapshot_threshold_verified is False
+
+        wrong_snapshot_root = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+            root_version=2,
+        )
+        result = verify_chain(snapshot=wrong_snapshot_root["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_SNAPSHOT_ROOT_MISMATCH"
+        assert result.checks.snapshot_root_binding_verified is False
+
+        wrong_snapshot_targets = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+            targets_meta={"sha256": "00" * 32},
+        )
+        result = verify_chain(snapshot=wrong_snapshot_targets["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_SNAPSHOT_TARGETS_MISMATCH"
+        assert result.checks.snapshot_targets_binding_verified is False
+        for targets_meta in ({"version": 2}, {"length": 1}):
+            wrong_meta = create_snapshot_document(
+                root=root,
+                targets=targets,
+                snapshot_keys=[snapshot_key],
+                targets_meta=targets_meta,
+            )
+            wrong_meta_result = verify_chain(snapshot=wrong_meta["text"])
+            assert wrong_meta_result.valid is False
+            assert wrong_meta_result.reason == "TUF_SNAPSHOT_TARGETS_MISMATCH"
+
+        outliving_snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            expires=ROTATED_ROOT_EXPIRES,
+            snapshot_keys=[snapshot_key],
+        )
+        result = verify_chain(snapshot=outliving_snapshot["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_SNAPSHOT_EXPIRY_INVALID"
+        assert result.checks.snapshot_expiry_within_root is False
+
+        regressed_snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            version=3,
+            snapshot_keys=[snapshot_key],
+        )
+        result = verify_chain(
+            snapshot=regressed_snapshot["text"],
+            previous_snapshot=snapshot["text"],
+        )
+        assert result.valid is False
+        assert result.reason == "TUF_VERSION_ROLLBACK"
+        assert result.checks.snapshot_version_progression_verified is False
+
+        wrong_timestamp_signer = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+            signers=[snapshot_key],
+        )
+        result = verify_chain(timestamp=wrong_timestamp_signer["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert result.checks.timestamp_threshold_verified is False
+
+        wrong_timestamp_root = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+            root_version=2,
+        )
+        result = verify_chain(timestamp=wrong_timestamp_root["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_TIMESTAMP_ROOT_MISMATCH"
+        assert result.checks.timestamp_root_binding_verified is False
+
+        wrong_timestamp_snapshot = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+            snapshot_meta={"sha256": "00" * 32},
+        )
+        result = verify_chain(timestamp=wrong_timestamp_snapshot["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_TIMESTAMP_SNAPSHOT_MISMATCH"
+        assert result.checks.timestamp_snapshot_binding_verified is False
+        for snapshot_meta in ({"version": 2}, {"length": 1}):
+            wrong_meta = create_timestamp_document(
+                root=root,
+                snapshot=snapshot,
+                timestamp_keys=[timestamp_key],
+                snapshot_meta=snapshot_meta,
+            )
+            wrong_meta_result = verify_chain(timestamp=wrong_meta["text"])
+            assert wrong_meta_result.valid is False
+            assert wrong_meta_result.reason == "TUF_TIMESTAMP_SNAPSHOT_MISMATCH"
+
+        outliving_timestamp = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            expires="2034-06-01T00:00:01Z",
+            timestamp_keys=[timestamp_key],
+        )
+        result = verify_chain(timestamp=outliving_timestamp["text"])
+        assert result.valid is False
+        assert result.reason == "TUF_TIMESTAMP_EXPIRY_INVALID"
+        assert result.checks.timestamp_expiry_within_snapshot is False
+
+        expired = verify_chain(now=TIMESTAMP_EXPIRES)
+        assert expired.valid is False
+        assert expired.reason == "TUF_METADATA_EXPIRED"
+        assert expired.checks.timestamp_not_expired is False
+
+        regressed_timestamp = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            version=3,
+            timestamp_keys=[timestamp_key],
+        )
+        result = verify_chain(
+            timestamp=regressed_timestamp["text"],
+            previous_timestamp=timestamp["text"],
+        )
+        assert result.valid is False
+        assert result.reason == "TUF_VERSION_ROLLBACK"
+        assert result.checks.timestamp_version_progression_verified is False
 
     def test_fails_closed_on_pin_signature_binding_and_expiry_errors(self):
         repository = create_repository()

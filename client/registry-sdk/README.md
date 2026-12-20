@@ -171,15 +171,17 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `{ valid, reason, checks, ... }`; missing anchors and profile/crypto
   failures return `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored)
   rather than throwing.
-- `verifyTufTargetsMetadata({ root, targets, expectedRootSha256, previousTargets?, repositoryId?, now? })`
+- `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,
   exact root version/digest binding, targets non-expiry and expiry within root
-  expiry, and optional `previousTargets` version `+1`. For roots that declare
-  snapshot/timestamp roles it fails closed with
-  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` until offline snapshot/timestamp
-  chain verification is added; use server-side reads/target verification for
-  those roots.
+  expiry, and optional `previousTargets` version `+1`. When the root declares
+  snapshot/timestamp roles, `snapshot` and `timestamp` are required and verify
+  the full chain (thresholds, root bindings, expiry bounds, exact
+  targets/snapshot bindings, and optional previous snapshot/timestamp `+1`
+  progression). Missing required chain inputs fail closed with
+  `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
+  a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`.
 - `verifyEnvelopeSignatures` recomputes the canonical JSON digest from the
   served bytes and checks every detached signature (digest match + Ed25519 /
   Ed448 / RSA / ECDSA / **ML-DSA-65** verification) against your trusted keys.

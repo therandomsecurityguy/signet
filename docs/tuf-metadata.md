@@ -60,23 +60,19 @@ still be bound to the new root).
   `tuf metadata` accepts all four roles.
 - Offline CLI verification commands (`registry-operator verify tuf-root` and
   `verify tuf-targets`) over local metadata files: root pins, self/old-root
-  thresholds, expiry, root binding, and version progression.
+  thresholds, expiry, root binding, version progression, and the full
+  snapshot/timestamp chain when the root declares those optional roles.
 - Offline SDK helpers in TypeScript (`verifyTufRootMetadata` and
   `verifyTufTargetsMetadata`) and Python (`verify_tuf_root_metadata` and
   `verify_tuf_targets_metadata`) with the same bounded parser/threshold
-  checks, accepting raw bytes or UTF-8 metadata text.
+  checks, accepting raw bytes or UTF-8 metadata text, including snapshot/
+  timestamp chain and version-progression checks.
 
 ## What is not implemented
 
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- offline snapshot/timestamp chain verification in the SDK/CLI helpers:
-  offline root verification accepts roots with paired snapshot/timestamp
-  roles, but offline targets verification fails closed with
-  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` for those roots until
-  snapshot/timestamp offline helpers/commands land; use the server-side raw
-  reads or read-only target verification for the full chain;
 - consistent snapshots, delegated targets, mirrors, an install protocol, or an
   online timestamp signer/scheduler;
 - RSA-PSS, Ed448, P-384, or ML-DSA TUF key schemes;
@@ -227,8 +223,13 @@ const rootVerdict = verifyTufRootMetadata({
 const targetsVerdict = verifyTufTargetsMetadata({
   root: rootBytes,
   targets: targetsBytes,
+  // Required when the root declares snapshot/timestamp roles:
+  snapshot: snapshotBytes,
+  timestamp: timestampBytes,
   expectedRootSha256: '<64-hex-root-sha256>',
   previousTargets: previousTargetsBytes,
+  previousSnapshot: previousSnapshotBytes,
+  previousTimestamp: previousTimestampBytes,
   now: new Date(),
 });
 ```
@@ -246,8 +247,13 @@ root_verdict = verify_tuf_root_metadata(
 targets_verdict = verify_tuf_targets_metadata(
     root=root_bytes,
     targets=targets_bytes,
+    # Required when the root declares snapshot/timestamp roles:
+    snapshot=snapshot_bytes,
+    timestamp=timestamp_bytes,
     expected_root_sha256="<64-hex-root-sha256>",
     previous_targets=previous_targets_bytes,
+    previous_snapshot=previous_snapshot_bytes,
+    previous_timestamp=previous_timestamp_bytes,
     now=datetime.now(timezone.utc),
 )
 ```
@@ -260,16 +266,21 @@ root threshold here. Targets verification requires
 `expectedRootSha256`/`expected_root_sha256` and checks root threshold/expiry,
 targets threshold under the root role/keys, exact root version/digest binding,
 targets expiry within root expiry, and optional `previousTargets`/
-`previous_targets` version progression; for roots declaring snapshot/timestamp
-roles it currently fails closed with
-`TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` (offline snapshot/timestamp chain
-verification is a follow-up; use the server-side status/raw reads/target
-verification for those roots). Both accept repository pinning and
-`now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC `datetime`, strict
-UTC string, or epoch-ms), return structured verdicts with
-`valid`/`reason`/`checks` (missing anchors and profile/crypto failures return
-`valid: false`; unanchored root verification reports
-`TUF_ROOT_ANCHOR_REQUIRED`), and never perform network requests.
+`previous_targets` version progression. When the root declares
+snapshot/timestamp roles, `snapshot` and `timestamp` inputs are required and
+must verify snapshot/timestamp thresholds, root bindings, expiry bounds, exact
+targets/snapshot chain bindings, and optional
+`previousSnapshot`/`previous_snapshot`/`previousTimestamp`/`previous_timestamp`
+version `+1` progression. Missing required inputs fail closed with
+`TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for a
+legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`. Chain checks
+are reported under the same `checks` object (`snapshot_*`/`timestamp_*` fields,
+`null` for legacy roots) with optional snapshot/timestamp document details.
+Both accept repository pinning and `now` (TS `Date`/ISO string/epoch-ms;
+Python aware/naive-UTC `datetime`, strict UTC string, or epoch-ms), return
+structured verdicts with `valid`/`reason`/`checks` (missing anchors and
+profile/crypto failures return `valid: false`; unanchored root verification
+reports `TUF_ROOT_ANCHOR_REQUIRED`), and never perform network requests.
 
 The operator CLI verifies TUF metadata files without network access:
 
@@ -283,6 +294,13 @@ registry-operator verify tuf-root \
 registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --targets targets.json --previous-targets targets-v1.json
+
+# Root with snapshot/timestamp roles: pass the full chain and optional
+# previous snapshot/timestamp files for version +1 progression.
+registry-operator verify tuf-targets \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
+  --previous-snapshot snapshot-v1.json --previous-timestamp timestamp-v1.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -295,9 +313,9 @@ registry-operator verify tuf-targets \
   the root's targets role/keys, exact targets root version/digest binding,
   targets non-expiry and expiry within root expiry, and optional
   `--previous-targets` version `+1` progression. For roots that declare
-  snapshot/timestamp roles it fails closed with
-  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` until offline chain verification
-  lands.
+  snapshot/timestamp roles, `--snapshot` and `--timestamp` are required and the
+  full chain (plus optional `--previous-snapshot`/`--previous-timestamp`
+  version progression) is verified; missing inputs fail closed.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -391,9 +409,8 @@ registry, and registry revocation still wins over a TUF target entry.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
   verification commands (`verify tuf-root|tuf-targets`), and offline
   TypeScript/Python SDK verifier helpers are implemented and expose no writes
-  (bootstrap/root/targets writes stay API-only).
-- Offline snapshot/timestamp chain verification in the SDK and CLI helpers and
-  interoperability testing against a complete TUF updater remain follow-up
-  work; server-side snapshot/timestamp roles and chain enforcement are
-  implemented, and offline targets verification fails closed for roots that
-  declare those roles.
+  (bootstrap/root/targets/snapshot/timestamp writes stay API-only).
+- Interoperability testing against a complete TUF updater remains follow-up
+  work; server-side snapshot/timestamp roles, chain enforcement, and offline
+  snapshot/timestamp chain verification in the SDK and CLI helpers are
+  implemented.

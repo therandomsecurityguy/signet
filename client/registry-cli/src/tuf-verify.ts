@@ -44,7 +44,7 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
 
-export type TufRole = 'root' | 'targets';
+export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
 
 export type TufSignatureVerdict = {
   keyid: string;
@@ -78,6 +78,19 @@ export type TufTargetsChecks = {
   targets_expiry_within_root: boolean;
   not_expired: boolean;
   version_progression_verified: boolean | null;
+  snapshot_threshold_verified: boolean | null;
+  snapshot_root_binding_verified: boolean | null;
+  snapshot_targets_binding_verified: boolean | null;
+  snapshot_not_expired: boolean | null;
+  snapshot_expiry_within_root: boolean | null;
+  snapshot_version_progression_verified: boolean | null;
+  timestamp_threshold_verified: boolean | null;
+  timestamp_root_binding_verified: boolean | null;
+  timestamp_snapshot_binding_verified: boolean | null;
+  timestamp_not_expired: boolean | null;
+  timestamp_expiry_within_root: boolean | null;
+  timestamp_expiry_within_snapshot: boolean | null;
+  timestamp_version_progression_verified: boolean | null;
 };
 
 export type TufRootVerification = {
@@ -111,6 +124,20 @@ export type TufTargetsVerification = {
   threshold?: number;
   valid_signature_count?: number;
   signature_checks?: TufSignatureVerdict[];
+  snapshot_document_sha256?: string;
+  snapshot_version?: number;
+  snapshot_signed_sha256?: string;
+  snapshot_expires?: string;
+  snapshot_threshold?: number;
+  snapshot_valid_signature_count?: number;
+  snapshot_signature_checks?: TufSignatureVerdict[];
+  timestamp_document_sha256?: string;
+  timestamp_version?: number;
+  timestamp_signed_sha256?: string;
+  timestamp_expires?: string;
+  timestamp_threshold?: number;
+  timestamp_valid_signature_count?: number;
+  timestamp_signature_checks?: TufSignatureVerdict[];
   checks: TufTargetsChecks;
 };
 
@@ -194,6 +221,41 @@ type TufTargetsSigned = {
   [key: string]: unknown;
 };
 
+type TufMetaFileEntry = {
+  version: number;
+  length: number;
+  hashes: { sha256: string; [key: string]: string };
+  [key: string]: unknown;
+};
+
+type TufRootBoundSignet = {
+  profile: typeof TUF_PROFILE;
+  repository_id: string;
+  root_version: number;
+  root_sha256: string;
+  [key: string]: unknown;
+};
+
+type TufSnapshotSigned = {
+  _type: 'snapshot';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  meta: { 'targets.json': TufMetaFileEntry; [key: string]: unknown };
+  signet: TufRootBoundSignet;
+  [key: string]: unknown;
+};
+
+type TufTimestampSigned = {
+  _type: 'timestamp';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  meta: { 'snapshot.json': TufMetaFileEntry; [key: string]: unknown };
+  signet: TufRootBoundSignet;
+  [key: string]: unknown;
+};
+
 type TufEnvelope<S> = {
   signed: S;
   signatures: TufSignature[];
@@ -211,6 +273,20 @@ type ParsedTargets = {
   envelope: TufEnvelope<TufTargetsSigned>;
   signed: TufTargetsSigned;
 };
+
+type ParsedSnapshot = {
+  role: 'snapshot';
+  envelope: TufEnvelope<TufSnapshotSigned>;
+  signed: TufSnapshotSigned;
+};
+
+type ParsedTimestamp = {
+  role: 'timestamp';
+  envelope: TufEnvelope<TufTimestampSigned>;
+  signed: TufTimestampSigned;
+};
+
+type ParsedTufMetadata = ParsedRoot | ParsedTargets | ParsedSnapshot | ParsedTimestamp;
 
 type TufParsedKeyMaterial = {
   keyid: string;
@@ -353,14 +429,14 @@ function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffer {
 }
 
 function verifyTufThreshold(
-  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned>,
-  signed: TufRootSigned | TufTargetsSigned,
+  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned>,
+  signed: TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned,
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
 ): TufThresholdVerdict {
-  if (role !== 'root' && role !== 'targets') {
-    fail('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
   }
   if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
     fail('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
@@ -376,9 +452,9 @@ function verifyTufThreshold(
   if (!isRecord(requestedKeys)) {
     fail(
       'TUF_KEYS_REQUIRED',
-      role === 'targets'
-        ? 'Targets threshold verification requires the explicitly supplied trusted root key map.'
-        : 'Root threshold verification requires its root key map.',
+      role === 'root'
+        ? 'Root threshold verification requires its root key map.'
+        : `${role} threshold verification requires the explicitly supplied trusted root key map.`,
     );
   }
   const trustedKeys = requestedKeys;
@@ -636,7 +712,7 @@ function parseTufMetadataBytes(
   document: Uint8Array,
   expectedRepositoryId: string,
   expectedRole: TufRole,
-): ParsedRoot | ParsedTargets {
+): ParsedTufMetadata {
   const decoded = decodeTufMetadataBytes(document);
   return parseDecodedTufMetadata(decoded, expectedRepositoryId, expectedRole);
 }
@@ -645,7 +721,7 @@ function parseDecodedTufMetadata(
   document: string,
   expectedRepositoryId: string,
   expectedRole: TufRole,
-): ParsedRoot | ParsedTargets {
+): ParsedTufMetadata {
   assertRole(expectedRole);
   assertRepositoryId(expectedRepositoryId);
   const parsed = parseStrictJson(document);
@@ -656,7 +732,7 @@ function parseParsedTufMetadata(
   parsed: unknown,
   expectedRepositoryId: string,
   expectedRole: TufRole,
-): ParsedRoot | ParsedTargets {
+): ParsedTufMetadata {
   assertRole(expectedRole);
   assertRepositoryId(expectedRepositoryId);
   const envelope = requireRecord(
@@ -686,7 +762,7 @@ function parseParsedTufMetadata(
     'TUF_SIGNED_INVALID',
     'TUF signed data must be a JSON object.',
   );
-  let parsedMetadata: ParsedRoot | ParsedTargets;
+  let parsedMetadata: ParsedTufMetadata;
   let knownKeys: Record<string, TufKey> | undefined;
   if (expectedRole === 'root') {
     const root = parseRootSigned(signed, expectedRepositoryId);
@@ -696,16 +772,30 @@ function parseParsedTufMetadata(
       envelope: envelope as unknown as TufEnvelope<TufRootSigned>,
       signed: root.signed,
     };
-  } else {
+  } else if (expectedRole === 'targets') {
     parsedMetadata = {
       role: 'targets',
       envelope: envelope as unknown as TufEnvelope<TufTargetsSigned>,
       signed: parseTargetsSigned(signed, expectedRepositoryId),
     };
+  } else if (expectedRole === 'snapshot') {
+    parsedMetadata = {
+      role: 'snapshot',
+      envelope: envelope as unknown as TufEnvelope<TufSnapshotSigned>,
+      signed: parseSnapshotSigned(signed, expectedRepositoryId),
+    };
+  } else {
+    parsedMetadata = {
+      role: 'timestamp',
+      envelope: envelope as unknown as TufEnvelope<TufTimestampSigned>,
+      signed: parseTimestampSigned(signed, expectedRepositoryId),
+    };
   }
 
   const signatures = parseSignatures(rawSignatures, knownKeys);
-  const typedEnvelope = parsedMetadata.envelope as TufEnvelope<TufRootSigned | TufTargetsSigned>;
+  const typedEnvelope = parsedMetadata.envelope as TufEnvelope<
+    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned
+  >;
   typedEnvelope.signatures = signatures;
   typedEnvelope.signed = parsedMetadata.signed;
   return parsedMetadata;
@@ -845,13 +935,12 @@ function parseTargetsSigned(
   if (Object.prototype.hasOwnProperty.call(value, 'delegations')) {
     fail('TUF_UNSUPPORTED_FIELD', 'Delegations are outside the Signet TUF v1 profile.');
   }
-  const signet = parseSignetBinding(value['signet'], expectedRepositoryId);
-  if (!isPositiveSafeInteger(signet['root_version']) || !isCanonicalSha256(signet['root_sha256'])) {
-    fail(
-      'TUF_TARGET_METADATA_INVALID',
-      'Targets Signet metadata must bind a positive root_version and canonical root_sha256.',
-    );
-  }
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'TUF_TARGET_METADATA_INVALID',
+    'Targets',
+  );
   const rawTargets = requireRecord(
     value['targets'],
     'TUF_TARGETS_COUNT_EXCEEDED',
@@ -869,6 +958,84 @@ function parseTargetsSigned(
     defineOwn(targets, path, parseTarget(rawTarget, expectedRepositoryId));
   }
   return { ...value, targets, signet } as TufTargetsSigned;
+}
+
+function parseSnapshotSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): TufSnapshotSigned {
+  parseBaseSigned(value, 'snapshot');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'TUF_SNAPSHOT_META_INVALID',
+    'Snapshot',
+  );
+  const entry = parseSingleMetaEntry(
+    value['meta'],
+    'targets.json',
+    'TUF_SNAPSHOT_META_INVALID',
+    'TUF snapshot',
+  );
+  return { ...value, meta: { 'targets.json': entry }, signet } as TufSnapshotSigned;
+}
+
+function parseTimestampSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): TufTimestampSigned {
+  parseBaseSigned(value, 'timestamp');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'TUF_TIMESTAMP_META_INVALID',
+    'Timestamp',
+  );
+  const entry = parseSingleMetaEntry(
+    value['meta'],
+    'snapshot.json',
+    'TUF_TIMESTAMP_META_INVALID',
+    'TUF timestamp',
+  );
+  return { ...value, meta: { 'snapshot.json': entry }, signet } as TufTimestampSigned;
+}
+
+function parseRootBoundSignet(
+  value: unknown,
+  expectedRepositoryId: string,
+  invalidCode: string,
+  label: string,
+): TufRootBoundSignet {
+  const signet = parseSignetBinding(value, expectedRepositoryId);
+  if (!isPositiveSafeInteger(signet['root_version']) || !isCanonicalSha256(signet['root_sha256'])) {
+    fail(
+      invalidCode,
+      `${label} Signet metadata must bind a positive root_version and canonical root_sha256.`,
+    );
+  }
+  return signet as TufRootBoundSignet;
+}
+
+function parseSingleMetaEntry(
+  value: unknown,
+  expectedKey: 'targets.json' | 'snapshot.json',
+  code: string,
+  label: string,
+): TufMetaFileEntry {
+  const meta = requireRecord(value, code, `${label} must contain a meta object.`);
+  const keys = Object.keys(meta);
+  if (keys.length !== 1 || keys[0] !== expectedKey) {
+    fail(code, `${label} meta must contain only ${expectedKey} in the Signet v1 profile.`);
+  }
+  const entry = requireRecord(meta[expectedKey], code, `${label} meta ${expectedKey} entry must be an object.`);
+  if (!isPositiveSafeInteger(entry['version'])) {
+    fail(code, `${label} meta ${expectedKey} version must be a positive safe integer.`);
+  }
+  if (!Number.isSafeInteger(entry['length']) || (entry['length'] as number) < 0) {
+    fail(code, `${label} meta ${expectedKey} length must be a nonnegative safe integer.`);
+  }
+  const hashes = parseHashes(entry['hashes'], 'TUF_HASH_INVALID', `${label} meta ${expectedKey}`);
+  return { ...entry, hashes } as TufMetaFileEntry;
 }
 
 function parseSignetBinding(
@@ -1026,7 +1193,7 @@ function parseTarget(value: unknown, expectedRepositoryId: string): TufTarget {
   if (!Number.isSafeInteger(target['length']) || (target['length'] as number) < 0) {
     fail('TUF_TARGET_INVALID', 'TUF target length must be a nonnegative safe integer.');
   }
-  const hashes = parseTargetHashes(target['hashes']);
+  const hashes = parseHashes(target['hashes'], 'TUF_HASH_INVALID', 'TUF target');
   const custom = requireRecord(
     target['custom'],
     'TUF_TARGET_METADATA_INVALID',
@@ -1106,16 +1273,17 @@ function parseTarget(value: unknown, expectedRepositoryId: string): TufTarget {
   return { ...target, hashes, custom: { ...custom, signet } } as TufTarget;
 }
 
-function parseTargetHashes(value: unknown): TufTarget['hashes'] {
-  const hashes = requireRecord(value, 'TUF_HASH_INVALID', 'TUF target must contain a hashes object.');
+function parseHashes(
+  value: unknown,
+  code: string,
+  subject: string,
+): { sha256: string; [key: string]: string } {
+  const hashes = requireRecord(value, code, `${subject} must contain a hashes object.`);
   if (!isCanonicalSha256(hashes['sha256'])) {
-    fail('TUF_HASH_INVALID', 'Target hashes.sha256 must be canonical lowercase SHA-256 hex.');
+    fail(code, `${subject} hashes.sha256 must be canonical lowercase SHA-256 hex.`);
   }
   if (Object.keys(hashes).length > TUF_METADATA_LIMITS.max_target_hashes) {
-    fail(
-      'TUF_HASH_INVALID',
-      `At most ${TUF_METADATA_LIMITS.max_target_hashes} target hashes are allowed.`,
-    );
+    fail(code, `At most ${TUF_METADATA_LIMITS.max_target_hashes} hashes are allowed.`);
   }
   for (const [algorithm, digest] of Object.entries(hashes)) {
     if (
@@ -1123,13 +1291,10 @@ function parseTargetHashes(value: unknown): TufTarget['hashes'] {
       typeof digest !== 'string' ||
       !CANONICAL_HEX_DIGEST.test(digest)
     ) {
-      fail(
-        'TUF_HASH_INVALID',
-        'Target hash algorithms must be bounded lowercase names with canonical lowercase hex digests.',
-      );
+      fail(code, 'Hash algorithms must be bounded lowercase names with canonical lowercase hex digests.');
     }
   }
-  return hashes as TufTarget['hashes'];
+  return hashes as { sha256: string; [key: string]: string };
 }
 
 function assertTargetPath(path: string): void {
@@ -1170,8 +1335,8 @@ function assertRepositoryMatch(value: unknown, expectedRepositoryId: string): vo
 }
 
 function assertRole(role: unknown): asserts role is TufRole {
-  if (role !== 'root' && role !== 'targets') {
-    fail('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
   }
 }
 
@@ -1548,8 +1713,12 @@ export function verifyTufRootMetadata(input: {
 export function verifyTufTargetsMetadata(input: {
   root: Uint8Array;
   targets: Uint8Array;
+  snapshot?: Uint8Array;
+  timestamp?: Uint8Array;
   expected_root_sha256: string;
   previous_targets?: Uint8Array;
+  previous_snapshot?: Uint8Array;
+  previous_timestamp?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
 }): TufTargetsVerification {
@@ -1570,6 +1739,19 @@ export function verifyTufTargetsMetadata(input: {
       targets_expiry_within_root: false,
       not_expired: false,
       version_progression_verified: null,
+      snapshot_threshold_verified: null,
+      snapshot_root_binding_verified: null,
+      snapshot_targets_binding_verified: null,
+      snapshot_not_expired: null,
+      snapshot_expiry_within_root: null,
+      snapshot_version_progression_verified: null,
+      timestamp_threshold_verified: null,
+      timestamp_root_binding_verified: null,
+      timestamp_snapshot_binding_verified: null,
+      timestamp_not_expired: null,
+      timestamp_expiry_within_root: null,
+      timestamp_expiry_within_snapshot: null,
+      timestamp_version_progression_verified: null,
     },
   };
   try {
@@ -1605,12 +1787,6 @@ export function verifyTufTargetsMetadata(input: {
     result.checks.root_not_expired = !isTufMetadataExpired(root.signed.expires, nowMs);
     if (!result.checks.root_not_expired) {
       fail('TUF_ROOT_EXPIRED', 'The TUF root metadata is expired.');
-    }
-    if (root.signed.roles.snapshot || root.signed.roles.timestamp) {
-      fail(
-        'TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED',
-        'Offline targets verification does not yet verify a root with snapshot/timestamp roles; use server-side TUF inspection or snapshot/timestamp-aware verification.',
-      );
     }
 
     const parsed = parseTufMetadataBytes(
@@ -1673,6 +1849,180 @@ export function verifyTufTargetsMetadata(input: {
       }
     }
 
+    const snapshotRole = root.signed.roles.snapshot;
+    const timestampRole = root.signed.roles.timestamp;
+    const hasChainRoles = Boolean(snapshotRole && timestampRole);
+    const hasChainInputs =
+      input.snapshot !== undefined ||
+      input.timestamp !== undefined ||
+      input.previous_snapshot !== undefined ||
+      input.previous_timestamp !== undefined;
+    if (!hasChainRoles) {
+      if (hasChainInputs) {
+        fail(
+          'TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED',
+          'Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.',
+        );
+      }
+    } else {
+      if (input.snapshot === undefined) {
+        fail(
+          'TUF_SNAPSHOT_REQUIRED',
+          'Root declares snapshot/timestamp roles; snapshot metadata is required.',
+        );
+      }
+      if (input.timestamp === undefined) {
+        fail(
+          'TUF_TIMESTAMP_REQUIRED',
+          'Root declares snapshot/timestamp roles; timestamp metadata is required.',
+        );
+      }
+      const snapshotBytes = input.snapshot;
+      const snapshotSha = sha256Hex(snapshotBytes);
+      const snapshot = parseTufMetadataBytes(
+        snapshotBytes,
+        root.signed.signet.repository_id,
+        'snapshot',
+      ) as ParsedSnapshot;
+      result.snapshot_document_sha256 = snapshotSha;
+      result.snapshot_version = snapshot.signed.version;
+      result.snapshot_signed_sha256 = canonicalSignedSha256(snapshot.signed);
+      result.snapshot_expires = snapshot.signed.expires;
+      result.checks.snapshot_root_binding_verified =
+        snapshot.signed.signet.root_version === root.signed.version &&
+        snapshot.signed.signet.root_sha256 === rootSha;
+      if (!result.checks.snapshot_root_binding_verified) {
+        fail(
+          'TUF_SNAPSHOT_ROOT_MISMATCH',
+          'Snapshot metadata is bound to a different root version or digest.',
+        );
+      }
+      const snapshotVerdict = verifyTufThreshold(
+        snapshot.envelope,
+        snapshot.signed,
+        snapshotRole!,
+        'snapshot',
+        root.signed.keys,
+      );
+      result.snapshot_threshold = snapshotVerdict.threshold;
+      result.snapshot_valid_signature_count = snapshotVerdict.valid_key_ids.length;
+      result.snapshot_signature_checks = snapshotVerdict.signatures;
+      result.checks.snapshot_threshold_verified = snapshotVerdict.verified;
+      if (!snapshotVerdict.verified) {
+        fail('TUF_THRESHOLD_NOT_MET', 'TUF snapshot signature threshold was not met.');
+      }
+      result.checks.snapshot_not_expired = !isTufMetadataExpired(snapshot.signed.expires, nowMs);
+      if (!result.checks.snapshot_not_expired) {
+        fail('TUF_METADATA_EXPIRED', 'TUF snapshot metadata is expired.');
+      }
+      result.checks.snapshot_expiry_within_root =
+        expiryMs(snapshot.signed.expires) <= expiryMs(root.signed.expires);
+      if (!result.checks.snapshot_expiry_within_root) {
+        fail(
+          'TUF_SNAPSHOT_EXPIRY_INVALID',
+          'Snapshot metadata cannot outlive its signing root.',
+        );
+      }
+      const targetsMeta = snapshot.signed.meta['targets.json'];
+      result.checks.snapshot_targets_binding_verified =
+        targetsMeta.version === parsed.signed.version &&
+        targetsMeta.length === input.targets.byteLength &&
+        targetsMeta.hashes.sha256 === documentSha;
+      if (!result.checks.snapshot_targets_binding_verified) {
+        fail(
+          'TUF_SNAPSHOT_TARGETS_MISMATCH',
+          'Snapshot metadata is not bound to the current targets version, length, and digest.',
+        );
+      }
+      if (input.previous_snapshot !== undefined) {
+        const previous = parseTufMetadataBytes(
+          input.previous_snapshot,
+          root.signed.signet.repository_id,
+          'snapshot',
+        ) as ParsedSnapshot;
+        result.checks.snapshot_version_progression_verified =
+          snapshot.signed.version === previous.signed.version + 1;
+        if (!result.checks.snapshot_version_progression_verified) {
+          fail('TUF_VERSION_ROLLBACK', 'TUF snapshot versions must advance by exactly one.');
+        }
+      }
+
+      const timestampBytes = input.timestamp;
+      const timestampSha = sha256Hex(timestampBytes);
+      const timestamp = parseTufMetadataBytes(
+        timestampBytes,
+        root.signed.signet.repository_id,
+        'timestamp',
+      ) as ParsedTimestamp;
+      result.timestamp_document_sha256 = timestampSha;
+      result.timestamp_version = timestamp.signed.version;
+      result.timestamp_signed_sha256 = canonicalSignedSha256(timestamp.signed);
+      result.timestamp_expires = timestamp.signed.expires;
+      result.checks.timestamp_root_binding_verified =
+        timestamp.signed.signet.root_version === root.signed.version &&
+        timestamp.signed.signet.root_sha256 === rootSha;
+      if (!result.checks.timestamp_root_binding_verified) {
+        fail(
+          'TUF_TIMESTAMP_ROOT_MISMATCH',
+          'Timestamp metadata is bound to a different root version or digest.',
+        );
+      }
+      const timestampVerdict = verifyTufThreshold(
+        timestamp.envelope,
+        timestamp.signed,
+        timestampRole!,
+        'timestamp',
+        root.signed.keys,
+      );
+      result.timestamp_threshold = timestampVerdict.threshold;
+      result.timestamp_valid_signature_count = timestampVerdict.valid_key_ids.length;
+      result.timestamp_signature_checks = timestampVerdict.signatures;
+      result.checks.timestamp_threshold_verified = timestampVerdict.verified;
+      if (!timestampVerdict.verified) {
+        fail('TUF_THRESHOLD_NOT_MET', 'TUF timestamp signature threshold was not met.');
+      }
+      result.checks.timestamp_not_expired = !isTufMetadataExpired(timestamp.signed.expires, nowMs);
+      if (!result.checks.timestamp_not_expired) {
+        fail('TUF_METADATA_EXPIRED', 'TUF timestamp metadata is expired.');
+      }
+      result.checks.timestamp_expiry_within_root =
+        expiryMs(timestamp.signed.expires) <= expiryMs(root.signed.expires);
+      result.checks.timestamp_expiry_within_snapshot =
+        expiryMs(timestamp.signed.expires) <= expiryMs(snapshot.signed.expires);
+      if (
+        !result.checks.timestamp_expiry_within_root ||
+        !result.checks.timestamp_expiry_within_snapshot
+      ) {
+        fail(
+          'TUF_TIMESTAMP_EXPIRY_INVALID',
+          'Timestamp metadata cannot outlive its signing root or bound snapshot.',
+        );
+      }
+      const snapshotMeta = timestamp.signed.meta['snapshot.json'];
+      result.checks.timestamp_snapshot_binding_verified =
+        snapshotMeta.version === snapshot.signed.version &&
+        snapshotMeta.length === snapshotBytes.byteLength &&
+        snapshotMeta.hashes.sha256 === snapshotSha;
+      if (!result.checks.timestamp_snapshot_binding_verified) {
+        fail(
+          'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+          'Timestamp metadata is not bound to the current snapshot version, length, and digest.',
+        );
+      }
+      if (input.previous_timestamp !== undefined) {
+        const previous = parseTufMetadataBytes(
+          input.previous_timestamp,
+          root.signed.signet.repository_id,
+          'timestamp',
+        ) as ParsedTimestamp;
+        result.checks.timestamp_version_progression_verified =
+          timestamp.signed.version === previous.signed.version + 1;
+        if (!result.checks.timestamp_version_progression_verified) {
+          fail('TUF_VERSION_ROLLBACK', 'TUF timestamp versions must advance by exactly one.');
+        }
+      }
+    }
+
     result.valid = true;
     result.reason = 'verified';
     return result;
@@ -1695,7 +2045,7 @@ export type RunTufVerifyCommandOptions = {
 const ROOT_USAGE =
   'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
 const TARGETS_USAGE =
-  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--previous-targets <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
 
 function readOptionalStringArg(
   args: TufVerifyCliArgs,
@@ -1816,21 +2166,41 @@ export async function runVerifyTufTargetsCommand(
   const rootPath = requireStringArg(args, 'root', TARGETS_USAGE);
   const expectedRootSha256 = requireSha256Arg(args, 'root-sha256', TARGETS_USAGE);
   const targetsPath = requireStringArg(args, 'targets', TARGETS_USAGE);
+  const snapshotPath = readOptionalStringArg(args, 'snapshot', TARGETS_USAGE);
+  const timestampPath = readOptionalStringArg(args, 'timestamp', TARGETS_USAGE);
   const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', TARGETS_USAGE);
+  const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', TARGETS_USAGE);
+  const previousTimestampPath = readOptionalStringArg(args, 'previous-timestamp', TARGETS_USAGE);
   const repositoryId = readOptionalRepositoryIdArg(args, TARGETS_USAGE);
   const now = readOptionalNowArg(args, TARGETS_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const targets = await readInputFile(targetsPath, 'targets');
+  const snapshot =
+    snapshotPath !== undefined ? await readInputFile(snapshotPath, 'snapshot') : undefined;
+  const timestamp =
+    timestampPath !== undefined ? await readInputFile(timestampPath, 'timestamp') : undefined;
   const previousTargets =
     previousTargetsPath !== undefined
       ? await readInputFile(previousTargetsPath, 'previous-targets')
+      : undefined;
+  const previousSnapshot =
+    previousSnapshotPath !== undefined
+      ? await readInputFile(previousSnapshotPath, 'previous-snapshot')
+      : undefined;
+  const previousTimestamp =
+    previousTimestampPath !== undefined
+      ? await readInputFile(previousTimestampPath, 'previous-timestamp')
       : undefined;
 
   const result = verifyTufTargetsMetadata({
     root,
     targets,
+    ...(snapshot !== undefined ? { snapshot } : {}),
+    ...(timestamp !== undefined ? { timestamp } : {}),
     expected_root_sha256: expectedRootSha256,
     ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
+    ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
+    ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
   });
