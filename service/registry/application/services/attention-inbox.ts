@@ -1,4 +1,7 @@
-import type { RegistryService } from '../ports/registry-service.js';
+import type {
+  RegistryOntologyCurrentStatus,
+  RegistryService,
+} from '../ports/registry-service.js';
 
 export type AttentionCategory =
   | 'trust_roots'
@@ -61,6 +64,17 @@ const CATEGORY_ORDER: AttentionCategory[] = [
 ];
 
 const SEVERITY_ORDER: Record<AttentionSeverity, number> = { critical: 0, warning: 1, info: 2 };
+
+const ONTOLOGY_IMPACT_KINDS = ['skill_area', 'registry_shape'] as const;
+
+function isKindMismatchImpactItem(
+  item: Awaited<ReturnType<RegistryService['getOntologyRecertificationImpact']>>['items'][number],
+): boolean {
+  return (
+    item.assessment === 'evidence_mismatch' &&
+    item.reasons.includes('ontology_evidence_kind_mismatch')
+  );
+}
 
 /**
  * Read-only operator attention inbox. Aggregates the registry's existing
@@ -232,17 +246,80 @@ export class AttentionInboxService {
       }
     }
 
-    const skillArea = currentDeclarations.find((entry) => entry.ontology_kind === 'skill_area');
-    if (skillArea?.status === 'declared') {
-      const impact = await this.registry.getOntologyRecertificationImpact({
-        ontology_kind: 'skill_area',
-        lifecycle: 'certified',
-        limit: 200,
+    const declaredKinds = ONTOLOGY_IMPACT_KINDS.filter(
+      (kind) =>
+        currentDeclarations.find((entry) => entry.ontology_kind === kind)?.status === 'declared',
+    );
+    const declaredImpacts: Array<{
+      kind: 'skill_area' | 'registry_shape';
+      status: RegistryOntologyCurrentStatus;
+      impact: Awaited<ReturnType<RegistryService['getOntologyRecertificationImpact']>>;
+    }> = [];
+    const unavailableImpacts: Array<{ kind: 'skill_area' | 'registry_shape'; error: string }> = [];
+    for (const ontologyKind of declaredKinds) {
+      const status = currentDeclarations.find((entry) => entry.ontology_kind === ontologyKind);
+      if (!status) continue;
+      try {
+        const impact = await this.registry.getOntologyRecertificationImpact({
+          ontology_kind: ontologyKind,
+          lifecycle: 'certified',
+          limit: 200,
+        });
+        declaredImpacts.push({ kind: ontologyKind, status, impact });
+      } catch (err) {
+        unavailableImpacts.push({
+          kind: ontologyKind,
+          error: err instanceof Error ? err.message : 'source unavailable',
+        });
+      }
+    }
+    // Preserve the documented category-level fail-soft posture when every
+    // declared-kind impact read fails; with one successful kind, keep its
+    // items and surface a kind-scoped warning for the failed read instead of
+    // discarding the whole ontology category.
+    if (declaredKinds.length > 0 && declaredImpacts.length === 0) {
+      throw new Error(unavailableImpacts[0]?.error ?? 'source unavailable');
+    }
+    for (const unavailable of unavailableImpacts) {
+      items.push({
+        item_id: `ontology:impact_unavailable:${unavailable.kind}`,
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_impact_unavailable',
+        subject: unavailable.kind,
+        title: 'Ontology impact unavailable',
+        detail: `Ontology recertification impact for ${unavailable.kind} could not be read (${unavailable.error}); other ontology items remain available.`,
+        href: `/v1/recertification/ontology-impact?ontology_kind=${unavailable.kind}`,
       });
-      const impactHref = '/v1/recertification/ontology-impact?ontology_kind=skill_area';
+    }
+    const emittedUnreadableUrns = new Set<string>();
+    for (const { kind, status, impact } of declaredImpacts) {
+      const impactHref = `/v1/recertification/ontology-impact?ontology_kind=${kind}`;
       if (impact.evaluated) {
-        const currentOntologyVersion = impact.current?.ontology_package?.ontology_version;
+        const otherKind = kind === 'skill_area' ? 'registry_shape' : 'skill_area';
+        const otherKindDeclared = declaredKinds.includes(otherKind);
+        // A legal certification bound to the other declared kind appears in
+        // this kind's impact as a soft kind mismatch (including when the
+        // other kind is aligned and emits no row of its own); hide it so a
+        // compliant publication is never surfaced as a critical mismatch.
+        const visibleItems: typeof impact.items = [];
         for (const item of impact.items) {
+          if (isKindMismatchImpactItem(item) && otherKindDeclared) continue;
+          if (
+            item.assessment === 'ontology_unreadable' &&
+            emittedUnreadableUrns.has(item.publication_urn)
+          ) {
+            continue;
+          }
+          visibleItems.push(item);
+          if (item.assessment === 'ontology_unreadable') {
+            emittedUnreadableUrns.add(item.publication_urn);
+          }
+        }
+        const hiddenDuplicateCount = impact.items.length - visibleItems.length;
+        const effectiveTotal = Math.max(visibleItems.length, impact.total - hiddenDuplicateCount);
+        const currentOntologyVersion = impact.current?.ontology_package?.ontology_version;
+        for (const item of visibleItems) {
           const reasonText =
             item.reasons.length > 0
               ? item.reasons.join('; ')
@@ -271,31 +348,31 @@ export class AttentionInboxService {
             ...(item.certified_at ? { occurred_at: item.certified_at } : {}),
           });
         }
-        if (impact.total > impact.items.length) {
+        if (effectiveTotal > visibleItems.length) {
           items.push({
-            item_id: 'ontology:impact_truncated:skill_area',
+            item_id: `ontology:impact_truncated:${kind}`,
             category: 'ontology',
             severity: 'info',
             reason: 'ontology_impact_truncated',
-            subject: 'skill_area',
+            subject: kind,
             title: 'Ontology impact queue truncated',
-            detail: `${impact.total} affected certification-bearing versions; showing first ${impact.items.length} (limit 200); inspect the full impact queue`,
+            detail: `${effectiveTotal} affected certification-bearing versions; showing first ${visibleItems.length} (limit 200); inspect the full impact queue`,
             href: impactHref,
           });
         }
       } else {
-        const currentStatus = impact.current?.status ?? skillArea.status;
-        const currentReason = impact.current?.reason ?? skillArea.reason;
+        const currentStatus = impact.current?.status ?? status.status;
+        const currentReason = impact.current?.reason ?? status.reason;
         items.push({
-          item_id: 'ontology:impact_not_evaluated:skill_area',
+          item_id: `ontology:impact_not_evaluated:${kind}`,
           category: 'ontology',
           severity: 'warning',
           reason: 'ontology_impact_not_evaluated',
-          subject: 'skill_area',
+          subject: kind,
           title: 'Ontology impact not evaluated',
-          detail: `Ontology recertification impact was not evaluated because the operator-current skill_area ontology is ${currentStatus}${
+          detail: `Ontology recertification impact was not evaluated because the operator-current ${kind} ontology is ${currentStatus}${
             currentReason ? ` (${currentReason})` : ''
-          }; impact reads fail closed until a valid current skill_area ontology declaration is available.`,
+          }; impact reads fail closed until a valid current ${kind} ontology declaration is available.`,
           href: impactHref,
         });
       }

@@ -969,9 +969,9 @@ form), the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
 and accepts `registry_shape`), and the read-only MCP tool
 `registry.get_ontology_impact` (same default/optional kind) wrap this GET as
 read-only advisory surfaces; automatic recertification and corpus-wide
-latest-report discovery remain deferred; the attention inbox continues to
-surface operator-current posture and certified skill-area impact rows only,
-while published validation-report impact attention remains deferred. To
+latest-report discovery remain deferred; the attention inbox surfaces
+operator-current posture and certified impact rows for every declared current
+kind, while published validation-report impact attention remains deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1095,15 +1095,23 @@ nothing:
 - an undeclared or cleared `skill_area` current emits a `warning`
   `ontology_current_undeclared` / `ontology_current_cleared` item (no
   equivalent warning for `registry_shape`);
-- when a `skill_area` current is declared, the certified impact queue is read
-  (`lifecycle=certified`, `limit=200`) and each row emits
-  `ontology_impact_<assessment>` (`evidence_mismatch` is `critical`;
+- for each declared `skill_area` and/or `registry_shape` current, that kind's
+  certified impact queue is read (`lifecycle=certified`, `limit=200`) and each
+  row emits `ontology_impact_<assessment>` (`evidence_mismatch` is `critical`;
   `drift_detected` and `ontology_unreadable` are `warning`; `href`
-  `/v1/recertification/ontology-impact?ontology_kind=skill_area`; the detail
-  carries lifecycle, bound/current ontology versions, and reasons); more
-  total rows than returned rows adds one `info` `ontology_impact_truncated`
-  item, and `evaluated: false` adds a `warning`
-  `ontology_impact_not_evaluated` item with the current posture reason.
+  `/v1/recertification/ontology-impact?ontology_kind=<kind>`; the detail
+  carries lifecycle, bound/current ontology versions, and reasons); when both
+  kinds are declared, a legal publication bound to the other kind is never
+  surfaced as a cross-kind mismatch (even when it is aligned in its own kind
+  and emits no row), and an identical `ontology_unreadable` row for one
+  publication is emitted once across declared kinds; more effective rows than
+  returned rows adds one kind-labeled `info` `ontology_impact_truncated:<kind>`
+  item, and `evaluated: false` adds a kind-labeled `warning`
+  `ontology_impact_not_evaluated:<kind>` item with the current posture reason.
+  If one declared kind's impact read fails while the other succeeds, the
+  category stays `ok` with the successful items plus a kind-labeled warning
+  `ontology_impact_unavailable:<kind>`; if every declared-kind impact read
+  fails, the category degrades to `unavailable` as before.
 
 Each item carries a deterministic `item_id`, severity, reason, subject, and
 an `href` to the canonical API surface that produced it. The response
