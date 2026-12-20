@@ -128,6 +128,7 @@ export type RegistryOperatorApiClient = {
   getTransparencyLogVerification(logId: string, apiToken: string): Promise<Record<string, unknown>>;
   getTransparencyLogTimeline(logId: string, apiToken: string): Promise<Record<string, unknown>>;
   getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
+  getGovernanceTransparencyComparison(): Promise<Record<string, unknown>>;
   getSkillPublicationEnvelope(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getAgentPublicationEnvelope(agentKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getSkillPublicationVerification(
@@ -573,6 +574,10 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     return await this.fetchJson(
       `/v1/transparency-logs/witness/coverage${search ? `?${search}` : ''}`,
     );
+  }
+
+  async getGovernanceTransparencyComparison(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/governance-log/transparency-comparison');
   }
 
   async getSkillPublicationEnvelope(

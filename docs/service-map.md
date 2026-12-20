@@ -58,6 +58,11 @@ Current responsibilities:
   `registry.get_witness_coverage` over the shared registry core (per-witness
   per-log/total evidence counts, recency, cross-log totals, optional advisory
   scoring opt-in; no writes)
+- expose read-only governance-log/companion-log anchoring comparison as
+  `registry.get_governance_transparency_comparison` over the shared registry
+  core (`consistent`/`companion_empty`/`divergent`; explicit
+  `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching the API's
+  409 when the companion is not configured; no writes)
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or

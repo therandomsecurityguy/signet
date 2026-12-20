@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance, attention, trust-root posture, witness coverage, and TUF inspection reads), trust roots,
+(including ontology governance, attention, trust-root posture, witness coverage, governance transparency comparison, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 23 tools including `data.peek`, and six data-source
+(Current surface: 24 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -97,6 +97,7 @@ leaves behind:
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
 | What trust-root rotation posture applies? | `GET /v1/public-keys/trust-root-posture?expiring_within_days=N`, MCP `registry.get_trust_root_posture`, TS/Python SDK `getTrustRootPosture`/`get_trust_root_posture`, or `registry-operator trust-root posture [--expiring-within-days 1..365]` (read-only key windows, rotation chain evidence, and expiring/expired/revoked/superseded attention list; no writes or secrets) |
 | What cross-log witness coverage and advisory scoring exist? | `GET /v1/transparency-logs/witness/coverage[?include_scoring=true]`, MCP `registry.get_witness_coverage` (optional boolean `include_scoring`), TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, or `registry-operator transparency coverage [--include-scoring]` (read-only cryptographic-evidence coverage: per-log/total checkpoints witnessed, recency, cross-log totals, optional advisory deterministic scoring; never read by gates) |
+| Is the internal governance log anchored in the companion transparency log? | `GET /v1/governance-log/transparency-comparison`, MCP `registry.get_governance_transparency_comparison`, TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`, or `registry-operator transparency comparison` (read-only anchoring verdicts `consistent`/`companion_empty`/`divergent`; a missing companion fails explicitly with `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`, matching the API's 409) |
 | What TUF root/targets/snapshot/timestamp posture and target verdicts apply? | API `GET /v1/tuf/repositories/{repositoryId}/status`, `/root`, `/targets`, `/snapshot`, `/timestamp`, `/target-content/{targetPath}`, `/verify/{targetPath}`, MCP `registry.get_tuf_status`, `registry.get_tuf_metadata`, `registry.verify_tuf_target`, TS/Python SDK TUF read methods, or `registry-operator tuf status|metadata|target-content|verify-target` (read-only; same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` config; disabled/unbootstrapped fail explicitly; raw SDK/CLI reads verify `Content-Digest` locally; TUF writes stay API-only) and offline local metadata verification via `registry-operator verify tuf-root|tuf-targets` or TS/Python SDK verifier helpers (`verifyTufRootMetadata`/`verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`) for pins, dual-threshold rotation, expiry, binding, version progression, and snapshot/timestamp chain verification when configured |
 | Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact?ontology_kind=skill_area|registry_shape`, CLI `ontology impact [--ontology-kind ...]`, webapp `/ontology-governance`, or MCP `registry.get_ontology_impact` (read-only, exact CAS fingerprints, bounded scope; `lifecycle=deprecated|all` opts in still-recertifiable deprecated rows; never triggers recertification) |
 | Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` or MCP `registry.get_published_ontology_impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |

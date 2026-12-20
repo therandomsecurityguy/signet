@@ -82,6 +82,11 @@ Important values:
 - `REGISTRY_OBJECTS_DIR`
 - connector mode flags (`SNOWFLAKE_MODE`, `ATHENA_MODE`, `MOTHERDUCK_MODE`,
   `PINOT_MODE`, `KAFKA_MODE`, `KINESIS_MODE`)
+- optional Tessera companion reads (`TESSERA_SIDECAR_URL`,
+  `TESSERA_SIDECAR_AUTH_TOKEN`, `TRANSPARENCY_APPEND_LOG_ID`, and the
+  checkpoint trust key `TESSERA_LOG_NOTE_VERIFIER` or legacy
+  `TESSERA_LOG_PUBLIC_KEY`, not both) for the read-only governance-log
+  anchoring comparison
 
 #### API service env
 Files:
@@ -162,9 +167,10 @@ Provisioning note:
 - use the Terraform outputs `registry_artifact_env` and `tessera_sidecar_env` as the simplest copy/paste source for these env values
 - or, after `terraform apply`, run `cd signet/infra && make wire-tessera-aws` to write managed Terraform-backed env blocks into:
   - `service/api/infra/.env`
+  - `service/mcp/infra/.env`
   - `service/tessera-sidecar/infra/.env`
   - `service/tessera-runtime/infra/.env`
-- when you want the registry to emit real append intents during publish/certify, set these in `service/api/infra/.env` too:
+- when you want the registry to emit real append intents during publish/certify and the MCP read plane to verify against the companion, set these in `service/api/infra/.env` and `service/mcp/infra/.env` too:
   - `TESSERA_SIDECAR_URL=http://tessera-sidecar:3400`
   - `TRANSPARENCY_APPEND_LOG_ID=<your companion log id>`
 - when the optional `tessera` profile is up, the sidecar can submit those append intents into the local `tessera-runtime` companion and preserve returned checkpoint metadata when available

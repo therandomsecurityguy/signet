@@ -65,6 +65,12 @@ Verify the publication before relying on the artifact.
   recency, and cross-log totals; optional boolean `include_scoring` adds
   advisory deterministic scoring that nothing in validation, quorum, or
   gating reads.
+- Governance transparency comparison (read-only):
+  `registry.get_governance_transparency_comparison` reports whether every
+  internal governance event is anchored in the companion transparency log
+  (`consistent`/`companion_empty`/`divergent`); a missing companion returns an
+  explicit `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error (the API
+  returns 409).
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
   plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
   returns digest-verified details and the exact JSON document for `root`,
@@ -119,6 +125,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_attention`
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`
+- `registry.get_governance_transparency_comparison`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`

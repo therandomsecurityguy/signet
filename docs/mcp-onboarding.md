@@ -77,6 +77,14 @@ All tools are read-only. The canonical list is the source of truth
   totals; optional boolean `include_scoring` adds advisory deterministic trust
   scoring (components, weights, evidence) that nothing in validation, quorum,
   or gating reads; no writes
+- `registry.get_governance_transparency_comparison` — read-only cross-log
+  anchoring comparison of the internal governance Merkle log against the
+  companion transparency log: every internal event (position + event artifact
+  urn) must be anchored by a companion record with the same position and urn,
+  companion leaf hashes are re-derived from served record bytes, and verdicts
+  are `consistent`, `companion_empty`, or `divergent`; fails with
+  `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion log is not
+  configured (matching the API's 409); no writes
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp posture (current metadata details and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a

@@ -234,6 +234,45 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads the governance transparency comparison and surfaces 409 configuration errors', async () => {
+    const comparison = {
+      log_id: 'signet-governance',
+      internal_tree_size: 1,
+      companion_tree_size: 1,
+      internal_events_anchored: 1,
+      missing_anchors: [],
+      missing_anchor_count: 0,
+      companion_records_verified: 1,
+      companion_record_mismatches: [],
+      status: 'consistent',
+      compared_at: '2026-12-20T00:00:00.000Z',
+    };
+    let seenUrl = '';
+    const fetchFn = async (input: Request | string) => {
+      seenUrl = typeof input === 'string' ? input : input.url;
+      return jsonResponse(comparison);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.getGovernanceTransparencyComparison()).resolves.toEqual(comparison);
+    expect(seenUrl).toBe('http://registry.test/v1/governance-log/transparency-comparison');
+
+    const errorFn = async () =>
+      jsonResponse(
+        {
+          error: {
+            code: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+            message: 'comparison requires a companion log',
+          },
+        },
+        409,
+      );
+    const errorClient = new RegistryClient({ baseUrl: 'http://registry.test', fetch: errorFn });
+    await expect(errorClient.getGovernanceTransparencyComparison()).rejects.toMatchObject({
+      status: 409,
+      code: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+    });
+  });
+
   it('reads the attention inbox with query filters', async () => {
     let seenUrl = '';
     const inbox = {

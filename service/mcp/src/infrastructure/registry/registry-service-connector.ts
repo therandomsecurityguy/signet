@@ -71,6 +71,10 @@ import type {
   RegistryGetWitnessCoverageOutput,
 } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type {
+  RegistryGetGovernanceTransparencyComparisonInput,
+  RegistryGetGovernanceTransparencyComparisonOutput,
+} from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -84,6 +88,7 @@ import type {
 } from '../../contracts/tools/registry-verify-tuf-target.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
 import { mapTufReadError } from './tuf-metadata-error-mapping.js';
+import { mapTransparencyReadError } from './transparency-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -325,6 +330,17 @@ export class RegistryServiceConnector implements RegistryConnector {
         ? { include_scoring: input.include_scoring }
         : undefined,
     );
+  }
+
+  async getGovernanceTransparencyComparison(
+    _input: RegistryGetGovernanceTransparencyComparisonInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetGovernanceTransparencyComparisonOutput> {
+    try {
+      return await this.service.compareGovernanceTransparencyLog();
+    } catch (err) {
+      throw mapTransparencyReadError(err) ?? err;
+    }
   }
 
   async getTufStatus(

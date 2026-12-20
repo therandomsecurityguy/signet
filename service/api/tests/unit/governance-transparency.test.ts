@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
+import { GovernanceTransparencyComparisonOutputSchema } from '../../src/contracts/governance-transparency-comparison.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import { closeSidecarServers, startNativeSidecar } from './support/native-sidecar.js';
 
@@ -69,6 +70,7 @@ describe('governance ↔ companion transparency comparison', () => {
       companion_record_mismatches: unknown[];
       status: string;
     };
+    expect(GovernanceTransparencyComparisonOutputSchema.safeParse(body).success).toBe(true);
     expect(body.internal_tree_size).toBeGreaterThan(0);
     expect(body.companion_tree_size).toBeGreaterThanOrEqual(body.internal_tree_size);
     expect(body.missing_anchor_count).toBe(0);

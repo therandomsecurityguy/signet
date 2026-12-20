@@ -328,6 +328,18 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/governance-log', {}));
   }
 
+  /**
+   * Read-only cross-log anchoring comparison of the internal governance
+   * Merkle log against the companion transparency log. Throws a 409
+   * RegistryClientError with code TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED
+   * when the companion log is not configured.
+   */
+  async getGovernanceTransparencyComparison() {
+    return this.unwrap(
+      await this.client.GET('/v1/governance-log/transparency-comparison', {}),
+    );
+  }
+
   async getGraphSubgraph(input: { root_urn: string; depth?: number }) {
     return this.unwrap(await this.client.GET('/v1/graph/subgraph', { params: { query: input } }));
   }
