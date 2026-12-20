@@ -50,6 +50,10 @@ Current responsibilities:
   as `GET /v1/attention` (category/severity/expiring-within-days filters;
   trust roots, recertification, ontology governance, reviews, advisories,
   transparency; no writes, gates, or automatic recertification)
+- expose read-only trust-root rotation posture as
+  `registry.get_trust_root_posture` over the shared registry core (key
+  windows, rotation chain evidence, and expiring/expired/revoked/superseded
+  attention list; optional `expiring_within_days` 1..365; no writes)
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or

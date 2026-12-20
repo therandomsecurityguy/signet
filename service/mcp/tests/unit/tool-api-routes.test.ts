@@ -39,6 +39,7 @@ describe('Tool API routes', () => {
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
       'registry.get_attention',
+      'registry.get_trust_root_posture',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',
@@ -380,6 +381,59 @@ describe('Tool API routes', () => {
       });
     } finally {
       deps.registryCore.listPendingReviews = original;
+    }
+  });
+
+  it('POST /v1/tools/registry.get_trust_root_posture:execute returns posture and validates the window', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.get_trust_root_posture:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const defaultRes = await execute({});
+    expect(defaultRes.status).toBe(200);
+    const defaultBody = (await defaultRes.json()) as Record<string, unknown>;
+    expect(defaultBody['error']).toBeNull();
+    expect(typeof defaultBody['audit_id']).toBe('string');
+    expect(defaultBody['result']).toMatchObject({
+      evaluated_at: expect.any(String),
+      expiring_within_days: 30,
+      keys: [],
+      attention: [],
+    });
+
+    const filteredRes = await execute({ expiring_within_days: 14 });
+    expect(filteredRes.status).toBe(200);
+    const filteredBody = (await filteredRes.json()) as Record<string, unknown>;
+    expect(filteredBody['error']).toBeNull();
+    expect(filteredBody['result']).toMatchObject({ expiring_within_days: 14 });
+
+    for (const raw_input of [
+      { expiring_within_days: 0 },
+      { expiring_within_days: 366 },
+      { expiring_within_days: 1.5 },
+      { expiring_within_days: '30' },
+    ]) {
+      const invalidRes = await execute(raw_input);
+      expect(invalidRes.status).toBe(400);
+      const invalidBody = (await invalidRes.json()) as Record<string, unknown>;
+      expect(invalidBody['result']).toBeNull();
+      expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
     }
   });
 

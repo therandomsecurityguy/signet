@@ -141,6 +141,7 @@ export type RegistryOperatorApiClient = {
   ): Promise<Record<string, unknown>>;
   listPublicKeys(apiToken?: string): Promise<Record<string, unknown>>;
   getPublicKey(keyRef: string, apiToken?: string): Promise<Record<string, unknown>>;
+  getTrustRootPosture(options?: { expiringWithinDays?: number }): Promise<Record<string, unknown>>;
   getArtifactBytes(
     sha256: string,
     apiToken?: string,
@@ -684,6 +685,17 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getPublicKey(keyRef: string, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/public-keys/${encodeURIComponent(keyRef)}`, undefined, apiToken);
+  }
+
+  async getTrustRootPosture(
+    options: { expiringWithinDays?: number } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.expiringWithinDays !== undefined) {
+      query.set('expiring_within_days', String(options.expiringWithinDays));
+    }
+    const search = query.toString();
+    return await this.fetchJson(`/v1/public-keys/trust-root-posture${search ? `?${search}` : ''}`);
   }
 
   async getArtifactBytes(

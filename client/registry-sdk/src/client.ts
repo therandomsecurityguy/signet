@@ -278,6 +278,15 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/public-keys/{keyRef}', { params: { path: { keyRef } } }));
   }
 
+  /** Read-only trust-root rotation posture (windows, chain links, attention list). */
+  async getTrustRootPosture(input?: { expiring_within_days?: number }) {
+    return this.unwrap(
+      await this.client.GET('/v1/public-keys/trust-root-posture', {
+        params: { query: input ?? {} },
+      }),
+    );
+  }
+
   async listTransparencyLogs() {
     return this.unwrap(await this.client.GET('/v1/transparency-logs', {}));
   }

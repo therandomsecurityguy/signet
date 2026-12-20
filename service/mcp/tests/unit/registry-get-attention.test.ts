@@ -354,6 +354,7 @@ function makeExecuteUseCase(overrides: {
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
     getAttention: vi.fn(),
+    getTrustRootPosture: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),

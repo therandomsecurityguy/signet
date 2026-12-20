@@ -79,6 +79,7 @@ Registry (graph + CAS, mock-first):
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
 - `registry.get_attention`
+- `registry.get_trust_root_posture`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`
@@ -89,6 +90,7 @@ Current registry behavior:
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)
 - `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation
+- `registry.get_trust_root_posture` exposes read-only trust-root rotation posture over the shared registry core: key windows, supersession chain links and rotation evidence, and the expiring/expired/revoked/superseded-without-successor attention list, with optional `expiring_within_days` (1..365); no writes, gates, or secrets
 - TUF metadata inspection is read-only over the shared registry core: `registry.get_tuf_status` returns current root/targets plus optional snapshot/timestamp posture (`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`), `registry.get_tuf_metadata` returns digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, or `timestamp`, and `registry.verify_tuf_target` returns the opt-in target verification verdict for one safe target path (requiring the full snapshot/timestamp chain when the root declares those roles). MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment configuration for reads; disabled TUF fails explicitly with `TUF_DISABLED` and unbootstrapped repositories fail explicitly (including `TUF_REPOSITORY_NOT_BOOTSTRAPPED`). TUF writes (bootstrap/root/targets/snapshot/timestamp) remain API-only; MCP exposes no TUF writes or key custody.
 
 ### Run locally

@@ -120,6 +120,10 @@ What you get:
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
   network request is made.
+- `get_trust_root_posture(expiring_within_days=...)` — read-only trust-root
+  rotation posture: key windows, rotation chain links/evidence, and the
+  expiring/expired/revoked/superseded-without-successor attention list
+  (optional 1..365-day expiry window); no writes or secrets.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,

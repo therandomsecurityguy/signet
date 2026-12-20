@@ -190,6 +190,28 @@ describe('RegistryClient', () => {
     expect(seenUrl).toContain('publication_urn=urn%3Asg%3Askill-version%3Askill%3Apii%40v1');
   });
 
+  it('reads trust-root rotation posture with an optional expiry window', async () => {
+    const seenUrls: string[] = [];
+    const posture = {
+      evaluated_at: '2026-12-20T00:00:00.000Z',
+      expiring_within_days: 30,
+      keys: [],
+      attention: [],
+    };
+    const fetchFn = async (input: Request | string) => {
+      seenUrls.push(typeof input === 'string' ? input : input.url);
+      return jsonResponse(posture);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    await expect(client.getTrustRootPosture()).resolves.toEqual(posture);
+    await expect(client.getTrustRootPosture({ expiring_within_days: 7 })).resolves.toEqual(posture);
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/public-keys/trust-root-posture',
+      'http://registry.test/v1/public-keys/trust-root-posture?expiring_within_days=7',
+    ]);
+  });
+
   it('reads the attention inbox with query filters', async () => {
     let seenUrl = '';
     const inbox = {

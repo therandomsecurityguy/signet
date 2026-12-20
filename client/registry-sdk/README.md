@@ -113,6 +113,8 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 ### Trust / transparency
 - `listPublicKeys()`
 - `getPublicKey(keyRef)`
+- `getTrustRootPosture({ expiring_within_days? })` — read-only key windows, rotation chain links/evidence, and expiring/expired/revoked/superseded-without-successor attention list (optional 1..365-day expiry window)
+- `getAttention({ category?, severity?, expiring_within_days? })` — read-only fail-soft attention inbox aggregate
 - `listTransparencyLogs()`
 - `getTransparencyLog(logId)`
 - `getTransparencyLogVerification(logId)`

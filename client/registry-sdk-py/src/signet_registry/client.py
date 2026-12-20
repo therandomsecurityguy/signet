@@ -263,6 +263,15 @@ class RegistryClient:
     def get_public_key(self, key_ref: str) -> dict[str, Any]:
         return self._get_json(f"/v1/public-keys/{_segment(key_ref)}")
 
+    def get_trust_root_posture(
+        self, *, expiring_within_days: Optional[int] = None
+    ) -> dict[str, Any]:
+        """Read-only trust-root rotation posture and attention list."""
+        return self._get_json(
+            "/v1/public-keys/trust-root-posture",
+            _without_none({"expiring_within_days": expiring_within_days}),
+        )
+
     def list_transparency_logs(self) -> dict[str, Any]:
         return self._get_json("/v1/transparency-logs")
 
