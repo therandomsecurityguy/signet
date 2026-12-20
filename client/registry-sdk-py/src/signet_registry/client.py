@@ -346,6 +346,7 @@ class RegistryClient:
     def get_ontology_impact(
         self,
         *,
+        ontology_kind: str = "skill_area",
         lifecycle: Optional[str] = None,
         entity_type: Optional[str] = None,
         base_ontology_version: Optional[str] = None,
@@ -356,7 +357,7 @@ class RegistryClient:
             "/v1/recertification/ontology-impact",
             _without_none(
                 {
-                    "ontology_kind": "skill_area",
+                    "ontology_kind": ontology_kind,
                     "lifecycle": lifecycle,
                     "entity_type": entity_type,
                     "base_ontology_version": base_ontology_version,

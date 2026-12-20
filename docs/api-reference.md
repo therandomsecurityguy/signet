@@ -896,7 +896,7 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | Method | Path | Description |
 |---|---|---|
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
-| GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area ontology |
+| GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area or registry-shape ontology |
 | GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published validation report |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
 | POST | `/v1/revalidation-jobs` | Create a revalidation job |
@@ -905,8 +905,9 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 
 #### Advisory ontology recertification impact
 
-`GET /v1/recertification/ontology-impact` requires `ontology_kind=skill_area`
-and accepts `lifecycle=certified|deprecated|all` (default `certified`),
+`GET /v1/recertification/ontology-impact` requires
+`ontology_kind=skill_area|registry_shape` and accepts
+`lifecycle=certified|deprecated|all` (default `certified`),
 `entity_type=skill|agent|all` (default `all`), optional `base_ontology_version`
 to narrow the selected set, `limit` (1–200, default 25), and `offset`. The
 response echoes the effective `lifecycle`. It is anonymous and explicitly marked
@@ -937,9 +938,10 @@ covers all scanned version nodes; `skipped_count` reflects scan-time lifecycle
 or base-ontology filtering, while a candidate rejected by the fresh lifecycle
 check is counted as invalid evidence.
 
-With a verified operator-current skill-area target, the query groups candidates
-by bound version, resolves each package once, and compares it through the same
-normalized drift logic as `GET /v1/ontology-drift/{baseOntologyVersion}`.
+With a verified operator-current target of the requested kind, the query
+groups candidates by bound version, resolves each package once, and compares it
+through the same normalized drift logic as
+`GET /v1/ontology-drift/{baseOntologyVersion}`.
 Impact items carry the exact current certification artifact identity,
 `binding_source: "exact_certification_snapshot"`, bound/certification versions
 (including `version_ontology_version`, the raw version-property hint that is
@@ -960,16 +962,16 @@ unverified comparison.
 
 The endpoint writes nothing: no validation, recertification, tasks, evidence,
 append intents, gate/trust changes, or current-head changes. The operator CLI
-(`registry-operator ontology impact`), the webapp `/ontology-governance` page,
-the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
-`RegistryClient.get_ontology_impact` in Python, both forcing
-`ontology_kind=skill_area`), and the read-only MCP tool
-`registry.get_ontology_impact` (which forces `ontology_kind=skill_area`) wrap
-this GET as read-only advisory surfaces;
-automatic recertification, corpus-wide latest-report discovery, and
-`registry_shape` impact remain deferred; the attention inbox surfaces
-operator-current posture and certified skill-area impact rows, while
-published validation-report impact attention remains deferred. To
+(`registry-operator ontology impact --ontology-kind skill_area|registry_shape`),
+the webapp `/ontology-governance` page (ontology-kind selector for the impact
+form), the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
+`RegistryClient.get_ontology_impact` in Python; each defaults to `skill_area`
+and accepts `registry_shape`), and the read-only MCP tool
+`registry.get_ontology_impact` (same default/optional kind) wrap this GET as
+read-only advisory surfaces; automatic recertification and corpus-wide
+latest-report discovery remain deferred; the attention inbox continues to
+surface operator-current posture and certified skill-area impact rows only,
+while published validation-report impact attention remains deferred. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1063,9 +1065,9 @@ The operator CLI (`registry-operator ontology report-impact`), the webapp
 (`RegistryClient.getPublishedOntologyImpact` in TypeScript,
 `RegistryClient.get_published_ontology_impact` in Python), and the read-only
 MCP tool `registry.get_published_ontology_impact` expose this read-only surface;
-corpus-wide current-report discovery, pointer mutation, registry-shape impact,
-deprecated-version published-report impact, and attention integration for
-published validation-report impact remain deferred.
+corpus-wide current-report discovery, pointer mutation, registry-shape
+published-report impact, deprecated-version published-report impact, and
+attention integration for published validation-report impact remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |

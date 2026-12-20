@@ -23,6 +23,7 @@ import {
   type OntologyDriftReport,
   type OntologyImpactEntityType,
   type OntologyImpactLifecycle,
+  type OntologyKind,
   type OntologyPackageDetails,
   type OntologyRecertificationImpact,
   type PendingReviewItem,
@@ -1187,6 +1188,7 @@ const session = await readOperatorSession(c, deps);
     }
 
     const impactValues = {
+      ontologyKind: (c.req.query('impact_ontology_kind') ?? '').trim(),
       lifecycle: (c.req.query('impact_lifecycle') ?? '').trim(),
       entityType: (c.req.query('impact_entity_type') ?? '').trim(),
       base: (c.req.query('impact_base') ?? '').trim(),
@@ -1197,6 +1199,10 @@ const session = await readOperatorSession(c, deps);
     let impactError: string | undefined;
     if (c.req.query('impact_run') === '1') {
       const errors: string[] = [];
+      const ontologyKind = impactValues.ontologyKind || undefined;
+      if (ontologyKind && ontologyKind !== 'skill_area' && ontologyKind !== 'registry_shape') {
+        errors.push('Ontology kind must be registry_shape or skill_area.');
+      }
       const lifecycle = impactValues.lifecycle || undefined;
       if (lifecycle && lifecycle !== 'certified' && lifecycle !== 'deprecated' && lifecycle !== 'all') {
         errors.push('Lifecycle must be certified, deprecated, or all.');
@@ -1228,6 +1234,7 @@ const session = await readOperatorSession(c, deps);
       } else {
         try {
           impact = await deps.registryApi.getOntologyImpact({
+            ...(ontologyKind ? { ontologyKind: ontologyKind as OntologyKind } : {}),
             ...(lifecycle ? { lifecycle: lifecycle as OntologyImpactLifecycle } : {}),
             ...(entityType ? { entityType: entityType as OntologyImpactEntityType } : {}),
             ...(impactValues.base ? { baseOntologyVersion: impactValues.base } : {}),

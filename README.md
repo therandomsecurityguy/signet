@@ -173,8 +173,8 @@ Canonicalization and signatures:
   publication-verification contract (server-verified + a valid signature)
 - `registry-operator ontology current|drift|impact|report-impact`: read-only,
   anonymous advisory ontology governance queries (operator-current
-  declarations, drift reports, skill-area recertification impact queue, and
-  published validation-report impact) with JSON output
+  declarations, drift reports, skill_area or registry_shape recertification
+  impact queue, and published validation-report impact) with JSON output
 - `registry-operator tuf status|metadata|target-content|verify-target`:
   read-only, anonymous TUF inspection commands with local argument validation,
   local `Content-Digest` verification for raw reads, JSON output, and no TUF
@@ -257,14 +257,15 @@ Validation (five layers):
   MCP `registry.get_ontology_drift` and the typed TS/Python SDKs
   (`getOntologyDrift` / `get_ontology_drift`)
 - read-only advisory ontology recertification impact
-  (`GET /v1/recertification/ontology-impact`) for lifecycle-certified skill/agent
+  (`GET /v1/recertification/ontology-impact`) for `skill_area` or
+  `registry_shape` certification evidence on lifecycle-certified skill/agent
   versions (opt-in `lifecycle=deprecated|all` for still-recertifiable deprecated
   rows) with atomically selected current-artifact pointers and exact
   certification CAS fingerprints, de-duplicated bounded drift reports,
   deterministic pagination, and fail-closed current/evidence postures; it only
   queues review evidence and never runs validation or recertification; exposed
-  read-only via MCP `registry.get_ontology_impact` and the typed TS/Python SDKs
-  (`getOntologyImpact` / `get_ontology_impact`)
+  read-only via MCP `registry.get_ontology_impact`, the operator CLI, webapp,
+  and the typed TS/Python SDKs (`getOntologyImpact` / `get_ontology_impact`)
 - read-only advisory published ontology impact
   (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
   one operator-selected validation report linked to a published skill/agent

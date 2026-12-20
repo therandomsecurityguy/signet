@@ -35,7 +35,8 @@ It is intentionally thin:
 - expose a read-only advisory ontology governance page (`/ontology-governance`)
   over the anonymous ontology governance GET endpoints: operator-current
   declarations, structural drift reports, the certified/deprecated impact
-  queue, and published validation-report impact. Query forms use GET only
+  queue for `skill_area` or `registry_shape`, and published validation-report
+  impact. Query forms use GET only
   (`drift_run`, `impact_run`, `report_run`) and never mutate current
   declarations or trigger recertification, certification, or validation
 

@@ -48,8 +48,9 @@ All tools are read-only. The canonical list is the source of truth
   to latest
 - `registry.get_ontology_impact` — bounded read-only advisory queue of
   lifecycle-certified (or opt-in deprecated/all) skill/agent versions with exact
-  certification evidence compared against the operator-current skill-area
-  ontology; never triggers recertification, certification, validation, or writes
+  certification evidence compared against the operator-current ontology for the
+  requested kind (`skill_area` default or `registry_shape`); never triggers
+  recertification, certification, validation, or writes
 - `registry.get_published_ontology_impact` — read-only advisory impact of one
   exact operator-selected published validation report against operator-current or
   an explicit target ontology; never infers the latest report and never triggers

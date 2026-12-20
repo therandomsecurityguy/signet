@@ -838,13 +838,12 @@ async function getGateHints(app: TestApp['app'], basePath: string) {
 }
 
 describe('ontology recertification impact over HTTP', () => {
-  it('validates the skill_area-only query and serves anonymous reads with default pagination', async () => {
+  it('validates the ontology-impact query and serves anonymous reads with default pagination', async () => {
     const { app } = await buildTestApp();
     const invalidQueries = [
       '/v1/recertification/ontology-impact',
       '/v1/recertification/ontology-impact?entity_type=skill',
       '/v1/recertification/ontology-impact?ontology_kind=',
-      '/v1/recertification/ontology-impact?ontology_kind=registry_shape',
       '/v1/recertification/ontology-impact?ontology_kind=not-a-kind',
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&entity_type=both',
       '/v1/recertification/ontology-impact?ontology_kind=skill_area&entity_type=SKILL',
@@ -1777,6 +1776,191 @@ describe('ontology recertification impact over HTTP', () => {
     expect(report.items).toEqual([]);
     expect(report.drift_reports).toEqual([]);
     expect(report.total).toBe(0);
+  });
+
+  it('evaluates registry_shape impact with exact drift and classifies other-kind evidence as mismatch', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const shapeV1 = await createPackage(app, token, packageInput('shape-impact/v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const shapeV2 = await createPackage(app, token, packageInput('shape-impact/v2', {
+      kind: 'registry_shape',
+      predecessor: shapeV1.ontology_version,
+      document: {
+        kind: 'registry_shape',
+        concepts: [{ id: 'lifecycle' }, { id: 'provenance' }],
+        disjoint: [],
+      },
+    }));
+    await declareCurrent(app, token, {
+      declaration_id: 'shape-impact-current',
+      ontology_kind: 'registry_shape',
+      action: 'declare',
+      ontology_version: shapeV2.ontology_version,
+      expected: null,
+    });
+    const skillAreaPackage = await createPackage(app, token, packageInput('shape-impact/skill-area', {
+      document: { kind: 'skill_area', concepts: [{ id: 'domain' }], disjoint: [] },
+    }));
+    const driftBound = await seedCertified(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:shape-impact',
+      lifecycle_status: 'certified',
+      ontology_package: shapeV1,
+    });
+    const mismatchBound = await seedCertified(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:shape-impact',
+      lifecycle_status: 'certified',
+      ontology_package: skillAreaPackage,
+    });
+
+    const report = await getImpact(app, { ontology_kind: 'registry_shape' });
+    expect(report.ontology_kind).toBe('registry_shape');
+    expect(report.evaluated).toBe(true);
+    expect(report.current).toMatchObject({
+      ontology_kind: 'registry_shape',
+      status: 'declared',
+      declaration_sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expectCounts(report, {
+      scanned_count: 2,
+      impacted_count: 1,
+      evidence_mismatch_count: 1,
+    });
+    const driftItem = report.items.find((item) => item.publication_urn === driftBound.node.urn);
+    expect(driftItem).toMatchObject({
+      assessment: 'drift_detected',
+      bound_ontology_version: shapeV1.ontology_version,
+      reasons: ['operator_current_ontology_differs'],
+    });
+    expect(driftItem?.drift_ref?.changes_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(report.drift_reports).toHaveLength(1);
+    expect(report.drift_reports[0]?.report.ontology_kind).toBe('registry_shape');
+    const mismatchItem = report.items.find((item) => item.publication_urn === mismatchBound.node.urn);
+    expect(mismatchItem).toMatchObject({
+      assessment: 'evidence_mismatch',
+      reasons: ['ontology_evidence_kind_mismatch'],
+      reason: 'Certification evidence is bound to an ontology kind outside registry_shape impact scope.',
+    });
+  });
+
+  it('records exact registry_shape fingerprints through real certification and evaluates drift', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const shapeV1 = await createPackage(app, token, packageInput('shape-real/v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const shapeV2 = await createPackage(app, token, packageInput('shape-real/v2', {
+      kind: 'registry_shape',
+      predecessor: shapeV1.ontology_version,
+      document: {
+        kind: 'registry_shape',
+        concepts: [{ id: 'lifecycle' }, { id: 'provenance' }],
+        disjoint: [],
+      },
+    }));
+    const skillKey = 'skill:registry-shape-real';
+    const basePath = `/v1/skills/${encodeURIComponent(skillKey)}/versions/1`;
+    const draft = await postJson(app, token, `/v1/skills/${encodeURIComponent(skillKey)}/drafts`, {
+      author: AUTHOR,
+      artifact: {
+        content: '# registry shape certified skill',
+        original_path: 'skills/registry-shape-real.md',
+      },
+      governance: { ontology_version: shapeV1.ontology_version },
+    });
+    expect(draft.status, await draft.clone().text()).toBe(200);
+    for (const action of ['validate', 'publish']) {
+      const response = await postJson(app, token, `${basePath}/${action}`, { author: AUTHOR });
+      expect(response.status, `${action}: ${await response.clone().text()}`).toBe(200);
+    }
+    const certify = await postJson(app, token, `${basePath}/certify`, {
+      author: AUTHOR,
+      governance: { ontology_version: shapeV1.ontology_version },
+    });
+    expect(certify.status, await certify.clone().text()).toBe(200);
+
+    const versionNode = await deps.graph.getNode(skillVersionUrn(skillKey, 1));
+    const evidenceSha = String(versionNode?.properties['certification_evidence_sha256'] ?? '');
+    const storedEvidence = await deps.registryCas.getBySha256(evidenceSha);
+    expect(storedEvidence?.digest_verified).toBe(true);
+    const evidenceEnvelope = JSON.parse(Buffer.from(storedEvidence?.bytes ?? []).toString('utf8')) as {
+      payload: Record<string, unknown>;
+    };
+    expect(evidenceEnvelope.payload).toMatchObject({
+      ontology_version: shapeV1.ontology_version,
+      ontology_package_artifact_urn: shapeV1.artifact_urn,
+      ontology_package_sha256: shapeV1.sha256,
+      ontology_canonical_rdf_sha256: shapeV1.canonical_rdf_sha256,
+    });
+
+    await declareCurrent(app, token, {
+      declaration_id: 'shape-real-current',
+      ontology_kind: 'registry_shape',
+      action: 'declare',
+      ontology_version: shapeV2.ontology_version,
+      expected: null,
+    });
+    const report = await getImpact(app, { ontology_kind: 'registry_shape' });
+    expectCounts(report, { scanned_count: 1, impacted_count: 1 });
+    expect(report.items[0]).toMatchObject({
+      logical_key: skillKey,
+      lifecycle_status: 'certified',
+      bound_ontology_version: shapeV1.ontology_version,
+      assessment: 'drift_detected',
+      reasons: ['operator_current_ontology_differs'],
+      certification_evidence_sha256: evidenceSha,
+    });
+    expect(report.drift_reports).toHaveLength(1);
+    expect(report.drift_reports[0]?.report.ontology_kind).toBe('registry_shape');
+  });
+
+  it('maps a corrupt governance-supplied ontology package to 400 during certification', async () => {
+    const { app, token, root } = await buildTestApp();
+    const pkg = await createPackage(app, token, packageInput('corrupt-cert-ontology/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'domain' }], disjoint: [] },
+    }));
+    const skillKey = 'skill:corrupt-cert-ontology';
+    const basePath = `/v1/skills/${encodeURIComponent(skillKey)}/versions/1`;
+    const draft = await postJson(app, token, `/v1/skills/${encodeURIComponent(skillKey)}/drafts`, {
+      author: AUTHOR,
+      artifact: {
+        content: '# corrupt certification ontology target',
+        original_path: 'skills/corrupt-cert-ontology.md',
+      },
+    });
+    expect(draft.status, await draft.clone().text()).toBe(200);
+    for (const action of ['validate', 'publish']) {
+      const response = await postJson(app, token, `${basePath}/${action}`, { author: AUTHOR });
+      expect(response.status, `${action}: ${await response.clone().text()}`).toBe(200);
+    }
+    await writeFile(join(root, 'objects', pkg.sha256.slice(0, 2), pkg.sha256), '{"tampered":true}');
+    const certify = await postJson(app, token, `${basePath}/certify`, {
+      author: AUTHOR,
+      governance: { ontology_version: pkg.ontology_version },
+    });
+    expect(certify.status).toBe(400);
+    await expect(certify.json()).resolves.toMatchObject({
+      error: { code: 'ONTOLOGY_PACKAGE_INVALID' },
+    });
+  });
+
+  it('fails closed for registry_shape impact when no current declaration is available', async () => {
+    const { app } = await buildTestApp();
+    const report = await getImpact(app, { ontology_kind: 'registry_shape' });
+    expect(report).toMatchObject({
+      evaluated: false,
+      ontology_kind: 'registry_shape',
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'undeclared',
+      },
+      items: [],
+      drift_reports: [],
+      total: 0,
+    });
   });
 
   it('reports legal registry_shape certification evidence as a soft skill_area evidence mismatch', async () => {

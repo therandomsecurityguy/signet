@@ -1925,7 +1925,7 @@ export type RegistryOntologyDriftReport = {
 export type OntologyImpactLifecycleScope = 'certified' | 'deprecated' | 'all';
 
 export type OntologyRecertificationImpactQuery = {
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyCurrentKind;
   lifecycle?: OntologyImpactLifecycleScope;
   entity_type?: 'skill' | 'agent' | 'all';
   base_ontology_version?: string;
@@ -1934,11 +1934,15 @@ export type OntologyRecertificationImpactQuery = {
 };
 
 export type OntologyRecertificationImpactCurrent = {
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyCurrentKind;
   status: 'undeclared' | 'declared' | 'cleared' | 'invalid';
   declaration_sha256: string | null;
   ontology_package: OntologyDriftPackage | null;
   reason?: string;
+};
+
+export type SkillAreaOntologyImpactCurrent = OntologyRecertificationImpactCurrent & {
+  ontology_kind: 'skill_area';
 };
 
 export type OntologyRecertificationImpactCounts = {
@@ -1988,7 +1992,7 @@ export type RegistryOntologyRecertificationImpact = {
   read_only: true;
   automatic_recertification: false;
   evaluated: boolean;
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyCurrentKind;
   lifecycle: OntologyImpactLifecycleScope;
   base_ontology_version: string | null;
   current: OntologyRecertificationImpactCurrent;
@@ -2040,7 +2044,7 @@ export type RegistryPublishedOntologyImpact = {
   ontology_kind: 'skill_area';
   target_source: 'current' | 'explicit';
   target_ontology: OntologyDriftPackage | null;
-  current: OntologyRecertificationImpactCurrent;
+  current: SkillAreaOntologyImpactCurrent;
   item: PublishedOntologyImpactItem | null;
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };

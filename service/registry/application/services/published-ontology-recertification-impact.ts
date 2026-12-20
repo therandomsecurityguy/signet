@@ -1,6 +1,5 @@
 import { RegistryCoreError } from '../errors/registry-core-error.js';
 import type {
-  OntologyRecertificationImpactCurrent,
   OntologyRecertificationImpactDriftRef,
   OntologyRecertificationImpactDriftReport,
   PublishedOntologyImpactItem,
@@ -10,6 +9,7 @@ import type {
   RegistryOntologyCurrentStatus,
   RegistryPublishedOntologyImpact,
   RegistryValidationReportSelection,
+  SkillAreaOntologyImpactCurrent,
 } from '../ports/registry-service.js';
 import type { GraphStore } from '../../domain/signet/db/graph/freeform/registry/graph-store.js';
 import { canonicalJsonString } from './canonical-json.js';
@@ -345,9 +345,9 @@ function impactItem(
   };
 }
 
-function currentPosture(status: RegistryOntologyCurrentStatus): OntologyRecertificationImpactCurrent {
+function currentPosture(status: RegistryOntologyCurrentStatus): SkillAreaOntologyImpactCurrent {
   return {
-    ontology_kind: 'skill_area',
+    ontology_kind: 'skill_area' as const,
     status: status.status,
     declaration_sha256: status.current_declaration?.declaration_sha256 ?? null,
     ontology_package: status.current_ontology,

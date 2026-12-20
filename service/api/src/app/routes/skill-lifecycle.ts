@@ -7,6 +7,7 @@ import type { AuditPublisher } from '../../application/ports/audit-publisher.js'
 import type { SkillLifecycleUseCase } from '../../application/usecases/skill-lifecycle.js';
 import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
+import { CasIntegrityError } from '../../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import { logger } from '../../infrastructure/logging/pino.js';
 import {
   ActiveSkillVersionOutputSchema,
@@ -852,6 +853,9 @@ function parseVersion(raw: string): number | null {
 }
 
 function mapLifecycleError(err: unknown) {
+  if (err instanceof CasIntegrityError) {
+    return new ApiError('ONTOLOGY_PACKAGE_INVALID', 400, 'Ontology package CAS integrity check failed.');
+  }
   if (err instanceof RegistryCoreError) {
     switch (err.code) {
       case 'SKILL_VERSION_NOT_FOUND':
@@ -860,6 +864,7 @@ function mapLifecycleError(err: unknown) {
         return new ApiError(err.code, 404, err.message);
       case 'CONNECTOR_REQUIREMENT_INVALID':
       case 'NAMESPACE_INVALID':
+      case 'ONTOLOGY_PACKAGE_INVALID':
         return new ApiError(err.code, 400, err.message);
       case 'SKILL_CREATE_CONFLICT':
       case 'POLICY_PACKAGE_UNREADABLE':

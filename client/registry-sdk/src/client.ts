@@ -362,11 +362,13 @@ export class RegistryClient {
   }
 
   /**
-   * Read the bounded advisory skill-area recertification impact queue.
-   * Read-only and fail-closed; queues review evidence only with no writes,
-   * gate changes, validation, or automatic recertification.
+   * Read the bounded advisory skill-area or registry-shape recertification
+   * impact queue. Read-only and fail-closed; queues review evidence only with
+   * no writes, gate changes, validation, or automatic recertification.
+   * `ontology_kind` defaults to `skill_area`.
    */
   async getOntologyImpact(input?: {
+    ontology_kind?: 'registry_shape' | 'skill_area';
     lifecycle?: 'certified' | 'deprecated' | 'all';
     entity_type?: 'skill' | 'agent' | 'all';
     base_ontology_version?: string;
@@ -377,7 +379,7 @@ export class RegistryClient {
       await this.client.GET('/v1/recertification/ontology-impact', {
         params: {
           query: {
-            ontology_kind: 'skill_area',
+            ontology_kind: input?.ontology_kind ?? 'skill_area',
             ...(input?.lifecycle !== undefined ? { lifecycle: input.lifecycle } : {}),
             ...(input?.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
             ...(input?.base_ontology_version !== undefined

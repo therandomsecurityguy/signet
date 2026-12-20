@@ -164,6 +164,7 @@ describe('HttpRegistryOperatorApiClient ontology reads', () => {
 
     await client.getOntologyImpact();
     await client.getOntologyImpact({
+      ontologyKind: 'registry_shape',
       lifecycle: 'deprecated',
       entityType: 'agent',
       baseOntologyVersion: 'ontology:v1',
@@ -173,7 +174,7 @@ describe('HttpRegistryOperatorApiClient ontology reads', () => {
 
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/recertification/ontology-impact?ontology_kind=skill_area',
-      'https://api.example.test/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=deprecated&entity_type=agent&base_ontology_version=ontology%3Av1&limit=25&offset=10',
+      'https://api.example.test/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=deprecated&entity_type=agent&base_ontology_version=ontology%3Av1&limit=25&offset=10',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -309,6 +310,7 @@ describe('runOntologyCommand', () => {
       cfEnv,
       'impact',
       {
+        'ontology-kind': 'registry_shape',
         lifecycle: 'all',
         'entity-type': 'skill',
         'base-ontology-version': 'ontology:v1',
@@ -321,7 +323,7 @@ describe('runOntologyCommand', () => {
     expect(result).toEqual(payload);
     expect(JSON.parse(logs[0] ?? '')).toEqual(payload);
     expect(calls[0]?.url).toBe(
-      'https://api.example.test/v1/recertification/ontology-impact?ontology_kind=skill_area&lifecycle=all&entity_type=skill&base_ontology_version=ontology%3Av1&limit=200&offset=0',
+      'https://api.example.test/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=all&entity_type=skill&base_ontology_version=ontology%3Av1&limit=200&offset=0',
     );
     expect(calls[0]?.method).toBe('GET');
   });
@@ -400,6 +402,12 @@ describe('runOntologyCommand', () => {
       action: 'drift',
       args: { 'base-ontology-version': 'ontology:v1', 'target-ontology-version': true },
       message: /Usage: registry-operator ontology drift.*non-empty/,
+    },
+    {
+      name: 'impact invalid ontology kind',
+      action: 'impact',
+      args: { 'ontology-kind': 'domain' },
+      message: /Usage: registry-operator ontology impact.*--ontology-kind must be one of/,
     },
     {
       name: 'impact invalid lifecycle',

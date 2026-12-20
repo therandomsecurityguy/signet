@@ -39040,6 +39040,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "registry_shape",
                 "skill_area"
               ]
             },
@@ -39139,6 +39140,7 @@
                     "ontology_kind": {
                       "type": "string",
                       "enum": [
+                        "registry_shape",
                         "skill_area"
                       ]
                     },
@@ -39157,12 +39159,6 @@
                     "current": {
                       "type": "object",
                       "properties": {
-                        "ontology_kind": {
-                          "type": "string",
-                          "enum": [
-                            "skill_area"
-                          ]
-                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -39218,13 +39214,20 @@
                         },
                         "reason": {
                           "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
                         }
                       },
                       "required": [
-                        "ontology_kind",
                         "status",
                         "declaration_sha256",
-                        "ontology_package"
+                        "ontology_package",
+                        "ontology_kind"
                       ]
                     },
                     "counts": {
@@ -40025,12 +40028,6 @@
                     "current": {
                       "type": "object",
                       "properties": {
-                        "ontology_kind": {
-                          "type": "string",
-                          "enum": [
-                            "skill_area"
-                          ]
-                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -40086,13 +40083,19 @@
                         },
                         "reason": {
                           "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "skill_area"
+                          ]
                         }
                       },
                       "required": [
-                        "ontology_kind",
                         "status",
                         "declaration_sha256",
-                        "ontology_package"
+                        "ontology_package",
+                        "ontology_kind"
                       ]
                     },
                     "item": {

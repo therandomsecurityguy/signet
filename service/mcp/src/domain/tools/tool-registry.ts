@@ -217,7 +217,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetOntologyImpact,
         version: '1.0.0',
         description:
-          'Read-only advisory ontology governance: bounded inspection queue of lifecycle-certified (or explicitly requested deprecated/all) skill/agent versions whose exact certification evidence is compared against the verified operator-current skill-area ontology; current state fails closed. No writes, gates, or automatic recertification, certification, or validation.',
+          'Read-only advisory ontology governance: bounded inspection queue of lifecycle-certified (or explicitly requested deprecated/all) skill/agent versions whose exact certification evidence is compared against the verified operator-current ontology for the requested kind (skill_area default, or registry_shape); current state fails closed. No writes, gates, or automatic recertification, certification, or validation.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetOntologyImpactInputSchema,
         outputSchema: RegistryGetOntologyImpactOutputSchema,

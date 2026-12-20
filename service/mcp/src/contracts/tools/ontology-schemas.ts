@@ -103,14 +103,24 @@ export const OntologyDriftReportSchema = z.object({
 });
 
 export const OntologyImpactLifecycleScopeSchema = z.enum(['certified', 'deprecated', 'all']);
+export const OntologyImpactKindSchema = z.enum(['registry_shape', 'skill_area']);
 
-export const OntologyRecertificationImpactCurrentSchema = z.object({
-  ontology_kind: z.literal('skill_area'),
+const OntologyRecertificationImpactCurrentBaseSchema = z.object({
   status: z.enum(['undeclared', 'declared', 'cleared', 'invalid']),
   declaration_sha256: z.string().nullable(),
   ontology_package: OntologyDriftPackageSchema.nullable(),
   reason: z.string().optional(),
 });
+
+export const OntologyRecertificationImpactCurrentSchema =
+  OntologyRecertificationImpactCurrentBaseSchema.extend({
+    ontology_kind: OntologyImpactKindSchema,
+  });
+
+export const SkillAreaOntologyImpactCurrentSchema =
+  OntologyRecertificationImpactCurrentBaseSchema.extend({
+    ontology_kind: z.literal('skill_area'),
+  });
 
 export const OntologyRecertificationImpactCountsSchema = z.object({
   scanned_count: z.number().int().nonnegative(),

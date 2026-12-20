@@ -237,7 +237,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   ): Promise<RegistryGetOntologyImpactOutput> {
     try {
       return await this.verifier.getOntologyRecertificationImpact({
-        ontology_kind: 'skill_area',
+        ontology_kind: input.ontology_kind ?? 'skill_area',
         ...(input.lifecycle !== undefined ? { lifecycle: input.lifecycle } : {}),
         ...(input.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
         ...(input.base_ontology_version !== undefined
