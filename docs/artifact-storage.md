@@ -83,8 +83,14 @@ management plane:
 - `Content-Digest` carries the RFC 9530 structured field (`sha-256=:...:`).
 - `x-artifact-digest-verified: true` confirms the bytes were re-hashed on this
   read.
-- A mismatch is never transported: the response is
-  `409 ARTIFACT_DIGEST_MISMATCH`, regardless of the CAS integrity mode.
+- A strong `ETag: "sha256:<hex>"` and immutable
+  `Cache-Control: public, max-age=31536000, immutable` accompany verified
+  responses; a matching `If-None-Match` (strong, weak `W/`, list, or `*`,
+  strict RFC 9110 entity-tag list parsing) returns `304 Not Modified` with no
+  body and the validator/digest headers. HEAD mirrors GET status and headers.
+- A mismatch is never transported or reported unchanged: digest verification
+  runs before the conditional check, and a mismatch returns
+  `409 ARTIFACT_DIGEST_MISMATCH` regardless of the CAS integrity mode.
 - `media_type` is resolved from the CAS record (S3 object content type) or,
   for filesystem stores, from the linked `ARTIFACT` node.
 

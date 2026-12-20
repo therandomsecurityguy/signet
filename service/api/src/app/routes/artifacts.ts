@@ -9,6 +9,7 @@ import { ErrorResponseSchema } from '../../contracts/error.js';
 import type { AppEnv } from '../server.js';
 
 const ARTIFACT_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 const artifactParamsSchema = z.object({
   sha256: z.string().regex(ARTIFACT_SHA256_PATTERN).openapi({
@@ -23,8 +24,9 @@ const getArtifactRoute = createRoute({
   responses: {
     200: {
       content: { 'application/octet-stream': { schema: z.string().openapi({ format: 'binary' }) } },
-      description: 'Artifact bytes (content-addressed; see Content-Digest header)',
+      description: 'Artifact bytes (content-addressed; see Content-Digest and ETag headers)',
     },
+    304: { description: 'Not modified (If-None-Match matched the verified artifact ETag)' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid artifact digest' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Artifact not found' },
     409: {
@@ -66,9 +68,19 @@ export function registerArtifactRoutes(
       return artifact.response;
     }
 
-    c.header('content-type', artifact.media_type ?? 'application/octet-stream');
+    // Content-addressed bytes are immutable: advertise a strong validator and
+    // immutable caching. Conditional 304 is evaluated only AFTER digest
+    // verification, so a corrupt object can never be reported as unchanged.
+    const etag = artifactEtag(sha256);
     c.header('content-digest', contentDigestHeader(sha256));
     c.header('x-artifact-digest-verified', 'true');
+    c.header('etag', etag);
+    c.header('cache-control', IMMUTABLE_CACHE_CONTROL);
+    if (ifNoneMatchMatches(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
+    }
+
+    c.header('content-type', artifact.media_type ?? 'application/octet-stream');
     c.header('content-length', String(artifact.bytes.byteLength));
     // Aggregate usage signal (build plan 3.1): count served bytes fetches.
     // Best-effort — a read must never fail because counting did.
@@ -142,4 +154,73 @@ async function loadVerifiedArtifact(
 function contentDigestHeader(sha256: string): string {
   // RFC 9530 structured field: sha-256=:BASE64:
   return `sha-256=:${Buffer.from(sha256, 'hex').toString('base64')}:`;
+}
+
+function artifactEtag(sha256: string): string {
+  return `"sha256:${sha256}"`;
+}
+
+function ifNoneMatchMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const tags = parseEntityTagList(header);
+  if (!tags) return false;
+  if (tags.includes('*')) return true;
+  // If-None-Match uses weak comparison; compare opaque tags without W/.
+  return tags.some((tag) => (tag.startsWith('W/') ? tag.slice(2) : tag) === etag);
+}
+
+// Strict RFC 9110 entity-tag list parser: `*` alone, or a comma-separated list
+// of quoted tags (each optionally prefixed with uppercase `W/`). Malformed
+// lists are ignored (no match) rather than coerced.
+function parseEntityTagList(header: string): string[] | null {
+  const input = header.trim();
+  if (!input) return null;
+  if (input === '*') return ['*'];
+  const tags: string[] = [];
+  let index = 0;
+  while (index < input.length) {
+    index = skipWhitespace(input, index);
+    if (index >= input.length) return null;
+    let weak = false;
+    if (input.startsWith('W/', index)) {
+      weak = true;
+      index += 2;
+      if (index < input.length && isWhitespace(input[index] ?? '')) return null;
+    }
+    if (input[index] !== '"') return null;
+    index += 1;
+    const opaqueStart = index;
+    let closed = false;
+    while (index < input.length) {
+      const char = input[index] ?? '';
+      if (char === '"') {
+        closed = true;
+        break;
+      }
+      const code = char.charCodeAt(0);
+      // etagc = %x21 / %x23-7E / %x80-FF (no DQUOTE, no whitespace/controls)
+      if (!(code === 0x21 || (code >= 0x23 && code <= 0x7e) || code >= 0x80)) return null;
+      index += 1;
+    }
+    if (!closed) return null;
+    const opaque = input.slice(opaqueStart, index);
+    tags.push(weak ? `W/"${opaque}"` : `"${opaque}"`);
+    index += 1;
+    index = skipWhitespace(input, index);
+    if (index >= input.length) break;
+    if (input[index] !== ',') return null;
+    index += 1;
+    if (skipWhitespace(input, index) >= input.length) return null;
+  }
+  return tags;
+}
+
+function skipWhitespace(input: string, start: number): number {
+  let index = start;
+  while (index < input.length && isWhitespace(input[index] ?? '')) index += 1;
+  return index;
+}
+
+function isWhitespace(char: string): boolean {
+  return char === ' ' || char === '\t';
 }

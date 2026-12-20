@@ -65,7 +65,9 @@ Delivered since this list was written: explicit MCP not-found/error
 semantics, registry read gates (deny revoked by default, optionally
 unverified), durable repeatable bootstrap/ingest into the configured graph
 backend, bootstrap manifests that register ontology/policy packages and bind
-governance into seeded skills/agents, and the
+governance into seeded skills/agents, artifact retrieval hardening (strong
+`ETag`, immutable caching, and digest-verified `If-None-Match` 304s on
+`/v1/artifacts/{sha256}`), and the
 release/persistence/secrets/observability posture (digest-pinned signed
 releases, IRSA, WORM reporting, alerting runbook). Readiness also reports
 policy gate readability/coverage, recertification queue posture,
@@ -73,7 +75,7 @@ operator-current ontology declarations, and ontology impact attention rows.
 
 Remaining hardening:
 - continued registry-specific authorization hardening as surfaces grow
-- artifact retrieval/reliability hardening as registry content grows
+- continued artifact retrieval/reliability hardening as registry content grows
 
 ### Practical recommendation
 Treat beta v1 as:

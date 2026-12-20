@@ -113,9 +113,10 @@ The model covers four control points, in the order content moves through them:
   `registry.verify_publication` return the trust verdicts: envelope digests,
   frozen-envelope presence/digest match, live drift, per-signature
   cryptographic and transparency results, and attestation summaries.
-- `GET /v1/artifacts/{sha256}` transports bytes with `Content-Digest` and
-  fail-closed digest verification; CAS reads re-hash and can be set to
-  `enforce` (`REGISTRY_ARTIFACT_INTEGRITY_MODE`).
+- `GET /v1/artifacts/{sha256}` transports bytes with `Content-Digest`, strong
+  `ETag` + immutable caching, verified `If-None-Match` 304s, and fail-closed
+  digest verification; CAS reads re-hash and can be set to `enforce`
+  (`REGISTRY_ARTIFACT_INTEGRITY_MODE`).
 - **Read gates** deny unsafe content before it leaves the read plane:
   revoked publications are denied by default (`REGISTRY_READ_DENY_REVOKED`,
   opt out with `false`), and unverified publications can be denied with
