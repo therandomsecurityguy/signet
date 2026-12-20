@@ -71,6 +71,12 @@ Verify the publication before relying on the artifact.
   (`consistent`/`companion_empty`/`divergent`); a missing companion returns an
   explicit `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error (the API
   returns 409).
+- Transparency log inspection (read-only): `registry.list_transparency_logs`
+  lists logs with optional pagination; `registry.get_transparency_log` returns
+  details/checkpoints/witnesses/gossip; `registry.get_transparency_log_verification`
+  returns the re-verified verdict including witness checks and disagreements;
+  `registry.get_transparency_log_timeline` returns the chronological timeline.
+  Missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
   plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
   returns digest-verified details and the exact JSON document for `root`,
@@ -126,6 +132,10 @@ Re-run the trust step when a skill changes.
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`
 - `registry.get_governance_transparency_comparison`
+- `registry.list_transparency_logs`
+- `registry.get_transparency_log`
+- `registry.get_transparency_log_verification`
+- `registry.get_transparency_log_timeline`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`

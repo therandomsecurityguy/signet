@@ -82,6 +82,10 @@ Registry (graph + CAS, mock-first):
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`
 - `registry.get_governance_transparency_comparison`
+- `registry.list_transparency_logs`
+- `registry.get_transparency_log`
+- `registry.get_transparency_log_verification`
+- `registry.get_transparency_log_timeline`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`
@@ -95,6 +99,7 @@ Current registry behavior:
 - `registry.get_trust_root_posture` exposes read-only trust-root rotation posture over the shared registry core: key windows, supersession chain links and rotation evidence, and the expiring/expired/revoked/superseded-without-successor attention list, with optional `expiring_within_days` (1..365); no writes, gates, or secrets
 - `registry.get_witness_coverage` exposes read-only cross-log witness coverage from cryptographic evidence over the shared registry core: per-witness per-log and total checkpoints witnessed, last-witnessed recency, and cross-log witness totals; optional boolean `include_scoring` adds advisory deterministic trust scoring (breadth, participation, data-relative recency components, weights, and evidence), which nothing in validation, quorum, or gating reads; no writes
 - `registry.get_governance_transparency_comparison` exposes the read-only governance-log/companion-log anchoring comparison over the shared registry core: every internal event (position + event artifact urn) must be anchored by a companion record with the same position and urn, companion leaf hashes are re-derived from served record bytes, verdicts are `consistent`/`companion_empty`/`divergent`, and a missing companion configuration maps to an explicit `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error (matching the API's 409); no writes
+- transparency log inspection is read-only over the shared registry core: `registry.list_transparency_logs` lists registered logs with optional `limit` (1..500) and `offset` pagination; `registry.get_transparency_log` returns log properties, checkpoint key reference, current checkpoint, checkpoint history (including signature/quorum metadata), witnesses, and gossip events; `registry.get_transparency_log_verification` returns the full verification verdict (signature/consistency checks, trusted key resolution, distinct-witness quorum and per-witness checks, observations, deduped disagreements, gossip events, `verification_status`); and `registry.get_transparency_log_timeline` returns the chronological checkpoint/observation/witness_attestation/gossip/disagreement timeline. Missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - TUF metadata inspection is read-only over the shared registry core: `registry.get_tuf_status` returns current root/targets plus optional snapshot/timestamp posture (`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`), `registry.get_tuf_metadata` returns digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, or `timestamp`, and `registry.verify_tuf_target` returns the opt-in target verification verdict for one safe target path (requiring the full snapshot/timestamp chain when the root declares those roles). MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment configuration for reads; disabled TUF fails explicitly with `TUF_DISABLED` and unbootstrapped repositories fail explicitly (including `TUF_REPOSITORY_NOT_BOOTSTRAPPED`). TUF writes (bootstrap/root/targets/snapshot/timestamp) remain API-only; MCP exposes no TUF writes or key custody.
 
 ### Run locally

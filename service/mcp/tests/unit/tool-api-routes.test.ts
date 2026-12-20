@@ -42,6 +42,10 @@ describe('Tool API routes', () => {
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
       'registry.get_governance_transparency_comparison',
+      'registry.list_transparency_logs',
+      'registry.get_transparency_log',
+      'registry.get_transparency_log_verification',
+      'registry.get_transparency_log_timeline',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
       'registry.verify_tuf_target',
@@ -515,6 +519,56 @@ describe('Tool API routes', () => {
     expect(body['error']).toEqual({
       code: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
       message: 'Governance transparency comparison is not configured.',
+    });
+  });
+
+  it('POST /v1/tools/transparency log tools:execute lists logs and maps missing logs', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const listRes = await execute('registry.list_transparency_logs', {});
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as Record<string, unknown>;
+    expect(listBody['error']).toBeNull();
+    expect(listBody['result']).toEqual({ transparency_logs: [] });
+
+    for (const tool of [
+      'registry.get_transparency_log',
+      'registry.get_transparency_log_verification',
+      'registry.get_transparency_log_timeline',
+    ]) {
+      const res = await execute(tool, { log_id: 'missing-log' });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['result']).toBeNull();
+      expect(body['error']).toEqual({
+        code: 'TRANSPARENCY_LOG_NOT_FOUND',
+        message: 'Transparency log not found.',
+      });
+    }
+
+    const invalidRes = await execute('registry.get_transparency_log', { log_id: '' });
+    expect(invalidRes.status).toBe(400);
+    await expect(invalidRes.json()).resolves.toMatchObject({
+      result: null,
+      error: { code: 'VALIDATION_ERROR' },
     });
   });
 

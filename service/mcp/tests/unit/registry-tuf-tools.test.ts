@@ -302,13 +302,17 @@ describe('TUF tool input/output schemas', () => {
 });
 
 describe('TUF tool registry metadata', () => {
-  it('registers three READ_ONLY version 1.0.0 tools ordered after governance and witness coverage reads and before search', () => {
+  it('registers three READ_ONLY version 1.0.0 tools ordered after governance and transparency log reads and before search', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((tool) => tool.name);
     const attention = names.indexOf('registry.get_attention');
     const trustRootPosture = names.indexOf('registry.get_trust_root_posture');
     const witnessCoverage = names.indexOf('registry.get_witness_coverage');
     const governanceComparison = names.indexOf('registry.get_governance_transparency_comparison');
+    const listLogs = names.indexOf('registry.list_transparency_logs');
+    const getLog = names.indexOf('registry.get_transparency_log');
+    const getLogVerification = names.indexOf('registry.get_transparency_log_verification');
+    const getLogTimeline = names.indexOf('registry.get_transparency_log_timeline');
     const tufStatus = names.indexOf('registry.get_tuf_status');
     const tufMetadata = names.indexOf('registry.get_tuf_metadata');
     const verifyTarget = names.indexOf('registry.verify_tuf_target');
@@ -317,7 +321,11 @@ describe('TUF tool registry metadata', () => {
     expect(trustRootPosture).toBe(attention + 1);
     expect(witnessCoverage).toBe(trustRootPosture + 1);
     expect(governanceComparison).toBe(witnessCoverage + 1);
-    expect(tufStatus).toBe(governanceComparison + 1);
+    expect(listLogs).toBe(governanceComparison + 1);
+    expect(getLog).toBe(listLogs + 1);
+    expect(getLogVerification).toBe(getLog + 1);
+    expect(getLogTimeline).toBe(getLogVerification + 1);
+    expect(tufStatus).toBe(getLogTimeline + 1);
     expect(tufMetadata).toBe(tufStatus + 1);
     expect(verifyTarget).toBe(tufMetadata + 1);
     expect(search).toBe(verifyTarget + 1);
@@ -725,6 +733,10 @@ function makeExecuteUseCase(overrides: {
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),
     getGovernanceTransparencyComparison: vi.fn(),
+    listTransparencyLogs: vi.fn(),
+    getTransparencyLog: vi.fn(),
+    getTransparencyLogVerification: vi.fn(),
+    getTransparencyLogTimeline: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),

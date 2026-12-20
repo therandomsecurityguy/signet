@@ -18,6 +18,7 @@ export const ErrorCode = {
   OntologyRecertificationImpactTooLarge: 'ONTOLOGY_RECERTIFICATION_IMPACT_TOO_LARGE',
   PublishedOntologyImpactTooLarge: 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE',
   TransparencyReconciliationNotConfigured: 'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+  TransparencyLogNotFound: 'TRANSPARENCY_LOG_NOT_FOUND',
   TufDisabled: 'TUF_DISABLED',
   TufBootstrapNotConfigured: 'TUF_BOOTSTRAP_NOT_CONFIGURED',
   TufRepositoryNotBootstrapped: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',

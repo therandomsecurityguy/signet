@@ -85,6 +85,24 @@ All tools are read-only. The canonical list is the source of truth
   are `consistent`, `companion_empty`, or `divergent`; fails with
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion log is not
   configured (matching the API's 409); no writes
+- `registry.list_transparency_logs` — read-only list of registered
+  transparency logs (log URN, log_id, origin, checkpoint_key_ref, optional
+  trust_status) with optional `limit` (1..500) and `offset` pagination; no
+  writes
+- `registry.get_transparency_log` — read-only inspection of one transparency
+  log: log properties, optional checkpoint key reference, current checkpoint,
+  checkpoint history with signature/quorum metadata, attached witnesses, and
+  gossip events; missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+- `registry.get_transparency_log_verification` — read-only verification
+  verdict for one transparency log: checkpoint signature/consistency checks,
+  trusted checkpoint key resolution, distinct-witness quorum and per-witness
+  checks, checkpoint history, observations, deduped disagreements, gossip
+  events, and `verification_status`; missing logs return
+  `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+- `registry.get_transparency_log_timeline` — read-only chronological timeline
+  for one transparency log (`checkpoint`, `observation`,
+  `witness_attestation`, `gossip`, `disagreement`) with related URNs; missing
+  logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp posture (current metadata details and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a

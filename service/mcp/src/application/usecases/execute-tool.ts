@@ -26,6 +26,10 @@ import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-g
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
+import type { RegistryListTransparencyLogsInput } from '../../contracts/tools/registry-list-transparency-logs.js';
+import type { RegistryGetTransparencyLogInput } from '../../contracts/tools/registry-get-transparency-log.js';
+import type { RegistryGetTransparencyLogVerificationInput } from '../../contracts/tools/registry-get-transparency-log-verification.js';
+import type { RegistryGetTransparencyLogTimelineInput } from '../../contracts/tools/registry-get-transparency-log-timeline.js';
 import type { RegistryGetTufStatusInput } from '../../contracts/tools/registry-get-tuf-status.js';
 import type { RegistryGetTufMetadataInput } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -290,6 +294,26 @@ async function executeToolByName(
     case ToolName.RegistryGetGovernanceTransparencyComparison:
       return await connectors.registry.getGovernanceTransparencyComparison(
         parsedInput as RegistryGetGovernanceTransparencyComparisonInput,
+        ctx,
+      );
+    case ToolName.RegistryListTransparencyLogs:
+      return await connectors.registry.listTransparencyLogs(
+        parsedInput as RegistryListTransparencyLogsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetTransparencyLog:
+      return await connectors.registry.getTransparencyLog(
+        parsedInput as RegistryGetTransparencyLogInput,
+        ctx,
+      );
+    case ToolName.RegistryGetTransparencyLogVerification:
+      return await connectors.registry.getTransparencyLogVerification(
+        parsedInput as RegistryGetTransparencyLogVerificationInput,
+        ctx,
+      );
+    case ToolName.RegistryGetTransparencyLogTimeline:
+      return await connectors.registry.getTransparencyLogTimeline(
+        parsedInput as RegistryGetTransparencyLogTimelineInput,
         ctx,
       );
     case ToolName.RegistryGetTufStatus:

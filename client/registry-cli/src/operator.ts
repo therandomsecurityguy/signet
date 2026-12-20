@@ -34,6 +34,7 @@ import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
 import { runGovernanceTransparencyCommand } from './governance-transparency.js';
+import { runTransparencyLogsCommand } from './transparency-logs.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -84,7 +85,11 @@ type CliCommand =
     }
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'trust-root'; action: 'posture'; args: Record<string, string | boolean | string[] | undefined> }
-  | { group: 'transparency'; action: 'coverage' | 'comparison'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'transparency';
+      action: 'coverage' | 'comparison' | 'logs' | 'log' | 'log-verification' | 'log-timeline';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
   | {
       group: 'tuf';
       action: 'status' | 'metadata' | 'target-content' | 'verify-target';
@@ -158,7 +163,10 @@ export async function runCli(argv: string[]) {
       if (command.action === 'comparison') {
         return await runGovernanceTransparencyCommand(env, command.args);
       }
-      return await runWitnessCoverageCommand(env, command.args);
+      if (command.action === 'coverage') {
+        return await runWitnessCoverageCommand(env, command.args);
+      }
+      return await runTransparencyLogsCommand(env, command.action, command.args);
     case 'tuf':
       return await runTufCommand(env, command.action, command.args);
   }
@@ -215,7 +223,15 @@ export function parseArgs(argv: string[]): CliCommand {
   if (group === 'trust-root' && action === 'posture') {
     return { group: 'trust-root', action, args };
   }
-  if (group === 'transparency' && (action === 'coverage' || action === 'comparison')) {
+  if (
+    group === 'transparency' &&
+    (action === 'coverage' ||
+      action === 'comparison' ||
+      action === 'logs' ||
+      action === 'log' ||
+      action === 'log-verification' ||
+      action === 'log-timeline')
+  ) {
     return { group: 'transparency', action, args };
   }
   if (

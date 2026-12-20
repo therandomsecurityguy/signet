@@ -63,6 +63,12 @@ Current responsibilities:
   core (`consistent`/`companion_empty`/`divergent`; explicit
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching the API's
   409 when the companion is not configured; no writes)
+- expose read-only transparency log inspection tools
+  (`registry.list_transparency_logs`, `registry.get_transparency_log`,
+  `registry.get_transparency_log_verification`,
+  `registry.get_transparency_log_timeline`) over the shared registry core;
+  missing logs return `TRANSPARENCY_LOG_NOT_FOUND`, and no writes or
+  transparency mutations are exposed
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.verify_tuf_target`) over the shared registry core; disabled or

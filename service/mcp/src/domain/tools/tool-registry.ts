@@ -67,6 +67,22 @@ import {
   RegistryGetGovernanceTransparencyComparisonOutputSchema,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import {
+  RegistryListTransparencyLogsInputSchema,
+  RegistryListTransparencyLogsOutputSchema,
+} from '../../contracts/tools/registry-list-transparency-logs.js';
+import {
+  RegistryGetTransparencyLogInputSchema,
+  RegistryGetTransparencyLogOutputSchema,
+} from '../../contracts/tools/registry-get-transparency-log.js';
+import {
+  RegistryGetTransparencyLogVerificationInputSchema,
+  RegistryGetTransparencyLogVerificationOutputSchema,
+} from '../../contracts/tools/registry-get-transparency-log-verification.js';
+import {
+  RegistryGetTransparencyLogTimelineInputSchema,
+  RegistryGetTransparencyLogTimelineOutputSchema,
+} from '../../contracts/tools/registry-get-transparency-log-timeline.js';
+import {
   RegistryGetTufStatusInputSchema,
   RegistryGetTufStatusOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -278,6 +294,42 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetGovernanceTransparencyComparisonInputSchema,
         outputSchema: RegistryGetGovernanceTransparencyComparisonOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListTransparencyLogs,
+        version: '1.0.0',
+        description:
+          'Read-only list of registered transparency logs (log URN, log_id, origin, checkpoint_key_ref, optional trust_status) with optional limit (1..500) and offset pagination. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListTransparencyLogsInputSchema,
+        outputSchema: RegistryListTransparencyLogsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTransparencyLog,
+        version: '1.0.0',
+        description:
+          'Read-only transparency log inspection: log node properties, optional checkpoint key, current checkpoint, checkpoint history with signature/quorum details, attached witnesses, and gossip events. Missing logs return TRANSPARENCY_LOG_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTransparencyLogInputSchema,
+        outputSchema: RegistryGetTransparencyLogOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTransparencyLogVerification,
+        version: '1.0.0',
+        description:
+          'Read-only verification verdict for one transparency log: current checkpoint signature and consistency checks, trusted checkpoint key resolution, distinct-witness quorum and per-witness checks, checkpoint history, observations, deduped disagreements, gossip events, and verification_status. Missing logs return TRANSPARENCY_LOG_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTransparencyLogVerificationInputSchema,
+        outputSchema: RegistryGetTransparencyLogVerificationOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTransparencyLogTimeline,
+        version: '1.0.0',
+        description:
+          'Read-only chronological timeline for one transparency log: checkpoint, observation, witness_attestation, gossip, and disagreement events sorted by occurred_at with related URNs. Missing logs return TRANSPARENCY_LOG_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTransparencyLogTimelineInputSchema,
+        outputSchema: RegistryGetTransparencyLogTimelineOutputSchema,
       },
       {
         name: ToolName.RegistryGetTufStatus,
