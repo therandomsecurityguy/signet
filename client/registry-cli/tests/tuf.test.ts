@@ -148,6 +148,8 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       profile: 'signet-root-targets-v1',
       root_valid: true,
       targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
     };
     const verdict = {
       repository_id: 'signet',
@@ -258,6 +260,8 @@ describe('runTufCommand', () => {
   it('reads metadata latest or explicit version after local Content-Digest verification', async () => {
     const rootText = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}';
     const targetsText = '{"signed":{"_type":"targets","version":2},"signatures":[]}';
+    const snapshotText = '{"signed":{"_type":"snapshot","version":3},"signatures":[]}';
+    const timestampText = '{"signed":{"_type":"timestamp","version":4},"signatures":[]}';
     const { calls, fetchFn } = makeFetch({
       'https://api.example.test/v1/tuf/repositories/signet/root': {
         kind: 'raw',
@@ -268,6 +272,16 @@ describe('runTufCommand', () => {
         kind: 'raw',
         text: targetsText,
         contentDigest: digestHeader(targetsText),
+      },
+      'https://api.example.test/v1/tuf/repositories/signet/snapshot/3': {
+        kind: 'raw',
+        text: snapshotText,
+        contentDigest: digestHeader(snapshotText),
+      },
+      'https://api.example.test/v1/tuf/repositories/signet/timestamp': {
+        kind: 'raw',
+        text: timestampText,
+        contentDigest: digestHeader(timestampText),
       },
     });
     const logs: string[] = [];
@@ -283,13 +297,34 @@ describe('runTufCommand', () => {
       { 'repository-id': 'signet', role: 'targets', version: '2' },
       { fetchFn, log: (line) => logs.push(line) },
     );
+    const snapshot = await runTufCommand(
+      cfEnv,
+      'metadata',
+      { 'repository-id': 'signet', role: 'snapshot', version: '3' },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    const timestamp = await runTufCommand(
+      cfEnv,
+      'metadata',
+      { 'repository-id': 'signet', role: 'timestamp' },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
 
     expect(root).toEqual(JSON.parse(rootText));
     expect(targets).toEqual(JSON.parse(targetsText));
-    expect(logs.map((line) => JSON.parse(line))).toEqual([JSON.parse(rootText), JSON.parse(targetsText)]);
+    expect(snapshot).toEqual(JSON.parse(snapshotText));
+    expect(timestamp).toEqual(JSON.parse(timestampText));
+    expect(logs.map((line) => JSON.parse(line))).toEqual([
+      JSON.parse(rootText),
+      JSON.parse(targetsText),
+      JSON.parse(snapshotText),
+      JSON.parse(timestampText),
+    ]);
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/tuf/repositories/signet/root',
       'https://api.example.test/v1/tuf/repositories/signet/targets/2',
+      'https://api.example.test/v1/tuf/repositories/signet/snapshot/3',
+      'https://api.example.test/v1/tuf/repositories/signet/timestamp',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -471,8 +506,8 @@ describe('runTufCommand', () => {
     {
       name: 'metadata invalid role',
       action: 'metadata',
-      args: { 'repository-id': 'signet', role: 'snapshot' },
-      message: /Usage: registry-operator tuf metadata.*--role must be one of: root, targets/,
+      args: { 'repository-id': 'signet', role: 'mirror' },
+      message: /Usage: registry-operator tuf metadata.*--role must be one of: root, targets, snapshot, timestamp/,
     },
     {
       name: 'metadata version zero',

@@ -104,8 +104,8 @@ custody. The client propagates its configured `apiToken` and extra headers
 (e.g. Cloudflare Access service tokens), and exposes the API's explicit
 disabled/unbootstrapped errors as `RegistryClientError`.
 
-- `getTufStatus(repositoryId)` — current root/targets metadata details and validity posture
-- `fetchTufMetadata(repositoryId, { role, version? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash)
+- `getTufStatus(repositoryId)` — current root/targets plus optional snapshot/timestamp metadata details and validity posture (`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`)
+- `fetchTufMetadata(repositoryId, { role, version? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash); roles are `root`, `targets`, `snapshot`, or `timestamp`
 - `getTufMetadata(repositoryId, { role, version? })` — parsed document; fails closed (502) when the `Content-Digest` header is missing or mismatched
 - `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified`
 - `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict (registry revocation still wins)
@@ -175,7 +175,11 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,
   exact root version/digest binding, targets non-expiry and expiry within root
-  expiry, and optional `previousTargets` version `+1`.
+  expiry, and optional `previousTargets` version `+1`. For roots that declare
+  snapshot/timestamp roles it fails closed with
+  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` until offline snapshot/timestamp
+  chain verification is added; use server-side reads/target verification for
+  those roots.
 - `verifyEnvelopeSignatures` recomputes the canonical JSON digest from the
   served bytes and checks every detached signature (digest match + Ed25519 /
   Ed448 / RSA / ECDSA / **ML-DSA-65** verification) against your trusted keys.

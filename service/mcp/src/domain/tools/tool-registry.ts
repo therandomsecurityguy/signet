@@ -244,7 +244,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufStatus,
         version: '1.0.0',
         description:
-          'Read-only TUF root/targets posture inspection: current root and targets metadata details/validity for a repository. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+          'Read-only TUF metadata posture inspection: current root, targets, and optional snapshot/timestamp details/validity for a repository. When snapshot/timestamp roles are configured, snapshot_valid requires root->targets->snapshot; timestamp_valid and target reads/verification require the full root->targets->snapshot->timestamp chain. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufStatusInputSchema,
         outputSchema: RegistryGetTufStatusOutputSchema,
@@ -253,7 +253,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufMetadata,
         version: '1.0.0',
         description:
-          'Read-only digest-verified TUF root/targets metadata inspection: returns the immutable metadata details and the exact CAS JSON document, optionally at an explicit version. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+          'Read-only digest-verified TUF metadata inspection: returns the immutable metadata details and the exact CAS JSON document for root, targets, snapshot, or timestamp, optionally at an explicit version. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufMetadataInputSchema,
         outputSchema: RegistryGetTufMetadataOutputSchema,

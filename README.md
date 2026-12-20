@@ -108,6 +108,8 @@ Publication and lifecycle:
   multi-algorithm cryptographic verification
 - authenticated/audited writes
 - opt-in Signet TUF-style root/targets metadata with threshold roles,
+  optional paired snapshot/timestamp roles (full root→targets→snapshot→timestamp
+  chain required for target reads/verification when configured),
   digest-pinned bootstrap, immutable versions, exact frozen-publication target
   binding, API-only audited writes, and read-only inspection surfaces over the
   same core: MCP tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
@@ -116,9 +118,10 @@ Publication and lifecycle:
   `registry-operator verify tuf-root|tuf-targets` metadata verification, and
   TypeScript/Python SDK offline TUF verifier helpers
   (`verifyTufRootMetadata`/`verifyTufTargetsMetadata` and
-  `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`;
-  `docs/tuf-metadata.md`; bounded profile, not full TUF; no signing-key
-  custody)
+  `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`; offline targets
+  verification fails closed for roots with snapshot/timestamp roles until
+  offline chain verification lands; `docs/tuf-metadata.md`; bounded profile,
+  not full TUF; no signing-key custody)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
   immutable logical-root ownership outside signed payloads, legacy `global`
   compatibility, and unchanged anonymous public reads; see `docs/namespaces.md`
@@ -176,12 +179,14 @@ Canonicalization and signatures:
   declarations, drift reports, skill_area or registry_shape recertification
   impact queue, and published validation-report impact) with JSON output
 - `registry-operator tuf status|metadata|target-content|verify-target`:
-  read-only, anonymous TUF inspection commands with local argument validation,
-  local `Content-Digest` verification for raw reads, JSON output, and no TUF
-  writes
+  read-only, anonymous TUF inspection commands with local argument validation
+  (`metadata --role root|targets|snapshot|timestamp`), local `Content-Digest`
+  verification for raw reads, JSON output, and no TUF writes
 - `registry-operator verify tuf-root|tuf-targets`: offline local TUF metadata
   verification (root pins, old/new root thresholds, expiry, root binding, and
   version progression) with JSON verdicts and non-zero exits on failure
+  (offline targets verification fails closed for roots declaring
+  snapshot/timestamp roles until offline chain verification lands)
 - read-only webapp ontology governance page (`GET /ontology-governance` in
   `service/webapp/knowledge-manager`): GET-query forms and panels over the
   same anonymous ontology governance GETs (operator-current declarations,

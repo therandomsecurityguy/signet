@@ -415,10 +415,17 @@ describe('TUF root/targets profile validation', () => {
     expectCode(() => parseRoot(sameRoleAlias), 'TUF_ROLE_KEY_REUSE');
   });
 
-  it('rejects unknown roles, delegations, spec/profile mismatches, and repository mismatches', () => {
+  it('rejects unknown roles, incomplete snapshot/timestamp role pairs, delegations, spec/profile mismatches, and repository mismatches', () => {
     const unknownRole = makeFixture();
-    (unknownRole.rootSigned.roles as Record<string, unknown>)['snapshot'] = { keyids: [], threshold: 1 };
+    (unknownRole.rootSigned.roles as Record<string, unknown>)['mirror'] = { keyids: [], threshold: 1 };
     expectCode(() => parseRoot(unknownRole), 'TUF_ROLE_UNSUPPORTED');
+
+    const incompleteRoles = makeFixture();
+    const snapshotKey = generateKey('ed25519');
+    const snapshotKeyId = computeTufKeyId(snapshotKey.key);
+    incompleteRoles.rootSigned.keys[snapshotKeyId] = snapshotKey.key;
+    incompleteRoles.rootSigned.roles.snapshot = { keyids: [snapshotKeyId], threshold: 1 };
+    expectCode(() => parseRoot(incompleteRoles), 'TUF_ROLE_DEFINITION_INVALID');
 
     const delegation = makeFixture();
     delegation.targetsSigned['delegations'] = {};
@@ -454,7 +461,160 @@ describe('TUF root/targets profile validation', () => {
     expectCode(() => parseTufMetadataDocument('{}', 'INVALID', 'root'), 'TUF_REPOSITORY_INVALID');
     expectCode(() => parseTufMetadataDocument(JSON.stringify(makeFixture().rootEnvelope), REPOSITORY_ID, 'targets'), 'TUF_ROLE_MISMATCH');
     expectCode(() => parseTufMetadataDocument(JSON.stringify(makeFixture().targetsEnvelope), REPOSITORY_ID, 'root'), 'TUF_ROLE_MISMATCH');
-    expectCode(() => parseTufMetadataDocument('{}', REPOSITORY_ID, 'snapshot' as 'root'), 'TUF_ROLE_INVALID');
+    expectCode(() => parseTufMetadataDocument('{}', REPOSITORY_ID, 'mirror' as 'root'), 'TUF_ROLE_INVALID');
+  });
+
+  it('parses snapshot and timestamp metadata, preserving extension fields and enforcing meta bindings', () => {
+    const fixture = makeFixture();
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const snapshotKeyId = computeTufKeyId(snapshotKey.key);
+    const timestampKeyId = computeTufKeyId(timestampKey.key);
+    fixture.rootSigned.keys[snapshotKeyId] = snapshotKey.key;
+    fixture.rootSigned.keys[timestampKeyId] = timestampKey.key;
+    fixture.rootSigned.roles.snapshot = { keyids: [snapshotKeyId], threshold: 1, extension: 'preserved-snapshot-role' };
+    fixture.rootSigned.roles.timestamp = { keyids: [timestampKeyId], threshold: 1, extension: 'preserved-timestamp-role' };
+    const parsedRoot = parseRoot(fixture);
+    expect(parsedRoot.signed.roles.snapshot).toEqual(fixture.rootSigned.roles.snapshot);
+    expect(parsedRoot.signed.roles.timestamp).toEqual(fixture.rootSigned.roles.timestamp);
+
+    const snapshotSigned = {
+      _type: 'snapshot',
+      spec_version: '1.0.37',
+      version: 2,
+      expires: EXPIRES,
+      meta: {
+        'targets.json': {
+          version: fixture.targetsSigned.version,
+          length: 123,
+          hashes: { sha256: tufSignedSha256(fixture.targetsSigned), extension_hash: 'cd'.repeat(32) },
+        },
+      },
+      signet: {
+        profile: 'signet-root-targets-v1',
+        repository_id: REPOSITORY_ID,
+        root_version: fixture.rootSigned.version,
+        root_sha256: tufSignedSha256(fixture.rootSigned),
+        extension: 'preserved-snapshot-signet',
+      },
+      extension: { preserved: true },
+    };
+    const snapshotEnvelope: TufEnvelope<typeof snapshotSigned> = {
+      signed: snapshotSigned,
+      signatures: [signatureFor(snapshotKey, snapshotSigned)],
+    };
+    const parsedSnapshot = parseTufMetadataDocument(JSON.stringify(snapshotEnvelope), REPOSITORY_ID, 'snapshot');
+    expect(parsedSnapshot.role).toBe('snapshot');
+    expect(parsedSnapshot.signed.meta['targets.json']).toMatchObject({
+      version: fixture.targetsSigned.version,
+      length: 123,
+      hashes: { sha256: tufSignedSha256(fixture.targetsSigned) },
+    });
+    const snapshotVerdict = verifyTufThreshold(
+      parsedSnapshot.envelope,
+      parsedSnapshot.signed,
+      parsedRoot.signed.roles.snapshot!,
+      'snapshot',
+      parsedRoot.signed.keys,
+    );
+    expect(snapshotVerdict).toMatchObject({ role: 'snapshot', threshold: 1, verified: true });
+    expectCode(
+      () => verifyTufThreshold(
+        parsedSnapshot.envelope,
+        parsedSnapshot.signed,
+        parsedRoot.signed.roles.snapshot!,
+        'snapshot',
+      ),
+      'TUF_KEYS_REQUIRED',
+    );
+
+    const timestampSigned = {
+      _type: 'timestamp',
+      spec_version: '1.0.37',
+      version: 3,
+      expires: EXPIRES,
+      meta: {
+        'snapshot.json': {
+          version: 2,
+          length: 456,
+          hashes: { sha256: 'ef'.repeat(32) },
+        },
+      },
+      signet: {
+        profile: 'signet-root-targets-v1',
+        repository_id: REPOSITORY_ID,
+        root_version: fixture.rootSigned.version,
+        root_sha256: tufSignedSha256(fixture.rootSigned),
+      },
+    };
+    const timestampEnvelope: TufEnvelope<typeof timestampSigned> = {
+      signed: timestampSigned,
+      signatures: [signatureFor(timestampKey, timestampSigned)],
+    };
+    const parsedTimestamp = parseTufMetadataDocument(JSON.stringify(timestampEnvelope), REPOSITORY_ID, 'timestamp');
+    expect(parsedTimestamp.role).toBe('timestamp');
+    expect(parsedTimestamp.signed.meta['snapshot.json']).toMatchObject({ version: 2, length: 456 });
+    const timestampVerdict = verifyTufThreshold(
+      parsedTimestamp.envelope,
+      parsedTimestamp.signed,
+      parsedRoot.signed.roles.timestamp!,
+      'timestamp',
+      parsedRoot.signed.keys,
+    );
+    expect(timestampVerdict).toMatchObject({ role: 'timestamp', threshold: 1, verified: true });
+
+    const wrongSnapshotKey = structuredClone(snapshotEnvelope) as TufEnvelope<typeof snapshotSigned>;
+    (wrongSnapshotKey.signed.meta as Record<string, unknown>) = {
+      'snapshot.json': snapshotSigned.meta['targets.json'],
+    };
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(wrongSnapshotKey), REPOSITORY_ID, 'snapshot'),
+      'TUF_SNAPSHOT_META_INVALID',
+    );
+
+    const missingSnapshotRootBinding = structuredClone(snapshotEnvelope) as TufEnvelope<typeof snapshotSigned>;
+    delete (missingSnapshotRootBinding.signed.signet as Record<string, unknown>)['root_sha256'];
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(missingSnapshotRootBinding), REPOSITORY_ID, 'snapshot'),
+      'TUF_SNAPSHOT_META_INVALID',
+    );
+
+    const wrongTimestampKey = structuredClone(timestampEnvelope) as TufEnvelope<typeof timestampSigned>;
+    (wrongTimestampKey.signed.meta as Record<string, unknown>) = {
+      'targets.json': timestampSigned.meta['snapshot.json'],
+    };
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(wrongTimestampKey), REPOSITORY_ID, 'timestamp'),
+      'TUF_TIMESTAMP_META_INVALID',
+    );
+
+    const badMetaVersion = structuredClone(snapshotEnvelope) as TufEnvelope<typeof snapshotSigned>;
+    (badMetaVersion.signed.meta['targets.json'] as Record<string, unknown>)['version'] = 0;
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(badMetaVersion), REPOSITORY_ID, 'snapshot'),
+      'TUF_SNAPSHOT_META_INVALID',
+    );
+
+    const badMetaLength = structuredClone(timestampEnvelope) as TufEnvelope<typeof timestampSigned>;
+    (badMetaLength.signed.meta['snapshot.json'] as Record<string, unknown>)['length'] = -1;
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(badMetaLength), REPOSITORY_ID, 'timestamp'),
+      'TUF_TIMESTAMP_META_INVALID',
+    );
+
+    const badMetaHashes = structuredClone(snapshotEnvelope) as TufEnvelope<typeof snapshotSigned>;
+    (badMetaHashes.signed.meta['targets.json'] as Record<string, unknown>)['hashes'] = {};
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(badMetaHashes), REPOSITORY_ID, 'snapshot'),
+      'TUF_HASH_INVALID',
+    );
+
+    const badTimestampRootBinding = structuredClone(timestampEnvelope) as TufEnvelope<typeof timestampSigned>;
+    badTimestampRootBinding.signed.signet['root_version'] = 0;
+    expectCode(
+      () => parseTufMetadataDocument(JSON.stringify(badTimestampRootBinding), REPOSITORY_ID, 'timestamp'),
+      'TUF_TIMESTAMP_META_INVALID',
+    );
   });
 
   it('validates versions, thresholds, expiry, and targets root binding', () => {

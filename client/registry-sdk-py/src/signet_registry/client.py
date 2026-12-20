@@ -389,7 +389,7 @@ class RegistryClient:
     # ---- TUF metadata (read-only) ----
 
     def get_tuf_status(self, repository_id: str) -> dict[str, Any]:
-        """Read current root/targets metadata details and validity posture."""
+        """Read current TUF metadata details and validity posture."""
         return self._get_json(
             f"/v1/tuf/repositories/{_segment(repository_id)}/status"
         )
@@ -493,9 +493,10 @@ class RegistryClient:
     def _tuf_metadata_path(
         self, repository_id: str, role: str, version: Optional[int]
     ) -> str:
-        if role not in ("root", "targets"):
+        if role not in ("root", "targets", "snapshot", "timestamp"):
             raise RegistryClientError(
-                "TUF role must be 'root' or 'targets'.", 400
+                "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
+                400,
             )
         path = f"/v1/tuf/repositories/{_segment(repository_id)}/{role}"
         if version is not None:

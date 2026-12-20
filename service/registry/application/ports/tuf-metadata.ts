@@ -1,7 +1,7 @@
-/** Signet's bounded TUF-style root/targets profile. Not a full TUF repository. */
+/** Signet's bounded TUF-style root/targets profile with optional snapshot/timestamp roles. Not a full TUF repository. */
 export const TUF_PROFILE = 'signet-root-targets-v1' as const;
 export const TUF_SPEC_VERSION = '1.0.37' as const;
-export const TUF_ROLES = ['root', 'targets'] as const;
+export const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
 export type TufRole = (typeof TUF_ROLES)[number];
 
 export type TufKey = {
@@ -23,8 +23,21 @@ export type TufRootSigned = {
   version: number;
   expires: string;
   keys: Record<string, TufKey>;
-  roles: { root: TufRoleDefinition; targets: TufRoleDefinition; [key: string]: unknown };
+  roles: {
+    root: TufRoleDefinition;
+    targets: TufRoleDefinition;
+    snapshot?: TufRoleDefinition;
+    timestamp?: TufRoleDefinition;
+    [key: string]: unknown;
+  };
   signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
+  [key: string]: unknown;
+};
+
+export type TufMetaFileEntry = {
+  version: number;
+  length: number;
+  hashes: { sha256: string; [key: string]: string };
   [key: string]: unknown;
 };
 
@@ -52,6 +65,38 @@ export type TufTargetsSigned = {
   version: number;
   expires: string;
   targets: Record<string, TufTarget>;
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    root_version: number;
+    root_sha256: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+export type TufSnapshotSigned = {
+  _type: 'snapshot';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  meta: { 'targets.json': TufMetaFileEntry; [key: string]: unknown };
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    root_version: number;
+    root_sha256: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+export type TufTimestampSigned = {
+  _type: 'timestamp';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  meta: { 'snapshot.json': TufMetaFileEntry; [key: string]: unknown };
   signet: {
     profile: typeof TUF_PROFILE;
     repository_id: string;
@@ -90,7 +135,9 @@ export type TufThresholdVerdict = {
 
 export type ParsedTufMetadata =
   | { role: 'root'; envelope: TufEnvelope<TufRootSigned>; signed: TufRootSigned }
-  | { role: 'targets'; envelope: TufEnvelope<TufTargetsSigned>; signed: TufTargetsSigned };
+  | { role: 'targets'; envelope: TufEnvelope<TufTargetsSigned>; signed: TufTargetsSigned }
+  | { role: 'snapshot'; envelope: TufEnvelope<TufSnapshotSigned>; signed: TufSnapshotSigned }
+  | { role: 'timestamp'; envelope: TufEnvelope<TufTimestampSigned>; signed: TufTimestampSigned };
 
 export type TufMetadataDetails = {
   repository_id: string;
@@ -114,8 +161,12 @@ export type TufRepositoryStatus = {
   profile: typeof TUF_PROFILE;
   root?: TufMetadataDetails;
   targets?: TufMetadataDetails;
+  snapshot?: TufMetadataDetails;
+  timestamp?: TufMetadataDetails;
   root_valid: boolean;
   targets_valid: boolean;
+  snapshot_valid: boolean;
+  timestamp_valid: boolean;
 };
 
 export type TufTargetVerification = {

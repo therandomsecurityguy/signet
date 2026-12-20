@@ -1,34 +1,54 @@
 # Signet TUF-style root/targets metadata
 
-Signet provides an **opt-in, TUF-style root/targets metadata profile** for
-operators and consumers that want independently threshold-signed trust roots
-and an exact publication allowlist.
+Signet provides an **opt-in, TUF-style metadata profile** for operators and
+consumers that want independently threshold-signed trust roots, an exact
+publication allowlist, and optional snapshot/timestamp freshness chaining.
 
 This is deliberately a bounded profile named
 `signet-root-targets-v1`, not a complete TUF repository or an automatically
-enforced replacement for Signet's existing trust model.
+enforced replacement for Signet's existing trust model. Roots without
+snapshot/timestamp roles keep the original root/targets behavior; roots that
+declare snapshot and timestamp roles opt into the full chain. A dual-threshold
+root rotation is the only way to add or remove those roles: adding them starts
+chain enforcement, while removing them returns to legacy root/targets
+enforcement (historical snapshot/timestamp claims remain readable, status
+reports `snapshot_valid: false` / `timestamp_valid: false`, and targets must
+still be bound to the new root).
 
 ## What is implemented now
 
 - TUF `signed` / `signatures` envelopes over canonical JSON (`RFC 8785` JCS of
   only the `signed` member).
-- Self-contained `root` and `targets` roles with per-role thresholds.
+- Self-contained `root` and `targets` roles with per-role thresholds, plus an
+  optional paired `snapshot` and `timestamp` role set in the root (key
+  material must be distinct across all declared roles).
+- Snapshot metadata bound to the exact current targets version, length, and
+  SHA-256 plus the signing root version/digest; timestamp metadata bound to the
+  exact current snapshot version, length, and SHA-256 plus the signing root
+  version/digest. Snapshot and timestamp versions advance by exactly one,
+  replay identically, and cannot outlive their signing root; timestamps also
+  cannot outlive the bound snapshot.
 - Ed25519 and ECDSA P-256 keys in TUF wire format; key IDs are SHA-256 of the
   canonical complete key object.
 - Out-of-band root bootstrap pinned to the exact request bytes; TUF writes are
   streamed under the 1 MiB body cap before JSON parsing, then fatal-decoded as
   UTF-8 in the core (BOMs are rejected, not stripped).
-- Monotonic root/targets versions, expiry checks, root dual-threshold rotation,
-  and immutable accepted-version claims backed by exact CAS bytes.
+- Monotonic root/targets/snapshot/timestamp versions, expiry checks, root
+  dual-threshold rotation, and immutable accepted-version claims backed by
+  exact CAS bytes.
 - Targets binding to a specific root version/digest.
 - Targets entries bound to exact frozen Signet publication-envelope bytes and
   their implementation-artifact digest sets.
 - Authenticated, scoped (`tuf:write`), audited management-plane writes.
 - Anonymous, digest-verified raw metadata reads and a read-only opt-in target
-  verification verdict.
+  verification verdict. When a root declares snapshot/timestamp roles, current
+  target reads and target verification require the full
+  root → targets → snapshot → timestamp chain; status reports
+  `snapshot_valid`/`timestamp_valid` alongside `root_valid`/`targets_valid`.
 - Read-only MCP inspection tools (`registry.get_tuf_status`,
   `registry.get_tuf_metadata`, `registry.verify_tuf_target`) over the same
-  canonical core; no TUF writes via MCP.
+  canonical core; metadata reads accept `root`, `targets`, `snapshot`, or
+  `timestamp`; no TUF writes via MCP.
 - Read-only SDK inspection reads in TypeScript (`getTufStatus`,
   `getTufMetadata`/`fetchTufMetadata`, `fetchTufTargetContent`,
   `verifyTufTarget`) and Python (`get_tuf_status`,
@@ -36,7 +56,8 @@ enforced replacement for Signet's existing trust model.
   `verify_tuf_target`) with local `Content-Digest` verification.
 - Read-only anonymous CLI inspection commands (`registry-operator tuf
   status|metadata|target-content|verify-target`) with local argument
-  validation, Cloudflare Access header propagation, and no mutation calls.
+  validation, Cloudflare Access header propagation, and no mutation calls;
+  `tuf metadata` accepts all four roles.
 - Offline CLI verification commands (`registry-operator verify tuf-root` and
   `verify tuf-targets`) over local metadata files: root pins, self/old-root
   thresholds, expiry, root binding, and version progression.
@@ -50,10 +71,14 @@ enforced replacement for Signet's existing trust model.
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- `snapshot` or `timestamp` roles, so timestamp/snapshot mix-and-match and
-  full freeze-resistance guarantees do not apply;
+- offline snapshot/timestamp chain verification in the SDK/CLI helpers:
+  offline root verification accepts roots with paired snapshot/timestamp
+  roles, but offline targets verification fails closed with
+  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` for those roots until
+  snapshot/timestamp offline helpers/commands land; use the server-side raw
+  reads or read-only target verification for the full chain;
 - consistent snapshots, delegated targets, mirrors, an install protocol, or an
-  online timestamp signer;
+  online timestamp signer/scheduler;
 - RSA-PSS, Ed448, P-384, or ML-DSA TUF key schemes;
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
@@ -114,13 +139,19 @@ the failure category without buffering or hashing an invalid/oversized body.
 | POST | `/v1/tuf/repositories/{repositoryId}/bootstrap` | Install the digest-pinned initial root |
 | POST | `/v1/tuf/repositories/{repositoryId}/root` | Rotate root by exactly one version |
 | POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Current root/targets validity posture |
+| POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set (requires root snapshot/timestamp roles) |
+| POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp (requires root snapshot/timestamp roles) |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp validity posture |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets/{version}` | Historical exact targets bytes |
-| GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes |
-| GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict |
+| GET | `/v1/tuf/repositories/{repositoryId}/snapshot` | Latest exact snapshot bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/snapshot/{version}` | Historical exact snapshot bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/timestamp` | Latest exact timestamp bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/timestamp/{version}` | Historical exact timestamp bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (requires the full chain when snapshot/timestamp roles are configured) |
+| GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict (requires the full chain when snapshot/timestamp roles are configured) |
 
 Raw metadata responses include `Content-Digest` and
 `x-signet-digest-verified: true`. CAS digest failures fail closed even when the
@@ -133,8 +164,8 @@ over the same registry core:
 
 | Tool | Purpose |
 |---|---|
-| `registry.get_tuf_status` | Current root/targets metadata details and validity posture for a repository |
-| `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root` or `targets` (latest or explicit version) |
+| `registry.get_tuf_status` | Current root/targets/snapshot/timestamp metadata details and validity posture for a repository |
+| `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, or `timestamp` (latest or explicit version) |
 | `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one safe single-segment target path |
 
 MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment
@@ -169,7 +200,7 @@ configured Cloudflare Access service-token headers are propagated):
 
 ```bash
 registry-operator tuf status --repository-id <id>
-registry-operator tuf metadata --repository-id <id> --role root|targets [--version <n>]
+registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]
 registry-operator tuf target-content --repository-id <id> --target-path <path>
 registry-operator tuf verify-target --repository-id <id> --target-path <path>
 ```
@@ -224,11 +255,16 @@ targets_verdict = verify_tuf_targets_metadata(
 Root verification requires either `expectedSha256`/`expected_sha256` (root
 digest pin) or `previousRoot`/`previous_root` (or both); `previousRoot`
 additionally verifies dual-threshold rotation, version `+1`, and expiry
-progression. Targets verification requires
+progression. Roots with paired snapshot/timestamp roles parse and verify their
+root threshold here. Targets verification requires
 `expectedRootSha256`/`expected_root_sha256` and checks root threshold/expiry,
 targets threshold under the root role/keys, exact root version/digest binding,
 targets expiry within root expiry, and optional `previousTargets`/
-`previous_targets` version progression. Both accept repository pinning and
+`previous_targets` version progression; for roots declaring snapshot/timestamp
+roles it currently fails closed with
+`TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` (offline snapshot/timestamp chain
+verification is a follow-up; use the server-side status/raw reads/target
+verification for those roots). Both accept repository pinning and
 `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC `datetime`, strict
 UTC string, or epoch-ms), return structured verdicts with
 `valid`/`reason`/`checks` (missing anchors and profile/crypto failures return
@@ -258,7 +294,10 @@ registry-operator verify tuf-targets \
   It verifies the root self-threshold and non-expiry, targets threshold under
   the root's targets role/keys, exact targets root version/digest binding,
   targets non-expiry and expiry within root expiry, and optional
-  `--previous-targets` version `+1` progression.
+  `--previous-targets` version `+1` progression. For roots that declare
+  snapshot/timestamp roles it fails closed with
+  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` until offline chain verification
+  lands.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -278,7 +317,7 @@ Root and targets documents additionally carry:
 }
 ```
 
-Targets also pin their signing root:
+Targets, snapshot, and timestamp documents also pin their signing root:
 
 ```json
 {
@@ -290,6 +329,16 @@ Targets also pin their signing root:
   }
 }
 ```
+
+When a root declares paired `roles.snapshot` and `roles.timestamp` (they must
+appear together or not at all), snapshot metadata uses
+`_type: "snapshot"` with `meta["targets.json"]` carrying the exact targets
+`version`, `length`, and `hashes.sha256`; timestamp metadata uses
+`_type: "timestamp"` with `meta["snapshot.json"]` carrying the exact snapshot
+`version`, `length`, and `hashes.sha256`. Extra meta keys are refused in this
+bounded profile. Root rotation binds the chain to the new root version/digest,
+so targets, snapshot, and timestamp must be reissued before target reads or
+verification become valid again.
 
 Each target carries its Signet binding in `custom.signet`:
 
@@ -316,14 +365,18 @@ When `verify/{targetPath}` is used, Signet requires all of the following:
 
 1. Current root threshold and expiry are valid.
 2. Current targets threshold, expiry, and root binding are valid.
-3. The target's length and SHA-256 match the signed targets entry.
-4. The exact publication exists and binds to the declared frozen envelope and
+3. When the root declares snapshot/timestamp roles, current snapshot and
+   timestamp thresholds, root bindings, expiries, and exact targets/snapshot
+   version/length/digest chain bindings are valid; target reads fail closed
+   until the chain is complete.
+4. The target's length and SHA-256 match the signed targets entry.
+5. The exact publication exists and binds to the declared frozen envelope and
    implementation-artifact set.
-5. Existing Signet publication verification reports `verified` **and has at
+6. Existing Signet publication verification reports `verified` **and has at
    least one verified detached/keyless publication signature** (zero signatures
    never satisfy the opt-in TUF target verifier).
-6. The publication is not revoked.
-7. Every declared implementation artifact re-hashes locally.
+7. The publication is not revoked.
+8. Every declared implementation artifact re-hashes locally.
 
 A failed verdict is returned as `{ "valid": false, "reason": "TUF_*" }`.
 Removing a target from newer targets metadata does not revoke it in the
@@ -339,5 +392,8 @@ registry, and registry revocation still wins over a TUF target entry.
   verification commands (`verify tuf-root|tuf-targets`), and offline
   TypeScript/Python SDK verifier helpers are implemented and expose no writes
   (bootstrap/root/targets writes stay API-only).
-- Snapshot/timestamp roles and interoperability testing against a complete TUF
-  updater require a separate design and delivery increment.
+- Offline snapshot/timestamp chain verification in the SDK and CLI helpers and
+  interoperability testing against a complete TUF updater remain follow-up
+  work; server-side snapshot/timestamp roles and chain enforcement are
+  implemented, and offline targets verification fails closed for roots that
+  declare those roles.

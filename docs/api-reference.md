@@ -166,21 +166,35 @@ platform administrators, and the explicit v1 non-goals.
 ### TUF-style root/targets metadata
 
 The opt-in `signet-root-targets-v1` profile supports threshold-signed root and
-targets documents, out-of-band digest-pinned bootstrap, monotonic versions,
-expiry/root-binding checks, immutable CAS-backed history, and exact frozen
-publication-envelope target binding. It is a bounded TUF-style subset, not a
-full TUF repository or automatic replacement for `PUBLIC_KEY`.
+targets documents plus optional paired `snapshot` and `timestamp` roles, out-of-
+band digest-pinned bootstrap, monotonic versions, expiry/root-binding checks,
+immutable CAS-backed history, and exact frozen publication-envelope target
+binding. When a root declares snapshot/timestamp roles, `snapshot_valid`
+requires root → targets → snapshot, while `timestamp_valid` and current target
+reads/verification require the full root → targets → snapshot → timestamp
+chain; status reports `root_valid`/`targets_valid`/`snapshot_valid`/
+`timestamp_valid`. Dual-threshold root rotation can add or remove the optional
+roles (removal returns to legacy root/targets enforcement and leaves historical
+claims readable but invalid).
+It is a bounded TUF-style subset, not a full TUF repository or automatic
+replacement for `PUBLIC_KEY`.
 
 | Method | Path | Description |
 |---|---|---|
 | POST | `/v1/tuf/repositories/{repositoryId}/bootstrap` | Install the configured digest-pinned root |
 | POST | `/v1/tuf/repositories/{repositoryId}/root` | Rotate root by exactly one version |
 | POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets validity posture |
+| POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
+| POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp validity posture |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets/{version}` | Historical targets bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/snapshot` | Latest exact snapshot bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/snapshot/{version}` | Historical snapshot bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/timestamp` | Latest exact timestamp bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/timestamp/{version}` | Historical timestamp bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict |
 
@@ -194,8 +208,8 @@ the TS/Python SDKs (`getTufStatus`/`get_tuf_status`,
 `verifyTufTarget`/`verify_tuf_target`), and through the anonymous CLI commands
 `registry-operator tuf status|metadata|target-content|verify-target` (local
 argument validation, JSON output, and local `Content-Digest` verification for
-raw reads). TUF writes stay API-only and are never exposed through MCP, SDK, or
-CLI.
+raw reads; metadata accepts `root`, `targets`, `snapshot`, or `timestamp`). TUF
+writes stay API-only and are never exposed through MCP, SDK, or CLI.
 
 Writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
@@ -204,7 +218,8 @@ UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads requir
 no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, and explicit
-limitations (no snapshot/timestamp or full updater compatibility).
+limitations (offline snapshot/timestamp chain verification and full updater
+compatibility remain follow-up).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

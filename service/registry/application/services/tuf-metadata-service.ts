@@ -214,35 +214,169 @@ export class TufMetadataService {
     });
   }
 
+  async submitSnapshot(input: TufSubmitInput): Promise<TufMetadataAccepted> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const bytes = this.documentBytes(input.document);
+    const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'snapshot');
+    const root = await this.verifiedRoot(input.repository_id);
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const snapshotRole = root.parsed.signed.roles.snapshot;
+    if (!snapshotRole) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_ROLE_NOT_CONFIGURED', 'Current root does not configure a snapshot role.');
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_ROOT_MISMATCH', 'Snapshot metadata is bound to a different root version or digest.');
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      snapshotRole,
+      'snapshot',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    this.assertFutureExpiry(parsed.signed.expires, 'TUF_METADATA_EXPIRED', now);
+    if (this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_EXPIRY_INVALID', 'Snapshot metadata cannot outlive its signing root.');
+    }
+    const targets = await this.loadVerifiedTargetsForRoot(root);
+    const meta = parsed.signed.meta['targets.json'];
+    if (
+      meta.version !== targets.details.version ||
+      meta.length !== targets.details.length ||
+      meta.hashes.sha256 !== targets.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_TARGETS_MISMATCH', 'Snapshot metadata must bind the current targets version, length, and digest.');
+    }
+
+    const current = await this.currentClaim(input.repository_id, 'snapshot');
+    if (current) {
+      const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
+      if (replay) {
+        const loaded = await this.loadClaimDocument(current);
+        return { details: loaded.details, created: false };
+      }
+      if (parsed.signed.version !== this.claimVersion(current) + 1) {
+        throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Snapshot versions must advance by exactly one.');
+      }
+    }
+    return await this.accept(input, parsed, bytes, verdict, {
+      root_version: root.details.version,
+      root_sha256: root.details.document_sha256,
+    });
+  }
+
+  async submitTimestamp(input: TufSubmitInput): Promise<TufMetadataAccepted> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const bytes = this.documentBytes(input.document);
+    const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'timestamp');
+    const root = await this.verifiedRoot(input.repository_id);
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const timestampRole = root.parsed.signed.roles.timestamp;
+    if (!timestampRole) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_ROLE_NOT_CONFIGURED', 'Current root does not configure a timestamp role.');
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_ROOT_MISMATCH', 'Timestamp metadata is bound to a different root version or digest.');
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      timestampRole,
+      'timestamp',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    this.assertFutureExpiry(parsed.signed.expires, 'TUF_METADATA_EXPIRED', now);
+    if (this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_EXPIRY_INVALID', 'Timestamp metadata cannot outlive its signing root.');
+    }
+    const snapshot = await this.loadVerifiedSnapshotForRoot(root);
+    if (this.expiryMs(parsed.signed.expires) > this.expiryMs(snapshot.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_EXPIRY_INVALID', 'Timestamp metadata cannot outlive its bound snapshot.');
+    }
+    const meta = parsed.signed.meta['snapshot.json'];
+    if (
+      meta.version !== snapshot.details.version ||
+      meta.length !== snapshot.details.length ||
+      meta.hashes.sha256 !== snapshot.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_SNAPSHOT_MISMATCH', 'Timestamp metadata must bind the current snapshot version, length, and digest.');
+    }
+
+    const current = await this.currentClaim(input.repository_id, 'timestamp');
+    if (current) {
+      const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
+      if (replay) {
+        const loaded = await this.loadClaimDocument(current);
+        return { details: loaded.details, created: false };
+      }
+      if (parsed.signed.version !== this.claimVersion(current) + 1) {
+        throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Timestamp versions must advance by exactly one.');
+      }
+    }
+    return await this.accept(input, parsed, bytes, verdict, {
+      root_version: root.details.version,
+      root_sha256: root.details.document_sha256,
+    });
+  }
+
   async getStatus(repositoryId: string): Promise<TufRepositoryStatus> {
     this.assertEnabled();
     this.assertRepositoryId(repositoryId);
     const rootClaim = await this.currentClaim(repositoryId, 'root');
     const targetsClaim = await this.currentClaim(repositoryId, 'targets');
+    const snapshotClaim = await this.currentClaim(repositoryId, 'snapshot');
+    const timestampClaim = await this.currentClaim(repositoryId, 'timestamp');
     let rootValid = false;
     let targetsValid = false;
+    let snapshotValid = false;
+    let timestampValid = false;
     if (rootClaim) {
       const rootDetails = this.claimDetails(rootClaim);
       try {
         const root = await this.verifiedRoot(repositoryId);
         rootValid = true;
         rootDetails.expires = root.details.expires;
+        let targets: Awaited<ReturnType<TufMetadataService['loadVerifiedTargetsForRoot']>> | null = null;
         if (targetsClaim) {
-          if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
-          const targets = await this.loadClaimDocument(targetsClaim);
-          if (targets.parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current targets claim has the wrong role.');
-          const verdict = verifyTufThreshold(
-            targets.parsed.envelope,
-            targets.parsed.signed,
-            root.parsed.signed.roles.targets,
-            'targets',
-            root.parsed.signed.keys,
-          );
-          targetsValid =
-            targets.parsed.signed.signet.root_version === root.details.version &&
-            targets.parsed.signed.signet.root_sha256 === root.details.document_sha256 &&
-            this.expiryMs(targets.parsed.signed.expires) > this.nowMs() &&
-            verdict.verified;
+          try {
+            targets = await this.loadVerifiedTargetsForRoot(root);
+            targetsValid = true;
+          } catch {
+            targetsValid = false;
+          }
+        }
+        const hasSnapshotRoles = Boolean(
+          root.parsed.role === 'root' &&
+          root.parsed.signed.roles.snapshot &&
+          root.parsed.signed.roles.timestamp,
+        );
+        if (hasSnapshotRoles && targets && snapshotClaim) {
+          try {
+            const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
+            snapshotValid = true;
+            if (timestampClaim) {
+              try {
+                await this.loadVerifiedTimestampForRoot(root, snapshot);
+                timestampValid = true;
+              } catch {
+                timestampValid = false;
+              }
+            }
+          } catch {
+            snapshotValid = false;
+          }
         }
       } catch {
         // Status is a read-only posture report: invalid/expired metadata is
@@ -253,16 +387,24 @@ export class TufMetadataService {
         profile: TUF_PROFILE,
         root: rootDetails,
         ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
+        ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
+        ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
         root_valid: rootValid,
         targets_valid: targetsValid,
+        snapshot_valid: snapshotValid,
+        timestamp_valid: timestampValid,
       };
     }
     return {
       repository_id: repositoryId,
       profile: TUF_PROFILE,
       ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
+      ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
+      ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
       root_valid: false,
       targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
     };
   }
 
@@ -475,7 +617,23 @@ export class TufMetadataService {
 
   private async verifiedTargets(repositoryId: string) {
     const root = await this.verifiedRoot(repositoryId);
-    const claim = await this.currentClaim(repositoryId, 'targets');
+    const targets = await this.loadVerifiedTargetsForRoot(root);
+    const hasSnapshotRoles = Boolean(
+      root.parsed.role === 'root' &&
+      root.parsed.signed.roles.snapshot &&
+      root.parsed.signed.roles.timestamp,
+    );
+    if (!hasSnapshotRoles) return targets;
+    const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
+    const timestamp = await this.loadVerifiedTimestampForRoot(root, snapshot);
+    return { ...targets, root, snapshot, timestamp };
+  }
+
+  private async loadVerifiedTargetsForRoot(
+    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
+  ) {
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const claim = await this.currentClaim(root.details.repository_id, 'targets');
     if (!claim) throw new RegistryCoreError('TUF_METADATA_NOT_FOUND', 'Targets metadata was not found.');
     const loaded = await this.loadClaimDocument(claim);
     if (loaded.parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current targets claim has the wrong role.');
@@ -485,7 +643,6 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_TARGETS_ROOT_MISMATCH', 'Current targets metadata is not bound to the current root.');
     }
-    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
     const verdict = verifyTufThreshold(
       loaded.parsed.envelope,
       loaded.parsed.signed,
@@ -498,6 +655,100 @@ export class TufMetadataService {
       throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current targets metadata is expired.');
     }
     return { ...loaded, verdict, root };
+  }
+
+  private async loadVerifiedSnapshotForRoot(
+    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
+    verifiedTargets?: Awaited<ReturnType<TufMetadataService['loadVerifiedTargetsForRoot']>>,
+  ) {
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const snapshotRole = root.parsed.signed.roles.snapshot;
+    if (!snapshotRole || !root.parsed.signed.roles.timestamp) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_ROLE_NOT_CONFIGURED', 'Current root does not configure snapshot and timestamp roles.');
+    }
+    const targets = verifiedTargets ?? await this.loadVerifiedTargetsForRoot(root);
+    const claim = await this.currentClaim(root.details.repository_id, 'snapshot');
+    if (!claim) throw new RegistryCoreError('TUF_SNAPSHOT_METADATA_NOT_FOUND', 'Snapshot metadata was not found.');
+    const loaded = await this.loadClaimDocument(claim);
+    if (loaded.parsed.role !== 'snapshot') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current snapshot claim has the wrong role.');
+    if (
+      loaded.parsed.signed.signet.root_version !== root.details.version ||
+      loaded.parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_ROOT_MISMATCH', 'Current snapshot metadata is not bound to the current root.');
+    }
+    const verdict = verifyTufThreshold(
+      loaded.parsed.envelope,
+      loaded.parsed.signed,
+      snapshotRole,
+      'snapshot',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    if (this.expiryMs(loaded.parsed.signed.expires) <= now) {
+      throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current snapshot metadata is expired.');
+    }
+    if (this.expiryMs(loaded.parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_EXPIRY_INVALID', 'Snapshot metadata cannot outlive its signing root.');
+    }
+    const meta = loaded.parsed.signed.meta['targets.json'];
+    if (
+      meta.version !== targets.details.version ||
+      meta.length !== targets.details.length ||
+      meta.hashes.sha256 !== targets.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_TARGETS_MISMATCH', 'Current snapshot metadata is not bound to the current targets metadata.');
+    }
+    return { ...loaded, verdict, root, targets };
+  }
+
+  private async loadVerifiedTimestampForRoot(
+    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
+    snapshot: Awaited<ReturnType<TufMetadataService['loadVerifiedSnapshotForRoot']>>,
+  ) {
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const timestampRole = root.parsed.signed.roles.timestamp;
+    if (!timestampRole) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_ROLE_NOT_CONFIGURED', 'Current root does not configure a timestamp role.');
+    }
+    const claim = await this.currentClaim(root.details.repository_id, 'timestamp');
+    if (!claim) throw new RegistryCoreError('TUF_TIMESTAMP_METADATA_NOT_FOUND', 'Timestamp metadata was not found.');
+    const loaded = await this.loadClaimDocument(claim);
+    if (loaded.parsed.role !== 'timestamp') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current timestamp claim has the wrong role.');
+    if (
+      loaded.parsed.signed.signet.root_version !== root.details.version ||
+      loaded.parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_ROOT_MISMATCH', 'Current timestamp metadata is not bound to the current root.');
+    }
+    const verdict = verifyTufThreshold(
+      loaded.parsed.envelope,
+      loaded.parsed.signed,
+      timestampRole,
+      'timestamp',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    if (this.expiryMs(loaded.parsed.signed.expires) <= now) {
+      throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current timestamp metadata is expired.');
+    }
+    if (this.expiryMs(loaded.parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_EXPIRY_INVALID', 'Timestamp metadata cannot outlive its signing root.');
+    }
+    if (this.expiryMs(loaded.parsed.signed.expires) > this.expiryMs(snapshot.parsed.signed.expires)) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_EXPIRY_INVALID', 'Timestamp metadata cannot outlive its bound snapshot.');
+    }
+    const meta = loaded.parsed.signed.meta['snapshot.json'];
+    if (
+      meta.version !== snapshot.details.version ||
+      meta.length !== snapshot.details.length ||
+      meta.hashes.sha256 !== snapshot.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_TIMESTAMP_SNAPSHOT_MISMATCH', 'Current timestamp metadata is not bound to the current snapshot metadata.');
+    }
+    return { ...loaded, verdict, root, snapshot };
   }
 
   private async loadTargetBytes(record: TufTarget | undefined): Promise<TufTargetBytes> {
@@ -567,7 +818,11 @@ export class TufMetadataService {
     const version = claim.properties['version'];
     const documentSha = stringProp(claim, 'document_sha256');
     const signedSha = stringProp(claim, 'signed_sha256');
-    if ((role !== 'root' && role !== 'targets') || typeof version !== 'number' || !Number.isSafeInteger(version)) {
+    if (
+      (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') ||
+      typeof version !== 'number' ||
+      !Number.isSafeInteger(version)
+    ) {
       throw new RegistryCoreError('TUF_STATE_INVALID', 'TUF metadata claim is malformed.');
     }
     const artifact = await this.readCas(documentSha, 'TUF_METADATA_NOT_FOUND');

@@ -907,8 +907,9 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
         "TUF_ROLE_DEFINITION_INVALID",
         "TUF root must contain a roles object.",
     )
+    role_names = ("root", "targets", "snapshot", "timestamp")
     for role_name in roles:
-        if role_name not in ("root", "targets"):
+        if role_name not in role_names:
             _fail(
                 "TUF_ROLE_UNSUPPORTED",
                 f"TUF role {json.dumps(role_name)} is outside the Signet v1 profile.",
@@ -916,17 +917,26 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
     if "root" not in roles or "targets" not in roles:
         _fail(
             "TUF_ROLE_DEFINITION_INVALID",
-            "TUF root roles must contain exactly root and targets.",
+            "TUF root roles must contain root and targets.",
         )
-    _, root_materials = _parse_role_definition(roles["root"], keys, materials, "root")
-    _, targets_materials = _parse_role_definition(
-        roles["targets"], keys, materials, "targets"
-    )
-    if root_materials & targets_materials:
+    if ("snapshot" in roles) != ("timestamp" in roles):
         _fail(
-            "TUF_ROLE_KEY_REUSE",
-            "TUF root and targets roles must use distinct public key material.",
+            "TUF_ROLE_DEFINITION_INVALID",
+            "TUF root roles must declare both snapshot and timestamp or neither.",
         )
+    used_material_ids: set[str] = set()
+    for role_name in role_names:
+        if role_name not in roles:
+            continue
+        _, role_materials = _parse_role_definition(
+            roles[role_name], keys, materials, role_name
+        )
+        if used_material_ids & role_materials:
+            _fail(
+                "TUF_ROLE_KEY_REUSE",
+                "TUF root roles must use distinct public key material.",
+            )
+        used_material_ids |= role_materials
     _parse_signet_binding(value.get("signet"), expected_repository_id)
     return value, keys
 
@@ -1390,6 +1400,12 @@ def verify_tuf_targets_metadata(
         checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
         if not checks["root_not_expired"]:
             _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
+        roles = root_signed["roles"]
+        if "snapshot" in roles or "timestamp" in roles:
+            _fail(
+                "TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED",
+                "Offline targets verification does not yet verify a root with snapshot/timestamp roles; use server-side TUF inspection or snapshot/timestamp-aware verification.",
+            )
         parsed = _parse_tuf_metadata_bytes(
             targets_bytes,
             root_signed["signet"]["repository_id"],

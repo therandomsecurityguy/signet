@@ -66,12 +66,13 @@ All tools are read-only. The canonical list is the source of truth
   filters; failing categories degrade to `unavailable` instead of failing the
   call. No writes, gates, or automatic recertification/certification/validation;
   published validation-report impact attention remains deferred
-- `registry.get_tuf_status` — read-only TUF root/targets posture (current
-  metadata details and validity) for a repository; disabled or unbootstrapped
-  repositories fail explicitly
-- `registry.get_tuf_metadata` — read-only digest-verified TUF `root` or
-  `targets` metadata details plus the exact JSON document (latest or explicit
-  version); disabled/unbootstrapped fail explicitly
+- `registry.get_tuf_status` — read-only TUF root/targets plus optional
+  snapshot/timestamp posture (current metadata details and
+  `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a
+  repository; disabled or unbootstrapped repositories fail explicitly
+- `registry.get_tuf_metadata` — read-only digest-verified TUF `root`, `targets`,
+  `snapshot`, or `timestamp` metadata details plus the exact JSON document
+  (latest or explicit version); disabled/unbootstrapped fail explicitly
 - `registry.verify_tuf_target` — read-only opt-in TUF target verification
   verdict for one safe single-segment target path (signed metadata,
   publication binding, artifact digests); returns `valid`/`reason` unchanged,

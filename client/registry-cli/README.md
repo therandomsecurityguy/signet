@@ -85,8 +85,8 @@ Its first job is local-first bootstrap:
 - `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
   — read-only operator attention inbox (`GET /v1/attention`)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
-  root/targets validity posture
-- `registry-operator tuf metadata --repository-id <id> --role root|targets [--version <n>]`
+  root/targets/snapshot/timestamp validity posture
+- `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]`
   — digest-verified TUF metadata document (latest or explicit version)
 - `registry-operator tuf target-content --repository-id <id> --target-path <path>`
   — current signed target JSON document after local `Content-Digest`
@@ -206,9 +206,11 @@ threshold, the previous root role's threshold over the new signed bytes,
 version `+1`, and non-shortened expiry. `verify tuf-targets` requires
 `--root-sha256` and checks root threshold/expiry, targets threshold under the
 root's targets role/keys, exact root version/digest binding, targets expiry
-within root expiry, and optional `--previous-targets` version `+1`. Optional
-`--repository-id` pins the repository and `--now` supplies a deterministic
-`YYYY-MM-DDTHH:MM:SSZ` clock.
+within root expiry, and optional `--previous-targets` version `+1`; for roots
+that declare snapshot/timestamp roles it fails closed with
+`TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` until offline chain verification
+is added. Optional `--repository-id` pins the repository and `--now` supplies
+a deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 
 ### Install / use as a CLI
 

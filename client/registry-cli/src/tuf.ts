@@ -21,12 +21,12 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
-const TUF_ROLES = ['root', 'targets'] as const;
+const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
   metadata:
-    'registry-operator tuf metadata --repository-id <id> --role root|targets [--version <n>]',
+    'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]',
   'target-content':
     'registry-operator tuf target-content --repository-id <id> --target-path <path>',
   'verify-target':

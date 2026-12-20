@@ -80,6 +80,8 @@ const statusOutput = {
   targets: targetsDetails,
   root_valid: true,
   targets_valid: true,
+  snapshot_valid: false,
+  timestamp_valid: false,
 };
 
 const metadataDocument = {
@@ -105,7 +107,7 @@ describe('TUF tool input/output schemas', () => {
     for (const repository_id of ['signet', 'sig', 'a'.repeat(63), 'repo-1']) {
       expect(RegistryGetTufStatusInputSchema.safeParse({ repository_id }).success, repository_id).toBe(true);
     }
-    for (const role of ['root', 'targets']) {
+    for (const role of ['root', 'targets', 'snapshot', 'timestamp']) {
       expect(
         RegistryGetTufMetadataInputSchema.safeParse({ repository_id: 'signet', role }).success,
         role,
@@ -149,8 +151,7 @@ describe('TUF tool input/output schemas', () => {
 
     for (const payload of [
       { repository_id: 'signet' },
-      { repository_id: 'signet', role: 'timestamp' },
-      { repository_id: 'signet', role: 'snapshot' },
+      { repository_id: 'signet', role: 'mirror' },
       { repository_id: 'signet', role: null },
       { repository_id: 'signet', role: 'root', version: 0 },
       { repository_id: 'signet', role: 'root', version: -1 },
@@ -199,6 +200,17 @@ describe('TUF tool input/output schemas', () => {
         profile: 'signet-root-targets-v1',
         root_valid: false,
         targets_valid: false,
+        snapshot_valid: false,
+        timestamp_valid: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      RegistryGetTufStatusOutputSchema.safeParse({
+        ...statusOutput,
+        snapshot: { ...targetsDetails, role: 'snapshot' },
+        timestamp: { ...targetsDetails, role: 'timestamp', version: 3 },
+        snapshot_valid: true,
+        timestamp_valid: true,
       }).success,
     ).toBe(true);
     expect(RegistryGetTufMetadataOutputSchema.safeParse({ details: rootDetails, document: metadataDocument }).success).toBe(true);
@@ -220,6 +232,9 @@ describe('TUF tool input/output schemas', () => {
     ).toBe(false);
     expect(
       RegistryGetTufStatusOutputSchema.safeParse({ ...statusOutput, root_valid: 'yes' }).success,
+    ).toBe(false);
+    expect(
+      RegistryGetTufStatusOutputSchema.safeParse({ ...statusOutput, snapshot_valid: 'yes' }).success,
     ).toBe(false);
     expect(
       RegistryGetTufStatusOutputSchema.safeParse({
@@ -538,6 +553,24 @@ describe('RegistryServiceConnector TUF reads', () => {
       status: 409,
       safeMessage: 'TUF target length does not match signed metadata.',
     },
+    {
+      coreCode: 'TUF_SNAPSHOT_META_INVALID',
+      code: 'TUF_SNAPSHOT_META_INVALID',
+      status: 400,
+      safeMessage: 'TUF snapshot metadata is invalid.',
+    },
+    {
+      coreCode: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+      code: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+      status: 409,
+      safeMessage: 'TUF snapshot metadata is not bound to the current targets.',
+    },
+    {
+      coreCode: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
+      code: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
+      status: 404,
+      safeMessage: 'TUF timestamp metadata was not found.',
+    },
   ];
 
   it('maps expected RegistryCoreError codes to explicit safe DomainErrors across all three methods', async () => {
@@ -771,7 +804,7 @@ describe('ExecuteToolUseCase TUF dispatch', () => {
       { tool_name: 'registry.get_tuf_status', raw_input: {} },
       {
         tool_name: 'registry.get_tuf_metadata',
-        raw_input: { repository_id: 'signet', role: 'timestamp' },
+        raw_input: { repository_id: 'signet', role: 'mirror' },
       },
       {
         tool_name: 'registry.get_tuf_metadata',

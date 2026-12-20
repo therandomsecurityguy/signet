@@ -115,11 +115,15 @@ def create_root_document(
     expires: str = ROOT_EXPIRES,
     root_keys: list[GeneratedKey],
     targets_keys: list[GeneratedKey] | None = None,
+    snapshot_keys: list[GeneratedKey] | None = None,
+    timestamp_keys: list[GeneratedKey] | None = None,
     root_threshold: int | None = None,
     targets_threshold: int | None = None,
     signers: list[GeneratedKey] | None = None,
 ) -> dict[str, Any]:
     targets_keys = targets_keys if targets_keys is not None else [generate_key("ecdsa")]
+    snapshot_keys = snapshot_keys or []
+    timestamp_keys = timestamp_keys or []
     signed = {
         "_type": "root",
         "spec_version": "1.0.37",
@@ -128,6 +132,8 @@ def create_root_document(
         "keys": {
             **{key_id(entry.key): entry.key for entry in root_keys},
             **{key_id(entry.key): entry.key for entry in targets_keys},
+            **{key_id(entry.key): entry.key for entry in snapshot_keys},
+            **{key_id(entry.key): entry.key for entry in timestamp_keys},
         },
         "roles": {
             "root": {
@@ -138,6 +144,26 @@ def create_root_document(
                 "keyids": [key_id(entry.key) for entry in targets_keys],
                 "threshold": targets_threshold if targets_threshold is not None else 1,
             },
+            **(
+                {
+                    "snapshot": {
+                        "keyids": [key_id(entry.key) for entry in snapshot_keys],
+                        "threshold": 1,
+                    }
+                }
+                if snapshot_keys
+                else {}
+            ),
+            **(
+                {
+                    "timestamp": {
+                        "keyids": [key_id(entry.key) for entry in timestamp_keys],
+                        "threshold": 1,
+                    }
+                }
+                if timestamp_keys
+                else {}
+            ),
         },
         "signet": {"profile": "signet-root-targets-v1", "repository_id": repository_id},
     }
@@ -410,7 +436,7 @@ class TestVerifyTufRootMetadata:
         assert wrong_repo.reason == "TUF_REPOSITORY_MISMATCH"
 
         unknown_role = json.loads(document)
-        unknown_role["signed"]["roles"]["snapshot"] = {"keyids": [], "threshold": 1}
+        unknown_role["signed"]["roles"]["mirror"] = {"keyids": [], "threshold": 1}
         unknown_role_text = json.dumps(unknown_role)
         unknown_role_result = verify_tuf_root_metadata(
             root=unknown_role_text,
@@ -419,6 +445,62 @@ class TestVerifyTufRootMetadata:
         )
         assert unknown_role_result.valid is False
         assert unknown_role_result.reason == "TUF_ROLE_UNSUPPORTED"
+
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        optional_role_root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[generate_key("ed25519")],
+            timestamp_keys=[generate_key("ecdsa")],
+        )
+        optional_root_result = verify_tuf_root_metadata(
+            root=optional_role_root["text"],
+            expected_sha256=optional_role_root["document_sha256"],
+            now=NOW,
+        )
+        assert optional_root_result.valid is True
+        optional_role_targets = create_targets_document(
+            root=optional_role_root,
+            targets_keys=[targets_key],
+        )
+        optional_targets_result = verify_tuf_targets_metadata(
+            root=optional_role_root["text"],
+            targets=optional_role_targets["text"],
+            expected_root_sha256=optional_role_root["document_sha256"],
+            now=NOW,
+        )
+        assert optional_targets_result.valid is False
+        assert (
+            optional_targets_result.reason
+            == "TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED"
+        )
+
+        unpaired_root = json.loads(optional_role_root["text"])
+        del unpaired_root["signed"]["roles"]["timestamp"]
+        unpaired_text = json.dumps(unpaired_root)
+        unpaired_result = verify_tuf_root_metadata(
+            root=unpaired_text,
+            expected_sha256=sha256_hex(unpaired_text),
+            now=NOW,
+        )
+        assert unpaired_result.valid is False
+        assert unpaired_result.reason == "TUF_ROLE_DEFINITION_INVALID"
+
+        shared_role_key = generate_key("ed25519")
+        reused_role_root = create_root_document(
+            root_keys=[generate_key("ed25519")],
+            targets_keys=[generate_key("ecdsa")],
+            snapshot_keys=[shared_role_key],
+            timestamp_keys=[shared_role_key],
+        )
+        reused_result = verify_tuf_root_metadata(
+            root=reused_role_root["text"],
+            expected_sha256=reused_role_root["document_sha256"],
+            now=NOW,
+        )
+        assert reused_result.valid is False
+        assert reused_result.reason == "TUF_ROLE_KEY_REUSE"
 
         lossy = verify_tuf_root_metadata(
             root="\ud800",

@@ -149,7 +149,13 @@ type TufRootSigned = {
   version: number;
   expires: string;
   keys: Record<string, TufKey>;
-  roles: { root: TufRoleDefinition; targets: TufRoleDefinition; [key: string]: unknown };
+  roles: {
+    root: TufRoleDefinition;
+    targets: TufRoleDefinition;
+    snapshot?: TufRoleDefinition;
+    timestamp?: TufRoleDefinition;
+    [key: string]: unknown;
+  };
   signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
   [key: string]: unknown;
 };
@@ -777,8 +783,9 @@ function parseRootSigned(
     'TUF_ROLE_DEFINITION_INVALID',
     'TUF root must contain a roles object.',
   );
+  const roleNames = ['root', 'targets', 'snapshot', 'timestamp'] as const;
   for (const roleName of Object.keys(roles)) {
-    if (roleName !== 'root' && roleName !== 'targets') {
+    if (!(roleNames as readonly string[]).includes(roleName)) {
       fail(
         'TUF_ROLE_UNSUPPORTED',
         `TUF role ${JSON.stringify(roleName)} is outside the Signet v1 profile.`,
@@ -791,18 +798,30 @@ function parseRootSigned(
   ) {
     fail(
       'TUF_ROLE_DEFINITION_INVALID',
-      'TUF root roles must contain exactly root and targets.',
+      'TUF root roles must contain root and targets.',
+    );
+  }
+  const hasSnapshot = Object.prototype.hasOwnProperty.call(roles, 'snapshot');
+  const hasTimestamp = Object.prototype.hasOwnProperty.call(roles, 'timestamp');
+  if (hasSnapshot !== hasTimestamp) {
+    fail(
+      'TUF_ROLE_DEFINITION_INVALID',
+      'TUF root roles must declare both snapshot and timestamp or neither.',
     );
   }
 
-  const rootRole = parseRoleDefinition(roles['root'], keys, materials, 'root');
-  const targetsRole = parseRoleDefinition(roles['targets'], keys, materials, 'targets');
-  for (const materialId of rootRole.materialIds) {
-    if (targetsRole.materialIds.has(materialId)) {
-      fail(
-        'TUF_ROLE_KEY_REUSE',
-        'TUF root and targets roles must use distinct public key material.',
-      );
+  const usedMaterialIds = new Set<string>();
+  for (const roleName of roleNames) {
+    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
+    const parsedRole = parseRoleDefinition(roles[roleName], keys, materials, roleName);
+    for (const materialId of parsedRole.materialIds) {
+      if (usedMaterialIds.has(materialId)) {
+        fail(
+          'TUF_ROLE_KEY_REUSE',
+          'TUF root roles must use distinct public key material.',
+        );
+      }
+      usedMaterialIds.add(materialId);
     }
   }
 
@@ -908,7 +927,7 @@ function parseRoleDefinition(
   value: unknown,
   keys: Record<string, TufKey>,
   materials: Map<string, TufParsedKeyMaterial>,
-  role: TufRole,
+  role: 'root' | 'targets' | 'snapshot' | 'timestamp',
 ): { definition: TufRoleDefinition; materialIds: Set<string> } {
   const definition = requireRecord(
     value,
@@ -1586,6 +1605,12 @@ export function verifyTufTargetsMetadata(input: {
     result.checks.root_not_expired = !isTufMetadataExpired(root.signed.expires, nowMs);
     if (!result.checks.root_not_expired) {
       fail('TUF_ROOT_EXPIRED', 'The TUF root metadata is expired.');
+    }
+    if (root.signed.roles.snapshot || root.signed.roles.timestamp) {
+      fail(
+        'TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED',
+        'Offline targets verification does not yet verify a root with snapshot/timestamp roles; use server-side TUF inspection or snapshot/timestamp-aware verification.',
+      );
     }
 
     const parsed = parseTufMetadataBytes(

@@ -3,17 +3,21 @@ import { createHash } from 'node:crypto';
 import { RegistryCoreError } from '../errors/registry-core-error.js';
 import {
   TUF_PROFILE,
+  TUF_ROLES,
   TUF_SPEC_VERSION,
   type ParsedTufMetadata,
   type TufEnvelope,
   type TufKey,
+  type TufMetaFileEntry,
   type TufRole,
   type TufRoleDefinition,
   type TufRootSigned,
   type TufSignature,
   type TufSignetTarget,
+  type TufSnapshotSigned,
   type TufTarget,
   type TufTargetsSigned,
+  type TufTimestampSigned,
 } from '../ports/tuf-metadata.js';
 import { canonicalJsonString } from './canonical-json.js';
 import {
@@ -78,6 +82,18 @@ export const TUF_METADATA_ERROR_CODES = {
   TARGET_INVALID: 'TUF_TARGET_INVALID',
   TARGET_METADATA_INVALID: 'TUF_TARGET_METADATA_INVALID',
   HASH_INVALID: 'TUF_HASH_INVALID',
+  SNAPSHOT_META_INVALID: 'TUF_SNAPSHOT_META_INVALID',
+  TIMESTAMP_META_INVALID: 'TUF_TIMESTAMP_META_INVALID',
+  SNAPSHOT_ROOT_MISMATCH: 'TUF_SNAPSHOT_ROOT_MISMATCH',
+  TIMESTAMP_ROOT_MISMATCH: 'TUF_TIMESTAMP_ROOT_MISMATCH',
+  SNAPSHOT_TARGETS_MISMATCH: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+  TIMESTAMP_SNAPSHOT_MISMATCH: 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+  SNAPSHOT_EXPIRY_INVALID: 'TUF_SNAPSHOT_EXPIRY_INVALID',
+  TIMESTAMP_EXPIRY_INVALID: 'TUF_TIMESTAMP_EXPIRY_INVALID',
+  SNAPSHOT_ROLE_NOT_CONFIGURED: 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+  TIMESTAMP_ROLE_NOT_CONFIGURED: 'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED',
+  SNAPSHOT_METADATA_NOT_FOUND: 'TUF_SNAPSHOT_METADATA_NOT_FOUND',
+  TIMESTAMP_METADATA_NOT_FOUND: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -113,6 +129,16 @@ export function parseTufMetadataDocument(
 export function parseTufMetadataDocument(
   document: string,
   expectedRepositoryId: string,
+  expectedRole: 'snapshot',
+): Extract<ParsedTufMetadata, { role: 'snapshot' }>;
+export function parseTufMetadataDocument(
+  document: string,
+  expectedRepositoryId: string,
+  expectedRole: 'timestamp',
+): Extract<ParsedTufMetadata, { role: 'timestamp' }>;
+export function parseTufMetadataDocument(
+  document: string,
+  expectedRepositoryId: string,
   expectedRole: TufRole,
 ): ParsedTufMetadata;
 export function parseTufMetadataDocument(
@@ -135,6 +161,16 @@ export function parseTufMetadataBytes(
   expectedRepositoryId: string,
   expectedRole: 'targets',
 ): Extract<ParsedTufMetadata, { role: 'targets' }>;
+export function parseTufMetadataBytes(
+  document: Uint8Array,
+  expectedRepositoryId: string,
+  expectedRole: 'snapshot',
+): Extract<ParsedTufMetadata, { role: 'snapshot' }>;
+export function parseTufMetadataBytes(
+  document: Uint8Array,
+  expectedRepositoryId: string,
+  expectedRole: 'timestamp',
+): Extract<ParsedTufMetadata, { role: 'timestamp' }>;
 export function parseTufMetadataBytes(
   document: Uint8Array,
   expectedRepositoryId: string,
@@ -179,12 +215,26 @@ function parseDecodedTufMetadata(
     const root = parseRootSigned(signed, expectedRepositoryId);
     knownKeys = root.keys;
     parsedMetadata = { role: 'root', envelope: envelope as unknown as TufEnvelope<TufRootSigned>, signed: root.signed };
-  } else {
+  } else if (expectedRole === 'targets') {
     parsedMetadata = { role: 'targets', envelope: envelope as unknown as TufEnvelope<TufTargetsSigned>, signed: parseTargetsSigned(signed, expectedRepositoryId) };
+  } else if (expectedRole === 'snapshot') {
+    parsedMetadata = {
+      role: 'snapshot',
+      envelope: envelope as unknown as TufEnvelope<TufSnapshotSigned>,
+      signed: parseSnapshotSigned(signed, expectedRepositoryId),
+    };
+  } else {
+    parsedMetadata = {
+      role: 'timestamp',
+      envelope: envelope as unknown as TufEnvelope<TufTimestampSigned>,
+      signed: parseTimestampSigned(signed, expectedRepositoryId),
+    };
   }
 
   const signatures = parseSignatures(rawSignatures, knownKeys);
-  const typedEnvelope = parsedMetadata.envelope as TufEnvelope<TufRootSigned | TufTargetsSigned>;
+  const typedEnvelope = parsedMetadata.envelope as TufEnvelope<
+    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned
+  >;
   typedEnvelope.signatures = signatures;
   // Keep envelope.signed and the discriminator's signed view on the same object.
   typedEnvelope.signed = parsedMetadata.signed;
@@ -273,22 +323,34 @@ function parseRootSigned(
   const { keys, materials } = parseKeys(value['keys'], TUF_METADATA_ERROR_CODES.KEYS_INVALID, 'TUF root must contain a keys object.');
   const roles = requireRecord(value['roles'], TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID, 'TUF root must contain a roles object.');
   for (const roleName of Object.keys(roles)) {
-    if (roleName !== 'root' && roleName !== 'targets') {
+    if (!(TUF_ROLES as readonly string[]).includes(roleName)) {
       throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_UNSUPPORTED, `TUF role ${JSON.stringify(roleName)} is outside the Signet v1 profile.`);
     }
   }
   if (!Object.prototype.hasOwnProperty.call(roles, 'root') || !Object.prototype.hasOwnProperty.call(roles, 'targets')) {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID, 'TUF root roles must contain exactly root and targets.');
+    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID, 'TUF root roles must contain root and targets.');
+  }
+  const hasSnapshot = Object.prototype.hasOwnProperty.call(roles, 'snapshot');
+  const hasTimestamp = Object.prototype.hasOwnProperty.call(roles, 'timestamp');
+  if (hasSnapshot !== hasTimestamp) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID,
+      'TUF root roles must declare both snapshot and timestamp or neither.',
+    );
   }
 
-  const rootRole = parseRoleDefinition(roles['root'], keys, materials, 'root');
-  const targetsRole = parseRoleDefinition(roles['targets'], keys, materials, 'targets');
-  for (const materialId of rootRole.materialIds) {
-    if (targetsRole.materialIds.has(materialId)) {
-      throw new RegistryCoreError(
-        TUF_METADATA_ERROR_CODES.ROLE_KEY_REUSE,
-        'TUF root and targets roles must use distinct public key material.',
-      );
+  const usedMaterialIds = new Set<string>();
+  for (const roleName of TUF_ROLES) {
+    if (!Object.prototype.hasOwnProperty.call(roles, roleName)) continue;
+    const parsedRole = parseRoleDefinition(roles[roleName], keys, materials, roleName);
+    for (const materialId of parsedRole.materialIds) {
+      if (usedMaterialIds.has(materialId)) {
+        throw new RegistryCoreError(
+          TUF_METADATA_ERROR_CODES.ROLE_KEY_REUSE,
+          'TUF root roles must use distinct public key material.',
+        );
+      }
+      usedMaterialIds.add(materialId);
     }
   }
 
@@ -304,13 +366,13 @@ function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId
   if (Object.prototype.hasOwnProperty.call(value, 'delegations')) {
     throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.UNSUPPORTED_FIELD, 'Delegations are outside the Signet TUF v1 profile.');
   }
-  const signet = parseSignetBinding(value['signet'], expectedRepositoryId, 'targets');
-  if (!isPositiveSafeInteger(signet['root_version']) || !isCanonicalSha256(signet['root_sha256'])) {
-    throw new RegistryCoreError(
-      TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID,
-      'Targets Signet metadata must bind a positive root_version and canonical root_sha256.',
-    );
-  }
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'targets',
+    TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID,
+    'Targets',
+  );
   const rawTargets = requireRecord(value['targets'], TUF_METADATA_ERROR_CODES.TARGETS_COUNT_EXCEEDED, 'TUF targets must be an object.');
   if (Object.keys(rawTargets).length > TUF_METADATA_LIMITS.max_targets) {
     throw new RegistryCoreError(
@@ -324,6 +386,95 @@ function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId
     defineOwn(targets, path, parseTarget(rawTarget, expectedRepositoryId));
   }
   return { ...value, targets, signet } as TufTargetsSigned;
+}
+
+function parseSnapshotSigned(value: Record<string, unknown>, expectedRepositoryId: string): TufSnapshotSigned {
+  parseBaseSigned(value, 'snapshot');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'snapshot',
+    TUF_METADATA_ERROR_CODES.SNAPSHOT_META_INVALID,
+    'Snapshot',
+  );
+  const entry = parseSingleMetaEntry(
+    value['meta'],
+    'targets.json',
+    TUF_METADATA_ERROR_CODES.SNAPSHOT_META_INVALID,
+    'TUF snapshot',
+  );
+  return {
+    ...value,
+    meta: { 'targets.json': entry },
+    signet,
+  } as TufSnapshotSigned;
+}
+
+function parseTimestampSigned(value: Record<string, unknown>, expectedRepositoryId: string): TufTimestampSigned {
+  parseBaseSigned(value, 'timestamp');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'timestamp',
+    TUF_METADATA_ERROR_CODES.TIMESTAMP_META_INVALID,
+    'Timestamp',
+  );
+  const entry = parseSingleMetaEntry(
+    value['meta'],
+    'snapshot.json',
+    TUF_METADATA_ERROR_CODES.TIMESTAMP_META_INVALID,
+    'TUF timestamp',
+  );
+  return {
+    ...value,
+    meta: { 'snapshot.json': entry },
+    signet,
+  } as TufTimestampSigned;
+}
+
+function parseRootBoundSignet(
+  value: unknown,
+  expectedRepositoryId: string,
+  role: 'targets' | 'snapshot' | 'timestamp',
+  invalidCode: string,
+  label: string,
+): { profile: typeof TUF_PROFILE; repository_id: string; root_version: number; root_sha256: string; [key: string]: unknown } {
+  const signet = parseSignetBinding(value, expectedRepositoryId, role);
+  if (!isPositiveSafeInteger(signet['root_version']) || !isCanonicalSha256(signet['root_sha256'])) {
+    throw new RegistryCoreError(
+      invalidCode,
+      `${label} Signet metadata must bind a positive root_version and canonical root_sha256.`,
+    );
+  }
+  return signet as {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    root_version: number;
+    root_sha256: string;
+    [key: string]: unknown;
+  };
+}
+
+function parseSingleMetaEntry(
+  value: unknown,
+  expectedKey: 'targets.json' | 'snapshot.json',
+  code: string,
+  label: string,
+): TufMetaFileEntry {
+  const meta = requireRecord(value, code, `${label} must contain a meta object.`);
+  const keys = Object.keys(meta);
+  if (keys.length !== 1 || keys[0] !== expectedKey) {
+    throw new RegistryCoreError(code, `${label} meta must contain only ${expectedKey} in the Signet v1 profile.`);
+  }
+  const entry = requireRecord(meta[expectedKey], code, `${label} meta ${expectedKey} entry must be an object.`);
+  if (!isPositiveSafeInteger(entry['version'])) {
+    throw new RegistryCoreError(code, `${label} meta ${expectedKey} version must be a positive safe integer.`);
+  }
+  if (!Number.isSafeInteger(entry['length']) || (entry['length'] as number) < 0) {
+    throw new RegistryCoreError(code, `${label} meta ${expectedKey} length must be a nonnegative safe integer.`);
+  }
+  const hashes = parseHashes(entry['hashes'], TUF_METADATA_ERROR_CODES.HASH_INVALID, `${label} meta ${expectedKey}`);
+  return { ...entry, hashes } as TufMetaFileEntry;
 }
 
 function parseSignetBinding(
@@ -437,7 +588,7 @@ function parseTarget(value: unknown, expectedRepositoryId: string): TufTarget {
   if (!Number.isSafeInteger(target['length']) || (target['length'] as number) < 0) {
     throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.TARGET_INVALID, 'TUF target length must be a nonnegative safe integer.');
   }
-  const hashes = parseTargetHashes(target['hashes']);
+  const hashes = parseHashes(target['hashes'], TUF_METADATA_ERROR_CODES.HASH_INVALID, 'TUF target');
   const custom = requireRecord(target['custom'], TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID, 'TUF target must contain a custom object.');
   const rawSignet = requireRecord(custom['signet'], TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID, 'TUF target custom data must contain a Signet binding.');
   assertProfile(rawSignet['profile']);
@@ -487,20 +638,20 @@ function parseTarget(value: unknown, expectedRepositoryId: string): TufTarget {
   return { ...target, hashes, custom: { ...custom, signet } } as TufTarget;
 }
 
-function parseTargetHashes(value: unknown): TufTarget['hashes'] {
-  const hashes = requireRecord(value, TUF_METADATA_ERROR_CODES.HASH_INVALID, 'TUF target must contain a hashes object.');
+function parseHashes(value: unknown, code: string, subject: string): { sha256: string; [key: string]: string } {
+  const hashes = requireRecord(value, code, `${subject} must contain a hashes object.`);
   if (!isCanonicalSha256(hashes['sha256'])) {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.HASH_INVALID, 'Target hashes.sha256 must be canonical lowercase SHA-256 hex.');
+    throw new RegistryCoreError(code, `${subject} hashes.sha256 must be canonical lowercase SHA-256 hex.`);
   }
   if (Object.keys(hashes).length > TUF_METADATA_LIMITS.max_target_hashes) {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.HASH_INVALID, `At most ${TUF_METADATA_LIMITS.max_target_hashes} target hashes are allowed.`);
+    throw new RegistryCoreError(code, `At most ${TUF_METADATA_LIMITS.max_target_hashes} hashes are allowed.`);
   }
   for (const [algorithm, digest] of Object.entries(hashes)) {
     if (!/^[a-z][a-z0-9_-]{0,63}$/.test(algorithm) || typeof digest !== 'string' || !CANONICAL_HEX_DIGEST.test(digest)) {
-      throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.HASH_INVALID, 'Target hash algorithms must be bounded lowercase names with canonical lowercase hex digests.');
+      throw new RegistryCoreError(code, 'Hash algorithms must be bounded lowercase names with canonical lowercase hex digests.');
     }
   }
-  return hashes as TufTarget['hashes'];
+  return hashes as { sha256: string; [key: string]: string };
 }
 
 function assertTargetPath(path: string): void {
@@ -582,8 +733,8 @@ function invalidExpiry(message = 'TUF expiry must be a valid UTC timestamp in YY
 }
 
 function assertRole(role: unknown): asserts role is TufRole {
-  if (role !== 'root' && role !== 'targets') {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_INVALID, 'TUF role must be root or targets.');
+  if (!(TUF_ROLES as readonly unknown[]).includes(role)) {
+    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_INVALID, 'TUF role must be root, targets, snapshot, or timestamp.');
   }
 }
 

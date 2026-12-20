@@ -14,8 +14,10 @@ import type {
   TufRootSigned,
   TufSignature,
   TufSignatureVerdict,
+  TufSnapshotSigned,
   TufTargetsSigned,
   TufThresholdVerdict,
+  TufTimestampSigned,
 } from '../ports/tuf-metadata.js';
 import { canonicalJsonString } from './canonical-json.js';
 
@@ -146,15 +148,16 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
 }
 
 /**
- * Verify a root or targets signature threshold over the exact JCS canonical
- * signed bytes. Root keys default to root.signed.keys; targets verification
- * MUST receive the trusted root key map as the fifth argument. Unknown or
- * unauthorized key IDs never count. An invalid recognized signature makes the
- * entire verdict fail closed, even when other signatures meet the threshold.
+ * Verify a root, targets, snapshot, or timestamp signature threshold over the
+ * exact JCS canonical signed bytes. Root keys default to root.signed.keys;
+ * every non-root role MUST receive the trusted root key map as the fifth
+ * argument. Unknown or unauthorized key IDs never count. An invalid
+ * recognized signature makes the entire verdict fail closed, even when other
+ * signatures meet the threshold.
  */
 export function verifyTufThreshold(
-  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned>,
-  signed: TufRootSigned | TufTargetsSigned,
+  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned>,
+  signed: TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned,
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
@@ -169,17 +172,18 @@ export function verifyTufThreshold(
   if (signed._type !== role) {
     throw new RegistryCoreError('TUF_ROLE_MISMATCH', `Expected ${role} metadata, received ${String(signed._type)}.`);
   }
-  // Never learn targets trust from the targets document itself: its unknown
-  // fields are attacker-controlled until authenticated by the trusted root.
+  // Never learn non-root trust from the metadata document itself: its
+  // unknown fields are attacker-controlled until authenticated by the trusted
+  // root.
   const requestedKeys = role === 'root'
     ? keys ?? (signed as TufRootSigned).keys
     : keys;
   if (!isRecord(requestedKeys)) {
     throw new RegistryCoreError(
       'TUF_KEYS_REQUIRED',
-      role === 'targets'
-        ? 'Targets threshold verification requires the explicitly supplied trusted root key map.'
-        : 'Root threshold verification requires its root key map.',
+      role === 'root'
+        ? 'Root threshold verification requires its root key map.'
+        : `${role} threshold verification requires the explicitly supplied trusted root key map.`,
     );
   }
   const trustedKeys = requestedKeys;
@@ -346,8 +350,8 @@ function assertStrictEcdsaDer(signature: Buffer): void {
 }
 
 function assertRole(role: unknown): asserts role is TufRole {
-  if (role !== 'root' && role !== 'targets') {
-    throw new RegistryCoreError('TUF_ROLE_INVALID', 'TUF role must be root or targets.');
+  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
+    throw new RegistryCoreError('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
   }
 }
 

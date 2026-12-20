@@ -445,6 +445,8 @@ describe('Tool API routes', () => {
       profile: 'signet-root-targets-v1',
       root_valid: false,
       targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
     });
 
     const metadataRes = await execute('registry.get_tuf_metadata', {
@@ -475,7 +477,7 @@ describe('Tool API routes', () => {
 
     const invalidRes = await execute('registry.get_tuf_metadata', {
       repository_id: 'signet',
-      role: 'timestamp',
+      role: 'mirror',
     });
     expect(invalidRes.status).toBe(400);
     const invalidBody = (await invalidRes.json()) as Record<string, unknown>;

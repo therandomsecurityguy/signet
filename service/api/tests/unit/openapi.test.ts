@@ -48,6 +48,8 @@ describe('OpenAPI contract', () => {
       '/v1/skills/{skillKey}/versions/{version}/certify',
       '/v1/public-keys',
       '/v1/tuf/repositories/{repositoryId}/root',
+      '/v1/tuf/repositories/{repositoryId}/snapshot',
+      '/v1/tuf/repositories/{repositoryId}/timestamp',
       '/v1/tuf/repositories/{repositoryId}/verify/{targetPath}',
       '/v1/transparency-logs',
       '/v1/time-aware/commits',

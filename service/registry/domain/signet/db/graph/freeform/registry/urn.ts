@@ -139,7 +139,11 @@ export function tufRepositoryUrn(repository_id: string): TufRepositoryUrn {
   return `urn:sg:tuf-repository:${repository_id}` as const;
 }
 
-export function tufMetadataUrn(repository_id: string, role: 'root' | 'targets', version: number): TufMetadataUrn {
+export function tufMetadataUrn(
+  repository_id: string,
+  role: 'root' | 'targets' | 'snapshot' | 'timestamp',
+  version: number,
+): TufMetadataUrn {
   return `urn:sg:tuf-metadata:${repository_id}:${role}:v${version}` as const;
 }
 
