@@ -57,11 +57,13 @@ Verify the publication before relying on the artifact.
   and transparency attention items with optional `category`/`severity`/
   `expiring_within_days` filters; nothing is written, gated, or recertified.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
-  posture and validity; `registry.get_tuf_metadata` returns digest-verified
-  metadata details and the exact JSON document; `registry.verify_tuf_target`
-  returns the opt-in target verification verdict for one safe target path.
+  plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
+  returns digest-verified details and the exact JSON document for `root`,
+  `targets`, `snapshot`, or `timestamp`; `registry.verify_tuf_target` returns
+  the opt-in target verification verdict for one safe target path (requiring
+  the full snapshot/timestamp chain when the root declares those roles).
   Disabled or unbootstrapped TUF repositories fail explicitly; TUF writes
-  (bootstrap/root/targets) stay API-only.
+  (bootstrap/root/targets/snapshot/timestamp) stay API-only.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution

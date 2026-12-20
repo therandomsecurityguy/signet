@@ -4,7 +4,7 @@ const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const TufRepositoryIdSchema = z.string().regex(/^[a-z][a-z0-9-]{2,62}$/);
 
-export const TufRoleSchema = z.enum(['root', 'targets']);
+export const TufRoleSchema = z.enum(['root', 'targets', 'snapshot', 'timestamp']);
 
 export const TufVersionSchema = z.number().int().positive().max(2_147_483_647);
 
@@ -50,8 +50,12 @@ export const TufRepositoryStatusSchema = z.object({
   profile: z.literal('signet-root-targets-v1'),
   root: TufMetadataDetailsSchema.optional(),
   targets: TufMetadataDetailsSchema.optional(),
+  snapshot: TufMetadataDetailsSchema.optional(),
+  timestamp: TufMetadataDetailsSchema.optional(),
   root_valid: z.boolean(),
   targets_valid: z.boolean(),
+  snapshot_valid: z.boolean(),
+  timestamp_valid: z.boolean(),
 });
 
 export const TufDocumentSchema = z.record(z.string(), z.unknown());

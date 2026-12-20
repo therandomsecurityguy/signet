@@ -102,19 +102,23 @@ function createRootDocument(input: {
   expires?: string;
   rootKeys: GeneratedKey[];
   targetsKeys?: GeneratedKey[];
+  snapshotKeys?: GeneratedKey[];
+  timestampKeys?: GeneratedKey[];
   rootThreshold?: number;
   targetsThreshold?: number;
   signers?: GeneratedKey[];
 }) {
   const repositoryId = input.repository_id ?? REPOSITORY_ID;
   const targetsKeys = input.targetsKeys ?? [generateKey('ecdsa')];
+  const snapshotKeys = input.snapshotKeys ?? [];
+  const timestampKeys = input.timestampKeys ?? [];
   const signed = {
     _type: 'root',
     spec_version: '1.0.37',
     version: input.version ?? 1,
     expires: input.expires ?? ROOT_EXPIRES,
     keys: Object.fromEntries(
-      [...input.rootKeys, ...targetsKeys].map((entry) => [keyId(entry.key), entry.key]),
+      [...input.rootKeys, ...targetsKeys, ...snapshotKeys, ...timestampKeys].map((entry) => [keyId(entry.key), entry.key]),
     ),
     roles: {
       root: {
@@ -125,6 +129,12 @@ function createRootDocument(input: {
         keyids: targetsKeys.map((entry) => keyId(entry.key)),
         threshold: input.targetsThreshold ?? 1,
       },
+      ...(snapshotKeys.length > 0
+        ? { snapshot: { keyids: snapshotKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
+        : {}),
+      ...(timestampKeys.length > 0
+        ? { timestamp: { keyids: timestampKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
+        : {}),
     },
     signet: { profile: 'signet-root-targets-v1', repository_id: repositoryId },
   };
@@ -412,7 +422,7 @@ describe('verifyTufRootMetadata', () => {
     const unknownRole = JSON.parse(document) as {
       signed: { roles: Record<string, unknown> };
     };
-    unknownRole.signed.roles['snapshot'] = { keyids: [], threshold: 1 };
+    unknownRole.signed.roles['mirror'] = { keyids: [], threshold: 1 };
     const unknownRoleText = JSON.stringify(unknownRole);
     expect(
       verifyTufRootMetadata({
@@ -421,6 +431,62 @@ describe('verifyTufRootMetadata', () => {
         now: NOW,
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_ROLE_UNSUPPORTED' });
+
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const optionalRoleRoot = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [generateKey('ed25519')],
+      timestampKeys: [generateKey('ecdsa')],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(optionalRoleRoot.text, 'utf8'),
+        expectedSha256: optionalRoleRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, role: 'root' });
+    const optionalRoleTargets = createTargetsDocument({
+      root: optionalRoleRoot,
+      targetsKeys: [targetsKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(optionalRoleRoot.text, 'utf8'),
+        targets: Buffer.from(optionalRoleTargets.text, 'utf8'),
+        expectedRootSha256: optionalRoleRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED' });
+
+    const unpairedRoot = JSON.parse(optionalRoleRoot.text) as {
+      signed: { roles: Record<string, unknown> };
+    };
+    delete unpairedRoot.signed.roles['timestamp'];
+    const unpairedText = JSON.stringify(unpairedRoot);
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(unpairedText, 'utf8'),
+        expectedSha256: sha256Hex(unpairedText),
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROLE_DEFINITION_INVALID' });
+
+    const sharedRoleKey = generateKey('ed25519');
+    const reusedRoleRoot = createRootDocument({
+      rootKeys: [generateKey('ed25519')],
+      targetsKeys: [generateKey('ecdsa')],
+      snapshotKeys: [sharedRoleKey],
+      timestampKeys: [sharedRoleKey],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(reusedRoleRoot.text, 'utf8'),
+        expectedSha256: reusedRoleRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROLE_KEY_REUSE' });
   });
 });
 

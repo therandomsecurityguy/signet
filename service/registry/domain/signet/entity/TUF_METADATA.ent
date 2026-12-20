@@ -1,5 +1,5 @@
 name: TUF_METADATA
-doc: Immutable accepted version claim for a signed root or targets document in a Signet TUF-style repository. Exact signed bytes live in CAS; this node is the non-signed index and acceptance record.
+doc: Immutable accepted version claim for a signed root, targets, snapshot, or timestamp document in a Signet TUF-style repository. Exact signed bytes live in CAS; this node is the non-signed index and acceptance record.
 urn_template: "urn:sg:tuf-metadata:{repository_id}:{role}:v{version}"
 fields:
   - name: repository_id

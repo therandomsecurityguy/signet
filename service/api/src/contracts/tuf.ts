@@ -19,7 +19,7 @@ const VersionSchema = z.coerce.number().int().positive().max(2_147_483_647);
 export const TufMetadataAcceptedSchema = z.object({
   details: z.object({
     repository_id: RepositoryIdSchema,
-    role: z.enum(['root', 'targets']),
+    role: z.enum(['root', 'targets', 'snapshot', 'timestamp']),
     version: z.number().int().positive(),
     document_sha256: Sha256Schema,
     signed_sha256: Sha256Schema,
@@ -41,8 +41,12 @@ export const TufRepositoryStatusSchema = z.object({
   profile: z.literal('signet-root-targets-v1'),
   root: TufMetadataAcceptedSchema.shape.details.optional(),
   targets: TufMetadataAcceptedSchema.shape.details.optional(),
+  snapshot: TufMetadataAcceptedSchema.shape.details.optional(),
+  timestamp: TufMetadataAcceptedSchema.shape.details.optional(),
   root_valid: z.boolean(),
   targets_valid: z.boolean(),
+  snapshot_valid: z.boolean(),
+  timestamp_valid: z.boolean(),
 });
 
 export const TufTargetVerificationSchema = z.object({

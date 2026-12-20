@@ -98,9 +98,10 @@ What you get:
   local re-hash and `Content-Digest` header agreement check.
 - `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
   `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
-  `digest_verified`), `fetch_tuf_target_content`, and `verify_tuf_target`.
-  Parsed metadata reads fail closed when `Content-Digest` is missing or
-  mismatched; no TUF writes are exposed.
+  `digest_verified`; roles `root`, `targets`, `snapshot`, or `timestamp`),
+  `fetch_tuf_target_content`, and `verify_tuf_target`. Parsed metadata reads
+  fail closed when `Content-Digest` is missing or mismatched; no TUF writes are
+  exposed.
 - Offline TUF verifiers — `verify_tuf_root_metadata` and
   `verify_tuf_targets_metadata` reproduce the TS SDK/CLI bounded parser and
   crypto semantics locally: root digest pin or `previous_root` anchor
@@ -108,7 +109,9 @@ What you get:
   binding, and version progression. Missing anchors and profile/crypto
   failures return structured `valid=False` verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
-  network request is made.
+  network request is made. Offline targets verification fails closed with
+  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` for roots that declare
+  snapshot/timestamp roles until offline chain verification is added.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,

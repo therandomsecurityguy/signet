@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import type { TufMetadataAccepted, TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
+import type { TufRole } from '../../../../registry/application/ports/tuf-metadata.js';
 import { TUF_METADATA_LIMITS } from '../../../../registry/application/services/tuf-metadata-format.js';
 import type { AuditPublisher } from '../../application/ports/audit-publisher.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
@@ -119,6 +120,22 @@ const targetsWriteRoute = createRoute({
   responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
 });
 
+const snapshotWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/snapshot',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
+const timestampWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/timestamp',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
 const statusRoute = createRoute({
   method: 'get',
   path: '/v1/tuf/repositories/{repositoryId}/status',
@@ -157,6 +174,34 @@ const targetsVersionRoute = createRoute({
   responses: { 200: metadataResponse(), ...readErrorResponses },
 });
 
+const snapshotLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/snapshot',
+  request: { params: TufRepositoryParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const snapshotVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/snapshot/{version}',
+  request: { params: TufMetadataVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const timestampLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/timestamp',
+  request: { params: TufRepositoryParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const timestampVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/timestamp/{version}',
+  request: { params: TufMetadataVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
 const targetBytesRoute = createRoute({
   method: 'get',
   path: '/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}',
@@ -181,6 +226,8 @@ export function registerTufRoutes(
   app.openapi(bootstrapRoute, (c) => handleWrite(c, deps, 'bootstrap'));
   app.openapi(rootWriteRoute, (c) => handleWrite(c, deps, 'root'));
   app.openapi(targetsWriteRoute, (c) => handleWrite(c, deps, 'targets'));
+  app.openapi(snapshotWriteRoute, (c) => handleWrite(c, deps, 'snapshot'));
+  app.openapi(timestampWriteRoute, (c) => handleWrite(c, deps, 'timestamp'));
 
   app.openapi(statusRoute, async (c) => {
     try {
@@ -208,6 +255,24 @@ export function registerTufRoutes(
     role: 'targets',
     version: c.req.valid('param').version,
   }));
+  app.openapi(snapshotLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'snapshot',
+  }));
+  app.openapi(snapshotVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'snapshot',
+    version: c.req.valid('param').version,
+  }));
+  app.openapi(timestampLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'timestamp',
+  }));
+  app.openapi(timestampVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'timestamp',
+    version: c.req.valid('param').version,
+  }));
 
   app.openapi(targetBytesRoute, async (c) => {
     const { repositoryId, targetPath } = c.req.valid('param');
@@ -232,7 +297,7 @@ export function registerTufRoutes(
 async function handleWrite(
   c: Context<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
-  action: 'bootstrap' | 'root' | 'targets',
+  action: 'bootstrap' | 'root' | 'targets' | 'snapshot' | 'timestamp',
 ) {
   const repositoryId = c.req.param('repositoryId')!;
   const document = new Uint8Array(await c.req.arrayBuffer().catch(() => new ArrayBuffer(0)));
@@ -249,7 +314,11 @@ async function handleWrite(
       ? await deps.tuf.bootstrap(input)
       : action === 'root'
         ? await deps.tuf.submitRoot(input)
-        : await deps.tuf.submitTargets(input);
+        : action === 'targets'
+          ? await deps.tuf.submitTargets(input)
+          : action === 'snapshot'
+            ? await deps.tuf.submitSnapshot(input)
+            : await deps.tuf.submitTimestamp(input);
   } catch (err) {
     const mapped = mapTufError(err);
     await auditApiWrite({
@@ -296,7 +365,7 @@ async function handleWrite(
 async function handleMetadataRead(
   c: Context<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
-  input: { repository_id: string; role: 'root' | 'targets'; version?: number },
+  input: { repository_id: string; role: TufRole; version?: number },
 ) {
   try {
     const metadata = await deps.tuf.getMetadata(input);
@@ -326,7 +395,13 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
     if (err.code === 'TUF_DISABLED' || err.code === 'TUF_BOOTSTRAP_NOT_CONFIGURED' || err.code === 'TUF_REPOSITORY_NOT_BOOTSTRAPPED') {
       return { status: 503, code: err.code, message: err.message };
     }
-    if (err.code === 'TUF_METADATA_NOT_FOUND' || err.code === 'TUF_TARGET_NOT_FOUND' || err.code === 'TUF_PUBLICATION_NOT_FOUND') {
+    if (
+      err.code === 'TUF_METADATA_NOT_FOUND' ||
+      err.code === 'TUF_TARGET_NOT_FOUND' ||
+      err.code === 'TUF_PUBLICATION_NOT_FOUND' ||
+      err.code === 'TUF_SNAPSHOT_METADATA_NOT_FOUND' ||
+      err.code === 'TUF_TIMESTAMP_METADATA_NOT_FOUND'
+    ) {
       return { status: 404, code: err.code, message: err.message };
     }
     if (err.code === 'TUF_STATE_INVALID') return { status: 500, code: err.code, message: 'TUF repository state is invalid.' };
@@ -337,6 +412,14 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       err.code.startsWith('TUF_VERSION_') ||
       err.code === 'TUF_TARGETS_ROOT_MISMATCH' ||
       err.code === 'TUF_TARGETS_EXPIRY_INVALID' ||
+      err.code === 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED' ||
+      err.code === 'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED' ||
+      err.code === 'TUF_SNAPSHOT_ROOT_MISMATCH' ||
+      err.code === 'TUF_TIMESTAMP_ROOT_MISMATCH' ||
+      err.code === 'TUF_SNAPSHOT_TARGETS_MISMATCH' ||
+      err.code === 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH' ||
+      err.code === 'TUF_SNAPSHOT_EXPIRY_INVALID' ||
+      err.code === 'TUF_TIMESTAMP_EXPIRY_INVALID' ||
       err.code === 'TUF_TARGET_LENGTH_MISMATCH' ||
       err.code === 'TUF_TARGET_DIGEST_MISMATCH' ||
       err.code.startsWith('TUF_ARTIFACT_') ||

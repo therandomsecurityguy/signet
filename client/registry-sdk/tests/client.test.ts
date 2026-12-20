@@ -362,6 +362,8 @@ describe('RegistryClient', () => {
       2,
     );
     const targetsText = JSON.stringify({ signed: { _type: 'targets', version: 2 }, signatures: [] }, null, 2);
+    const snapshotText = JSON.stringify({ signed: { _type: 'snapshot', version: 3 }, signatures: [] }, null, 2);
+    const timestampText = JSON.stringify({ signed: { _type: 'timestamp', version: 4 }, signatures: [] }, null, 2);
     const targetText = JSON.stringify({ publication_urn: 'urn:sg:skill-version:skill:demo@v1' });
     const digestHeader = (text: string) =>
       `sha-256=:${createHash('sha256').update(text, 'utf8').digest('base64')}:`;
@@ -370,6 +372,8 @@ describe('RegistryClient', () => {
       profile: 'signet-root-targets-v1',
       root_valid: true,
       targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
     };
     const verdictPayload = {
       repository_id: 'signet',
@@ -393,6 +397,18 @@ describe('RegistryClient', () => {
         return new Response(targetsText, {
           status: 200,
           headers: { 'content-type': 'application/json', 'content-digest': digestHeader(targetsText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/snapshot/3') {
+        return new Response(snapshotText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(snapshotText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/timestamp') {
+        return new Response(timestampText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(timestampText) },
         });
       }
       if (url.pathname === '/v1/tuf/repositories/signet/target-content/skill-demo-v1.json') {
@@ -426,6 +442,11 @@ describe('RegistryClient', () => {
     const targets = await client.getTufMetadata('signet', { role: 'targets', version: 2 });
     expect(targets).toEqual(JSON.parse(targetsText));
 
+    const snapshot = await client.getTufMetadata('signet', { role: 'snapshot', version: 3 });
+    expect(snapshot).toEqual(JSON.parse(snapshotText));
+    const timestamp = await client.getTufMetadata('signet', { role: 'timestamp' });
+    expect(timestamp).toEqual(JSON.parse(timestampText));
+
     const targetContent = await client.fetchTufTargetContent('signet', 'skill-demo-v1.json');
     expect(Buffer.from(targetContent.bytes).toString('utf8')).toBe(targetText);
     expect(targetContent.target_path).toBe('skill-demo-v1.json');
@@ -437,6 +458,8 @@ describe('RegistryClient', () => {
       'GET /v1/tuf/repositories/signet/status',
       'GET /v1/tuf/repositories/signet/root',
       'GET /v1/tuf/repositories/signet/targets/2',
+      'GET /v1/tuf/repositories/signet/snapshot/3',
+      'GET /v1/tuf/repositories/signet/timestamp',
       'GET /v1/tuf/repositories/signet/target-content/skill-demo-v1.json',
       'GET /v1/tuf/repositories/signet/verify/skill-demo-v1.json',
     ]);
@@ -518,10 +541,10 @@ describe('RegistryClient', () => {
       },
     });
     await expect(
-      client.fetchTufMetadata('signet', { role: 'snapshot' as never }),
+      client.fetchTufMetadata('signet', { role: 'mirror' as never }),
     ).rejects.toMatchObject({
       status: 400,
-      message: "TUF role must be 'root' or 'targets'.",
+      message: "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
     });
     await expect(client.getTufMetadata('signet', { role: 'bogus' as never })).rejects.toMatchObject({
       status: 400,

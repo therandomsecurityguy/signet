@@ -22,9 +22,12 @@ import {
   TUF_ROOT_EXPIRES,
   createPublicationTarget,
   createRootDocument,
+  createSnapshotDocument,
   createTargetsDocument,
+  createTimestampDocument,
   createTufKey,
   createTufRepository,
+  createTufRepositoryWithSnapshotRoles,
   sha256Text,
   type TufTestDocument,
 } from '../helpers/tuf-fixtures.js';
@@ -35,7 +38,7 @@ const PUBLICATION_TARGET_PATH = 'skill-publication.json';
 const ROTATED_ROOT_EXPIRES = '2099-01-03T03:04:05Z';
 
 type TestApp = ReturnType<typeof buildApp>;
-type TufWriteAction = 'bootstrap' | 'root' | 'targets';
+type TufWriteAction = 'bootstrap' | 'root' | 'targets' | 'snapshot' | 'timestamp';
 
 afterEach(async () => {
   for (const provider of dbProviders.splice(0).reverse()) await provider.close();
@@ -606,6 +609,510 @@ describe('TUF root/targets HTTP integration', () => {
       root_valid: true,
       root: { version: 2, document_sha256: winningDocument.document_sha256 },
     });
+  });
+
+  it('requires the snapshot/timestamp chain for target reads and verification when roles are configured', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-chain-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-chain-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+
+    const initialStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(initialStatus, 200, 'initial status with optional roles');
+    await expect(initialStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
+      root: { version: 1 },
+    });
+
+    const publication = await publishSkill(app, 'tuf-chain-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const targets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targets.text),
+      201,
+      'submit targets under chain root',
+    );
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_METADATA_NOT_FOUND',
+    });
+    await expectHttpError(
+      await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${PUBLICATION_TARGET_PATH}`,
+      ),
+      404,
+      'TUF_SNAPSHOT_METADATA_NOT_FOUND',
+    );
+
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot.text),
+      201,
+      'submit snapshot',
+    );
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/snapshot`, snapshot.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/snapshot/1`, snapshot.text);
+    const snapshotStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(snapshotStatus, 200, 'status after snapshot before timestamp');
+    await expect(snapshotStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: false,
+    });
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
+    });
+
+    const timestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text),
+      201,
+      'submit timestamp',
+    );
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/timestamp`, timestamp.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/timestamp/1`, timestamp.text);
+    const finalStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(finalStatus, 200, 'status after full chain');
+    await expect(finalStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      snapshot: { role: 'snapshot', version: 1 },
+      timestamp: { role: 'timestamp', version: 1 },
+    });
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      publication_urn: publication.envelope.publication_urn,
+    });
+    await expectStatus(
+      await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${PUBLICATION_TARGET_PATH}`,
+      ),
+      200,
+      'read target through full snapshot/timestamp chain',
+    );
+
+    // A newer target set requires a new snapshot and timestamp before target
+    // reads or verification become valid again.
+    const newTargets = createTargetsDocument({
+      root: fixture.root,
+      version: 2,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, newTargets.text),
+      201,
+      'submit targets v2',
+    );
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+    });
+    const staleTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      version: 2,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, staleTimestamp.text),
+      409,
+      'TUF_SNAPSHOT_TARGETS_MISMATCH',
+    );
+  });
+
+  it('invalidates a snapshot/timestamp chain on root rotation until reissued under the new root', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-chain-rotation-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, fixture.targets.text),
+      201,
+      'submit targets v1',
+    );
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, fixture.snapshot.text),
+      201,
+      'submit snapshot v1',
+    );
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, fixture.timestamp.text),
+      201,
+      'submit timestamp v1',
+    );
+
+    const newRootKey = createTufKey();
+    const rotatedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [fixture.rootKey, newRootKey],
+      root_threshold: 2,
+      targets_keys: [fixture.targetsKey],
+      snapshot_keys: [fixture.snapshotKey],
+      timestamp_keys: [fixture.timestampKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, rotatedRoot.text),
+      201,
+      'rotate root with snapshot/timestamp roles',
+    );
+    const staleStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(staleStatus, 200, 'status after chain root rotation');
+    await expect(staleStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
+      root: { version: 2 },
+    });
+
+    const rotatedTargets = createTargetsDocument({
+      root: rotatedRoot,
+      version: 2,
+      targets_keys: [fixture.targetsKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, rotatedTargets.text),
+      201,
+      'resubmit targets under rotated root',
+    );
+    const rotatedSnapshot = createSnapshotDocument({
+      root: rotatedRoot,
+      targets: rotatedTargets,
+      version: 2,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, rotatedSnapshot.text),
+      201,
+      'resubmit snapshot under rotated root',
+    );
+    const rotatedTimestamp = createTimestampDocument({
+      root: rotatedRoot,
+      snapshot: rotatedSnapshot,
+      version: 2,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, rotatedTimestamp.text),
+      201,
+      'resubmit timestamp under rotated root',
+    );
+    const recoveredStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(recoveredStatus, 200, 'status after chain repair');
+    await expect(recoveredStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      root: { version: 2 },
+      targets: { version: 2 },
+      snapshot: { version: 2 },
+      timestamp: { version: 2 },
+    });
+  });
+
+  it('rejects snapshot/timestamp role misuse, binding mismatches, rollback, and expiry violations', async () => {
+    const legacy = createTufRepository();
+    const legacyApp = await buildTufApp({ root: legacy.root });
+    const legacyWriter = await createScopedKey(legacyApp.deps, 'tuf-legacy-writer', ['tuf:write']);
+    await bootstrap(legacyApp.app, TUF_REPOSITORY_ID, legacy.root, legacyWriter.token);
+    await expectStatus(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'targets', legacyWriter.token, legacy.targets.text),
+      201,
+      'submit legacy targets',
+    );
+    const legacySnapshot = createSnapshotDocument({
+      root: legacy.root,
+      targets: legacy.targets,
+      snapshot_keys: [legacy.targetsKey],
+    });
+    await expectHttpError(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'snapshot', legacyWriter.token, legacySnapshot.text),
+      409,
+      'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+    );
+    const legacyTimestamp = createTimestampDocument({
+      root: legacy.root,
+      snapshot: legacySnapshot,
+      timestamp_keys: [legacy.targetsKey],
+    });
+    await expectHttpError(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'timestamp', legacyWriter.token, legacyTimestamp.text),
+      409,
+      'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED',
+    );
+
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-chain-errors-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, fixture.targets.text),
+      201,
+      'submit targets',
+    );
+
+    const wrongRootBindingSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+      root_binding: { root_version: 2, root_sha256: fixture.root.document_sha256 },
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, wrongRootBindingSnapshot.text),
+      409,
+      'TUF_SNAPSHOT_ROOT_MISMATCH',
+    );
+    const wrongTargetsMeta = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+      targets_meta: { sha256: '00'.repeat(32) },
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, wrongTargetsMeta.text),
+      409,
+      'TUF_SNAPSHOT_TARGETS_MISMATCH',
+    );
+    const outlivingSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+      expires: '2099-01-03T03:04:05Z',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, outlivingSnapshot.text),
+      409,
+      'TUF_SNAPSHOT_EXPIRY_INVALID',
+    );
+    const wrongSignerSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+      signers: [fixture.timestampKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, wrongSignerSnapshot.text),
+      409,
+      'TUF_THRESHOLD_NOT_MET',
+    );
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    const acceptedSnapshot = await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, snapshot.text);
+    await expectStatus(acceptedSnapshot, 201, 'submit snapshot');
+    const snapshotReplay = await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, snapshot.text);
+    await expectStatus(snapshotReplay, 200, 'identical snapshot replay');
+    await expect(snapshotReplay.json()).resolves.toMatchObject({ created: false });
+    const skippedSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      version: 3,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, skippedSnapshot.text),
+      409,
+      'TUF_VERSION_ROLLBACK',
+    );
+
+    const wrongRootBindingTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      root_binding: { root_version: 2, root_sha256: fixture.root.document_sha256 },
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, wrongRootBindingTimestamp.text),
+      409,
+      'TUF_TIMESTAMP_ROOT_MISMATCH',
+    );
+    const wrongSnapshotMeta = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      snapshot_meta: { sha256: '00'.repeat(32) },
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, wrongSnapshotMeta.text),
+      409,
+      'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+    );
+    const outlivingTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      expires: '2098-06-01T00:00:01Z',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, outlivingTimestamp.text),
+      409,
+      'TUF_TIMESTAMP_EXPIRY_INVALID',
+    );
+    const wrongSignerTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      signers: [fixture.snapshotKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, wrongSignerTimestamp.text),
+      409,
+      'TUF_THRESHOLD_NOT_MET',
+    );
+    const expiredTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      expires: '2020-01-01T00:00:00Z',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, expiredTimestamp.text),
+      409,
+      'TUF_METADATA_EXPIRED',
+    );
+    const timestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, timestamp.text),
+      201,
+      'submit timestamp',
+    );
+    const timestampReplay = await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, timestamp.text);
+    await expectStatus(timestampReplay, 200, 'identical timestamp replay');
+    await expect(timestampReplay.json()).resolves.toMatchObject({ created: false });
+    const conflictingTimestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+      expires: '2097-01-01T00:00:00Z',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, conflictingTimestamp.text),
+      409,
+      'TUF_VERSION_CONFLICT',
+    );
+
+    // An expired snapshot is rejected before it can be accepted as the basis
+    // for a timestamp.
+    const fixtureApp = await buildTufApp({ root: fixture.root });
+    const expiredWriter = await createScopedKey(fixtureApp.deps, 'tuf-expired-writer', ['tuf:write']);
+    await bootstrap(fixtureApp.app, TUF_REPOSITORY_ID, fixture.root, expiredWriter.token);
+    await expectStatus(
+      await postTuf(fixtureApp.app, TUF_REPOSITORY_ID, 'targets', expiredWriter.token, fixture.targets.text),
+      201,
+      'submit targets for expiry check',
+    );
+    const expiredSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: fixture.targets,
+      snapshot_keys: [fixture.snapshotKey],
+      expires: '2020-01-01T00:00:00Z',
+    });
+    await expectHttpError(
+      await postTuf(fixtureApp.app, TUF_REPOSITORY_ID, 'snapshot', expiredWriter.token, expiredSnapshot.text),
+      409,
+      'TUF_METADATA_EXPIRED',
+    );
+  });
+
+  it('allows an authorized root rotation to remove snapshot/timestamp roles and return to legacy enforcement', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-role-removal-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    for (const action of ['targets', 'snapshot', 'timestamp'] as const) {
+      const document = action === 'targets' ? fixture.targets : action === 'snapshot' ? fixture.snapshot : fixture.timestamp;
+      await expectStatus(
+        await postTuf(app, TUF_REPOSITORY_ID, action, writer.token, document.text),
+        201,
+        `submit ${action} before role removal`,
+      );
+    }
+
+    const newRootKey = createTufKey();
+    const downgradedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [newRootKey],
+      targets_keys: [fixture.targetsKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, downgradedRoot.text),
+      201,
+      'rotate to root without snapshot/timestamp roles',
+    );
+    const staleStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(staleStatus, 200, 'status after role removal');
+    await expect(staleStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
+      snapshot: { version: 1 },
+      timestamp: { version: 1 },
+    });
+
+    const legacyTargets = createTargetsDocument({
+      root: downgradedRoot,
+      version: 2,
+      targets_keys: [fixture.targetsKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, legacyTargets.text),
+      201,
+      'submit targets under downgraded root',
+    );
+    const legacyStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(legacyStatus, 200, 'status after targets rebind');
+    await expect(legacyStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: false,
+      timestamp_valid: false,
+    });
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/verify/${PUBLICATION_TARGET_PATH}`),
+      404,
+      'TUF_TARGET_NOT_FOUND',
+    );
   });
 
   it('keeps metadata reads anonymous while enforcing and auditing tuf:write scopes', async () => {

@@ -21,7 +21,7 @@ function requiredContentDigestMatches(header: string, sha256HexValue: string): b
   return match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64');
 }
 
-export type TufRole = 'root' | 'targets';
+export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
 
 export type TufMetadataFetch = {
   repository_id: string;
@@ -422,8 +422,9 @@ export class RegistryClient {
   // ---- TUF metadata (read-only) ----
 
   /**
-   * Read current root/targets metadata details and validity posture for one
-   * repository. Read-only; TUF writes remain API-only.
+   * Read current TUF metadata details and validity posture for one repository
+   * (root/targets plus optional snapshot/timestamp roles). Read-only; TUF
+   * writes remain API-only.
    */
   async getTufStatus(repositoryId: string) {
     return this.unwrap(
@@ -443,8 +444,11 @@ export class RegistryClient {
     repositoryId: string,
     input: { role: TufRole; version?: number },
   ): Promise<TufMetadataFetch> {
-    if (input.role !== 'root' && input.role !== 'targets') {
-      throw new RegistryClientError("TUF role must be 'root' or 'targets'.", 400);
+    if (!['root', 'targets', 'snapshot', 'timestamp'].includes(input.role)) {
+      throw new RegistryClientError(
+        "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
+        400,
+      );
     }
     if (
       input.version !== undefined &&
@@ -463,15 +467,35 @@ export class RegistryClient {
               params: { path: { repositoryId, version: input.version } },
               parseAs: 'arrayBuffer',
             })
-        : input.version === undefined
-          ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets', {
-              params: { path: { repositoryId } },
-              parseAs: 'arrayBuffer',
-            })
-          : await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets/{version}', {
-              params: { path: { repositoryId, version: input.version } },
-              parseAs: 'arrayBuffer',
-            });
+        : input.role === 'targets'
+          ? input.version === undefined
+            ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets', {
+                params: { path: { repositoryId } },
+                parseAs: 'arrayBuffer',
+              })
+            : await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets/{version}', {
+                params: { path: { repositoryId, version: input.version } },
+                parseAs: 'arrayBuffer',
+              })
+          : input.role === 'snapshot'
+            ? input.version === undefined
+              ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot', {
+                  params: { path: { repositoryId } },
+                  parseAs: 'arrayBuffer',
+                })
+              : await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot/{version}', {
+                  params: { path: { repositoryId, version: input.version } },
+                  parseAs: 'arrayBuffer',
+                })
+            : input.version === undefined
+              ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp', {
+                  params: { path: { repositoryId } },
+                  parseAs: 'arrayBuffer',
+                })
+              : await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp/{version}', {
+                  params: { path: { repositoryId, version: input.version } },
+                  parseAs: 'arrayBuffer',
+                });
     if (result.response.status !== 200 || !result.data) {
       const errorBody = result.error as { error?: { code?: string; message?: string } } | undefined;
       throw new RegistryClientError(

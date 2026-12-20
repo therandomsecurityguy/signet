@@ -83,9 +83,10 @@ Current responsibilities:
 - D1 graph store (Cloudflare-native lane, binding or REST)
 - filesystem CAS artifact store (local default) and S3/R2 CAS with WORM reporting
 - ingest logic and URN conventions
-- Signet TUF-style root/targets profile: strict canonical verification,
-  threshold/expiry/version enforcement, pinned bootstrap, and immutable
-  CAS-backed acceptance claims (`docs/tuf-metadata.md`)
+- Signet TUF-style root/targets profile: optional paired snapshot/timestamp
+  roles with full-chain target read/verification enforcement, strict canonical
+  verification, threshold/expiry/version enforcement, pinned bootstrap, and
+  immutable CAS-backed acceptance claims (`docs/tuf-metadata.md`)
 
 Important boundaries:
 - this area is not the main user-facing HTTP runtime

@@ -111,6 +111,78 @@ export function mapTufReadError(err: unknown): DomainError | null {
         httpStatus: 409,
         safeMessage: 'TUF target length does not match signed metadata.',
       });
+    case 'TUF_SNAPSHOT_META_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotMetaInvalid,
+        httpStatus: 400,
+        safeMessage: 'TUF snapshot metadata is invalid.',
+      });
+    case 'TUF_TIMESTAMP_META_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufTimestampMetaInvalid,
+        httpStatus: 400,
+        safeMessage: 'TUF timestamp metadata is invalid.',
+      });
+    case 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotRoleNotConfigured,
+        httpStatus: 409,
+        safeMessage: 'Current TUF root does not configure a snapshot role.',
+      });
+    case 'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED':
+      return new DomainError({
+        code: ErrorCode.TufTimestampRoleNotConfigured,
+        httpStatus: 409,
+        safeMessage: 'Current TUF root does not configure a timestamp role.',
+      });
+    case 'TUF_SNAPSHOT_METADATA_NOT_FOUND':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotMetadataNotFound,
+        httpStatus: 404,
+        safeMessage: 'TUF snapshot metadata was not found.',
+      });
+    case 'TUF_TIMESTAMP_METADATA_NOT_FOUND':
+      return new DomainError({
+        code: ErrorCode.TufTimestampMetadataNotFound,
+        httpStatus: 404,
+        safeMessage: 'TUF timestamp metadata was not found.',
+      });
+    case 'TUF_SNAPSHOT_ROOT_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotRootMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF snapshot metadata is not bound to the current root.',
+      });
+    case 'TUF_TIMESTAMP_ROOT_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufTimestampRootMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF timestamp metadata is not bound to the current root.',
+      });
+    case 'TUF_SNAPSHOT_TARGETS_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotTargetsMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF snapshot metadata is not bound to the current targets.',
+      });
+    case 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufTimestampSnapshotMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF timestamp metadata is not bound to the current snapshot.',
+      });
+    case 'TUF_SNAPSHOT_EXPIRY_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotExpiryInvalid,
+        httpStatus: 409,
+        safeMessage: 'TUF snapshot metadata has invalid expiry.',
+      });
+    case 'TUF_TIMESTAMP_EXPIRY_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufTimestampExpiryInvalid,
+        httpStatus: 409,
+        safeMessage: 'TUF timestamp metadata has invalid expiry.',
+      });
     default:
       return null;
   }

@@ -293,6 +293,8 @@ def test_tuf_read_surface_and_local_digest_verification():
     base = "https://registry.test"
     root_text = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}'
     targets_text = '{\n  "signed": {"_type": "targets", "version": 2},\n  "signatures": []\n}'
+    snapshot_text = '{\n  "signed": {"_type": "snapshot", "version": 3},\n  "signatures": []\n}'
+    timestamp_text = '{\n  "signed": {"_type": "timestamp", "version": 4},\n  "signatures": []\n}'
     target_text = '{"publication_urn": "urn:sg:skill-version:skill:demo@v1"}'
 
     def digest_header(text: str) -> str:
@@ -305,6 +307,8 @@ def test_tuf_read_surface_and_local_digest_verification():
             "profile": "signet-root-targets-v1",
             "root_valid": True,
             "targets_valid": True,
+            "snapshot_valid": True,
+            "timestamp_valid": True,
         },
         f"{base}/v1/tuf/repositories/signet/root": FakeResponse(
             root_text.encode("utf-8"),
@@ -313,6 +317,14 @@ def test_tuf_read_surface_and_local_digest_verification():
         f"{base}/v1/tuf/repositories/signet/targets/2": FakeResponse(
             targets_text.encode("utf-8"),
             headers={"content-digest": digest_header(targets_text)},
+        ),
+        f"{base}/v1/tuf/repositories/signet/snapshot/3": FakeResponse(
+            snapshot_text.encode("utf-8"),
+            headers={"content-digest": digest_header(snapshot_text)},
+        ),
+        f"{base}/v1/tuf/repositories/signet/timestamp": FakeResponse(
+            timestamp_text.encode("utf-8"),
+            headers={"content-digest": digest_header(timestamp_text)},
         ),
         f"{base}/v1/tuf/repositories/signet/target-content/skill-demo-v1.json": FakeResponse(
             target_text.encode("utf-8"),
@@ -345,6 +357,12 @@ def test_tuf_read_surface_and_local_digest_verification():
     assert client.get_tuf_metadata("signet", role="targets", version=2) == json.loads(
         targets_text
     )
+    assert client.get_tuf_metadata("signet", role="snapshot", version=3) == json.loads(
+        snapshot_text
+    )
+    assert client.get_tuf_metadata("signet", role="timestamp") == json.loads(
+        timestamp_text
+    )
     content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
     assert content.repository_id == "signet"
     assert content.target_path == "skill-demo-v1.json"
@@ -360,6 +378,8 @@ def test_tuf_read_surface_and_local_digest_verification():
         f"{base}/v1/tuf/repositories/signet/status",
         f"{base}/v1/tuf/repositories/signet/root",
         f"{base}/v1/tuf/repositories/signet/targets/2",
+        f"{base}/v1/tuf/repositories/signet/snapshot/3",
+        f"{base}/v1/tuf/repositories/signet/timestamp",
         f"{base}/v1/tuf/repositories/signet/target-content/skill-demo-v1.json",
         f"{base}/v1/tuf/repositories/signet/verify/skill-demo-v1.json",
     ]
@@ -419,7 +439,7 @@ def test_tuf_reads_fail_closed_on_digest_or_input_errors():
 
     request_count = len(opener.requests)
     with pytest.raises(RegistryClientError) as excinfo:
-        client.get_tuf_metadata("signet", role="snapshot")
+        client.get_tuf_metadata("signet", role="mirror")
     assert excinfo.value.status == 400
     with pytest.raises(RegistryClientError) as excinfo:
         client.get_tuf_metadata("signet", version=0)
