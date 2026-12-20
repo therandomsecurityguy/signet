@@ -71,6 +71,12 @@ All tools are read-only. The canonical list is the source of truth
   expiring/expired/revoked/superseded-without-successor attention list;
   optional `expiring_within_days` (1..365) sets the expiry warning window; no
   writes, gates, or secrets
+- `registry.get_witness_coverage` — read-only cross-log witness coverage
+  derived only from cryptographic evidence: per-witness per-log and total
+  checkpoints witnessed, last-witnessed recency, and cross-log witness
+  totals; optional boolean `include_scoring` adds advisory deterministic trust
+  scoring (components, weights, evidence) that nothing in validation, quorum,
+  or gating reads; no writes
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp posture (current metadata details and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a

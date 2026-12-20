@@ -127,6 +127,7 @@ export type RegistryOperatorApiClient = {
   getTransparencyLog(logId: string, apiToken: string): Promise<Record<string, unknown>>;
   getTransparencyLogVerification(logId: string, apiToken: string): Promise<Record<string, unknown>>;
   getTransparencyLogTimeline(logId: string, apiToken: string): Promise<Record<string, unknown>>;
+  getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
   getSkillPublicationEnvelope(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getAgentPublicationEnvelope(agentKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getSkillPublicationVerification(
@@ -561,6 +562,17 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getTransparencyLogTimeline(logId: string, apiToken: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/timeline`, undefined, apiToken);
+  }
+
+  async getWitnessCoverage(
+    options: { includeScoring?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.includeScoring === true) query.set('include_scoring', 'true');
+    const search = query.toString();
+    return await this.fetchJson(
+      `/v1/transparency-logs/witness/coverage${search ? `?${search}` : ''}`,
+    );
   }
 
   async getSkillPublicationEnvelope(

@@ -9987,13 +9987,52 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Cross-log witness coverage (advisory scoring opt-in) */
+                /** @description Cross-log witness coverage from cryptographic evidence (advisory scoring opt-in) */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            totals: {
+                                logs: number;
+                                witnesses: number;
+                                cross_log_witnesses: number;
+                            };
+                            witnesses: {
+                                witness_id: string;
+                                logs: {
+                                    log_id: string;
+                                    checkpoints_witnessed: number;
+                                    last_witnessed_at?: string;
+                                }[];
+                                logs_witnessed: number;
+                                checkpoints_witnessed: number;
+                                last_witnessed_at?: string;
+                                scoring?: {
+                                    score: number;
+                                    components: {
+                                        breadth: number;
+                                        participation: number;
+                                        recency: number;
+                                    };
+                                    weights: {
+                                        breadth: number;
+                                        participation: number;
+                                        recency: number;
+                                    };
+                                    evidence: {
+                                        logs_attached: number;
+                                        logs_total: number;
+                                        logs_witnessed: number;
+                                        checkpoints_witnessed: number;
+                                        checkpoints_available: number;
+                                        last_witnessed_at?: string;
+                                        newest_checkpoint_at?: string;
+                                    };
+                                };
+                            }[];
+                        };
                     };
                 };
                 /** @description Invalid query parameters */

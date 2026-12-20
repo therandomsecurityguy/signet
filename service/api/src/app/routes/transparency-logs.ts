@@ -9,6 +9,10 @@ import { CreateTransparencyLogInputSchema, CreateTransparencyLogOutputSchema } f
 import { CreateTransparencyObservationInputSchema } from '../../contracts/transparency-logs/create-transparency-observation.js';
 import { CreateTransparencyWitnessInputSchema, CreateTransparencyWitnessOutputSchema } from '../../contracts/transparency-logs/create-transparency-witness.js';
 import { GetTransparencyLogInputSchema, GetTransparencyLogOutputSchema } from '../../contracts/transparency-logs/get-transparency-log.js';
+import {
+  GetTransparencyWitnessCoverageInputSchema,
+  GetTransparencyWitnessCoverageOutputSchema,
+} from '../../contracts/transparency-logs/get-transparency-witness-coverage.js';
 import { TransparencyTimelineOutputSchema } from '../../contracts/transparency-logs/get-transparency-timeline.js';
 import { ListTransparencyLogsInputSchema, ListTransparencyLogsOutputSchema } from '../../contracts/transparency-logs/list-transparency-logs.js';
 import { ReconcilePublicationTransparencyInputSchema, ReconcilePublicationTransparencyOutputSchema } from '../../contracts/transparency-logs/reconcile-publication-transparency.js';
@@ -43,10 +47,13 @@ const getWitnessCoverageRoute = createRoute({
   method: 'get',
   path: '/v1/transparency-logs/witness/coverage',
   request: {
-    query: z.object({ include_scoring: z.enum(['true', 'false']).optional() }),
+    query: GetTransparencyWitnessCoverageInputSchema,
   },
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'Cross-log witness coverage (advisory scoring opt-in)' },
+    200: {
+      content: { 'application/json': { schema: GetTransparencyWitnessCoverageOutputSchema } },
+      description: 'Cross-log witness coverage from cryptographic evidence (advisory scoring opt-in)',
+    },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
   },
 });

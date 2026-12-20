@@ -60,6 +60,10 @@ import type {
   RegistryGetTrustRootPostureOutput,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type {
+  RegistryGetWitnessCoverageInput,
+  RegistryGetWitnessCoverageOutput,
+} from '../../contracts/tools/registry-get-witness-coverage.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -117,6 +121,10 @@ export interface RegistryConnector {
     input: RegistryGetTrustRootPostureInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetTrustRootPostureOutput>;
+  getWitnessCoverage(
+    input: RegistryGetWitnessCoverageInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetWitnessCoverageOutput>;
   getTufStatus(
     input: RegistryGetTufStatusInput,
     ctx: ExecutionContext,

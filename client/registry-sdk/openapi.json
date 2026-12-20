@@ -23395,11 +23395,193 @@
         ],
         "responses": {
           "200": {
-            "description": "Cross-log witness coverage (advisory scoring opt-in)",
+            "description": "Cross-log witness coverage from cryptographic evidence (advisory scoring opt-in)",
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "logs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "witnesses": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "cross_log_witnesses": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "logs",
+                        "witnesses",
+                        "cross_log_witnesses"
+                      ]
+                    },
+                    "witnesses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "witness_id": {
+                            "type": "string"
+                          },
+                          "logs": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "log_id": {
+                                  "type": "string"
+                                },
+                                "checkpoints_witnessed": {
+                                  "type": "integer",
+                                  "minimum": 0
+                                },
+                                "last_witnessed_at": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "log_id",
+                                "checkpoints_witnessed"
+                              ]
+                            }
+                          },
+                          "logs_witnessed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "checkpoints_witnessed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "last_witnessed_at": {
+                            "type": "string"
+                          },
+                          "scoring": {
+                            "type": "object",
+                            "properties": {
+                              "score": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 100
+                              },
+                              "components": {
+                                "type": "object",
+                                "properties": {
+                                  "breadth": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "participation": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "recency": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  }
+                                },
+                                "required": [
+                                  "breadth",
+                                  "participation",
+                                  "recency"
+                                ]
+                              },
+                              "weights": {
+                                "type": "object",
+                                "properties": {
+                                  "breadth": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "participation": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "recency": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1
+                                  }
+                                },
+                                "required": [
+                                  "breadth",
+                                  "participation",
+                                  "recency"
+                                ]
+                              },
+                              "evidence": {
+                                "type": "object",
+                                "properties": {
+                                  "logs_attached": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "logs_total": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "logs_witnessed": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "checkpoints_witnessed": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "checkpoints_available": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "last_witnessed_at": {
+                                    "type": "string"
+                                  },
+                                  "newest_checkpoint_at": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "logs_attached",
+                                  "logs_total",
+                                  "logs_witnessed",
+                                  "checkpoints_witnessed",
+                                  "checkpoints_available"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "score",
+                              "components",
+                              "weights",
+                              "evidence"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "witness_id",
+                          "logs",
+                          "logs_witnessed",
+                          "checkpoints_witnessed"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "totals",
+                    "witnesses"
+                  ]
                 }
               }
             }

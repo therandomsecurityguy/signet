@@ -60,6 +60,11 @@ Verify the publication before relying on the artifact.
   reports key windows, rotation chain evidence, and the
   expiring/expired/revoked/superseded attention list with optional
   `expiring_within_days` (1..365); no writes, gates, or secrets.
+- Cross-log witness coverage (read-only): `registry.get_witness_coverage`
+  reports per-log/total checkpoints witnessed from cryptographic evidence,
+  recency, and cross-log totals; optional boolean `include_scoring` adds
+  advisory deterministic scoring that nothing in validation, quorum, or
+  gating reads.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
   plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
   returns digest-verified details and the exact JSON document for `root`,
@@ -113,6 +118,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_published_ontology_impact`
 - `registry.get_attention`
 - `registry.get_trust_root_posture`
+- `registry.get_witness_coverage`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
 - `registry.verify_tuf_target`

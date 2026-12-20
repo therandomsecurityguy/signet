@@ -124,6 +124,10 @@ What you get:
   rotation posture: key windows, rotation chain links/evidence, and the
   expiring/expired/revoked/superseded-without-successor attention list
   (optional 1..365-day expiry window); no writes or secrets.
+- `get_witness_coverage(include_scoring=...)` — read-only cross-log witness
+  coverage from cryptographic evidence (per-log/total checkpoints witnessed,
+  recency, cross-log totals); optional keyword boolean `include_scoring` adds
+  advisory deterministic trust scoring never read by gates.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,
