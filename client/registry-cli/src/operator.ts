@@ -35,6 +35,7 @@ import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
 import { runGovernanceTransparencyCommand } from './governance-transparency.js';
 import { runTransparencyLogsCommand } from './transparency-logs.js';
+import { runRecertificationCommand, runRevalidationCommand } from './revalidation.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -84,6 +85,8 @@ type CliCommand =
       args: Record<string, string | boolean | string[] | undefined>;
     }
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'trust-root'; action: 'posture'; args: Record<string, string | boolean | string[] | undefined> }
   | {
       group: 'transparency';
@@ -157,6 +160,10 @@ export async function runCli(argv: string[]) {
       return await runOntologyCommand(env, command.action, command.args);
     case 'attention':
       return await runAttentionCommand(env, command.args);
+    case 'recertification':
+      return await runRecertificationCommand(env, command.args);
+    case 'revalidation':
+      return await runRevalidationCommand(env, command.action, command.args);
     case 'trust-root':
       return await runTrustRootCommand(env, command.args);
     case 'transparency':
@@ -219,6 +226,12 @@ export function parseArgs(argv: string[]): CliCommand {
     (action === 'current' || action === 'drift' || action === 'impact' || action === 'report-impact')
   ) {
     return { group: 'ontology', action, args };
+  }
+  if (group === 'recertification' && action === 'queue') {
+    return { group: 'recertification', action, args };
+  }
+  if (group === 'revalidation' && (action === 'jobs' || action === 'job')) {
+    return { group: 'revalidation', action, args };
   }
   if (group === 'trust-root' && action === 'posture') {
     return { group: 'trust-root', action, args };

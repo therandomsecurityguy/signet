@@ -313,6 +313,9 @@ describe('TUF tool registry metadata', () => {
     const getLog = names.indexOf('registry.get_transparency_log');
     const getLogVerification = names.indexOf('registry.get_transparency_log_verification');
     const getLogTimeline = names.indexOf('registry.get_transparency_log_timeline');
+    const recertificationQueue = names.indexOf('registry.get_recertification_queue');
+    const listRevalidationJobs = names.indexOf('registry.list_revalidation_jobs');
+    const getRevalidationJob = names.indexOf('registry.get_revalidation_job');
     const tufStatus = names.indexOf('registry.get_tuf_status');
     const tufMetadata = names.indexOf('registry.get_tuf_metadata');
     const verifyTarget = names.indexOf('registry.verify_tuf_target');
@@ -325,7 +328,10 @@ describe('TUF tool registry metadata', () => {
     expect(getLog).toBe(listLogs + 1);
     expect(getLogVerification).toBe(getLog + 1);
     expect(getLogTimeline).toBe(getLogVerification + 1);
-    expect(tufStatus).toBe(getLogTimeline + 1);
+    expect(recertificationQueue).toBe(getLogTimeline + 1);
+    expect(listRevalidationJobs).toBe(recertificationQueue + 1);
+    expect(getRevalidationJob).toBe(listRevalidationJobs + 1);
+    expect(tufStatus).toBe(getRevalidationJob + 1);
     expect(tufMetadata).toBe(tufStatus + 1);
     expect(verifyTarget).toBe(tufMetadata + 1);
     expect(search).toBe(verifyTarget + 1);
@@ -737,6 +743,9 @@ function makeExecuteUseCase(overrides: {
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),
     getTransparencyLogTimeline: vi.fn(),
+    getRecertificationQueue: vi.fn(),
+    listRevalidationJobs: vi.fn(),
+    getRevalidationJob: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
     verifyTufTarget: vi.fn(),

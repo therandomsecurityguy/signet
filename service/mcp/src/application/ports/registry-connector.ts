@@ -84,6 +84,18 @@ import type {
   RegistryGetTransparencyLogTimelineOutput,
 } from '../../contracts/tools/registry-get-transparency-log-timeline.js';
 import type {
+  RegistryGetRecertificationQueueInput,
+  RegistryGetRecertificationQueueOutput,
+} from '../../contracts/tools/registry-get-recertification-queue.js';
+import type {
+  RegistryListRevalidationJobsInput,
+  RegistryListRevalidationJobsOutput,
+} from '../../contracts/tools/registry-list-revalidation-jobs.js';
+import type {
+  RegistryGetRevalidationJobInput,
+  RegistryGetRevalidationJobOutput,
+} from '../../contracts/tools/registry-get-revalidation-job.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -165,6 +177,18 @@ export interface RegistryConnector {
     input: RegistryGetTransparencyLogTimelineInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetTransparencyLogTimelineOutput>;
+  getRecertificationQueue(
+    input: RegistryGetRecertificationQueueInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetRecertificationQueueOutput>;
+  listRevalidationJobs(
+    input: RegistryListRevalidationJobsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListRevalidationJobsOutput>;
+  getRevalidationJob(
+    input: RegistryGetRevalidationJobInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetRevalidationJobOutput>;
   getTufStatus(
     input: RegistryGetTufStatusInput,
     ctx: ExecutionContext,

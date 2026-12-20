@@ -30,6 +30,9 @@ import type { RegistryListTransparencyLogsInput } from '../../contracts/tools/re
 import type { RegistryGetTransparencyLogInput } from '../../contracts/tools/registry-get-transparency-log.js';
 import type { RegistryGetTransparencyLogVerificationInput } from '../../contracts/tools/registry-get-transparency-log-verification.js';
 import type { RegistryGetTransparencyLogTimelineInput } from '../../contracts/tools/registry-get-transparency-log-timeline.js';
+import type { RegistryGetRecertificationQueueInput } from '../../contracts/tools/registry-get-recertification-queue.js';
+import type { RegistryListRevalidationJobsInput } from '../../contracts/tools/registry-list-revalidation-jobs.js';
+import type { RegistryGetRevalidationJobInput } from '../../contracts/tools/registry-get-revalidation-job.js';
 import type { RegistryGetTufStatusInput } from '../../contracts/tools/registry-get-tuf-status.js';
 import type { RegistryGetTufMetadataInput } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -314,6 +317,21 @@ async function executeToolByName(
     case ToolName.RegistryGetTransparencyLogTimeline:
       return await connectors.registry.getTransparencyLogTimeline(
         parsedInput as RegistryGetTransparencyLogTimelineInput,
+        ctx,
+      );
+    case ToolName.RegistryGetRecertificationQueue:
+      return await connectors.registry.getRecertificationQueue(
+        parsedInput as RegistryGetRecertificationQueueInput,
+        ctx,
+      );
+    case ToolName.RegistryListRevalidationJobs:
+      return await connectors.registry.listRevalidationJobs(
+        parsedInput as RegistryListRevalidationJobsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetRevalidationJob:
+      return await connectors.registry.getRevalidationJob(
+        parsedInput as RegistryGetRevalidationJobInput,
         ctx,
       );
     case ToolName.RegistryGetTufStatus:

@@ -940,6 +940,17 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
 | POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a revalidation job |
 
+The read-only recertification/revalidation reads (`GET /v1/recertification/queue`,
+`GET /v1/revalidation-jobs`, `GET /v1/revalidation-jobs/{jobId}`) are also
+exposed through MCP `registry.get_recertification_queue`,
+`registry.list_revalidation_jobs`, and `registry.get_revalidation_job`, the
+TS/Python SDKs, and anonymous CLI
+`registry-operator recertification queue [--state ...] [--entity-type ...] [--limit ...] [--offset ...]`
+and `registry-operator revalidation jobs|job --job-id <id>`. Missing jobs fail
+explicitly (`REVALIDATION_JOB_NOT_FOUND`); queue defaults are `state=all`,
+`entity_type=all`; none of these read surfaces writes jobs or runs
+revalidation.
+
 #### Advisory ontology recertification impact
 
 `GET /v1/recertification/ontology-impact` requires

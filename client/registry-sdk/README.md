@@ -122,6 +122,8 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `getWitnessCoverage({ include_scoring? })` — read-only cross-log witness coverage from cryptographic evidence (per-log/total checkpoints witnessed, recency, cross-log totals); optional boolean `include_scoring` adds advisory deterministic trust scoring never read by gates
 - `getGovernanceLog()`
 - `getGovernanceTransparencyComparison()` — read-only governance-log/companion-log anchoring comparison (`consistent`/`companion_empty`/`divergent`; 409 `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion is not configured)
+- `getRecertificationQueue({ state?, entity_type?, limit?, offset? })` — read-only freshness-derived due/approaching recertification queue (`state`: `due`/`approaching`/`all`, `entity_type`: `skill`/`agent`/`all`, `limit` 1..200); no writes or automatic recertification
+- `listRevalidationJobs()` / `getRevalidationJob(jobId)` — read-only durable revalidation job records; no writes or job execution
 - `getGraphSubgraph({ root_urn, depth? })`
 - `listTasks({ limit?, offset?, operation?, skill_key?, agent_key? })` / `getTask(taskUrn)` — lifecycle task lineage
 - `getUsageFeedback({ publication_urn, window_days? })` — bounded advisory consumer reliability summary; no actor identities

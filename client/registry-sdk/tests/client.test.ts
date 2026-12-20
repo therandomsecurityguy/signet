@@ -212,6 +212,42 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads the recertification queue and revalidation job records', async () => {
+    const seenUrls: string[] = [];
+    const queue = { items: [], total: 0, due_count: 0, approaching_count: 0 };
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      seenUrls.push(url);
+      if (url.includes('/revalidation-jobs')) {
+        return jsonResponse(
+          url.endsWith('/job-1') ? { revalidation_job: { urn: 'urn', properties: {} } } : { jobs: [] },
+        );
+      }
+      return jsonResponse(queue);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    await expect(client.getRecertificationQueue()).resolves.toEqual(queue);
+    await expect(
+      client.getRecertificationQueue({
+        state: 'due',
+        entity_type: 'agent',
+        limit: 10,
+        offset: 5,
+      }),
+    ).resolves.toEqual(queue);
+    await expect(client.listRevalidationJobs()).resolves.toEqual({ jobs: [] });
+    await expect(client.getRevalidationJob('job-1')).resolves.toEqual({
+      revalidation_job: { urn: 'urn', properties: {} },
+    });
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/recertification/queue',
+      'http://registry.test/v1/recertification/queue?state=due&entity_type=agent&limit=10&offset=5',
+      'http://registry.test/v1/revalidation-jobs',
+      'http://registry.test/v1/revalidation-jobs/job-1',
+    ]);
+  });
+
   it('reads cross-log witness coverage with optional advisory scoring', async () => {
     const seenUrls: string[] = [];
     const coverage = {

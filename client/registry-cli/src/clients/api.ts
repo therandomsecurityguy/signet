@@ -185,6 +185,14 @@ export type RegistryOperatorApiClient = {
     severity?: 'critical' | 'warning' | 'info';
     expiringWithinDays?: number;
   }): Promise<Record<string, unknown>>;
+  getRecertificationQueue(options?: {
+    state?: 'due' | 'approaching' | 'all';
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }): Promise<Record<string, unknown>>;
+  listRevalidationJobs(): Promise<Record<string, unknown>>;
+  getRevalidationJob(jobId: string): Promise<Record<string, unknown>>;
   getTufStatus(repositoryId: string): Promise<Record<string, unknown>>;
   getTufMetadata(input: {
     repositoryId: string;
@@ -853,6 +861,29 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     }
     const search = query.toString();
     return await this.fetchJson(`/v1/attention${search ? `?${search}` : ''}`);
+  }
+
+  async getRecertificationQueue(options: {
+    state?: 'due' | 'approaching' | 'all';
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.state) query.set('state', options.state);
+    if (options.entityType) query.set('entity_type', options.entityType);
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(`/v1/recertification/queue${search ? `?${search}` : ''}`);
+  }
+
+  async listRevalidationJobs(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/revalidation-jobs');
+  }
+
+  async getRevalidationJob(jobId: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/revalidation-jobs/${encodeURIComponent(jobId)}`);
   }
 
   async getTufStatus(repositoryId: string): Promise<Record<string, unknown>> {

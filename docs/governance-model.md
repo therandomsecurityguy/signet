@@ -532,7 +532,13 @@ certification-expiry tracking) derived from `certified_at` /
 queue surfaces due/approaching versions; recorded revalidation and
 recertification operations (validation-first, non-destructive until they
 pass) run on demand, from bounded jobs, and from a chart CronJob; and the
-webapp drives the whole path from the queue page and version cards.
+webapp drives the whole path from the queue page and version cards. Queue and
+job records are also inspectable read-only via API
+(`/v1/recertification/queue`, `/v1/revalidation-jobs`), MCP
+(`registry.get_recertification_queue`, `registry.list_revalidation_jobs`,
+`registry.get_revalidation_job`), TS/Python SDKs, and CLI
+(`registry-operator recertification queue`, `revalidation jobs|job`); missing
+jobs fail explicitly and none of these reads writes or executes jobs.
 
 ```mermaid
 stateDiagram-v2
