@@ -8,6 +8,8 @@ import { canonicalJsonString, type TufKey } from '../src/tuf-verify.js';
 const REPOSITORY_ID = 'signet-local-test';
 const ROOT_EXPIRES = '2035-01-02T03:04:05Z';
 const TARGETS_EXPIRES = '2035-01-01T00:00:00Z';
+const SNAPSHOT_EXPIRES = '2034-06-01T00:00:00Z';
+const TIMESTAMP_EXPIRES = '2034-01-01T00:00:00Z';
 const ROTATED_ROOT_EXPIRES = '2036-01-02T03:04:05Z';
 const NOW = '2030-01-01T00:00:00Z';
 const SHA256_DIGEST = 'ab'.repeat(32);
@@ -171,6 +173,78 @@ function createTargetsDocument(input: {
   return serialize({
     signed,
     signatures: (input.signers ?? input.targetsKeys).map((entry) => signatureFor(entry, signed)),
+  });
+}
+
+function createSnapshotDocument(input: {
+  root: TufDocument<{ version: number; expires: string; signet: { repository_id: string } }>;
+  targets: TufDocument<{ version: number }>;
+  version?: number;
+  expires?: string;
+  snapshotKeys: GeneratedKey[];
+  signers?: GeneratedKey[];
+  rootVersion?: number;
+  rootSha256?: string;
+  targetsMeta?: { version?: number; length?: number; sha256?: string };
+}) {
+  const signed = {
+    _type: 'snapshot',
+    spec_version: '1.0.37',
+    version: input.version ?? 1,
+    expires: input.expires ?? SNAPSHOT_EXPIRES,
+    meta: {
+      'targets.json': {
+        version: input.targetsMeta?.version ?? input.targets.signed.version,
+        length: input.targetsMeta?.length ?? Buffer.byteLength(input.targets.text, 'utf8'),
+        hashes: { sha256: input.targetsMeta?.sha256 ?? input.targets.document_sha256 },
+      },
+    },
+    signet: {
+      profile: 'signet-root-targets-v1',
+      repository_id: input.root.signed.signet.repository_id,
+      root_version: input.rootVersion ?? input.root.signed.version,
+      root_sha256: input.rootSha256 ?? input.root.document_sha256,
+    },
+  };
+  return serialize({
+    signed,
+    signatures: (input.signers ?? input.snapshotKeys).map((entry) => signatureFor(entry, signed)),
+  });
+}
+
+function createTimestampDocument(input: {
+  root: TufDocument<{ version: number; expires: string; signet: { repository_id: string } }>;
+  snapshot: TufDocument<{ version: number }>;
+  version?: number;
+  expires?: string;
+  timestampKeys: GeneratedKey[];
+  signers?: GeneratedKey[];
+  rootVersion?: number;
+  rootSha256?: string;
+  snapshotMeta?: { version?: number; length?: number; sha256?: string };
+}) {
+  const signed = {
+    _type: 'timestamp',
+    spec_version: '1.0.37',
+    version: input.version ?? 1,
+    expires: input.expires ?? TIMESTAMP_EXPIRES,
+    meta: {
+      'snapshot.json': {
+        version: input.snapshotMeta?.version ?? input.snapshot.signed.version,
+        length: input.snapshotMeta?.length ?? Buffer.byteLength(input.snapshot.text, 'utf8'),
+        hashes: { sha256: input.snapshotMeta?.sha256 ?? input.snapshot.document_sha256 },
+      },
+    },
+    signet: {
+      profile: 'signet-root-targets-v1',
+      repository_id: input.root.signed.signet.repository_id,
+      root_version: input.rootVersion ?? input.root.signed.version,
+      root_sha256: input.rootSha256 ?? input.root.document_sha256,
+    },
+  };
+  return serialize({
+    signed,
+    signatures: (input.signers ?? input.timestampKeys).map((entry) => signatureFor(entry, signed)),
   });
 }
 
@@ -447,19 +521,6 @@ describe('verifyTufRootMetadata', () => {
         now: NOW,
       }),
     ).toMatchObject({ valid: true, role: 'root' });
-    const optionalRoleTargets = createTargetsDocument({
-      root: optionalRoleRoot,
-      targetsKeys: [targetsKey],
-    });
-    expect(
-      verifyTufTargetsMetadata({
-        root: Buffer.from(optionalRoleRoot.text, 'utf8'),
-        targets: Buffer.from(optionalRoleTargets.text, 'utf8'),
-        expectedRootSha256: optionalRoleRoot.document_sha256,
-        now: NOW,
-      }),
-    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED' });
-
     const unpairedRoot = JSON.parse(optionalRoleRoot.text) as {
       signed: { roles: Record<string, unknown> };
     };
@@ -567,6 +628,334 @@ describe('verifyTufTargetsMetadata', () => {
       valid: false,
       reason: 'TUF_VERSION_ROLLBACK',
       checks: { version_progression_verified: false },
+    });
+  });
+
+  it('verifies the snapshot/timestamp chain and fails closed on chain errors', () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({ root, targets, snapshotKeys: [snapshotKey] });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const verifyChain = (overrides: Record<string, unknown> = {}) =>
+      verifyTufTargetsMetadata({
+        root: Buffer.from(root.text, 'utf8'),
+        targets: Buffer.from(targets.text, 'utf8'),
+        snapshot: Buffer.from(snapshot.text, 'utf8'),
+        timestamp: Buffer.from(timestamp.text, 'utf8'),
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    const verified = verifyChain();
+    expect(verified).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      snapshot_document_sha256: snapshot.document_sha256,
+      snapshot_version: 1,
+      snapshot_expires: SNAPSHOT_EXPIRES,
+      snapshot_threshold: 1,
+      snapshot_valid_signature_count: 1,
+      timestamp_document_sha256: timestamp.document_sha256,
+      timestamp_version: 1,
+      timestamp_expires: TIMESTAMP_EXPIRES,
+      timestamp_threshold: 1,
+      timestamp_valid_signature_count: 1,
+      checks: {
+        snapshot_threshold_verified: true,
+        snapshot_root_binding_verified: true,
+        snapshot_targets_binding_verified: true,
+        snapshot_not_expired: true,
+        snapshot_expiry_within_root: true,
+        snapshot_version_progression_verified: null,
+        timestamp_threshold_verified: true,
+        timestamp_root_binding_verified: true,
+        timestamp_snapshot_binding_verified: true,
+        timestamp_not_expired: true,
+        timestamp_expiry_within_root: true,
+        timestamp_expiry_within_snapshot: true,
+        timestamp_version_progression_verified: null,
+      },
+    });
+
+    const snapshotV2 = createSnapshotDocument({
+      root,
+      targets,
+      version: 2,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestampV2 = createTimestampDocument({
+      root,
+      snapshot: snapshotV2,
+      version: 2,
+      timestampKeys: [timestampKey],
+    });
+    expect(
+      verifyChain({
+        snapshot: Buffer.from(snapshotV2.text, 'utf8'),
+        previousSnapshot: Buffer.from(snapshot.text, 'utf8'),
+        timestamp: Buffer.from(timestampV2.text, 'utf8'),
+        previousTimestamp: Buffer.from(timestamp.text, 'utf8'),
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: {
+        snapshot_version_progression_verified: true,
+        timestamp_version_progression_verified: true,
+      },
+    });
+
+    expect(
+      verifyChain({ snapshot: undefined }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_REQUIRED' });
+    expect(
+      verifyChain({ timestamp: undefined }),
+    ).toMatchObject({ valid: false, reason: 'TUF_TIMESTAMP_REQUIRED' });
+
+    const malformedSnapshot = JSON.parse(snapshot.text) as {
+      signed: { meta: Record<string, unknown> };
+    };
+    malformedSnapshot.signed.meta['extra.json'] = snapshot.signed.meta['targets.json'];
+    expect(
+      verifyChain({ snapshot: Buffer.from(JSON.stringify(malformedSnapshot), 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_META_INVALID' });
+    const malformedTimestamp = JSON.parse(timestamp.text) as {
+      signed: { meta: Record<string, unknown> };
+    };
+    malformedTimestamp.signed.meta['extra.json'] = timestamp.signed.meta['snapshot.json'];
+    expect(
+      verifyChain({ timestamp: Buffer.from(JSON.stringify(malformedTimestamp), 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_TIMESTAMP_META_INVALID' });
+
+    const legacy = createRepository();
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(legacy.root.text, 'utf8'),
+        targets: Buffer.from(legacy.targets.text, 'utf8'),
+        snapshot: Buffer.from(snapshot.text, 'utf8'),
+        timestamp: Buffer.from(timestamp.text, 'utf8'),
+        expectedRootSha256: legacy.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED' });
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(legacy.root.text, 'utf8'),
+        targets: Buffer.from(legacy.targets.text, 'utf8'),
+        previousSnapshot: Buffer.from(snapshot.text, 'utf8'),
+        expectedRootSha256: legacy.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED' });
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(legacy.root.text, 'utf8'),
+        targets: Buffer.from(legacy.targets.text, 'utf8'),
+        previousTimestamp: Buffer.from(timestamp.text, 'utf8'),
+        expectedRootSha256: legacy.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED' });
+
+    const wrongSnapshotSigner = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      signers: [timestampKey],
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(wrongSnapshotSigner.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      checks: { snapshot_threshold_verified: false },
+    });
+
+    const wrongSnapshotRoot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      rootVersion: 2,
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(wrongSnapshotRoot.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_ROOT_MISMATCH',
+      checks: { snapshot_root_binding_verified: false },
+    });
+
+    const wrongSnapshotTargets = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      targetsMeta: { sha256: '00'.repeat(32) },
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(wrongSnapshotTargets.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+      checks: { snapshot_targets_binding_verified: false },
+    });
+    const wrongSnapshotTargetsVersion = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      targetsMeta: { version: 2 },
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(wrongSnapshotTargetsVersion.text, 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TARGETS_MISMATCH' });
+    const wrongSnapshotTargetsLength = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      targetsMeta: { length: 1 },
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(wrongSnapshotTargetsLength.text, 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_TARGETS_MISMATCH' });
+
+    const outlivingSnapshot = createSnapshotDocument({
+      root,
+      targets,
+      expires: ROTATED_ROOT_EXPIRES,
+      snapshotKeys: [snapshotKey],
+    });
+    expect(
+      verifyChain({ snapshot: Buffer.from(outlivingSnapshot.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_EXPIRY_INVALID',
+      checks: { snapshot_expiry_within_root: false },
+    });
+
+    const regressedSnapshot = createSnapshotDocument({
+      root,
+      targets,
+      version: 3,
+      snapshotKeys: [snapshotKey],
+    });
+    expect(
+      verifyChain({
+        snapshot: Buffer.from(regressedSnapshot.text, 'utf8'),
+        previousSnapshot: Buffer.from(snapshot.text, 'utf8'),
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: { snapshot_version_progression_verified: false },
+    });
+
+    const wrongTimestampSigner = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+      signers: [snapshotKey],
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(wrongTimestampSigner.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      checks: { timestamp_threshold_verified: false },
+    });
+
+    const wrongTimestampRoot = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+      rootVersion: 2,
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(wrongTimestampRoot.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_ROOT_MISMATCH',
+      checks: { timestamp_root_binding_verified: false },
+    });
+
+    const wrongTimestampSnapshot = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+      snapshotMeta: { sha256: '00'.repeat(32) },
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(wrongTimestampSnapshot.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+      checks: { timestamp_snapshot_binding_verified: false },
+    });
+    const wrongTimestampSnapshotVersion = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+      snapshotMeta: { version: 2 },
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(wrongTimestampSnapshotVersion.text, 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH' });
+    const wrongTimestampSnapshotLength = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+      snapshotMeta: { length: 1 },
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(wrongTimestampSnapshotLength.text, 'utf8') }),
+    ).toMatchObject({ valid: false, reason: 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH' });
+
+    const outlivingTimestamp = createTimestampDocument({
+      root,
+      snapshot,
+      expires: '2034-06-01T00:00:01Z',
+      timestampKeys: [timestampKey],
+    });
+    expect(
+      verifyChain({ timestamp: Buffer.from(outlivingTimestamp.text, 'utf8') }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_EXPIRY_INVALID',
+      checks: { timestamp_expiry_within_snapshot: false },
+    });
+
+    expect(verifyChain({ now: TIMESTAMP_EXPIRES })).toMatchObject({
+      valid: false,
+      reason: 'TUF_METADATA_EXPIRED',
+      checks: { timestamp_not_expired: false },
+    });
+
+    const regressedTimestamp = createTimestampDocument({
+      root,
+      snapshot,
+      version: 3,
+      timestampKeys: [timestampKey],
+    });
+    expect(
+      verifyChain({
+        timestamp: Buffer.from(regressedTimestamp.text, 'utf8'),
+        previousTimestamp: Buffer.from(timestamp.text, 'utf8'),
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: { timestamp_version_progression_verified: false },
     });
   });
 

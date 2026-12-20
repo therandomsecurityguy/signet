@@ -76,8 +76,13 @@ local_root = verify_tuf_root_metadata(
 local_targets = verify_tuf_targets_metadata(
     root=root_bytes,
     targets=targets_bytes,
+    # Required when the root declares snapshot/timestamp roles:
+    snapshot=snapshot_bytes,
+    timestamp=timestamp_bytes,
     expected_root_sha256="<64-hex-root-sha256>",
     previous_targets=previous_targets_bytes,
+    previous_snapshot=previous_snapshot_bytes,
+    previous_timestamp=previous_timestamp_bytes,
     now=datetime.now(timezone.utc),
 )
 assert local_root.valid and local_targets.valid
@@ -106,12 +111,15 @@ What you get:
   `verify_tuf_targets_metadata` reproduce the TS SDK/CLI bounded parser and
   crypto semantics locally: root digest pin or `previous_root` anchor
   (required), self/old-root thresholds, dual-threshold rotation, expiry, root
-  binding, and version progression. Missing anchors and profile/crypto
-  failures return structured `valid=False` verdicts
+  binding, version progression, and full snapshot/timestamp chain verification
+  (including optional `previous_snapshot`/`previous_timestamp` progression)
+  when the root declares those roles. Missing required chain inputs fail closed
+  with `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs
+  for a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`.
+  Missing anchors and profile/crypto failures return structured `valid=False`
+  verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
-  network request is made. Offline targets verification fails closed with
-  `TUF_SNAPSHOT_TIMESTAMP_OFFLINE_UNSUPPORTED` for roots that declare
-  snapshot/timestamp roles until offline chain verification is added.
+  network request is made.
 - `RegistryClient` read parity with the TS SDK: skills/agents and versions,
   publication envelopes/verification/gate hints/provenance, `search`,
   task lineage, public keys, transparency logs/history, graph subgraphs,

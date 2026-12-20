@@ -118,10 +118,10 @@ Publication and lifecycle:
   `registry-operator verify tuf-root|tuf-targets` metadata verification, and
   TypeScript/Python SDK offline TUF verifier helpers
   (`verifyTufRootMetadata`/`verifyTufTargetsMetadata` and
-  `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`; offline targets
-  verification fails closed for roots with snapshot/timestamp roles until
-  offline chain verification lands; `docs/tuf-metadata.md`; bounded profile,
-  not full TUF; no signing-key custody)
+  `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`, including
+  snapshot/timestamp chain verification when configured;
+  `docs/tuf-metadata.md`; bounded profile, not full TUF; no signing-key
+  custody)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
   immutable logical-root ownership outside signed payloads, legacy `global`
   compatibility, and unchanged anonymous public reads; see `docs/namespaces.md`
@@ -183,10 +183,9 @@ Canonicalization and signatures:
   (`metadata --role root|targets|snapshot|timestamp`), local `Content-Digest`
   verification for raw reads, JSON output, and no TUF writes
 - `registry-operator verify tuf-root|tuf-targets`: offline local TUF metadata
-  verification (root pins, old/new root thresholds, expiry, root binding, and
-  version progression) with JSON verdicts and non-zero exits on failure
-  (offline targets verification fails closed for roots declaring
-  snapshot/timestamp roles until offline chain verification lands)
+  verification (root pins, old/new root thresholds, expiry, root binding,
+  version progression, and snapshot/timestamp chain checks when configured)
+  with JSON verdicts and non-zero exits on failure
 - read-only webapp ontology governance page (`GET /ontology-governance` in
   `service/webapp/knowledge-manager`): GET-query forms and panels over the
   same anonymous ontology governance GETs (operator-current declarations,
