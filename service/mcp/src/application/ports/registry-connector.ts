@@ -68,6 +68,22 @@ import type {
   RegistryGetGovernanceTransparencyComparisonOutput,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import type {
+  RegistryListTransparencyLogsInput,
+  RegistryListTransparencyLogsOutput,
+} from '../../contracts/tools/registry-list-transparency-logs.js';
+import type {
+  RegistryGetTransparencyLogInput,
+  RegistryGetTransparencyLogOutput,
+} from '../../contracts/tools/registry-get-transparency-log.js';
+import type {
+  RegistryGetTransparencyLogVerificationInput,
+  RegistryGetTransparencyLogVerificationOutput,
+} from '../../contracts/tools/registry-get-transparency-log-verification.js';
+import type {
+  RegistryGetTransparencyLogTimelineInput,
+  RegistryGetTransparencyLogTimelineOutput,
+} from '../../contracts/tools/registry-get-transparency-log-timeline.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -133,6 +149,22 @@ export interface RegistryConnector {
     input: RegistryGetGovernanceTransparencyComparisonInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetGovernanceTransparencyComparisonOutput>;
+  listTransparencyLogs(
+    input: RegistryListTransparencyLogsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListTransparencyLogsOutput>;
+  getTransparencyLog(
+    input: RegistryGetTransparencyLogInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogOutput>;
+  getTransparencyLogVerification(
+    input: RegistryGetTransparencyLogVerificationInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogVerificationOutput>;
+  getTransparencyLogTimeline(
+    input: RegistryGetTransparencyLogTimelineInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogTimelineOutput>;
   getTufStatus(
     input: RegistryGetTufStatusInput,
     ctx: ExecutionContext,

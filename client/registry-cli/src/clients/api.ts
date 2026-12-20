@@ -124,9 +124,10 @@ export type RegistryOperatorApiClient = {
     input: Record<string, unknown>,
     apiToken: string,
   ): Promise<Record<string, unknown>>;
-  getTransparencyLog(logId: string, apiToken: string): Promise<Record<string, unknown>>;
-  getTransparencyLogVerification(logId: string, apiToken: string): Promise<Record<string, unknown>>;
-  getTransparencyLogTimeline(logId: string, apiToken: string): Promise<Record<string, unknown>>;
+  listTransparencyLogs(options?: { limit?: number; offset?: number }): Promise<Record<string, unknown>>;
+  getTransparencyLog(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
+  getTransparencyLogVerification(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
+  getTransparencyLogTimeline(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
   getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
   getGovernanceTransparencyComparison(): Promise<Record<string, unknown>>;
   getSkillPublicationEnvelope(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
@@ -553,15 +554,25 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     );
   }
 
-  async getTransparencyLog(logId: string, apiToken: string): Promise<Record<string, unknown>> {
+  async listTransparencyLogs(
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(`/v1/transparency-logs${search ? `?${search}` : ''}`);
+  }
+
+  async getTransparencyLog(logId: string, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}`, undefined, apiToken);
   }
 
-  async getTransparencyLogVerification(logId: string, apiToken: string): Promise<Record<string, unknown>> {
+  async getTransparencyLogVerification(logId: string, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/verification`, undefined, apiToken);
   }
 
-  async getTransparencyLogTimeline(logId: string, apiToken: string): Promise<Record<string, unknown>> {
+  async getTransparencyLogTimeline(logId: string, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/timeline`, undefined, apiToken);
   }
 

@@ -258,6 +258,15 @@ of these surfaces writes metadata or exposes signing keys.
 | POST | `/v1/transparency-logs/reconcile` | Reconcile a publication against the native companion log |
 | POST | `/v1/transparency-logs/{logId}/gossip-events` | Record gossip event |
 
+The read-only transparency log inspection endpoints (`GET /v1/transparency-logs`,
+`GET /v1/transparency-logs/{logId}`, `/verification`, and `/timeline`) are
+also exposed through MCP `registry.list_transparency_logs`,
+`registry.get_transparency_log`, `registry.get_transparency_log_verification`,
+and `registry.get_transparency_log_timeline`, the TS/Python SDKs, and anonymous
+CLI `registry-operator transparency logs|log|log-verification|log-timeline`.
+Missing logs fail explicitly (`TRANSPARENCY_LOG_NOT_FOUND`); none of these
+surfaces writes transparency state.
+
 **Gossip provenance is fail-closed.** Gossip requires both witnesses to be
 attached to the log (`TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the source
 witness to hold cryptographic evidence for the checkpoint — a valid

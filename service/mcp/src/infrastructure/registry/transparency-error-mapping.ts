@@ -17,3 +17,11 @@ export function mapTransparencyReadError(err: unknown): DomainError | null {
   }
   return null;
 }
+
+export function transparencyLogNotFoundError(): DomainError {
+  return new DomainError({
+    code: ErrorCode.TransparencyLogNotFound,
+    httpStatus: 404,
+    safeMessage: 'Transparency log not found.',
+  });
+}

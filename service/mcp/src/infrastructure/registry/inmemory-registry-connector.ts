@@ -51,6 +51,22 @@ import type {
   RegistryGetGovernanceTransparencyComparisonOutput,
 } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
 import type {
+  RegistryListTransparencyLogsInput,
+  RegistryListTransparencyLogsOutput,
+} from '../../contracts/tools/registry-list-transparency-logs.js';
+import type {
+  RegistryGetTransparencyLogInput,
+  RegistryGetTransparencyLogOutput,
+} from '../../contracts/tools/registry-get-transparency-log.js';
+import type {
+  RegistryGetTransparencyLogVerificationInput,
+  RegistryGetTransparencyLogVerificationOutput,
+} from '../../contracts/tools/registry-get-transparency-log-verification.js';
+import type {
+  RegistryGetTransparencyLogTimelineInput,
+  RegistryGetTransparencyLogTimelineOutput,
+} from '../../contracts/tools/registry-get-transparency-log-timeline.js';
+import type {
   RegistryGetTufStatusInput,
   RegistryGetTufStatusOutput,
 } from '../../contracts/tools/registry-get-tuf-status.js';
@@ -64,7 +80,10 @@ import type {
 } from '../../contracts/tools/registry-verify-tuf-target.js';
 import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
 import { mapTufReadError } from './tuf-metadata-error-mapping.js';
-import { mapTransparencyReadError } from './transparency-error-mapping.js';
+import {
+  mapTransparencyReadError,
+  transparencyLogNotFoundError,
+} from './transparency-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -165,6 +184,43 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     } catch (err) {
       throw mapTransparencyReadError(err) ?? err;
     }
+  }
+
+  async listTransparencyLogs(
+    input: RegistryListTransparencyLogsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListTransparencyLogsOutput> {
+    return await this.verifier.listTransparencyLogs({
+      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+    });
+  }
+
+  async getTransparencyLog(
+    input: RegistryGetTransparencyLogInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogOutput> {
+    const got = await this.verifier.getTransparencyLog({ log_id: input.log_id });
+    if (!got) throw transparencyLogNotFoundError();
+    return got;
+  }
+
+  async getTransparencyLogVerification(
+    input: RegistryGetTransparencyLogVerificationInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogVerificationOutput> {
+    const got = await this.verifier.getTransparencyLogVerification({ log_id: input.log_id });
+    if (!got) throw transparencyLogNotFoundError();
+    return got;
+  }
+
+  async getTransparencyLogTimeline(
+    input: RegistryGetTransparencyLogTimelineInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTransparencyLogTimelineOutput> {
+    const got = await this.verifier.getTransparencyLogTimeline({ log_id: input.log_id });
+    if (!got) throw transparencyLogNotFoundError();
+    return got;
   }
 
   async getTufStatus(

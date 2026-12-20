@@ -32,7 +32,8 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, trust-root posture, witness
-  coverage, and TUF inspection reads) and
+  coverage, governance transparency comparison, transparency log inspection,
+  and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -96,6 +97,16 @@ Its first job is local-first bootstrap:
 - `registry-operator transparency comparison`
   — read-only governance-log/companion-log anchoring comparison
   (`GET /v1/governance-log/transparency-comparison`)
+- `registry-operator transparency logs [--limit 1..500] [--offset >=0]`
+  — read-only transparency log list (`GET /v1/transparency-logs`)
+- `registry-operator transparency log --log-id <id>`
+  — read-only transparency log details (`GET /v1/transparency-logs/{logId}`)
+- `registry-operator transparency log-verification --log-id <id>`
+  — read-only transparency log verification verdict
+  (`GET /v1/transparency-logs/{logId}/verification`)
+- `registry-operator transparency log-timeline --log-id <id>`
+  — read-only transparency log timeline
+  (`GET /v1/transparency-logs/{logId}/timeline`)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
   root/targets/snapshot/timestamp validity posture
 - `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]`
@@ -204,6 +215,27 @@ error; the structured error code is `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`
 
 ```bash
 registry-operator transparency comparison
+```
+
+### Transparency log reads
+
+`registry-operator transparency logs|log|log-verification|log-timeline` wrap
+the anonymous read-only transparency log GETs (Cloudflare Access headers
+applied when configured, JSON stdout, no writes). Log IDs are validated
+locally as 1-500 characters; `logs` accepts optional integer `--limit`
+(1..500) and `--offset` (>=0) pagination. Missing logs fail with the API's
+`TRANSPARENCY_LOG_NOT_FOUND` error.
+
+```bash
+registry-operator transparency logs
+
+registry-operator transparency logs --limit 10 --offset 0
+
+registry-operator transparency log --log-id signet-governance-dev
+
+registry-operator transparency log-verification --log-id signet-governance-dev
+
+registry-operator transparency log-timeline --log-id signet-governance-dev
 ```
 
 ### TUF metadata reads

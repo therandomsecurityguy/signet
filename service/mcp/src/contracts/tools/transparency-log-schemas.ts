@@ -1,0 +1,185 @@
+import { z } from 'zod';
+
+export const TransparencyLogIdSchema = z.string().min(1).max(500);
+
+export const TransparencyLogNoteFormatSchema = z.enum(['raw_signed_note', 'normalized_checkpoint']);
+export const TransparencyLogParseStrategySchema = z.enum([
+  'signed_note',
+  'checkpoint_body_signature',
+]);
+
+export const TransparencyLogSummarySchema = z.object({
+  log_urn: z.string(),
+  log_id: z.string(),
+  origin: z.string(),
+  checkpoint_key_ref: z.string(),
+  trust_status: z.string().optional(),
+});
+
+export const TransparencyLogNoteSignatureSchema = z.object({
+  signature_index: z.number().int().nonnegative(),
+  signature_role: z.enum(['checkpoint', 'cosignature']),
+  signature: z.string(),
+  signer: z.string().optional(),
+  key_hint: z.string().optional(),
+  raw_signature_line: z.string().optional(),
+  verification: z
+    .object({
+      status: z.enum(['verified', 'unmatched', 'invalid', 'ambiguous']),
+      witness_id: z.string().optional(),
+    })
+    .optional(),
+});
+
+export const TransparencyCheckpointDetailsSchema = z.object({
+  checkpoint_artifact_urn: z.string(),
+  sha256: z.string().optional(),
+  tree_size: z.number().int().nonnegative(),
+  root_hash: z.string(),
+  checkpoint_body: z.string(),
+  checkpoint_signature: z.string(),
+  checkpoint_signature_valid: z.boolean(),
+  occurred_at: z.string().optional(),
+  append_only_verified: z.boolean().optional(),
+  witness_quorum_satisfied: z.boolean().optional(),
+  valid_witness_attestation_count: z.number().int().nonnegative().optional(),
+  valid_witness_count: z.number().int().nonnegative().optional(),
+  witness_quorum_required: z.number().int().nonnegative().optional(),
+  note_format: TransparencyLogNoteFormatSchema.optional(),
+  signature_count: z.number().int().nonnegative().optional(),
+  signatures: z.array(TransparencyLogNoteSignatureSchema).optional(),
+  signed_note: z.string().optional(),
+  signed_note_signer: z.string().optional(),
+  signed_note_key_hint: z.string().optional(),
+});
+
+export const TransparencyGossipEventSchema = z.object({
+  gossip_event_urn: z.string(),
+  log_id: z.string(),
+  from_witness_id: z.string(),
+  to_witness_id: z.string(),
+  checkpoint_artifact_urn: z.string(),
+  occurred_at: z.string(),
+  event_type: z.enum(['checkpoint_gossip']),
+  relayed_from_event_urn: z.string().optional(),
+  note_format: TransparencyLogNoteFormatSchema.optional(),
+  parse_strategy: TransparencyLogParseStrategySchema.optional(),
+  payload_sha256: z.string().optional(),
+  source_channel: z.string().optional(),
+  relayed_by_id: z.string().optional(),
+  relay_hop_count: z.number().optional(),
+  source_checkpoint_occurred_at: z.string().optional(),
+});
+
+export const TransparencyWitnessSummarySchema = z.object({
+  witness_urn: z.string(),
+  witness_id: z.string(),
+  key_ref: z.string(),
+  trust_status: z.string().optional(),
+});
+
+export const TransparencyLogDetailsSchema = z.object({
+  transparency_log: z.object({
+    urn: z.string(),
+    properties: z.record(z.string(), z.unknown()),
+  }),
+  checkpoint_key: z
+    .object({
+      key_urn: z.string(),
+      key_ref: z.string(),
+    })
+    .optional(),
+  current_checkpoint: TransparencyCheckpointDetailsSchema.optional(),
+  checkpoints: z.array(TransparencyCheckpointDetailsSchema),
+  witnesses: z.array(TransparencyWitnessSummarySchema),
+  gossip_events: z.array(TransparencyGossipEventSchema),
+});
+
+export const TransparencyCheckpointObservationSchema = z.object({
+  observation_artifact_urn: z.string(),
+  observed_from_type: z.enum(['log', 'witness', 'distributor', 'peer']),
+  observed_from_id: z.string(),
+  observed_at: z.string(),
+  checkpoint_artifact_urn: z.string(),
+  tree_size: z.number().int().nonnegative(),
+  root_hash: z.string(),
+  note_format: TransparencyLogNoteFormatSchema.optional(),
+  parse_strategy: TransparencyLogParseStrategySchema.optional(),
+  payload_sha256: z.string().optional(),
+  source_channel: z.string().optional(),
+  observer_id: z.string().optional(),
+  observer_type: z.string().optional(),
+  relay_from_type: z.enum(['log', 'witness', 'distributor', 'peer']).optional(),
+  relay_from_id: z.string().optional(),
+  relay_hop_count: z.number().optional(),
+  source_checkpoint_occurred_at: z.string().optional(),
+});
+
+export const TransparencyCheckpointDisagreementSchema = z.object({
+  disagreement_id: z.string(),
+  log_id: z.string(),
+  kind: z.enum([
+    'same_size_different_root',
+    'inconsistent_chain',
+    'witness_disagreement',
+    'witness_equivocation',
+    'checkpoint_regression',
+    'quorum_drift',
+  ]),
+  left_checkpoint_artifact_urn: z.string(),
+  right_checkpoint_artifact_urn: z.string(),
+  reason: z.string(),
+  occurred_at: z.string().optional(),
+  tree_size: z.number().int().nonnegative().optional(),
+  source_ids: z.array(z.string()).optional(),
+});
+
+export const TransparencyWitnessCheckSchema = z.object({
+  witness_id: z.string(),
+  trusted_witness_resolved: z.boolean(),
+  trusted_key_resolved: z.boolean(),
+  signature_valid: z.boolean(),
+  note_cosignature_verified: z.boolean().optional(),
+  verification_status: z.enum([
+    'verified',
+    'missing_witness',
+    'missing_key',
+    'cryptographic_failure',
+  ]),
+});
+
+export const TransparencyLogVerificationStatusSchema = z.enum([
+  'verified',
+  'missing_checkpoint',
+  'missing_checkpoint_key',
+  'checkpoint_signature_invalid',
+  'consistency_failure',
+  'witness_quorum_unmet',
+]);
+
+export const TransparencyLogVerificationSchema = z.object({
+  transparency_log: TransparencyLogDetailsSchema,
+  checkpoint_signature_valid: z.boolean(),
+  checkpoint_consistency_verified: z.boolean(),
+  trusted_checkpoint_key_resolved: z.boolean(),
+  witness_quorum_required: z.number().int().nonnegative(),
+  witness_quorum_met: z.boolean(),
+  witness_checks: z.array(TransparencyWitnessCheckSchema),
+  verification_status: TransparencyLogVerificationStatusSchema,
+  checkpoint_history: z.array(TransparencyCheckpointDetailsSchema),
+  observations: z.array(TransparencyCheckpointObservationSchema),
+  disagreements: z.array(TransparencyCheckpointDisagreementSchema),
+  gossip_events: z.array(TransparencyGossipEventSchema),
+});
+
+export const TransparencyLogTimelineEventSchema = z.object({
+  event_id: z.string(),
+  kind: z.enum(['checkpoint', 'observation', 'witness_attestation', 'gossip', 'disagreement']),
+  occurred_at: z.string(),
+  summary: z.string(),
+  related_urns: z.array(z.string()),
+});
+
+export const TransparencyLogTimelineOutputSchema = z.object({
+  events: z.array(TransparencyLogTimelineEventSchema),
+});
