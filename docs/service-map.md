@@ -72,6 +72,11 @@ Current responsibilities:
   30/90-day window; missing versions return
   `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`; privacy-suppressed buckets and
   advisory posture only; no writes or actor identities)
+- expose the read-only pending human-review queue as
+  `registry.list_pending_reviews` over the shared registry core (sorted
+  validated/published versions whose review status is not approved; typed
+  OpenAPI output; no review decisions, lifecycle changes, gate evaluation, or
+  writes)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;

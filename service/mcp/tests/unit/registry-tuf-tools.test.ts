@@ -755,6 +755,7 @@ function makeExecuteUseCase(overrides: {
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
+    listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),

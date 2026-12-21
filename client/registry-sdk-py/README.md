@@ -146,6 +146,9 @@ What you get:
   read-only recorded threat-intel advisories with signature verification state
   and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing
   records; client-side validation for positive limit/non-negative offset).
+- `list_pending_reviews()` — read-only pending human-review queue (sorted
+  validated/published versions whose review status is not approved; no review
+  decisions, lifecycle changes, gate evaluation, or writes).
 - `get_usage_signal(publication_urn=... | artifact_sha256=...)` —
   read-only aggregate deployment-local usage counts/timestamps for one target
   (returns the signal or `None` when unrecorded; no identities or writes).

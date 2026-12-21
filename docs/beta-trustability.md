@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 47 tools including `data.peek`, and six data-source
+(Current surface: 48 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -110,6 +110,7 @@ leaves behind:
 | Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` or MCP `registry.get_published_ontology_impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
 | Where can a human inspect ontology current/drift/impact read-only? | webapp `/ontology-governance` (anonymous advisory GET view over operator-current declarations, drift, certified/deprecated impact queue, and published validation-report impact; no writes, gates, or automatic recertification) |
 | Where can an agent inspect ontology governance read-only? | MCP `registry.get_ontology_current`, `registry.get_ontology_drift`, `registry.get_ontology_impact`, `registry.get_published_ontology_impact` (authenticated MCP reads over the anonymous API GETs; fail-closed current; no writes, gates, or automatic recertification/certification/validation) |
+| Which versions are waiting for a human review decision? | API `GET /v1/reviews/pending`, MCP `registry.list_pending_reviews`, TS/Python SDK `listPendingReviews`/`list_pending_reviews`, or CLI `registry-operator reviews pending` (read-only; sorted validated/published versions whose review status is not approved; never decides reviews, changes lifecycle state, evaluates gates, or writes) |
 | What governance attention needs a human decision right now? | `GET /v1/attention`, `registry-operator attention` (read-only anonymous CLI with `--category`/`--severity`/`--expiring-within-days` filters), MCP `registry.get_attention` (authenticated read-only fail-soft read of the same shared inbox/filters, including ontology governance; no writes, gates, or automatic recertification), or webapp `/attention` (read-only, fail-soft per category, with a GET-only filter form for `category`/`severity`/`expiring_within_days` validated locally and forwarded to the API; the `ontology` category surfaces invalid operator-current declarations, undeclared/cleared `skill_area` current posture, and certified `skill_area`/`registry_shape` ontology impact rows for each declared current (cross-kind legal rows not duplicated, unreadable rows emitted once, per-kind unavailable warnings); nothing is written or recertified) |
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |

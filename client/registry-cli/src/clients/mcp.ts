@@ -69,6 +69,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_ontology_drift',
         'registry.get_ontology_impact',
         'registry.get_published_ontology_impact',
+        'registry.list_pending_reviews',
         'registry.get_attention',
         'registry.get_trust_root_posture',
         'registry.get_witness_coverage',

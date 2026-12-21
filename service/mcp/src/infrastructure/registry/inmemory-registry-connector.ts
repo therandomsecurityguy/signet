@@ -83,6 +83,10 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryListPendingReviewsInput,
+  RegistryListPendingReviewsOutput,
+} from '../../contracts/tools/registry-list-pending-reviews.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -223,6 +227,13 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       registry: this.verifier,
       config: { enabled: false, bootstrap_root_sha256: {} },
     });
+  }
+
+  async listPendingReviews(
+    _input: RegistryListPendingReviewsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListPendingReviewsOutput> {
+    return await this.verifier.listPendingReviews();
   }
 
   async getAttention(

@@ -223,6 +223,25 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads the pending human-review queue', async () => {
+    const pending = {
+      publication_urn: 'urn:sg:skill-version:skill:demo@v1',
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:demo',
+      lifecycle_status: 'published',
+      review_status: 'pending',
+      policy_version: 'policy/v1',
+    };
+    let seenUrl = '';
+    const fetchFn = async (input: Request | string) => {
+      seenUrl = typeof input === 'string' ? input : input.url;
+      return jsonResponse({ pending: [pending] });
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.listPendingReviews()).resolves.toEqual({ pending: [pending] });
+    expect(seenUrl).toBe('http://registry.test/v1/reviews/pending');
+  });
+
   it('reads trust-root rotation posture with an optional expiry window', async () => {
     const seenUrls: string[] = [];
     const posture = {

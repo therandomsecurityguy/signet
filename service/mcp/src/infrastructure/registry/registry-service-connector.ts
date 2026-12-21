@@ -107,6 +107,10 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryListPendingReviewsInput,
+  RegistryListPendingReviewsOutput,
+} from '../../contracts/tools/registry-list-pending-reviews.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -526,6 +530,13 @@ export class RegistryServiceConnector implements RegistryConnector {
     } catch (err) {
       throw mapOntologyGovernanceError(err) ?? err;
     }
+  }
+
+  async listPendingReviews(
+    _input: RegistryListPendingReviewsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListPendingReviewsOutput> {
+    return await this.service.listPendingReviews();
   }
 
   async getAttention(

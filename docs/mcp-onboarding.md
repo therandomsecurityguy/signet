@@ -104,6 +104,12 @@ All tools are read-only. The canonical list is the source of truth
   exact operator-selected published validation report against operator-current or
   an explicit target ontology; never infers the latest report and never triggers
   validation, certification, recertification, or writes
+- `registry.list_pending_reviews` — read-only pending human-review queue sorted
+  by `publication_urn`: publication URN, entity type (SKILL_VERSION/
+  AGENT_VERSION), logical key, lifecycle status, review status, and optional
+  policy version; lists validated/published versions whose review status is not
+  approved; reading never decides reviews, changes lifecycle state, evaluates
+  gates, or writes
 - `registry.get_attention` — authenticated read-only, fail-soft operator/AI
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability
