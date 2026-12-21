@@ -75,6 +75,19 @@ All tools are read-only. The canonical list is the source of truth
   then term asc), and per-ontology statistics; optional exact
   `ontology_version` filter; no writes, candidate recording, promotion, or
   ontology mutation
+- `registry.get_usage_signal` — read-only aggregate deployment-local usage
+  counts for exactly one target (`publication_urn` or `artifact_sha256`):
+  kind, load/artifact-fetch/verify/verify-failure counts, last-* timestamps,
+  and `updated_at`; returns `usage: null` when none recorded; counts and
+  timestamps only (no identities), no writes
+- `registry.get_usage_feedback` — read-only advisory consumer reliability
+  feedback summary for one exact `publication_urn` over 30 (default) or 90
+  days: report/distinct-reporter/invocation counts, outcome counts,
+  privacy-suppressed environment buckets (minimum three distinct reporters),
+  last-reported timestamps, and advisory recertification posture/reasons
+  (`advisory: true`, `affects_trust_ranking: false`); missing exact versions
+  return `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`; no writes, no actor
+  identities, and never read by trust ranking or gates
 - `registry.get_ontology_current` — read-only advisory operator-current ontology
   declarations and immutable history for both kinds; current state fails closed
   and never falls back to the latest package
@@ -91,6 +104,12 @@ All tools are read-only. The canonical list is the source of truth
   exact operator-selected published validation report against operator-current or
   an explicit target ontology; never infers the latest report and never triggers
   validation, certification, recertification, or writes
+- `registry.list_pending_reviews` — read-only pending human-review queue sorted
+  by `publication_urn`: publication URN, entity type (SKILL_VERSION/
+  AGENT_VERSION), logical key, lifecycle status, review status, and optional
+  policy version; lists validated/published versions whose review status is not
+  approved; reading never decides reviews, changes lifecycle state, evaluates
+  gates, or writes
 - `registry.get_attention` — authenticated read-only, fail-soft operator/AI
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability

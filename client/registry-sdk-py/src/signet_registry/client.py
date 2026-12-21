@@ -417,6 +417,10 @@ class RegistryClient:
             _without_none({"publication_urn": publication_urn, "window_days": window_days}),
         )
 
+    def list_pending_reviews(self) -> dict[str, Any]:
+        """Read-only pending human-review queue."""
+        return self._get_json("/v1/reviews/pending")
+
     def get_usage_signal(
         self,
         *,
