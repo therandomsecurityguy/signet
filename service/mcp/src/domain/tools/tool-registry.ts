@@ -95,6 +95,10 @@ import {
   RegistryGetGovernanceLogReplayOutputSchema,
 } from '../../contracts/tools/registry-get-governance-log-replay.js';
 import {
+  RegistryListEventsInputSchema,
+  RegistryListEventsOutputSchema,
+} from '../../contracts/tools/registry-list-events.js';
+import {
   RegistryListTransparencyLogsInputSchema,
   RegistryListTransparencyLogsOutputSchema,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -397,6 +401,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetGovernanceLogReplayInputSchema,
         outputSchema: RegistryGetGovernanceLogReplayOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListEvents,
+        version: '1.0.0',
+        description:
+          'Read-only governance lifecycle event feed from the internal Merkle log, newest first (ascending with after_position): position, event artifact URN/digest, event_type, occurred_at, actor, logical/publication/task URNs, optional policy_version/ontology_version/envelope_sha256, and latest_position. Optional exact event_type/publication_urn/logical_key filters, inclusive since/until timestamps on newest-first reads (not applied with after_position), exclusive after_position ascending catch-up cursor, and limit 1..200. No writes and no SSE stream.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListEventsInputSchema,
+        outputSchema: RegistryListEventsOutputSchema,
       },
       {
         name: ToolName.RegistryListTransparencyLogs,

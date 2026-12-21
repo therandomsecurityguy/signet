@@ -191,6 +191,11 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/advisories": {"advisories": []},
         f"{base}/v1/advisories?limit=10&offset=2": {"advisories": []},
         f"{base}/v1/advisories/GHSA-test-0001": {"advisory": {"advisory_id": "GHSA-test-0001"}},
+        f"{base}/v1/events": {"events": [], "latest_position": None},
+        f"{base}/v1/events?event_type=publish&publication_urn=urn%3Atest&logical_key=skill%3Afoo&since=2026-01-01&until=2026-12-31&after_position=0&limit=10": {
+            "events": [],
+            "latest_position": None,
+        },
         f"{base}/v1/governance-log": {"tree_size": 0},
         f"{base}/v1/governance-log/proofs/2": {"leaf_index": 2},
         f"{base}/v1/governance-log/replay": {"consistent": True},
@@ -253,6 +258,16 @@ def test_read_surface_parity_and_auth_headers():
         ("list_advisories", (), {}),
         ("list_advisories", (), {"limit": 10, "offset": 2}),
         ("get_advisory", ("GHSA-test-0001",), {}),
+        ("list_events", (), {}),
+        ("list_events", (), {
+            "event_type": "publish",
+            "publication_urn": "urn:test",
+            "logical_key": "skill:foo",
+            "since": "2026-01-01",
+            "until": "2026-12-31",
+            "after_position": 0,
+            "limit": 10,
+        }),
         ("get_governance_log", (), {}),
         ("get_governance_log_proof", (2,), {}),
         ("replay_governance_log", (), {}),
@@ -428,6 +443,43 @@ def test_advisory_validation_and_404():
         client.get_advisory("GHSA-missing")
     assert exc_info.value.status == 404
     assert exc_info.value.code == "ADVISORY_NOT_FOUND"
+
+
+def test_events_reads_and_validation():
+    base = "https://registry.test"
+    page = {"events": [], "latest_position": None}
+    routes = {
+        f"{base}/v1/events": page,
+        f"{base}/v1/events?event_type=revoke&limit=200": page,
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+    assert client.list_events() == page
+    assert client.list_events(event_type="revoke", limit=200) == page
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/events",
+        f"{base}/v1/events?event_type=revoke&limit=200",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+    for kwargs in (
+        {"after_position": -1},
+        {"after_position": True},
+        {"after_position": 1.5},
+        {"after_position": "0"},
+        {"limit": 0},
+        {"limit": 201},
+        {"limit": True},
+        {"limit": 1.5},
+        {"limit": "10"},
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            client.list_events(**kwargs)  # type: ignore[arg-type]
+        assert invalid_exc.value.status == 400
 
 
 def test_governance_log_proof_validation_and_404():

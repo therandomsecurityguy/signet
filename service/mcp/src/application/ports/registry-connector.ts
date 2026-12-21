@@ -96,6 +96,10 @@ import type {
   RegistryGetGovernanceLogReplayOutput,
 } from '../../contracts/tools/registry-get-governance-log-replay.js';
 import type {
+  RegistryListEventsInput,
+  RegistryListEventsOutput,
+} from '../../contracts/tools/registry-list-events.js';
+import type {
   RegistryListTransparencyLogsInput,
   RegistryListTransparencyLogsOutput,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -214,6 +218,10 @@ export interface RegistryConnector {
     input: RegistryGetGovernanceLogReplayInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetGovernanceLogReplayOutput>;
+  listEvents(
+    input: RegistryListEventsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListEventsOutput>;
   listTransparencyLogs(
     input: RegistryListTransparencyLogsInput,
     ctx: ExecutionContext,

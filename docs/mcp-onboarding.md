@@ -111,6 +111,15 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_governance_log_replay` — read-only replay check recomputing
   the Merkle root from recorded leaves and reporting `recorded_root_hash`,
   `recomputed_root_hash`, and `consistent`; no writes
+- `registry.list_events` — read-only governance lifecycle event feed from the
+  internal Merkle log, newest-first (ascending when `after_position` is set):
+  event position, artifact URN/digest, `event_type`, `occurred_at`, `actor`,
+  logical/publication/task URNs, optional policy/ontology/envelope fields, and
+  `latest_position`; optional exact `event_type`/`publication_urn`/
+  `logical_key` filters, inclusive `since`/`until` timestamps on newest-first
+  reads (not applied with `after_position`), exclusive ascending
+  `after_position` cursor, and `limit` (1..200); no writes and no SSE stream
+  (the `/v1/events/stream` SSE feed remains API-only)
 - `registry.list_transparency_logs` — read-only list of registered
   transparency logs (log URN, log_id, origin, checkpoint_key_ref, optional
   trust_status) with optional `limit` (1..500) and `offset` pagination; no

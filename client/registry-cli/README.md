@@ -31,10 +31,11 @@ Its first job is local-first bootstrap:
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
-  (including ontology governance, attention, advisory records, trust-root
-  posture, witness coverage, task lineage, governance-log inspection,
-  governance transparency comparison, transparency log inspection,
-  recertification/revalidation inspection, and TUF inspection reads) and
+  (including ontology governance, attention, advisory records, governance
+  event feed, trust-root posture, witness coverage, task lineage,
+  governance-log inspection, governance transparency comparison, transparency
+  log inspection, recertification/revalidation inspection, and TUF inspection
+  reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -109,6 +110,9 @@ Its first job is local-first bootstrap:
 - `registry-operator advisories get --advisory-id <id>`
   — read-only advisory detail with matched publications/outcomes
   (`GET /v1/advisories/{advisoryId}`)
+- `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
+  — read-only governance event feed (`GET /v1/events`; newest-first, or
+  ascending with `--after-position`; no writes and no SSE stream)
 - `registry-operator tasks list [--operation <name>] [--skill-key <key>] [--agent-key <key>] [--limit 1..200] [--offset >=0]`
   — read-only lifecycle task list (`GET /v1/tasks`)
 - `registry-operator tasks get --task-urn <urn>`
@@ -274,6 +278,23 @@ optional positive `--limit` and non-negative `--offset`; `get` requires a
 registry-operator advisories list --limit 10
 
 registry-operator advisories get --advisory-id GHSA-test-0001
+```
+
+### Governance event feed reads
+
+`registry-operator events list` wraps the anonymous read-only `GET /v1/events`
+endpoint (Cloudflare Access headers applied when configured, JSON stdout, no
+writes). It returns lifecycle governance events newest-first, or ascending
+with `--after-position`; optional exact `--event-type`, `--publication-urn`,
+and `--logical-key` filters, inclusive `--since`/`--until` bounds on
+newest-first reads (not applied with `--after-position`), and `--limit`
+(1..200) are validated locally. The `/v1/events/stream` SSE feed remains
+API-only.
+
+```bash
+registry-operator events list --event-type publish --limit 10
+
+registry-operator events list --after-position 42 --limit 50
 ```
 
 ### Task lineage reads

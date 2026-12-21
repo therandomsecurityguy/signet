@@ -345,6 +345,18 @@ export class RegistryClient {
     );
   }
 
+  async listEvents(input?: {
+    event_type?: string;
+    publication_urn?: string;
+    logical_key?: string;
+    since?: string;
+    until?: string;
+    after_position?: number;
+    limit?: number;
+  }) {
+    return this.unwrap(await this.client.GET('/v1/events', { params: { query: input ?? {} } }));
+  }
+
   async getGovernanceLog() {
     return this.unwrap(await this.client.GET('/v1/governance-log', {}));
   }

@@ -140,6 +140,15 @@ export type RegistryOperatorApiClient = {
     agentKey?: string;
   }): Promise<Record<string, unknown>>;
   getTask(taskUrn: string): Promise<Record<string, unknown>>;
+  listEvents(options?: {
+    eventType?: string;
+    publicationUrn?: string;
+    logicalKey?: string;
+    since?: string;
+    until?: string;
+    afterPosition?: number;
+    limit?: number;
+  }): Promise<Record<string, unknown>>;
   getGovernanceLog(): Promise<Record<string, unknown>>;
   getGovernanceLogProof(leafIndex: number): Promise<Record<string, unknown>>;
   replayGovernanceLog(): Promise<Record<string, unknown>>;
@@ -647,6 +656,31 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getTask(taskUrn: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/tasks/${encodeURIComponent(taskUrn)}`);
+  }
+
+  async listEvents(
+    options: {
+      eventType?: string;
+      publicationUrn?: string;
+      logicalKey?: string;
+      since?: string;
+      until?: string;
+      afterPosition?: number;
+      limit?: number;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.eventType) query.set('event_type', options.eventType);
+    if (options.publicationUrn) query.set('publication_urn', options.publicationUrn);
+    if (options.logicalKey) query.set('logical_key', options.logicalKey);
+    if (options.since) query.set('since', options.since);
+    if (options.until) query.set('until', options.until);
+    if (options.afterPosition !== undefined) {
+      query.set('after_position', String(options.afterPosition));
+    }
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    const search = query.toString();
+    return await this.fetchJson(`/v1/events${search ? `?${search}` : ''}`);
   }
 
   async getGovernanceLog(): Promise<Record<string, unknown>> {
