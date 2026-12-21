@@ -29,6 +29,7 @@ import {
   type OntologySearchContext,
 } from './semantic-search.js';
 import { computeFreshness, freshnessInputFromProperties } from './freshness.js';
+import { readGraphSubgraph } from './graph-subgraph.js';
 import { compareTrust, scoreTrust } from './trust-ranking.js';
 import { RegistryCoreError } from '../errors/registry-core-error.js';
 import {
@@ -132,6 +133,8 @@ import type {
   RegistryDetachedSignatureInput,
   RegistryDetachedSignatureRecord,
   RegistryGovernanceInput,
+  RegistryGraphSubgraphInput,
+  RegistryGraphSubgraphOutput,
   RegistryLifecycleStatus,
   RegistryOperationKind,
   RegistryOperationResult,
@@ -270,6 +273,12 @@ export class DefaultRegistryService implements RegistryService {
       getPublishedValidationEvidenceIdentity: (publication_urn, report_urn) =>
         this.getPublishedValidationEvidenceIdentity(publication_urn, report_urn),
     });
+  }
+
+  async getGraphSubgraph(
+    input: RegistryGraphSubgraphInput,
+  ): Promise<RegistryGraphSubgraphOutput | null> {
+    return await readGraphSubgraph(this.deps.graph, input);
   }
 
   async listTrustedPublicKeys(input: {

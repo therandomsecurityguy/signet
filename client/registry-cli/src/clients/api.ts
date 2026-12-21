@@ -161,6 +161,7 @@ export type RegistryOperatorApiClient = {
     agentKey?: string;
   }): Promise<Record<string, unknown>>;
   getTask(taskUrn: string): Promise<Record<string, unknown>>;
+  getGraphSubgraph(rootUrn: string, depth?: number): Promise<Record<string, unknown>>;
   listEvents(options?: {
     eventType?: string;
     publicationUrn?: string;
@@ -758,6 +759,13 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getTask(taskUrn: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/tasks/${encodeURIComponent(taskUrn)}`);
+  }
+
+  async getGraphSubgraph(rootUrn: string, depth?: number): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    query.set('root_urn', rootUrn);
+    if (depth !== undefined) query.set('depth', String(depth));
+    return await this.fetchJson(`/v1/graph/subgraph?${query.toString()}`);
   }
 
   async listEvents(

@@ -1,3 +1,31 @@
+export type RegistryGraphSubgraphInput = {
+  root_urn: string;
+  depth: number;
+};
+
+export type RegistryGraphSubgraphNode = {
+  id: string;
+  urn: string;
+  entity_type: string;
+  label: string;
+  properties: Record<string, unknown>;
+};
+
+export type RegistryGraphSubgraphEdge = {
+  id: string;
+  from_urn: string;
+  to_urn: string;
+  predicate: string;
+  label: string;
+};
+
+export type RegistryGraphSubgraphOutput = {
+  root_urn: string;
+  depth: number;
+  nodes: RegistryGraphSubgraphNode[];
+  edges: RegistryGraphSubgraphEdge[];
+};
+
 export type CreateResult<T> = {
   value: T;
   created: boolean;
@@ -2164,6 +2192,9 @@ export interface RegistryService {
   createTrustedPublicKey(input: CreateTrustedPublicKeyInput): Promise<CreateResult<RegistryTrustedPublicKey>>;
   revokeTrustedPublicKey(input: RevokeTrustedPublicKeyInput): Promise<RegistryTrustedPublicKey>;
   getTrustRootPosture(input?: { expiring_within_days?: number }): Promise<RegistryTrustRootPosture>;
+  getGraphSubgraph(
+    input: RegistryGraphSubgraphInput,
+  ): Promise<RegistryGraphSubgraphOutput | null>;
 
   createPolicyPackage(input: CreatePolicyPackageInput): Promise<CreateResult<RegistryPolicyPackageDetails>>;
   listPolicyPackages(): Promise<{ policy_packages: RegistryPolicyPackageDetails[] }>;

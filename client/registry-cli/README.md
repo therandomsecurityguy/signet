@@ -33,9 +33,9 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
-  feedback, pending reviews, gate hints, governance event feed, trusted
-  public-key records, trust-root posture, witness coverage, task lineage,
-  governance-log inspection,
+  feedback, pending reviews, gate hints, governance event feed, bounded graph
+  subgraph reads, trusted public-key records, trust-root posture, witness
+  coverage, task lineage, governance-log inspection,
   governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
@@ -153,6 +153,10 @@ Its first job is local-first bootstrap:
 - `registry-operator tasks get --task-urn <urn>`
   — read-only task detail with actors/roles and used evidence
   (`GET /v1/tasks/{taskUrn}`)
+- `registry-operator graph subgraph --root-urn <urn> [--depth 1..5]`
+  — read-only bounded graph subgraph rooted at a URN
+  (`GET /v1/graph/subgraph`; operator-only webhook/usage-feedback entities
+  excluded; missing roots fail with `GRAPH_ROOT_NOT_FOUND`)
 - `registry-operator governance-log state`
   — read-only internal governance Merkle log state (`GET /v1/governance-log`)
 - `registry-operator governance-log proof --leaf-index <n>`
@@ -457,6 +461,23 @@ rows include actors/roles and used evidence. Missing tasks fail with the API's
 registry-operator tasks list --operation publish --limit 10
 
 registry-operator tasks get --task-urn urn:sg:task:abc
+```
+
+### Graph subgraph reads
+
+`registry-operator graph subgraph` wraps the anonymous read-only
+`GET /v1/graph/subgraph` endpoint (Cloudflare Access headers applied when
+configured, JSON stdout, no writes). `--root-urn` is required; `--depth` is
+validated locally as an integer 1..5 and omitted by default so the API applies
+its default depth of 3. The response is a deterministic sorted node/edge
+projection rooted at the URN; operator-only webhook configuration/delivery and
+usage-feedback entities and relation edges are excluded. Missing or
+operator-only roots fail explicitly with `GRAPH_ROOT_NOT_FOUND`.
+
+```bash
+registry-operator graph subgraph --root-urn urn:sg:agent:cursor:demo
+
+registry-operator graph subgraph --root-urn urn:sg:agent:cursor:demo --depth 2
 ```
 
 ### Governance log reads

@@ -21,6 +21,7 @@ describe('contract: MCP tools == Tool API tools', () => {
       'registry.get_skill_gate_hints',
       'registry.get_artifact',
       'registry.get_provenance',
+      'registry.get_graph_subgraph',
       'registry.list_tasks',
       'registry.get_task',
       'registry.verify_publication',

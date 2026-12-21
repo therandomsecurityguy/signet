@@ -246,6 +246,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getSkillGateHints: vi.fn(),
     getArtifact: vi.fn(),
     getProvenance: vi.fn(),
+    getGraphSubgraph: vi.fn(),
     listTasks: vi.fn(),
     getTask: vi.fn(),
     verifyPublication: vi.fn(),

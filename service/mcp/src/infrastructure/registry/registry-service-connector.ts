@@ -43,6 +43,10 @@ import type {
   RegistryGetProvenanceOutput,
 } from '../../contracts/tools/registry-get-provenance.js';
 import type {
+  RegistryGetGraphSubgraphInput,
+  RegistryGetGraphSubgraphOutput,
+} from '../../contracts/tools/registry-get-graph-subgraph.js';
+import type {
   RegistrySearchInput,
   RegistrySearchOutput,
 } from '../../contracts/tools/registry-search.js';
@@ -222,6 +226,7 @@ import {
   skillVersionNotFoundError,
 } from './gate-hints-error-mapping.js';
 import { publicKeyNotFoundError } from './public-key-error-mapping.js';
+import { graphRootNotFoundError } from './graph-subgraph-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -348,6 +353,18 @@ export class RegistryServiceConnector implements RegistryConnector {
       }
     }
     return { ...got, ...(trustSummary ? { trust_summary: trustSummary } : {}) };
+  }
+
+  async getGraphSubgraph(
+    input: RegistryGetGraphSubgraphInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetGraphSubgraphOutput> {
+    const got = await this.service.getGraphSubgraph({
+      root_urn: input.root_urn,
+      depth: input.depth,
+    });
+    if (!got) throw graphRootNotFoundError();
+    return got;
   }
 
   async listTasks(

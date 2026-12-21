@@ -54,6 +54,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_artifact',
         'registry.verify_publication',
         'registry.get_provenance',
+        'registry.get_graph_subgraph',
         'registry.list_tasks',
         'registry.get_task',
         'registry.get_attestations',
