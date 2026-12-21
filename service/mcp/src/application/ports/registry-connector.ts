@@ -92,6 +92,14 @@ import type {
   RegistryGetDeFactoTermsAnalysisOutput,
 } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
 import type {
+  RegistryGetUsageSignalInput,
+  RegistryGetUsageSignalOutput,
+} from '../../contracts/tools/registry-get-usage-signal.js';
+import type {
+  RegistryGetUsageFeedbackInput,
+  RegistryGetUsageFeedbackOutput,
+} from '../../contracts/tools/registry-get-usage-feedback.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -222,6 +230,14 @@ export interface RegistryConnector {
     input: RegistryGetDeFactoTermsAnalysisInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetDeFactoTermsAnalysisOutput>;
+  getUsageSignal(
+    input: RegistryGetUsageSignalInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageSignalOutput>;
+  getUsageFeedback(
+    input: RegistryGetUsageFeedbackInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageFeedbackOutput>;
   getOntologyCurrent(
     input: RegistryGetOntologyCurrentInput,
     ctx: ExecutionContext,

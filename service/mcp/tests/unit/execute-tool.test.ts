@@ -38,6 +38,8 @@ const noopRegistryConnector = {
   getOntologyPackage: vi.fn(),
   listDeFactoTerms: vi.fn(),
   getDeFactoTermsAnalysis: vi.fn(),
+  getUsageSignal: vi.fn(),
+  getUsageFeedback: vi.fn(),
   getOntologyCurrent: vi.fn(),
   getOntologyDrift: vi.fn(),
   getOntologyImpact: vi.fn(),
