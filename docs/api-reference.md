@@ -883,13 +883,18 @@ as W3C SHACL Core and stores a machine-readable report per run
 | GET | `/v1/artifacts/{sha256}/retention` | Immutability report (S3 Object Lock mode/retention/legal hold) for the artifact |
 
 `GET /v1/artifacts/{sha256}/retention` reports what the storage backend
-enforces for one artifact: `{present, object_lock: {mode, retain_until,
-legal_hold} | null, immutability_enforced}`. `object_lock` is null on
-backends that cannot report Object Lock (file system, dev only);
-`immutability_enforced` is true for COMPLIANCE mode and for GOVERNANCE
-while its retention window is active. See
-`docs/runbooks/worm-artifacts.md` for enabling Object Lock on the artifact
-bucket.
+enforces for one artifact: `{sha256, present, object_lock: {mode, retain_until,
+legal_hold} | null, immutability_enforced}`; missing artifacts return 404
+`ARTIFACT_NOT_FOUND`. `object_lock` is null on backends that cannot report
+Object Lock (file system, dev only); `immutability_enforced` is true for
+COMPLIANCE mode and for GOVERNANCE while its retention window is active. The
+same read-only report is exposed through MCP `registry.get_artifact_retention`
+(by `sha256` or `artifact_urn`; missing artifacts return
+`REGISTRY_ARTIFACT_NOT_FOUND`), TS/Python SDK
+`getArtifactRetention`/`get_artifact_retention`, and anonymous CLI
+`registry-operator artifact retention (--sha256 <hex> | --artifact-urn <urn>)`;
+none of these read surfaces writes state. See `docs/runbooks/worm-artifacts.md`
+for enabling Object Lock on the artifact bucket.
 
 `GET /v1/artifacts/{sha256}` returns the raw object bytes with
 `Content-Digest` (RFC 9530, `sha-256=:...:`) and

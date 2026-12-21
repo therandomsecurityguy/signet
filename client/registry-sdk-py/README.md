@@ -103,6 +103,10 @@ What you get:
   inclusion proofs (the same tree math the registry and Tessera use).
 - `RegistryClient.fetch_artifact` — content-addressed byte access with a
   local re-hash and `Content-Digest` header agreement check.
+- `RegistryClient.get_artifact_retention(sha256=... | artifact_urn=...)` — read-only WORM
+  immutability report (`sha256`, `present`, `object_lock` mode/retention/
+  legal-hold or null on non-WORM backends, and `immutability_enforced`; 404
+  `ARTIFACT_NOT_FOUND` for missing artifacts; no writes).
 - `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
   `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
   `digest_verified`; roles `root`, `targets`, `snapshot`, or `timestamp`),

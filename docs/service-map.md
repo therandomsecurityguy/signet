@@ -83,6 +83,11 @@ Current responsibilities:
   validated/published versions whose review status is not approved; typed
   OpenAPI output; no review decisions, lifecycle changes, gate evaluation, or
   writes)
+- expose read-only per-artifact WORM immutability reporting as
+  `registry.get_artifact_retention` over the shared registry core (by `sha256`
+  or `artifact_urn`: `sha256`, `present`, `object_lock`
+  mode/retention/legal-hold or null, and `immutability_enforced`; missing
+  artifacts return `REGISTRY_ARTIFACT_NOT_FOUND`; no writes)
 - expose read-only bounded graph subgraph projection as
   `registry.get_graph_subgraph` over the shared registry core (root_urn plus
   optional depth 1..5, default 3; deterministic sorted nodes/edges;

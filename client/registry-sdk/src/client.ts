@@ -49,6 +49,17 @@ export type TufTargetContentFetch = {
   content_digest?: string;
 };
 
+export type ArtifactRetention = {
+  sha256: string;
+  present: boolean;
+  object_lock: {
+    mode: 'GOVERNANCE' | 'COMPLIANCE' | null;
+    retain_until: string | null;
+    legal_hold: boolean | null;
+  } | null;
+  immutability_enforced: boolean;
+};
+
 export type RegistryClientOptions = {
   /** Base URL of the Signet registry API, e.g. `http://localhost:3100`. */
   baseUrl: string;
@@ -776,6 +787,24 @@ export class RegistryClient {
         params: { path: { repositoryId, targetPath } },
       }),
     );
+  }
+
+  /**
+   * Read the read-only WORM immutability report (S3 Object Lock mode,
+   * retention window, legal hold) for one content-addressed artifact.
+   */
+  async getArtifactRetention(input: {
+    sha256?: string;
+    artifact_urn?: string;
+  }): Promise<ArtifactRetention> {
+    const sha256 = input.sha256 ?? parseArtifactSha256(input.artifact_urn ?? '');
+    if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) {
+      throw new RegistryClientError('A sha256 or artifact_urn is required.', 400);
+    }
+    const result = await this.client.GET('/v1/artifacts/{sha256}/retention', {
+      params: { path: { sha256 } },
+    });
+    return this.unwrap(result) as ArtifactRetention;
   }
 
   /**

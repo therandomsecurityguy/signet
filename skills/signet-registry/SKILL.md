@@ -40,6 +40,7 @@ Check the metadata: does it do what you need? Is there an active version?
 ### 3. Load and verify bytes
 Fetch the real implementation bytes and make them prove themselves.
 - `registry.get_artifact` — fetch an artifact (content-addressed file) by sha256/URN. The response re-hashes the bytes; treat `digest_verified: false` as untrusted.
+- `registry.get_artifact_retention` — read-only WORM immutability report by sha256 or artifact_urn (`sha256`, `present`, `object_lock` mode/retention/legal-hold or null on non-WORM backends, and `immutability_enforced`); missing artifacts return `REGISTRY_ARTIFACT_NOT_FOUND`; no writes.
 
 ### 4. Trust
 Verify the publication before relying on the artifact.
@@ -199,6 +200,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_skill_gate_hints`
 - `registry.get_agent_gate_hints`
 - `registry.get_artifact`
+- `registry.get_artifact_retention`
 - `registry.verify_publication`
 - `registry.get_attestations`
 - `registry.list_advisories`

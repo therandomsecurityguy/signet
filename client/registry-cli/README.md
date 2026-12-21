@@ -34,8 +34,8 @@ Its first job is local-first bootstrap:
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
   feedback, pending reviews, gate hints, governance event feed, bounded graph
-  subgraph reads, trusted public-key records, trust-root posture, witness
-  coverage, task lineage, governance-log inspection,
+  subgraph reads, artifact retention reads, trusted public-key records,
+  trust-root posture, witness coverage, task lineage, governance-log inspection,
   governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
@@ -52,6 +52,11 @@ Its first job is local-first bootstrap:
   — downloads the bytes from `GET /v1/artifacts/{sha256}` and re-hashes them,
   including the `Content-Digest` header when present; exits non-zero on
   mismatch.
+- `registry-operator artifact retention (--sha256 <hex> | --artifact-urn <urn>)`
+  — read-only per-artifact WORM immutability report
+  (`GET /v1/artifacts/{sha256}/retention`; `object_lock` mode/retention/legal
+  hold or null on non-WORM backends, and `immutability_enforced`; missing
+  artifacts fail with `ARTIFACT_NOT_FOUND`)
 - `registry-operator verify provenance (--skill <key> | --agent <key>) --version <n> [--strict]`
   — re-verifies detached provenance signatures over the canonical RDF export
   and re-derives the signed export digest locally; `stale` marks signatures
@@ -258,6 +263,23 @@ registry-operator recertification queue --state due --entity-type skill
 registry-operator revalidation jobs
 
 registry-operator revalidation job --job-id job-1
+```
+
+### Artifact retention
+
+`registry-operator artifact retention` wraps the anonymous read-only
+`GET /v1/artifacts/{sha256}/retention` endpoint (Cloudflare Access headers
+applied when configured, JSON stdout, no writes). Provide exactly one of
+`--sha256` (64 lowercase hex) or `--artifact-urn`; both are validated locally
+before any request. The report returns `sha256`, `present`, `object_lock`
+(`{mode, retain_until, legal_hold}` or null on backends that cannot report
+Object Lock), and `immutability_enforced`. Missing artifacts fail with the
+API's `ARTIFACT_NOT_FOUND` error.
+
+```bash
+registry-operator artifact retention --sha256 <64-hex-sha256>
+
+registry-operator artifact retention --artifact-urn urn:sg:artifact:sha256:<64-hex-sha256>
 ```
 
 ### Trusted public-key records

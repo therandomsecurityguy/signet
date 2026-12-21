@@ -180,6 +180,7 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_skill',
           'registry.get_skill_gate_hints',
           'registry.get_artifact',
+          'registry.get_artifact_retention',
           'registry.get_graph_subgraph',
           'registry.list_advisories',
           'registry.get_advisory',

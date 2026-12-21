@@ -47,6 +47,7 @@ import { runTransparencyLogsCommand } from './transparency-logs.js';
 import { runRecertificationCommand, runRevalidationCommand } from './revalidation.js';
 import { runTasksCommand } from './tasks.js';
 import { runGraphCommand } from './graph.js';
+import { runArtifactRetentionCommand } from './artifact-retention.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -109,6 +110,7 @@ type CliCommand =
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'graph'; action: 'subgraph'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'artifact'; action: 'retention'; args: Record<string, string | boolean | string[] | undefined> }
   | {
       group: 'governance-log';
       action: 'state' | 'proof' | 'replay';
@@ -217,6 +219,8 @@ export async function runCli(argv: string[]) {
       return await runTasksCommand(env, command.action, command.args);
     case 'graph':
       return await runGraphCommand(env, command.action, command.args);
+    case 'artifact':
+      return await runArtifactRetentionCommand(env, command.action, command.args);
     case 'governance-log':
       return await runGovernanceLogCommand(env, command.action, command.args);
     case 'trust-root':
@@ -326,6 +330,9 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'graph' && action === 'subgraph') {
     return { group: 'graph', action, args };
+  }
+  if (group === 'artifact' && action === 'retention') {
+    return { group: 'artifact', action, args };
   }
   if (
     group === 'governance-log' &&

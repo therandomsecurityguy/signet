@@ -83,6 +83,66 @@ class TestHelpers:
         assert content_digest_matches("unparseable", sha)
 
 
+def test_artifact_retention_reads_and_validation():
+    base = "https://registry.test"
+    sha = "a" * 64
+    payload = {
+        "sha256": sha,
+        "present": True,
+        "object_lock": {
+            "mode": "GOVERNANCE",
+            "retain_until": "2030-01-01T00:00:00.000Z",
+            "legal_hold": False,
+        },
+        "immutability_enforced": True,
+    }
+    routes = {f"{base}/v1/artifacts/{sha}/retention": payload}
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+
+    assert client.get_artifact_retention(sha256=sha) == payload
+    assert client.get_artifact_retention(artifact_urn=f"urn:sg:artifact:sha256:{sha}") == payload
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/artifacts/{sha}/retention",
+        f"{base}/v1/artifacts/{sha}/retention",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+    for kwargs in (
+        {},
+        {"sha256": "short"},
+        {"sha256": "A" * 64},
+        {"artifact_urn": "urn:sg:artifact:sha256:short"},
+        {"artifact_urn": "urn:sg:other:" + sha},
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            client.get_artifact_retention(**kwargs)  # type: ignore[arg-type]
+        assert invalid_exc.value.status == 400
+
+    def missing_opener(request):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"error": {"code": "ARTIFACT_NOT_FOUND", "message": "Artifact not found."}}
+                ).encode()
+            ),
+        )
+
+    missing = RegistryClient(base, opener=missing_opener)
+    with pytest.raises(RegistryClientError) as exc_info:
+        missing.get_artifact_retention(sha256="b" * 64)
+    assert exc_info.value.status == 404
+    assert exc_info.value.code == "ARTIFACT_NOT_FOUND"
+
+
 class TestFetchArtifact:
     def test_verifies_bytes_and_header(self, server):
         client = RegistryClient(server)

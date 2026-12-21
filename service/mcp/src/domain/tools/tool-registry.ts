@@ -23,6 +23,10 @@ import {
   RegistryGetArtifactOutputSchema,
 } from '../../contracts/tools/registry-get-artifact.js';
 import {
+  RegistryGetArtifactRetentionInputSchema,
+  RegistryGetArtifactRetentionOutputSchema,
+} from '../../contracts/tools/registry-get-artifact-retention.js';
+import {
   RegistryGetProvenanceInputSchema,
   RegistryGetProvenanceOutputSchema,
 } from '../../contracts/tools/registry-get-provenance.js';
@@ -319,7 +323,16 @@ export class ToolRegistry {
         inputSchema: RegistryGetArtifactInputSchema,
         outputSchema: RegistryGetArtifactOutputSchema,
       },
-{
+      {
+        name: ToolName.RegistryGetArtifactRetention,
+        version: '1.0.0',
+        description:
+          'Read-only WORM immutability report for one content-addressed artifact by sha256 or artifact_urn: sha256, present, object_lock ({mode, retain_until, legal_hold} or null on backends that cannot report Object Lock), and immutability_enforced (true for COMPLIANCE or active GOVERNANCE retention). Missing artifacts return REGISTRY_ARTIFACT_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetArtifactRetentionInputSchema,
+        outputSchema: RegistryGetArtifactRetentionOutputSchema,
+      },
+      {
         name: ToolName.RegistryGetProvenance,
         version: '1.0.0',
         description: 'Get the PROV-O provenance chain and audit replay for a publication version.',

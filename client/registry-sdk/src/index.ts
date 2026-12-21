@@ -1,5 +1,6 @@
 export { RegistryClient, RegistryClientError } from './client.js';
 export type {
+  ArtifactRetention,
   RegistryClientOptions,
   TufMetadataFetch,
   TufRole,
