@@ -68,8 +68,10 @@ To stay unblocked while wiring end-to-end seams, warehouse connections and Okta 
 Registry (graph + CAS, mock-first):
 - `registry.list_agents`
 - `registry.get_agent`
+- `registry.get_agent_gate_hints`
 - `registry.list_skills`
 - `registry.get_skill`
+- `registry.get_skill_gate_hints`
 - `registry.get_artifact`
 - `registry.get_provenance`
 - `registry.list_tasks`
@@ -113,6 +115,7 @@ Registry (graph + CAS, mock-first):
 
 Current registry behavior:
 - missing registry entities now return explicit not-found errors instead of empty placeholders
+- publication gate hints are read-only over the shared registry core: `registry.get_skill_gate_hints` and `registry.get_agent_gate_hints` return a non-throwing mirror of bound-policy publish/certify gates (`publication_urn`, bound `policy_version` or null, gate applicability/satisfaction/reasons with non-applicable gates normalized to `satisfied: true`, `would_publish`, `would_certify`); missing versions return `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`. No publishing, certifying, gate execution, or writes
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
 - threat-intel advisory records are read-only over the shared registry core: `registry.list_advisories` lists recorded advisories newest-ingest-first with optional positive `limit` and non-negative `offset`; `registry.get_advisory` returns one advisory by exact `advisory_id` including signature verification state and matched publications/outcomes (missing advisories return `ADVISORY_NOT_FOUND`). No writes
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)

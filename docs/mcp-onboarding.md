@@ -30,9 +30,20 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.list_agents` — list agents
 - `registry.get_agent` — get an agent and its linked entities, including a
   `trust_summary` for the active version
+- `registry.get_agent_gate_hints` — read-only non-throwing mirror of
+  policy-driven publish/certify gates for one exact agent version: bound
+  `policy_version` (or null), gate hints (`gate`, `operation`, `applicable`,
+  `satisfied`, `reason`; non-applicable gates normalized to `satisfied: true`),
+  `would_publish`, and `would_certify`; missing versions return
+  `AGENT_VERSION_NOT_FOUND`; never publishes, certifies, executes gates, or
+  writes
 - `registry.list_skills` — list skills
 - `registry.get_skill` — get a skill and its linked artifacts, including a
   `trust_summary` for the active version
+- `registry.get_skill_gate_hints` — read-only non-throwing mirror of
+  policy-driven publish/certify gates for one exact skill version (same shape
+  as agent hints); missing versions return `SKILL_VERSION_NOT_FOUND`; never
+  publishes, certifies, executes gates, or writes
 - `registry.get_artifact` — fetch an artifact (content-addressed file)
 - `registry.get_provenance` — PROV-O provenance chain and audit replay
 - `registry.verify_publication` — verify a published version before use (envelope

@@ -6,8 +6,10 @@ export const ToolName = {
 
 RegistryListAgents: 'registry.list_agents',
   RegistryGetAgent: 'registry.get_agent',
+  RegistryGetAgentGateHints: 'registry.get_agent_gate_hints',
   RegistryListSkills: 'registry.list_skills',
   RegistryGetSkill: 'registry.get_skill',
+  RegistryGetSkillGateHints: 'registry.get_skill_gate_hints',
   RegistryGetArtifact: 'registry.get_artifact',
   RegistryGetProvenance: 'registry.get_provenance',
   RegistryListTasks: 'registry.list_tasks',

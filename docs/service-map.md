@@ -72,6 +72,12 @@ Current responsibilities:
   30/90-day window; missing versions return
   `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`; privacy-suppressed buckets and
   advisory posture only; no writes or actor identities)
+- expose read-only publication gate hints as `registry.get_skill_gate_hints`
+  and `registry.get_agent_gate_hints` over the shared registry core
+  (non-throwing bound-policy gate applicability/satisfaction mirror with
+  reasons and `would_publish`/`would_certify`; missing versions return
+  `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`; no publishing,
+  certifying, gate execution, or writes)
 - expose the read-only pending human-review queue as
   `registry.list_pending_reviews` over the shared registry core (sorted
   validated/published versions whose review status is not approved; typed

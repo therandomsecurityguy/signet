@@ -733,8 +733,10 @@ function makeExecuteUseCase(overrides: {
   const connector = {
     listAgents: vi.fn(),
     getAgent: vi.fn(),
+    getAgentGateHints: vi.fn(),
     listSkills: vi.fn(),
     getSkill: vi.fn(),
+    getSkillGateHints: vi.fn(),
     getArtifact: vi.fn(),
     getProvenance: vi.fn(),
     listTasks: vi.fn(),

@@ -67,6 +67,12 @@ Verify the publication before relying on the artifact.
   versions, and per-ontology stats with optional exact `ontology_version`
   filter. No writes, candidate recording, review/promotion, or ontology
   mutation.
+- Gate hints (read-only): `registry.get_skill_gate_hints` and
+  `registry.get_agent_gate_hints` return a non-throwing mirror of bound-policy
+  publish/certify gates for one exact version (gate applicability, satisfaction,
+  reasons, and `would_publish`/`would_certify`; missing versions return
+  `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`). No publishing,
+  certifying, gate execution, or writes.
 - Pending reviews (read-only): `registry.list_pending_reviews` returns
   validated/published versions whose review status is not approved, sorted by
   publication URN, with entity type, logical key, lifecycle/review status, and
@@ -176,6 +182,8 @@ Re-run the trust step when a skill changes.
 - `registry.search`
 - `registry.list_agents` / `registry.get_agent`
 - `registry.list_skills` / `registry.get_skill`
+- `registry.get_skill_gate_hints`
+- `registry.get_agent_gate_hints`
 - `registry.get_artifact`
 - `registry.verify_publication`
 - `registry.get_attestations`
