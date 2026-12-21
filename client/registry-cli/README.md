@@ -32,9 +32,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
-  ontology packages, de facto vocabulary, governance event feed, trust-root
-  posture, witness coverage, task lineage, governance-log inspection,
-  governance transparency comparison, transparency log inspection,
+  ontology packages, de facto vocabulary, usage signals and reliability
+  feedback, pending reviews, governance event feed, trust-root posture,
+  witness coverage, task lineage, governance-log inspection, governance
+  transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
@@ -125,6 +126,15 @@ Its first job is local-first bootstrap:
   — read-only de facto vocabulary terms (`GET /v1/de-facto-terms`)
 - `registry-operator de-facto-terms analysis [--ontology-version <version>]`
   — read-only advisory corpus analysis (`GET /v1/de-facto-terms/analysis`)
+- `registry-operator usage-signals get (--publication-urn <urn> | --artifact-sha256 <hex>)`
+  — read-only aggregate deployment-local usage counts/timestamps for exactly
+  one target (`GET /v1/usage-signals`; `usage: null` when unrecorded)
+- `registry-operator usage-feedback get --publication-urn <urn> [--window-days 30|90]`
+  — read-only advisory consumer reliability summary
+  (`GET /v1/usage-feedback`; missing versions fail with
+  `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`)
+- `registry-operator reviews pending`
+  — read-only pending human-review queue (`GET /v1/reviews/pending`)
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
@@ -333,6 +343,42 @@ ontologies, or write state.
 registry-operator de-facto-terms list --status promoted
 
 registry-operator de-facto-terms analysis --ontology-version skill-area/v1
+```
+
+### Usage signal and reliability feedback reads
+
+`registry-operator usage-signals get` and
+`registry-operator usage-feedback get` wrap the anonymous read-only
+`GET /v1/usage-signals` and `GET /v1/usage-feedback` endpoints (Cloudflare
+Access headers applied when configured, JSON stdout, no writes). Usage signal
+reads require exactly one of `--publication-urn` or `--artifact-sha256`
+(64 hex characters) and return aggregate counts/timestamps only (never
+identities; `usage: null` when unrecorded). Feedback reads require a 1-500
+character `--publication-urn` and optional `--window-days` (30 or 90); missing
+exact versions fail with the API's `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`
+error. Feedback summaries stay advisory and never affect trust ranking,
+freshness, gates, or recertification.
+
+```bash
+registry-operator usage-signals get --publication-urn urn:sg:skill-version:skill:demo@v1
+
+registry-operator usage-signals get --artifact-sha256 <64-hex>
+
+registry-operator usage-feedback get --publication-urn urn:sg:skill-version:skill:demo@v1 --window-days 90
+```
+
+### Pending review queue reads
+
+`registry-operator reviews pending` wraps the anonymous read-only
+`GET /v1/reviews/pending` endpoint (Cloudflare Access headers applied when
+configured, JSON stdout, no writes). It lists validated/published versions
+whose review status is not approved, sorted by publication URN, with entity
+type, logical key, lifecycle/review status, and optional policy version.
+Reading the queue never decides reviews, changes lifecycle state, evaluates
+policy gates, or writes state.
+
+```bash
+registry-operator reviews pending
 ```
 
 ### Governance event feed reads
