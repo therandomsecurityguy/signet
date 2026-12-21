@@ -1,5 +1,5 @@
 {
-  ".": "0.1.120",
-  "client/registry-sdk": "0.1.28",
-  "client/registry-cli": "0.1.15"
+  ".": "0.1.121",
+  "client/registry-sdk": "0.1.29",
+  "client/registry-cli": "0.1.16"
 }
