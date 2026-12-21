@@ -67,6 +67,11 @@ Verify the publication before relying on the artifact.
   versions, and per-ontology stats with optional exact `ontology_version`
   filter. No writes, candidate recording, review/promotion, or ontology
   mutation.
+- Pending reviews (read-only): `registry.list_pending_reviews` returns
+  validated/published versions whose review status is not approved, sorted by
+  publication URN, with entity type, logical key, lifecycle/review status, and
+  optional policy version. Reading never decides reviews, changes lifecycle
+  state, evaluates gates, or writes.
 - Usage and reliability feedback (read-only): `registry.get_usage_signal`
   returns aggregate deployment-local counts/timestamps for exactly one
   `publication_urn` or `artifact_sha256` (`usage: null` when unrecorded; no
@@ -191,6 +196,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_ontology_drift`
 - `registry.get_ontology_impact`
 - `registry.get_published_ontology_impact`
+- `registry.list_pending_reviews`
 - `registry.get_attention`
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`

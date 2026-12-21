@@ -150,6 +150,7 @@ export type RegistryOperatorApiClient = {
     publicationUrn: string;
     windowDays?: 30 | 90;
   }): Promise<Record<string, unknown>>;
+  listPendingReviews(): Promise<Record<string, unknown>>;
   listTasks(options?: {
     limit?: number;
     offset?: number;
@@ -707,6 +708,10 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       query.set('window_days', String(options.windowDays));
     }
     return await this.fetchJson(`/v1/usage-feedback?${query.toString()}`);
+  }
+
+  async listPendingReviews(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/reviews/pending');
   }
 
   async listTasks(

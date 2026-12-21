@@ -35,6 +35,7 @@ import { runEventsCommand } from './events.js';
 import { runDeFactoTermsCommand } from './de-facto-terms.js';
 import { runOntologyPackagesCommand, runPolicyPackagesCommand } from './packages.js';
 import { runUsageFeedbackCommand, runUsageSignalsCommand } from './usage.js';
+import { runReviewsCommand } from './reviews.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
@@ -99,6 +100,7 @@ type CliCommand =
   | { group: 'de-facto-terms'; action: 'list' | 'analysis'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'usage-signals'; action: 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'usage-feedback'; action: 'get'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'reviews'; action: 'pending'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
@@ -194,6 +196,8 @@ export async function runCli(argv: string[]) {
       return await runUsageSignalsCommand(env, command.action, command.args);
     case 'usage-feedback':
       return await runUsageFeedbackCommand(env, command.action, command.args);
+    case 'reviews':
+      return await runReviewsCommand(env, command.action, command.args);
     case 'recertification':
       return await runRecertificationCommand(env, command.args);
     case 'revalidation':
@@ -287,6 +291,9 @@ export function parseArgs(argv: string[]): CliCommand {
     return { group, action, args };
   }
   if (group === 'usage-feedback' && action === 'get') {
+    return { group, action, args };
+  }
+  if (group === 'reviews' && action === 'pending') {
     return { group, action, args };
   }
   if (group === 'recertification' && action === 'queue') {

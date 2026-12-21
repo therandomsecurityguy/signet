@@ -424,6 +424,11 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/usage-feedback', { params: { query: input } }));
   }
 
+  /** Read-only pending human-review queue (validated/published versions not approved). */
+  async listPendingReviews() {
+    return this.unwrap(await this.client.GET('/v1/reviews/pending', {}));
+  }
+
   // ---- Policy and ontology packages (read-only) ----
 
   /** Read-only sorted list of registered policy packages. */

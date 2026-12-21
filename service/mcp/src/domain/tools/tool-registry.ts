@@ -99,6 +99,10 @@ import {
   RegistryGetPublishedOntologyImpactOutputSchema,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import {
+  RegistryListPendingReviewsInputSchema,
+  RegistryListPendingReviewsOutputSchema,
+} from '../../contracts/tools/registry-list-pending-reviews.js';
+import {
   RegistryGetAttentionInputSchema,
   RegistryGetAttentionOutputSchema,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -442,6 +446,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetPublishedOntologyImpactInputSchema,
         outputSchema: RegistryGetPublishedOntologyImpactOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListPendingReviews,
+        version: '1.0.0',
+        description:
+          'Read-only pending human-review queue sorted by publication_urn: with publication_urn, entity_type (SKILL_VERSION/AGENT_VERSION), logical_key, lifecycle_status, review_status, and optional policy_version. Lists validated/published versions whose review_status is not approved; reading never decides reviews, changes lifecycle state, evaluates gates, or writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListPendingReviewsInputSchema,
+        outputSchema: RegistryListPendingReviewsOutputSchema,
       },
       {
         name: ToolName.RegistryGetAttention,

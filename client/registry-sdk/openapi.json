@@ -16873,7 +16873,49 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "publication_urn": {
+                            "type": "string"
+                          },
+                          "entity_type": {
+                            "type": "string",
+                            "enum": [
+                              "SKILL_VERSION",
+                              "AGENT_VERSION"
+                            ]
+                          },
+                          "logical_key": {
+                            "type": "string"
+                          },
+                          "lifecycle_status": {
+                            "type": "string"
+                          },
+                          "review_status": {
+                            "type": "string"
+                          },
+                          "policy_version": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "publication_urn",
+                          "entity_type",
+                          "logical_key",
+                          "lifecycle_status",
+                          "review_status"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "pending"
+                  ]
                 }
               }
             }

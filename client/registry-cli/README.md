@@ -33,10 +33,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
-  feedback, governance event feed, trust-root posture, witness coverage, task
-  lineage, governance-log inspection, governance transparency comparison,
-  transparency log inspection, recertification/revalidation inspection, and
-  TUF inspection reads) and
+  feedback, pending reviews, governance event feed, trust-root posture,
+  witness coverage, task lineage, governance-log inspection, governance
+  transparency comparison, transparency log inspection,
+  recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -133,6 +133,8 @@ Its first job is local-first bootstrap:
   — read-only advisory consumer reliability summary
   (`GET /v1/usage-feedback`; missing versions fail with
   `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`)
+- `registry-operator reviews pending`
+  — read-only pending human-review queue (`GET /v1/reviews/pending`)
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
@@ -363,6 +365,20 @@ registry-operator usage-signals get --publication-urn urn:sg:skill-version:skill
 registry-operator usage-signals get --artifact-sha256 <64-hex>
 
 registry-operator usage-feedback get --publication-urn urn:sg:skill-version:skill:demo@v1 --window-days 90
+```
+
+### Pending review queue reads
+
+`registry-operator reviews pending` wraps the anonymous read-only
+`GET /v1/reviews/pending` endpoint (Cloudflare Access headers applied when
+configured, JSON stdout, no writes). It lists validated/published versions
+whose review status is not approved, sorted by publication URN, with entity
+type, logical key, lifecycle/review status, and optional policy version.
+Reading the queue never decides reviews, changes lifecycle state, evaluates
+policy gates, or writes state.
+
+```bash
+registry-operator reviews pending
 ```
 
 ### Governance event feed reads

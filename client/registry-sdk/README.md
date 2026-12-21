@@ -133,6 +133,7 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `getGraphSubgraph({ root_urn, depth? })`
 - `listTasks({ limit?, offset?, operation?, skill_key?, agent_key? })` / `getTask(taskUrn)` — lifecycle task lineage
 - `getUsageSignal({ publication_urn?, artifact_sha256? })` — read-only aggregate usage counts/timestamps for exactly one target; returns the signal or `null` when unrecorded (no identities)
+- `listPendingReviews()` — read-only pending human-review queue (sorted validated/published versions not approved; no review decisions or writes)
 - `getUsageFeedback({ publication_urn, window_days? })` — bounded advisory consumer reliability summary; no actor identities (404 `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND` for missing versions)
 - `fetchArtifact({ sha256 | artifact_urn })` — bytes re-hashed locally
 

@@ -613,6 +613,15 @@ and `de-facto-terms analysis [--ontology-version <version>]`. None of these
 read surfaces records candidates, reviews or promotes terms, mutates
 ontologies, or writes state.
 
+The read-only pending review queue (`GET /v1/reviews/pending`) returns a typed
+OpenAPI output: validated/published versions whose `review_status` is not
+approved, sorted by `publication_urn`, with entity type, logical key,
+lifecycle status, review status, and optional `policy_version`. It is also
+exposed through MCP `registry.list_pending_reviews`, the TS/Python SDKs
+(`listPendingReviews`/`list_pending_reviews`), and anonymous CLI
+`registry-operator reviews pending`. Reading the queue never decides reviews,
+changes lifecycle state, evaluates policy gates, or writes state.
+
 ### Operator-approved current ontology declarations
 
 `GET /v1/ontology-current` is anonymous and returns one status per independent
