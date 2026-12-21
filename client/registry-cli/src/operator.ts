@@ -48,6 +48,7 @@ import { runRecertificationCommand, runRevalidationCommand } from './revalidatio
 import { runTasksCommand } from './tasks.js';
 import { runGraphCommand } from './graph.js';
 import { runArtifactRetentionCommand } from './artifact-retention.js';
+import { runVersionCommand } from './versions.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -111,6 +112,16 @@ type CliCommand =
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'graph'; action: 'subgraph'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'artifact'; action: 'retention'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'skill-versions';
+      action: 'list' | 'get' | 'active';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
+  | {
+      group: 'agent-versions';
+      action: 'list' | 'active';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
   | {
       group: 'governance-log';
       action: 'state' | 'proof' | 'replay';
@@ -221,6 +232,10 @@ export async function runCli(argv: string[]) {
       return await runGraphCommand(env, command.action, command.args);
     case 'artifact':
       return await runArtifactRetentionCommand(env, command.action, command.args);
+    case 'skill-versions':
+      return await runVersionCommand(env, 'skill', command.action, command.args);
+    case 'agent-versions':
+      return await runVersionCommand(env, 'agent', command.action, command.args);
     case 'governance-log':
       return await runGovernanceLogCommand(env, command.action, command.args);
     case 'trust-root':
@@ -333,6 +348,15 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'artifact' && action === 'retention') {
     return { group: 'artifact', action, args };
+  }
+  if (
+    group === 'skill-versions' &&
+    (action === 'list' || action === 'get' || action === 'active')
+  ) {
+    return { group, action, args };
+  }
+  if (group === 'agent-versions' && (action === 'list' || action === 'active')) {
+    return { group, action, args };
   }
   if (
     group === 'governance-log' &&

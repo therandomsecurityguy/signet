@@ -17,6 +17,11 @@ import type { DataPeekInput, DataPeekOutput } from '../../contracts/tools/data-p
 import type { DataQueryInput } from '../../contracts/tools/data-query.js';
 import type { DataQueryOutput } from '../../contracts/tools/data-query.js';
 import type { RegistryGetAgentInput } from '../../contracts/tools/registry-get-agent.js';
+import type { RegistryListAgentVersionsInput } from '../../contracts/tools/registry-list-agent-versions.js';
+import type { RegistryGetActiveAgentVersionInput } from '../../contracts/tools/registry-get-active-agent-version.js';
+import type { RegistryListSkillVersionsInput } from '../../contracts/tools/registry-list-skill-versions.js';
+import type { RegistryGetSkillVersionInput } from '../../contracts/tools/registry-get-skill-version.js';
+import type { RegistryGetActiveSkillVersionInput } from '../../contracts/tools/registry-get-active-skill-version.js';
 import type { RegistryGetArtifactInput, RegistryGetArtifactOutput } from '../../contracts/tools/registry-get-artifact.js';
 import type { RegistryGetArtifactRetentionInput } from '../../contracts/tools/registry-get-artifact-retention.js';
 import type { RegistryGetProvenanceInput } from '../../contracts/tools/registry-get-provenance.js';
@@ -276,6 +281,16 @@ async function executeToolByName(
         parsedInput as RegistryGetAgentGateHintsInput,
         ctx,
       );
+    case ToolName.RegistryListAgentVersions:
+      return await connectors.registry.listAgentVersions(
+        parsedInput as RegistryListAgentVersionsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetActiveAgentVersion:
+      return await connectors.registry.getActiveAgentVersion(
+        parsedInput as RegistryGetActiveAgentVersionInput,
+        ctx,
+      );
     case ToolName.RegistryListSkills:
       return await connectors.registry.listSkills(parsedInput as RegistryListSkillsInput, ctx);
     case ToolName.RegistryGetSkill:
@@ -283,6 +298,21 @@ async function executeToolByName(
     case ToolName.RegistryGetSkillGateHints:
       return await connectors.registry.getSkillGateHints(
         parsedInput as RegistryGetSkillGateHintsInput,
+        ctx,
+      );
+    case ToolName.RegistryListSkillVersions:
+      return await connectors.registry.listSkillVersions(
+        parsedInput as RegistryListSkillVersionsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetSkillVersion:
+      return await connectors.registry.getSkillVersion(
+        parsedInput as RegistryGetSkillVersionInput,
+        ctx,
+      );
+    case ToolName.RegistryGetActiveSkillVersion:
+      return await connectors.registry.getActiveSkillVersion(
+        parsedInput as RegistryGetActiveSkillVersionInput,
         ctx,
       );
     case ToolName.RegistryGetArtifact:

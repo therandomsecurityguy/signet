@@ -31,6 +31,26 @@ import type {
   RegistryGetAgentGateHintsOutput,
 } from '../../contracts/tools/registry-get-agent-gate-hints.js';
 import type {
+  RegistryListAgentVersionsInput,
+  RegistryListAgentVersionsOutput,
+} from '../../contracts/tools/registry-list-agent-versions.js';
+import type {
+  RegistryGetActiveAgentVersionInput,
+  RegistryGetActiveAgentVersionOutput,
+} from '../../contracts/tools/registry-get-active-agent-version.js';
+import type {
+  RegistryListSkillVersionsInput,
+  RegistryListSkillVersionsOutput,
+} from '../../contracts/tools/registry-list-skill-versions.js';
+import type {
+  RegistryGetSkillVersionInput,
+  RegistryGetSkillVersionOutput,
+} from '../../contracts/tools/registry-get-skill-version.js';
+import type {
+  RegistryGetActiveSkillVersionInput,
+  RegistryGetActiveSkillVersionOutput,
+} from '../../contracts/tools/registry-get-active-skill-version.js';
+import type {
   RegistryGetSkillGateHintsInput,
   RegistryGetSkillGateHintsOutput,
 } from '../../contracts/tools/registry-get-skill-gate-hints.js';
@@ -236,6 +256,10 @@ import {
 import { publicKeyNotFoundError } from './public-key-error-mapping.js';
 import { graphRootNotFoundError } from './graph-subgraph-error-mapping.js';
 import { artifactNotFoundError, resolveArtifactSha256 } from './artifact-retention.js';
+import {
+  agentActiveVersionNotFoundError,
+  skillActiveVersionNotFoundError,
+} from './version-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -300,6 +324,40 @@ export class RegistryServiceConnector implements RegistryConnector {
     return { ...got, ...(trustSummary ? { trust_summary: trustSummary } : {}) };
   }
 
+  async listAgentVersions(
+    input: RegistryListAgentVersionsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListAgentVersionsOutput> {
+    const result = await this.service.listAgentVersions({ agent_key: input.agent_key });
+    const versions: RegistryListAgentVersionsOutput['versions'] = [];
+    for (const version of result.versions) {
+      if (
+        this.readGate.enabled &&
+        !(await this.versionReadable(
+          version.agent_version.urn,
+          version.agent_version.properties,
+        ))
+      ) {
+        continue;
+      }
+      versions.push(version);
+    }
+    return { versions };
+  }
+
+  async getActiveAgentVersion(
+    input: RegistryGetActiveAgentVersionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetActiveAgentVersionOutput> {
+    const got = await this.service.getActiveAgentVersion({ agent_key: input.agent_key });
+    if (!got) throw agentActiveVersionNotFoundError();
+    await this.readGate.assertPublicationReadable({
+      publication_urn: got.agent_version.urn,
+      properties: got.agent_version.properties,
+    });
+    return got;
+  }
+
   async listSkills(input: RegistryListSkillsInput, _ctx: ExecutionContext): Promise<RegistryListSkillsOutput> {
     const result = await this.service.listSkills({
       ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
@@ -362,6 +420,56 @@ export class RegistryServiceConnector implements RegistryConnector {
       }
     }
     return { ...got, ...(trustSummary ? { trust_summary: trustSummary } : {}) };
+  }
+
+  async listSkillVersions(
+    input: RegistryListSkillVersionsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListSkillVersionsOutput> {
+    const result = await this.service.listSkillVersions({ skill_key: input.skill_key });
+    const versions: RegistryListSkillVersionsOutput['versions'] = [];
+    for (const version of result.versions) {
+      if (
+        this.readGate.enabled &&
+        !(await this.versionReadable(
+          version.skill_version.urn,
+          version.skill_version.properties,
+        ))
+      ) {
+        continue;
+      }
+      versions.push(version);
+    }
+    return { versions };
+  }
+
+  async getSkillVersion(
+    input: RegistryGetSkillVersionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillVersionOutput> {
+    const got = await this.service.getSkillVersion({
+      skill_key: input.skill_key,
+      version: input.version,
+    });
+    if (!got) throw skillVersionNotFoundError();
+    await this.readGate.assertPublicationReadable({
+      publication_urn: got.skill_version.urn,
+      properties: got.skill_version.properties,
+    });
+    return got;
+  }
+
+  async getActiveSkillVersion(
+    input: RegistryGetActiveSkillVersionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetActiveSkillVersionOutput> {
+    const got = await this.service.getActiveSkillVersion({ skill_key: input.skill_key });
+    if (!got) throw skillActiveVersionNotFoundError();
+    await this.readGate.assertPublicationReadable({
+      publication_urn: got.skill_version.urn,
+      properties: got.skill_version.properties,
+    });
+    return got;
   }
 
   async getGraphSubgraph(
@@ -1040,6 +1148,22 @@ export class RegistryServiceConnector implements RegistryConnector {
       await this.readGate.assertPublicationReadable({
         publication_urn: got.active_version?.agent_version.urn,
         properties: got.active_version?.agent_version.properties,
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof DomainError) return false;
+      throw err;
+    }
+  }
+
+  private async versionReadable(
+    publicationUrnValue: string,
+    properties: Record<string, unknown>,
+  ): Promise<boolean> {
+    try {
+      await this.readGate.assertPublicationReadable({
+        publication_urn: publicationUrnValue,
+        properties,
       });
       return true;
     } catch (err) {

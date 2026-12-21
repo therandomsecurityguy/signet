@@ -164,13 +164,13 @@ describe('gate hints tool registry metadata', () => {
       names.indexOf('registry.get_agent') + 1,
     );
     expect(names.indexOf('registry.list_skills')).toBe(
-      names.indexOf('registry.get_agent_gate_hints') + 1,
+      names.indexOf('registry.get_agent_gate_hints') + 3,
     );
     expect(names.indexOf('registry.get_skill_gate_hints')).toBe(
       names.indexOf('registry.get_skill') + 1,
     );
     expect(names.indexOf('registry.get_artifact')).toBe(
-      names.indexOf('registry.get_skill_gate_hints') + 1,
+      names.indexOf('registry.get_skill_gate_hints') + 4,
     );
     for (const name of [
       'registry.get_agent_gate_hints',
@@ -302,6 +302,11 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     listSkills: vi.fn(),
     getSkill: vi.fn(),
     getSkillGateHints: vi.fn(),
+    listAgentVersions: vi.fn(),
+    getActiveAgentVersion: vi.fn(),
+    listSkillVersions: vi.fn(),
+    getSkillVersion: vi.fn(),
+    getActiveSkillVersion: vi.fn(),
     getArtifact: vi.fn(),
     getArtifactRetention: vi.fn(),
     getProvenance: vi.fn(),

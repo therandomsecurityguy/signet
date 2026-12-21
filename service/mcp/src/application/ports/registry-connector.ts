@@ -8,6 +8,26 @@ import type {
   RegistryGetAgentGateHintsOutput,
 } from '../../contracts/tools/registry-get-agent-gate-hints.js';
 import type {
+  RegistryListAgentVersionsInput,
+  RegistryListAgentVersionsOutput,
+} from '../../contracts/tools/registry-list-agent-versions.js';
+import type {
+  RegistryGetActiveAgentVersionInput,
+  RegistryGetActiveAgentVersionOutput,
+} from '../../contracts/tools/registry-get-active-agent-version.js';
+import type {
+  RegistryListSkillVersionsInput,
+  RegistryListSkillVersionsOutput,
+} from '../../contracts/tools/registry-list-skill-versions.js';
+import type {
+  RegistryGetSkillVersionInput,
+  RegistryGetSkillVersionOutput,
+} from '../../contracts/tools/registry-get-skill-version.js';
+import type {
+  RegistryGetActiveSkillVersionInput,
+  RegistryGetActiveSkillVersionOutput,
+} from '../../contracts/tools/registry-get-active-skill-version.js';
+import type {
   RegistryGetSkillGateHintsInput,
   RegistryGetSkillGateHintsOutput,
 } from '../../contracts/tools/registry-get-skill-gate-hints.js';
@@ -211,12 +231,32 @@ export interface RegistryConnector {
     input: RegistryGetAgentGateHintsInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAgentGateHintsOutput>;
+  listAgentVersions(
+    input: RegistryListAgentVersionsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListAgentVersionsOutput>;
+  getActiveAgentVersion(
+    input: RegistryGetActiveAgentVersionInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetActiveAgentVersionOutput>;
   listSkills(input: RegistryListSkillsInput, ctx: ExecutionContext): Promise<RegistryListSkillsOutput>;
   getSkill(input: RegistryGetSkillInput, ctx: ExecutionContext): Promise<RegistryGetSkillOutput>;
   getSkillGateHints(
     input: RegistryGetSkillGateHintsInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetSkillGateHintsOutput>;
+  listSkillVersions(
+    input: RegistryListSkillVersionsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListSkillVersionsOutput>;
+  getSkillVersion(
+    input: RegistryGetSkillVersionInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillVersionOutput>;
+  getActiveSkillVersion(
+    input: RegistryGetActiveSkillVersionInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetActiveSkillVersionOutput>;
   getArtifact(
     input: RegistryGetArtifactInput,
     ctx: ExecutionContext,

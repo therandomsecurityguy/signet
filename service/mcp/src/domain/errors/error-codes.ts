@@ -7,6 +7,8 @@ export const ErrorCode = {
   GraphRootNotFound: 'GRAPH_ROOT_NOT_FOUND',
   SkillVersionNotFound: 'SKILL_VERSION_NOT_FOUND',
   AgentVersionNotFound: 'AGENT_VERSION_NOT_FOUND',
+  SkillActiveVersionNotFound: 'SKILL_ACTIVE_VERSION_NOT_FOUND',
+  AgentActiveVersionNotFound: 'AGENT_ACTIVE_VERSION_NOT_FOUND',
   PublicKeyNotFound: 'PUBLIC_KEY_NOT_FOUND',
   RegistryArtifactNotFound: 'REGISTRY_ARTIFACT_NOT_FOUND',
   RegistryArtifactDigestMismatch: 'ARTIFACT_DIGEST_MISMATCH',
