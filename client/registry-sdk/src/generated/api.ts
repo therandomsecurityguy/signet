@@ -6836,7 +6836,17 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            pending: {
+                                publication_urn: string;
+                                /** @enum {string} */
+                                entity_type: "SKILL_VERSION" | "AGENT_VERSION";
+                                logical_key: string;
+                                lifecycle_status: string;
+                                review_status: string;
+                                policy_version?: string;
+                            }[];
+                        };
                     };
                 };
             };

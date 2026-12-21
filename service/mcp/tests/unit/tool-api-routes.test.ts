@@ -44,10 +44,13 @@ describe('Tool API routes', () => {
       'registry.get_ontology_package',
       'registry.list_de_facto_terms',
       'registry.get_de_facto_terms_analysis',
+      'registry.get_usage_signal',
+      'registry.get_usage_feedback',
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
+      'registry.list_pending_reviews',
       'registry.get_attention',
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
@@ -993,6 +996,106 @@ describe('Tool API routes', () => {
       ['registry.get_de_facto_terms_analysis', { ontology_version: 'x'.repeat(201) }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/usage tools:execute reads usage signals and maps missing feedback targets', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const publicationUrn = 'urn:sg:skill-version:skill:usage@v1';
+    for (const raw_input of [
+      { publication_urn: publicationUrn },
+      { artifact_sha256: 'a'.repeat(64) },
+    ]) {
+      const signalRes = await execute('registry.get_usage_signal', raw_input);
+      expect(signalRes.status).toBe(200);
+      const signalBody = (await signalRes.json()) as Record<string, unknown>;
+      expect(signalBody['error']).toBeNull();
+      expect(signalBody['result']).toEqual({ usage: null });
+    }
+
+    const missingRes = await execute('registry.get_usage_feedback', {
+      publication_urn: publicationUrn,
+    });
+    expect(missingRes.status).toBe(200);
+    const missingBody = (await missingRes.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'USAGE_FEEDBACK_PUBLICATION_NOT_FOUND',
+      message: 'Exact publication version not found.',
+    });
+
+    for (const [tool, raw_input] of [
+      ['registry.get_usage_signal', {}],
+      [
+        'registry.get_usage_signal',
+        { publication_urn: publicationUrn, artifact_sha256: 'a'.repeat(64) },
+      ],
+      ['registry.get_usage_signal', { artifact_sha256: 'short' }],
+      ['registry.get_usage_feedback', {}],
+      ['registry.get_usage_feedback', { publication_urn: publicationUrn, window_days: 60 }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/registry.list_pending_reviews:execute returns the empty pending queue and rejects non-object inputs', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: unknown) =>
+      app.request('/v1/tools/registry.list_pending_reviews:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const listRes = await execute({});
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as Record<string, unknown>;
+    expect(listBody['error']).toBeNull();
+    expect(listBody['result']).toEqual({ pending: [] });
+
+    for (const raw_input of [[], null, 'x']) {
+      const invalidRes = await execute(raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
         result: null,
