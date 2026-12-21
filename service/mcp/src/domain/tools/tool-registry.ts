@@ -183,6 +183,10 @@ import {
   RegistryGetTufMetadataOutputSchema,
 } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import {
+  RegistryGetTufTargetContentInputSchema,
+  RegistryGetTufTargetContentOutputSchema,
+} from '../../contracts/tools/registry-get-tuf-target-content.js';
+import {
   RegistryVerifyTufTargetInputSchema,
   RegistryVerifyTufTargetOutputSchema,
 } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -673,6 +677,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufMetadataInputSchema,
         outputSchema: RegistryGetTufMetadataOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTufTargetContent,
+        version: '1.0.0',
+        description:
+          'Read-only digest-verified TUF target content for one safe single-segment target path in a bootstrapped repository: repository_id, target_path, signed target_sha256, byte length, and parsed JSON document. Requires the same enabled TUF configuration and full snapshot/timestamp chain when configured; disabled or unbootstrapped repositories fail explicitly, missing targets return TUF_TARGET_NOT_FOUND, invalid documents return TUF_DOCUMENT_INVALID; no writes or key custody.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTufTargetContentInputSchema,
+        outputSchema: RegistryGetTufTargetContentOutputSchema,
       },
       {
         name: ToolName.RegistryVerifyTufTarget,

@@ -192,6 +192,10 @@ import type {
   RegistryGetTufMetadataOutput,
 } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import type {
+  RegistryGetTufTargetContentInput,
+  RegistryGetTufTargetContentOutput,
+} from '../../contracts/tools/registry-get-tuf-target-content.js';
+import type {
   RegistryVerifyTufTargetInput,
   RegistryVerifyTufTargetOutput,
 } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -370,6 +374,10 @@ export interface RegistryConnector {
     input: RegistryGetTufMetadataInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetTufMetadataOutput>;
+  getTufTargetContent(
+    input: RegistryGetTufTargetContentInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetTufTargetContentOutput>;
   verifyTufTarget(
     input: RegistryVerifyTufTargetInput,
     ctx: ExecutionContext,

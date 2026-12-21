@@ -51,6 +51,7 @@ RegistryListAgents: 'registry.list_agents',
   RegistryGetRevalidationJob: 'registry.get_revalidation_job',
   RegistryGetTufStatus: 'registry.get_tuf_status',
   RegistryGetTufMetadata: 'registry.get_tuf_metadata',
+  RegistryGetTufTargetContent: 'registry.get_tuf_target_content',
   RegistryVerifyTufTarget: 'registry.verify_tuf_target',
   RegistrySearch: 'registry.search',
 } as const;

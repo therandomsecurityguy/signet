@@ -132,7 +132,8 @@ Current responsibilities:
   exposed
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
-  `registry.verify_tuf_target`) over the shared registry core; disabled or
+  `registry.get_tuf_target_content`, `registry.verify_tuf_target`) over the
+  shared registry core; disabled or
   unbootstrapped repositories fail explicitly and TUF writes
   (bootstrap/root/targets/snapshot/timestamp) stay API-only
 

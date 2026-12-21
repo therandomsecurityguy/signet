@@ -175,6 +175,10 @@ import type {
   RegistryGetTufMetadataOutput,
 } from '../../contracts/tools/registry-get-tuf-metadata.js';
 import type {
+  RegistryGetTufTargetContentInput,
+  RegistryGetTufTargetContentOutput,
+} from '../../contracts/tools/registry-get-tuf-target-content.js';
+import type {
   RegistryVerifyTufTargetInput,
   RegistryVerifyTufTargetOutput,
 } from '../../contracts/tools/registry-verify-tuf-target.js';
@@ -461,6 +465,34 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       };
     } catch (err) {
       throw mapTufReadError(err) ?? err;
+    }
+  }
+
+  async getTufTargetContent(
+    input: RegistryGetTufTargetContentInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTufTargetContentOutput> {
+    try {
+      const target = await this.tuf.getTargetBytes({
+        repository_id: input.repository_id,
+        target_path: input.target_path,
+      });
+      return {
+        repository_id: input.repository_id,
+        target_path: input.target_path,
+        target_sha256: target.target_sha256,
+        length: target.length,
+        document: parseTufDocumentObject(
+          target.text,
+          'TUF target content document is invalid.',
+        ),
+      };
+    } catch (err) {
+      throw (
+        mapTufReadError(err, {
+          documentSafeMessage: 'TUF target content document is invalid.',
+        }) ?? err
+      );
     }
   }
 

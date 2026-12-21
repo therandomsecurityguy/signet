@@ -215,6 +215,7 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_revalidation_job',
           'registry.get_tuf_status',
           'registry.get_tuf_metadata',
+          'registry.get_tuf_target_content',
           'registry.verify_tuf_target',
           'data.query',
           'data.list_tables',

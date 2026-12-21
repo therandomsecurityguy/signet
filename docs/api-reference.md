@@ -211,9 +211,12 @@ replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict |
 
 The same read-only inspection surface is exposed through MCP as
-`registry.get_tuf_status`, `registry.get_tuf_metadata`, and
-`registry.verify_tuf_target` (same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP`
-configuration; disabled/unbootstrapped repositories fail explicitly), through
+`registry.get_tuf_status`, `registry.get_tuf_metadata`,
+`registry.get_tuf_target_content`, and `registry.verify_tuf_target` (same
+`TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` configuration; disabled/unbootstrapped
+repositories fail explicitly; target content returns repository_id,
+target_path, signed target_sha256, byte length, and the parsed JSON document),
+through
 the TS/Python SDKs (`getTufStatus`/`get_tuf_status`,
 `getTufMetadata`/`get_tuf_metadata`, `fetchTufMetadata`/`fetch_tuf_metadata`,
 `fetchTufTargetContent`/`fetch_tuf_target_content`,

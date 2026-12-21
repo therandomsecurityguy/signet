@@ -236,7 +236,7 @@ rotation, expiry/root-binding checks, full root→targets→snapshot→timestamp
 enforcement for target reads/verification when those roles are configured, and
 signed allowlisting of exact frozen publication envelopes. Read-only MCP
 inspection tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
-`registry.verify_tuf_target`), read-only TS/Python SDK methods, and
+`registry.get_tuf_target_content`, `registry.verify_tuf_target`), read-only TS/Python SDK methods, and
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
 CLI reads are delivered over the same core (metadata role input accepts
 `root`, `targets`, `snapshot`, or `timestamp`), plus offline
