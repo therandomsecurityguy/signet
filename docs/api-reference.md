@@ -154,6 +154,25 @@ platform administrators, and the explicit v1 non-goals.
 | POST | `/v1/skills/{skillKey}/versions/{version}/prepare-publication` | Pin the candidate frozen envelope for sign-then-publish |
 | PUT | `/v1/skills/{skillKey}/tags` | Replace the skill's curated discovery tags |
 
+### Version history reads
+
+The read-only skill/agent version history endpoints are `GET
+/v1/skills/{skillKey}/versions` (all version records sorted ascending by
+version), `GET /v1/skills/{skillKey}/versions/{version}`,
+`GET /v1/skills/{skillKey}/active`, `GET /v1/agents/{agentKey}/versions`, and
+`GET /v1/agents/{agentKey}/active`. Each record includes the version node and
+properties, linked implementation artifacts, upstream versions (skills) or
+linked skills/harnesses (agents), governance artifacts, and optional freshness.
+Unknown keys return an empty version list; missing exact versions return 404
+`SKILL_VERSION_NOT_FOUND`, missing active versions return 404
+`SKILL_ACTIVE_VERSION_NOT_FOUND`/`AGENT_ACTIVE_VERSION_NOT_FOUND`. The same
+reads are exposed through MCP `registry.list_skill_versions`,
+`registry.get_skill_version`, `registry.get_active_skill_version`,
+`registry.list_agent_versions`, and `registry.get_active_agent_version`
+(configured MCP read gates apply), TS/Python SDK version read methods, and
+anonymous CLI `registry-operator skill-versions list|get|active` /
+`agent-versions list|active`; none of these read surfaces writes state.
+
 ### Trust / transparency
 | Method | Path | Description |
 |---|---|---|

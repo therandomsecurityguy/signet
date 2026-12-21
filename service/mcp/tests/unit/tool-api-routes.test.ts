@@ -35,9 +35,14 @@ describe('Tool API routes', () => {
       'registry.list_agents',
       'registry.get_agent',
       'registry.get_agent_gate_hints',
+      'registry.list_agent_versions',
+      'registry.get_active_agent_version',
       'registry.list_skills',
       'registry.get_skill',
       'registry.get_skill_gate_hints',
+      'registry.list_skill_versions',
+      'registry.get_skill_version',
+      'registry.get_active_skill_version',
       'registry.get_artifact',
       'registry.get_artifact_retention',
       'registry.get_provenance',
@@ -1361,6 +1366,82 @@ describe('Tool API routes', () => {
       const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/version tools:execute lists versions and maps missing versions', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    for (const tool of ['registry.list_skill_versions', 'registry.list_agent_versions']) {
+      const res = await execute(tool, {
+        ...(tool.includes('skill') ? { skill_key: 'skill:demo' } : { agent_key: 'agent:demo' }),
+      });
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({
+        error: null,
+        result: { versions: [] },
+      });
+    }
+
+    for (const [tool, raw_input, code, message] of [
+      [
+        'registry.get_skill_version',
+        { skill_key: 'skill:demo', version: 1 },
+        'SKILL_VERSION_NOT_FOUND',
+        'Skill version not found.',
+      ],
+      [
+        'registry.get_active_skill_version',
+        { skill_key: 'skill:demo' },
+        'SKILL_ACTIVE_VERSION_NOT_FOUND',
+        'Active skill version not found.',
+      ],
+      [
+        'registry.get_active_agent_version',
+        { agent_key: 'agent:demo' },
+        'AGENT_ACTIVE_VERSION_NOT_FOUND',
+        'Active agent version not found.',
+      ],
+    ] as const) {
+      const res = await execute(tool, raw_input);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['result'], tool).toBeNull();
+      expect(body['error'], tool).toEqual({ code, message });
+    }
+
+    for (const [tool, raw_input] of [
+      ['registry.list_skill_versions', {}],
+      ['registry.list_skill_versions', { skill_key: 'bad key' }],
+      ['registry.get_skill_version', { skill_key: 'skill:demo', version: 0 }],
+      ['registry.get_skill_version', { skill_key: 'skill:demo', version: '1' }],
+      ['registry.get_active_skill_version', { skill_key: '' }],
+      ['registry.list_agent_versions', {}],
+      ['registry.get_active_agent_version', { agent_key: 'bad key' }],
+    ] as const) {
+      const res = await execute(tool, raw_input);
+      expect(res.status, `${tool} ${JSON.stringify(raw_input)}`).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({
         result: null,
         error: { code: 'VALIDATION_ERROR' },
       });

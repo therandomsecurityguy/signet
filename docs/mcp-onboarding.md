@@ -37,6 +37,14 @@ All tools are read-only. The canonical list is the source of truth
   `would_publish`, and `would_certify`; missing versions return
   `AGENT_VERSION_NOT_FOUND`; never publishes, certifies, executes gates, or
   writes
+- `registry.list_agent_versions` — read-only chronological (version
+  ascending) list of version records for one exact `agent_key` (agent_version
+  node, linked skills, artifacts, harnesses, governance artifacts, optional
+  freshness); honors configured read gates; unknown keys yield an empty list;
+  no writes
+- `registry.get_active_agent_version` — read-only active version record for
+  one exact `agent_key`; missing active versions return
+  `AGENT_ACTIVE_VERSION_NOT_FOUND`; honors configured read gates; no writes
 - `registry.list_skills` — list skills
 - `registry.get_skill` — get a skill and its linked artifacts, including a
   `trust_summary` for the active version
@@ -44,6 +52,17 @@ All tools are read-only. The canonical list is the source of truth
   policy-driven publish/certify gates for one exact skill version (same shape
   as agent hints); missing versions return `SKILL_VERSION_NOT_FOUND`; never
   publishes, certifies, executes gates, or writes
+- `registry.list_skill_versions` — read-only chronological (version
+  ascending) list of version records for one exact `skill_key`
+  (skill_version node, linked implementation artifacts, upstream versions,
+  governance artifacts, optional freshness); honors configured read gates;
+  unknown keys yield an empty list; no writes
+- `registry.get_skill_version` — read-only exact version record for
+  `skill_key` and positive `version`; missing versions return
+  `SKILL_VERSION_NOT_FOUND`; honors configured read gates; no writes
+- `registry.get_active_skill_version` — read-only active version record for
+  one exact `skill_key`; missing active versions return
+  `SKILL_ACTIVE_VERSION_NOT_FOUND`; honors configured read gates; no writes
 - `registry.get_artifact` — fetch an artifact (content-addressed file)
 - `registry.get_artifact_retention` — read-only WORM immutability report for
   one content-addressed artifact by `sha256` or `artifact_urn`: `sha256`,

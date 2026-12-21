@@ -203,6 +203,26 @@ import {
   RegistryGetAgentGateHintsOutputSchema,
 } from '../../contracts/tools/registry-get-agent-gate-hints.js';
 import {
+  RegistryListAgentVersionsInputSchema,
+  RegistryListAgentVersionsOutputSchema,
+} from '../../contracts/tools/registry-list-agent-versions.js';
+import {
+  RegistryGetActiveAgentVersionInputSchema,
+  RegistryGetActiveAgentVersionOutputSchema,
+} from '../../contracts/tools/registry-get-active-agent-version.js';
+import {
+  RegistryListSkillVersionsInputSchema,
+  RegistryListSkillVersionsOutputSchema,
+} from '../../contracts/tools/registry-list-skill-versions.js';
+import {
+  RegistryGetSkillVersionInputSchema,
+  RegistryGetSkillVersionOutputSchema,
+} from '../../contracts/tools/registry-get-skill-version.js';
+import {
+  RegistryGetActiveSkillVersionInputSchema,
+  RegistryGetActiveSkillVersionOutputSchema,
+} from '../../contracts/tools/registry-get-active-skill-version.js';
+import {
   RegistryGetSkillGateHintsInputSchema,
   RegistryGetSkillGateHintsOutputSchema,
 } from '../../contracts/tools/registry-get-skill-gate-hints.js';
@@ -290,6 +310,24 @@ export class ToolRegistry {
         outputSchema: RegistryGetAgentGateHintsOutputSchema,
       },
       {
+        name: ToolName.RegistryListAgentVersions,
+        version: '1.0.0',
+        description:
+          'Read-only chronological (version ascending) list of version records for one agent_key: agent_version node, linked skills, artifacts, harnesses, governance artifacts, and optional freshness. Honors configured read gates when enabled; unknown agent keys yield an empty list; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListAgentVersionsInputSchema,
+        outputSchema: RegistryListAgentVersionsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetActiveAgentVersion,
+        version: '1.0.0',
+        description:
+          'Read-only currently active version record for one agent_key (agent_version node, linked skills, artifacts, harnesses, governance artifacts, and optional freshness). Missing active versions return AGENT_ACTIVE_VERSION_NOT_FOUND; honors configured read gates; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetActiveAgentVersionInputSchema,
+        outputSchema: RegistryGetActiveAgentVersionOutputSchema,
+      },
+      {
         name: ToolName.RegistryListSkills,
         version: '1.0.0',
         description: 'List skills in the registry.',
@@ -313,6 +351,33 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetSkillGateHintsInputSchema,
         outputSchema: RegistryGetSkillGateHintsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListSkillVersions,
+        version: '1.0.0',
+        description:
+          'Read-only chronological (version ascending) list of version records for one skill_key: skill_version node, linked implementation artifacts, upstream versions, governance artifacts, and optional freshness. Honors configured read gates when enabled; unknown skill keys yield an empty list; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListSkillVersionsInputSchema,
+        outputSchema: RegistryListSkillVersionsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetSkillVersion,
+        version: '1.0.0',
+        description:
+          'Read-only exact version record for one skill_key and positive version: skill_version node, linked implementation artifacts, upstream versions, governance artifacts, and optional freshness. Missing versions return SKILL_VERSION_NOT_FOUND; honors configured read gates; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetSkillVersionInputSchema,
+        outputSchema: RegistryGetSkillVersionOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetActiveSkillVersion,
+        version: '1.0.0',
+        description:
+          'Read-only currently active version record for one skill_key (skill_version node, linked implementation artifacts, upstream versions, governance artifacts, and optional freshness). Missing active versions return SKILL_ACTIVE_VERSION_NOT_FOUND; honors configured read gates; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetActiveSkillVersionInputSchema,
+        outputSchema: RegistryGetActiveSkillVersionOutputSchema,
       },
       {
         name: ToolName.RegistryGetArtifact,

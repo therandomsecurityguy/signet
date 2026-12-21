@@ -33,9 +33,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
-  feedback, pending reviews, gate hints, governance event feed, bounded graph
-  subgraph reads, artifact retention reads, trusted public-key records,
-  trust-root posture, witness coverage, task lineage, governance-log inspection,
+  feedback, pending reviews, gate hints, skill/agent version history,
+  governance event feed, bounded graph subgraph reads, artifact retention
+  reads, trusted public-key records, trust-root posture, witness coverage,
+  task lineage, governance-log inspection,
   governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
@@ -57,6 +58,17 @@ Its first job is local-first bootstrap:
   (`GET /v1/artifacts/{sha256}/retention`; `object_lock` mode/retention/legal
   hold or null on non-WORM backends, and `immutability_enforced`; missing
   artifacts fail with `ARTIFACT_NOT_FOUND`)
+- `registry-operator skill-versions list --skill-key <key>` /
+  `skill-versions get --skill-key <key> --version <n>` /
+  `skill-versions active --skill-key <key>`
+  — read-only skill version history and active-version reads
+  (`GET /v1/skills/{skillKey}/versions`, `/versions/{version}`, `/active`;
+  missing versions fail with `SKILL_VERSION_NOT_FOUND`/`SKILL_ACTIVE_VERSION_NOT_FOUND`)
+- `registry-operator agent-versions list --agent-key <key>` /
+  `agent-versions active --agent-key <key>`
+  — read-only agent version history and active-version reads
+  (`GET /v1/agents/{agentKey}/versions`, `/active`; missing active versions fail
+  with `AGENT_ACTIVE_VERSION_NOT_FOUND`)
 - `registry-operator verify provenance (--skill <key> | --agent <key>) --version <n> [--strict]`
   — re-verifies detached provenance signatures over the canonical RDF export
   and re-derives the signed export digest locally; `stale` marks signatures
@@ -280,6 +292,31 @@ API's `ARTIFACT_NOT_FOUND` error.
 registry-operator artifact retention --sha256 <64-hex-sha256>
 
 registry-operator artifact retention --artifact-urn urn:sg:artifact:sha256:<64-hex-sha256>
+```
+
+### Version history reads
+
+`registry-operator skill-versions list|get|active` and
+`registry-operator agent-versions list|active` wrap the anonymous read-only
+`GET /v1/skills/{skillKey}/versions`, `/versions/{version}`, `/active`,
+`GET /v1/agents/{agentKey}/versions`, and `/active` endpoints (Cloudflare
+Access headers applied when configured, JSON stdout, no writes). Keys and
+versions are validated locally before any request; lists are chronological
+(version ascending) with linked artifacts, upstream versions or linked skills,
+governance artifacts, and optional freshness. Missing exact/active versions
+surface `SKILL_VERSION_NOT_FOUND`/`SKILL_ACTIVE_VERSION_NOT_FOUND`/
+`AGENT_ACTIVE_VERSION_NOT_FOUND`.
+
+```bash
+registry-operator skill-versions list --skill-key skill:demo
+
+registry-operator skill-versions get --skill-key skill:demo --version 2
+
+registry-operator skill-versions active --skill-key skill:demo
+
+registry-operator agent-versions list --agent-key agent:demo
+
+registry-operator agent-versions active --agent-key agent:demo
 ```
 
 ### Trusted public-key records

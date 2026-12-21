@@ -88,6 +88,7 @@ export type RegistryOperatorApiClient = {
     apiToken: string,
   ): Promise<void>;
   getActiveSkillVersion(skillKey: string, apiToken?: string): Promise<Record<string, unknown>>;
+  listSkillVersions(skillKey: string, apiToken?: string): Promise<Record<string, unknown>>;
   getSkillVersion(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>>;
   getSkill(skillKey: string, apiToken?: string): Promise<Record<string, unknown>>;
   getActiveAgentVersion(agentKey: string, apiToken?: string): Promise<Record<string, unknown>>;
@@ -456,6 +457,14 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getActiveSkillVersion(skillKey: string, apiToken?: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/skills/${encodeURIComponent(skillKey)}/active`, undefined, apiToken);
+  }
+
+  async listSkillVersions(skillKey: string, apiToken?: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/skills/${encodeURIComponent(skillKey)}/versions`,
+      undefined,
+      apiToken,
+    );
   }
 
   async getSkillVersion(skillKey: string, version: number, apiToken?: string): Promise<Record<string, unknown>> {

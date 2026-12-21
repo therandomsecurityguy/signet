@@ -71,7 +71,9 @@ fi
 if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
   missing="$(jq -r --argjson want '[
       "registry.search","registry.get_skill","registry.get_skill_gate_hints",
-      "registry.get_agent_gate_hints","registry.verify_publication",
+      "registry.list_skill_versions","registry.get_skill_version","registry.get_active_skill_version",
+      "registry.get_agent_gate_hints","registry.list_agent_versions","registry.get_active_agent_version",
+      "registry.verify_publication",
       "registry.get_provenance","registry.get_graph_subgraph","registry.get_artifact_retention","registry.list_tasks","registry.get_task","registry.get_attestations",
       "registry.list_advisories","registry.get_advisory",
       "registry.list_policy_packages","registry.get_policy_package",

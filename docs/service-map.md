@@ -72,6 +72,14 @@ Current responsibilities:
   30/90-day window; missing versions return
   `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`; privacy-suppressed buckets and
   advisory posture only; no writes or actor identities)
+- expose read-only skill/agent version history as
+  `registry.list_skill_versions`, `registry.get_skill_version`,
+  `registry.get_active_skill_version`, `registry.list_agent_versions`, and
+  `registry.get_active_agent_version` over the shared registry core
+  (chronological version-ascending records with linked artifacts/upstream
+  versions/skills, governance artifacts, and optional freshness; missing
+  versions return `SKILL_VERSION_NOT_FOUND`/`SKILL_ACTIVE_VERSION_NOT_FOUND`/
+  `AGENT_ACTIVE_VERSION_NOT_FOUND`; configured read gates apply; no writes)
 - expose read-only publication gate hints as `registry.get_skill_gate_hints`
   and `registry.get_agent_gate_hints` over the shared registry core
   (non-throwing bound-policy gate applicability/satisfaction mirror with

@@ -34,6 +34,13 @@ Example: `registry.search` with `{ "query": "infra bootstrap", "type": "all" }`.
 Understand a candidate before loading it.
 - `registry.get_skill` — get a skill and its linked artifacts (and active version).
 - `registry.get_agent` — get an agent and its linked skills/artifacts/harnesses.
+- Version history (read-only): `registry.list_skill_versions`,
+  `registry.get_skill_version`, and `registry.get_active_skill_version` read
+  skill version records; `registry.list_agent_versions` and
+  `registry.get_active_agent_version` read agent version records. Lists are
+  chronological (version ascending); missing versions return
+  `SKILL_VERSION_NOT_FOUND`/`SKILL_ACTIVE_VERSION_NOT_FOUND`/
+  `AGENT_ACTIVE_VERSION_NOT_FOUND`; configured read gates apply; no writes.
 
 Check the metadata: does it do what you need? Is there an active version?
 
@@ -196,7 +203,9 @@ Re-run the trust step when a skill changes.
 ## Tools reference (read-only)
 - `registry.search`
 - `registry.list_agents` / `registry.get_agent`
+- `registry.list_agent_versions` / `registry.get_active_agent_version`
 - `registry.list_skills` / `registry.get_skill`
+- `registry.list_skill_versions` / `registry.get_skill_version` / `registry.get_active_skill_version`
 - `registry.get_skill_gate_hints`
 - `registry.get_agent_gate_hints`
 - `registry.get_artifact`
