@@ -324,6 +324,27 @@ export class RegistryClient {
     );
   }
 
+  async listAdvisories(input?: { limit?: number; offset?: number }) {
+    return this.unwrap(
+      await this.client.GET('/v1/advisories', {
+        params: {
+          query: {
+            ...(input?.limit !== undefined ? { limit: String(input.limit) } : {}),
+            ...(input?.offset !== undefined ? { offset: String(input.offset) } : {}),
+          },
+        },
+      }),
+    );
+  }
+
+  async getAdvisory(advisoryId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/advisories/{advisoryId}', {
+        params: { path: { advisoryId } },
+      }),
+    );
+  }
+
   async getGovernanceLog() {
     return this.unwrap(await this.client.GET('/v1/governance-log', {}));
   }

@@ -248,6 +248,8 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getTask: vi.fn(),
     verifyPublication: vi.fn(),
     getAttestations: vi.fn(),
+    listAdvisories: vi.fn(),
+    getAdvisory: vi.fn(),
     getOntologyCurrent: vi.fn(),
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),

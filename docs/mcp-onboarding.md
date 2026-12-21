@@ -39,6 +39,14 @@ All tools are read-only. The canonical list is the source of truth
   digests, frozen-envelope artifact, detached signatures, transparency proofs)
 - `registry.get_attestations` — list attached DSSE/in-toto attestations (build
   provenance, SBOMs, scan results) with their verification status
+- `registry.list_advisories` — read-only list of recorded threat-intel
+  advisories newest-ingest-first (advisory URN/digest/id, source, severity,
+  summary, references, signature verification state, mode report/enforce,
+  ingested_at, and matched publications/outcomes); optional positive `limit`
+  and non-negative `offset`; no writes
+- `registry.get_advisory` — read-only inspection of one recorded threat-intel
+  advisory by exact `advisory_id`; missing advisories return
+  `ADVISORY_NOT_FOUND`; no writes
 - `registry.get_ontology_current` — read-only advisory operator-current ontology
   declarations and immutable history for both kinds; current state fails closed
   and never falls back to the latest package

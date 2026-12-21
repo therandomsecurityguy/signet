@@ -23,6 +23,8 @@ describe('ToolRegistry', () => {
       'registry.get_task',
       'registry.verify_publication',
       'registry.get_attestations',
+      'registry.list_advisories',
+      'registry.get_advisory',
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',

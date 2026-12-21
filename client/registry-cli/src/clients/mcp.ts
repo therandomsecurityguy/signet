@@ -55,6 +55,8 @@ export class RegistryOperatorMcpClient {
         'registry.list_tasks',
         'registry.get_task',
         'registry.get_attestations',
+        'registry.list_advisories',
+        'registry.get_advisory',
         'registry.get_ontology_current',
         'registry.get_ontology_drift',
         'registry.get_ontology_impact',

@@ -22,6 +22,7 @@ export const ErrorCode = {
   GovernanceLogLeafNotFound: 'GOVERNANCE_LOG_LEAF_NOT_FOUND',
   RevalidationJobNotFound: 'REVALIDATION_JOB_NOT_FOUND',
   TaskNotFound: 'TASK_NOT_FOUND',
+  AdvisoryNotFound: 'ADVISORY_NOT_FOUND',
   TufDisabled: 'TUF_DISABLED',
   TufBootstrapNotConfigured: 'TUF_BOOTSTRAP_NOT_CONFIGURED',
   TufRepositoryNotBootstrapped: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',

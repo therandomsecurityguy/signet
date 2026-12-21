@@ -130,6 +130,8 @@ export type RegistryOperatorApiClient = {
   getTransparencyLogTimeline(logId: string, apiToken?: string): Promise<Record<string, unknown>>;
   getWitnessCoverage(options?: { includeScoring?: boolean }): Promise<Record<string, unknown>>;
   getGovernanceTransparencyComparison(): Promise<Record<string, unknown>>;
+  listAdvisories(options?: { limit?: number; offset?: number }): Promise<Record<string, unknown>>;
+  getAdvisory(advisoryId: string): Promise<Record<string, unknown>>;
   listTasks(options?: {
     limit?: number;
     offset?: number;
@@ -608,6 +610,20 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getGovernanceTransparencyComparison(): Promise<Record<string, unknown>> {
     return await this.fetchJson('/v1/governance-log/transparency-comparison');
+  }
+
+  async listAdvisories(
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(`/v1/advisories${search ? `?${search}` : ''}`);
+  }
+
+  async getAdvisory(advisoryId: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/advisories/${encodeURIComponent(advisoryId)}`);
   }
 
   async listTasks(

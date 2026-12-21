@@ -212,6 +212,57 @@ describe('RegistryClient', () => {
     ]);
   });
 
+  it('reads recorded threat-intel advisories and maps missing advisory 404', async () => {
+    const seenUrls: string[] = [];
+    const advisory = {
+      advisory_urn: `urn:sg:artifact:sha256:${'c'.repeat(64)}`,
+      advisory_sha256: 'c'.repeat(64),
+      advisory_id: 'GHSA-test-0001',
+      source: 'ghsa',
+      severity: 'high',
+      summary: 'fixture',
+      references: [],
+      signer: 'security-team',
+      key_ref: 'adv://keys/team-1',
+      algorithm: 'ed25519',
+      signature: 'sig',
+      signature_valid: true,
+      mode: 'report',
+      ingested_at: '2026-12-20T00:00:00.000Z',
+      matches: [],
+    };
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      seenUrls.push(url);
+      if (url.endsWith('/v1/advisories/GHSA-test-0001')) return jsonResponse({ advisory });
+      return jsonResponse({ advisories: [advisory] });
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.listAdvisories()).resolves.toEqual({ advisories: [advisory] });
+    await expect(client.listAdvisories({ limit: 10, offset: 2 })).resolves.toEqual({
+      advisories: [advisory],
+    });
+    await expect(client.getAdvisory('GHSA-test-0001')).resolves.toEqual({ advisory });
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/advisories',
+      'http://registry.test/v1/advisories?limit=10&offset=2',
+      'http://registry.test/v1/advisories/GHSA-test-0001',
+    ]);
+
+    const missingClient = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: async () =>
+        jsonResponse(
+          { error: { code: 'ADVISORY_NOT_FOUND', message: 'Advisory not found.' } },
+          404,
+        ),
+    });
+    await expect(missingClient.getAdvisory('GHSA-missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'ADVISORY_NOT_FOUND',
+    });
+  });
+
   it('reads governance log state, inclusion proofs, and replay checks', async () => {
     const seenUrls: string[] = [];
     const state = { log_id: 'registry-governance', tree_size: 1, root_hash: null, leaves: [] };
