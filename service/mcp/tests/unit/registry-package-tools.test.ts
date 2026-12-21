@@ -237,7 +237,7 @@ describe('governance package tool registry metadata', () => {
       getAdvisory + 3,
       getAdvisory + 4,
     ]);
-    expect(names.indexOf('registry.get_ontology_current')).toBe(getAdvisory + 5);
+    expect(names.indexOf('registry.get_ontology_current')).toBe(getAdvisory + 7);
     for (const name of expected) {
       const tool = registry.get(name);
       expect(tool?.version, name).toBe('1.0.0');
@@ -489,6 +489,8 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPolicyPackage: vi.fn(),
     listOntologyPackages: vi.fn(),
     getOntologyPackage: vi.fn(),
+    listDeFactoTerms: vi.fn(),
+    getDeFactoTermsAnalysis: vi.fn(),
     getOntologyCurrent: vi.fn(),
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),

@@ -446,6 +446,24 @@ export class RegistryClient {
     );
   }
 
+  /** Read-only de facto vocabulary terms, optionally filtered by status. */
+  async listDeFactoTerms(input?: {
+    status?: 'candidate' | 'promoted' | 'rejected';
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/de-facto-terms', { params: { query: input ?? {} } }),
+    );
+  }
+
+  /** Read-only advisory corpus analysis of capability claims against resolved ontologies. */
+  async getDeFactoTermsAnalysis(input?: { ontology_version?: string }) {
+    return this.unwrap(
+      await this.client.GET('/v1/de-facto-terms/analysis', {
+        params: { query: input ?? {} },
+      }),
+    );
+  }
+
   // ---- Ontology governance (read-only, advisory) ----
 
   /**

@@ -6580,7 +6580,21 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            terms: {
+                                urn: string;
+                                term: string;
+                                /** @enum {string} */
+                                status: "candidate" | "promoted" | "rejected";
+                                first_seen_at: string;
+                                last_seen_at: string;
+                                seen_count: number;
+                                example_publication_urns: string[];
+                                reviewed_by?: string;
+                                reviewed_at?: string;
+                                promoted_into_ontology_version?: string;
+                            }[];
+                        };
                     };
                 };
                 /** @description Invalid status filter */
@@ -6631,7 +6645,32 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            totals: {
+                                versions_analyzed: number;
+                                versions_with_claims: number;
+                                versions_without_ontology: number;
+                                claims_total: number;
+                                distinct_claims: number;
+                                bound_claims: number;
+                                unbound_claims: number;
+                            };
+                            candidates: {
+                                term: string;
+                                occurrences: number;
+                                bound_in: string[];
+                                unbound_in: string[];
+                                example_version_urns: string[];
+                            }[];
+                            ontology_versions: {
+                                ontology_version: string;
+                                versions_analyzed: number;
+                                claims_total: number;
+                                distinct_claims: number;
+                                unbound_claims: number;
+                                unbound_terms: string[];
+                            }[];
+                        };
                     };
                 };
                 /** @description Invalid query parameters */
@@ -6696,7 +6735,19 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": unknown;
+                        "application/json": {
+                            urn: string;
+                            term: string;
+                            /** @enum {string} */
+                            status: "candidate" | "promoted" | "rejected";
+                            first_seen_at: string;
+                            last_seen_at: string;
+                            seen_count: number;
+                            example_publication_urns: string[];
+                            reviewed_by?: string;
+                            reviewed_at?: string;
+                            promoted_into_ontology_version?: string;
+                        };
                     };
                 };
                 /** @description Invalid review payload */

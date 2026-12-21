@@ -339,6 +339,70 @@ describe('RegistryClient', () => {
     });
   });
 
+  it('reads de facto vocabulary terms and corpus analysis with filters', async () => {
+    const term = {
+      urn: 'urn:sg:defacto-term:teleportation',
+      term: 'teleportation',
+      status: 'promoted',
+      first_seen_at: '2026-12-19T00:00:00.000Z',
+      last_seen_at: '2026-12-20T00:00:00.000Z',
+      seen_count: 2,
+      example_publication_urns: ['urn:sg:skill-version:skill:demo@v1'],
+      reviewed_by: 'dana',
+      reviewed_at: '2026-12-20T01:00:00.000Z',
+      promoted_into_ontology_version: 'skill-area/v2',
+    };
+    const analysis = {
+      totals: {
+        versions_analyzed: 2,
+        versions_with_claims: 2,
+        versions_without_ontology: 0,
+        claims_total: 3,
+        distinct_claims: 2,
+        bound_claims: 1,
+        unbound_claims: 2,
+      },
+      candidates: [
+        {
+          term: 'teleportation',
+          occurrences: 2,
+          bound_in: [],
+          unbound_in: ['skill-area/v1'],
+          example_version_urns: ['urn:sg:skill-version:skill:demo@v1'],
+        },
+      ],
+      ontology_versions: [
+        {
+          ontology_version: 'skill-area/v1',
+          versions_analyzed: 2,
+          claims_total: 3,
+          distinct_claims: 2,
+          unbound_claims: 2,
+          unbound_terms: ['teleportation'],
+        },
+      ],
+    };
+    const fetchFn = mockFetch({
+      'http://registry.test/v1/de-facto-terms': { body: { terms: [term] } },
+      'http://registry.test/v1/de-facto-terms?status=promoted': {
+        body: { terms: [term] },
+      },
+      'http://registry.test/v1/de-facto-terms/analysis': { body: analysis },
+      'http://registry.test/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1': {
+        body: analysis,
+      },
+    });
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.listDeFactoTerms()).resolves.toEqual({ terms: [term] });
+    await expect(client.listDeFactoTerms({ status: 'promoted' })).resolves.toEqual({
+      terms: [term],
+    });
+    await expect(client.getDeFactoTermsAnalysis()).resolves.toEqual(analysis);
+    await expect(
+      client.getDeFactoTermsAnalysis({ ontology_version: 'skill-area/v1' }),
+    ).resolves.toEqual(analysis);
+  });
+
   it('reads governance events with filters and defaults', async () => {
     const seenUrls: string[] = [];
     const event = {

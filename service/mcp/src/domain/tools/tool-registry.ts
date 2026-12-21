@@ -67,6 +67,14 @@ import {
   RegistryGetOntologyPackageOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-package.js';
 import {
+  RegistryListDeFactoTermsInputSchema,
+  RegistryListDeFactoTermsOutputSchema,
+} from '../../contracts/tools/registry-list-de-facto-terms.js';
+import {
+  RegistryGetDeFactoTermsAnalysisInputSchema,
+  RegistryGetDeFactoTermsAnalysisOutputSchema,
+} from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import {
   RegistryGetOntologyCurrentInputSchema,
   RegistryGetOntologyCurrentOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -354,6 +362,24 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetOntologyPackageInputSchema,
         outputSchema: RegistryGetOntologyPackageOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListDeFactoTerms,
+        version: '1.0.0',
+        description:
+          'Read-only list of de facto vocabulary terms sorted by term: URN, term, status (candidate/promoted/rejected), first/last seen timestamps, seen_count, example publication URNs, and optional reviewer/reviewed_at/promoted_into_ontology_version. Optional exact status filter. No writes, candidate recording, or promotion.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListDeFactoTermsInputSchema,
+        outputSchema: RegistryListDeFactoTermsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetDeFactoTermsAnalysis,
+        version: '1.0.0',
+        description:
+          'Read-only advisory corpus mining over skill/agent version snapshots: totals (versions analyzed/with claims/without ontology, claims/distinct/bound/unbound), per-term occurrences with bound_in/unbound_in/example_version_urns ordered occurrences desc then term asc, and per-ontology statistics. Optional exact ontology_version filter. No writes, candidate recording, promotion, or ontology mutation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetDeFactoTermsAnalysisInputSchema,
+        outputSchema: RegistryGetDeFactoTermsAnalysisOutputSchema,
       },
       {
         name: ToolName.RegistryGetOntologyCurrent,

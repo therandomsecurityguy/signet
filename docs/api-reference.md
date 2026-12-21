@@ -592,10 +592,26 @@ writer), or one-way cross-format legacy JSON → authored OWL by passing
 `"legacy-json-v1"` against an OWL source is refused so class IRIs are never
 silently dropped).
 | POST | `/v1/compile/skill` | Compile markdown/tool manifest to capability claims |
-| GET | `/v1/de-facto-terms` | List de facto vocabulary candidates |
+| GET | `/v1/de-facto-terms` | List de facto vocabulary terms (optional exact status filter) |
 | GET | `/v1/de-facto-terms/analysis` | Read-only corpus analysis of claims against resolved skill-area ontologies |
 | POST | `/v1/de-facto-terms/{term}/review` | Review a de facto term |
 | GET | `/v1/reviews/pending` | Pending human-review queue |
+
+The read-only de facto vocabulary reads (`GET /v1/de-facto-terms` with optional
+exact `status` filter, and `GET /v1/de-facto-terms/analysis` with optional
+exact `ontology_version` filter) return typed OpenAPI outputs: term URN/term/
+status, first/last-seen timestamps, seen_count, example publication URNs, and
+optional review/promotion metadata; or corpus-mining totals, per-term
+occurrences with bound/unbound ontology versions and example version URNs
+(occurrences desc, then term asc), and per-ontology statistics. They are also
+exposed through MCP `registry.list_de_facto_terms` and
+`registry.get_de_facto_terms_analysis`, the TS/Python SDKs
+(`listDeFactoTerms`/`list_de_facto_terms`,
+`getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), and anonymous CLI
+`registry-operator de-facto-terms list [--status candidate|promoted|rejected]`
+and `de-facto-terms analysis [--ontology-version <version>]`. None of these
+read surfaces records candidates, reviews or promotes terms, mutates
+ontologies, or writes state.
 
 ### Operator-approved current ontology declarations
 

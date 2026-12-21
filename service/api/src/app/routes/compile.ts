@@ -7,6 +7,13 @@ import type { CompileUseCase, DeFactoTermsUseCase } from '../../application/usec
 import { ApiError } from '../../domain/errors/api-error.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import { CompileSkillInputSchema, ReviewDeFactoTermInputSchema } from '../../contracts/compile.js';
+import {
+  AnalyzeDeFactoTermsQuerySchema,
+  DeFactoTermDetailsSchema,
+  DeFactoVocabularyAnalysisSchema,
+  ListDeFactoTermsOutputSchema,
+  ListDeFactoTermsQuerySchema,
+} from '../../contracts/de-facto-terms.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import { NamespaceHeadersSchema } from '../../contracts/namespace.js';
 import type { AppEnv } from '../server.js';
@@ -33,10 +40,13 @@ const listDeFactoTermsRoute = createRoute({
   method: 'get',
   path: '/v1/de-facto-terms',
   request: {
-    query: z.object({ status: z.enum(['candidate', 'promoted', 'rejected']).optional() }),
+    query: ListDeFactoTermsQuerySchema,
   },
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'List de facto terms' },
+    200: {
+      content: { 'application/json': { schema: ListDeFactoTermsOutputSchema } },
+      description: 'List de facto terms',
+    },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid status filter' },
   },
 });
@@ -45,11 +55,11 @@ const analyzeDeFactoTermsRoute = createRoute({
   method: 'get',
   path: '/v1/de-facto-terms/analysis',
   request: {
-    query: z.object({ ontology_version: z.string().min(1).max(200).optional() }),
+    query: AnalyzeDeFactoTermsQuerySchema,
   },
   responses: {
     200: {
-      content: { 'application/json': { schema: z.any() } },
+      content: { 'application/json': { schema: DeFactoVocabularyAnalysisSchema } },
       description: 'Read-only corpus analysis of capability claims against resolved skill-area ontologies',
     },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid query parameters' },
@@ -66,7 +76,7 @@ const reviewDeFactoTermRoute = createRoute({
     body: { content: { 'application/json': { schema: ReviewDeFactoTermInputSchema } } },
   },
   responses: {
-    200: { content: { 'application/json': { schema: z.any() } }, description: 'De facto term reviewed' },
+    200: { content: { 'application/json': { schema: DeFactoTermDetailsSchema } }, description: 'De facto term reviewed' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid review payload' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },

@@ -60,6 +60,13 @@ Verify the publication before relying on the artifact.
   lineage/kind/format/canonical RDF digest (missing packages return
   `ONTOLOGY_PACKAGE_NOT_FOUND`). No writes, gate execution, currency
   inference, or recertification.
+- De facto vocabulary (read-only): `registry.list_de_facto_terms` lists
+  vocabulary terms sorted by term with optional exact status filter
+  (`candidate`/`promoted`/`rejected`); `registry.get_de_facto_terms_analysis`
+  returns advisory corpus-mining totals, per-term bound/unbound ontology
+  versions, and per-ontology stats with optional exact `ontology_version`
+  filter. No writes, candidate recording, review/promotion, or ontology
+  mutation.
 - Threat-intel advisories (read-only): `registry.list_advisories` lists
   recorded advisories newest-ingest-first with optional limit/offset;
   `registry.get_advisory` returns one advisory by exact `advisory_id` with
@@ -165,6 +172,8 @@ Re-run the trust step when a skill changes.
 - `registry.get_policy_package`
 - `registry.list_ontology_packages`
 - `registry.get_ontology_package`
+- `registry.list_de_facto_terms`
+- `registry.get_de_facto_terms_analysis`
 - `registry.get_provenance`
 - `registry.list_tasks`
 - `registry.get_task`
