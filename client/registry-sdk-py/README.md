@@ -134,6 +134,11 @@ What you get:
   read-only recorded threat-intel advisories with signature verification state
   and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing
   records; client-side validation for positive limit/non-negative offset).
+- `list_events(event_type=..., publication_urn=..., logical_key=..., since=..., until=..., after_position=..., limit=...)`
+  — read-only governance lifecycle event feed (newest-first, or ascending with
+  `after_position`; exact filters, inclusive `since`/`until` on newest-first
+  reads only, `limit` 1..200, client-side numeric validation; no writes and
+  SSE remains API-only).
 - `get_governance_log()` / `get_governance_log_proof(leaf_index)` /
   `replay_governance_log()` — read-only internal governance Merkle log state,
   per-leaf RFC 6962 inclusion proof, and root-recomputation replay check

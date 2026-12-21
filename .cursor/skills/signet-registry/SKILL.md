@@ -75,6 +75,12 @@ Verify the publication before relying on the artifact.
   recency, and cross-log totals; optional boolean `include_scoring` adds
   advisory deterministic scoring that nothing in validation, quorum, or
   gating reads.
+- Governance event feed (read-only): `registry.list_events` returns lifecycle
+  governance events newest-first (or ascending with `after_position`) with
+  optional exact `event_type`/`publication_urn`/`logical_key` filters,
+  inclusive `since`/`until` bounds on newest-first reads (not applied with
+  `after_position`), `limit` 1..200, and Merkle positions; no writes and SSE
+  remains API-only.
 - Governance log inspection (read-only): `registry.get_governance_log`
   returns internal governance Merkle log state/leaves;
   `registry.get_governance_log_proof` returns a leaf inclusion proof (missing
@@ -161,6 +167,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_governance_log`
 - `registry.get_governance_log_proof`
 - `registry.get_governance_log_replay`
+- `registry.list_events`
 - `registry.list_transparency_logs`
 - `registry.get_transparency_log`
 - `registry.get_transparency_log_verification`

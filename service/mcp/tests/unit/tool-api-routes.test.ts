@@ -49,6 +49,7 @@ describe('Tool API routes', () => {
       'registry.get_governance_log',
       'registry.get_governance_log_proof',
       'registry.get_governance_log_replay',
+      'registry.list_events',
       'registry.list_transparency_logs',
       'registry.get_transparency_log',
       'registry.get_transparency_log_verification',
@@ -698,6 +699,57 @@ describe('Tool API routes', () => {
 
     for (const raw_input of [{}, { leaf_index: -1 }, { leaf_index: 1.5 }, { leaf_index: '0' }]) {
       const invalidRes = await execute('registry.get_governance_log_proof', raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/registry.list_events:execute lists the empty event feed and rejects invalid filters', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.list_events:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const listRes = await execute({});
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as Record<string, unknown>;
+    expect(listBody['error']).toBeNull();
+    expect(listBody['result']).toEqual({ events: [], latest_position: null });
+
+    const filteredRes = await execute({ event_type: 'publish', after_position: 0, limit: 10 });
+    expect(filteredRes.status).toBe(200);
+    await expect(filteredRes.json()).resolves.toMatchObject({
+      error: null,
+      result: { events: [], latest_position: null },
+    });
+
+    for (const raw_input of [
+      { limit: 0 },
+      { limit: 201 },
+      { after_position: -1 },
+      { after_position: '0' },
+      { event_type: '' },
+      { publication_urn: 'x'.repeat(501) },
+    ]) {
+      const invalidRes = await execute(raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
         result: null,

@@ -312,6 +312,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getGovernanceLog: vi.fn(),
     getGovernanceLogProof: vi.fn(),
     getGovernanceLogReplay: vi.fn(),
+    listEvents: vi.fn(),
     listTransparencyLogs: vi.fn(),
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),

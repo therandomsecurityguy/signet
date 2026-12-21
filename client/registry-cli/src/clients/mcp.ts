@@ -68,6 +68,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_governance_log',
         'registry.get_governance_log_proof',
         'registry.get_governance_log_replay',
+        'registry.list_events',
         'registry.list_transparency_logs',
         'registry.get_transparency_log',
         'registry.get_transparency_log_verification',

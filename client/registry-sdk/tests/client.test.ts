@@ -263,6 +263,46 @@ describe('RegistryClient', () => {
     });
   });
 
+  it('reads governance events with filters and defaults', async () => {
+    const seenUrls: string[] = [];
+    const event = {
+      position: 1,
+      event_artifact_urn: `urn:sg:artifact:sha256:${'b'.repeat(64)}`,
+      event_sha256: 'b'.repeat(64),
+      event_type: 'publish',
+      occurred_at: '2026-12-20T00:00:00.000Z',
+      actor: 'alice',
+      logical_urn: 'urn:sg:skill:skill:demo',
+      entity_type: 'SKILL_VERSION',
+      publication_urn: 'urn:sg:skill-version:skill:demo@v1',
+      task_urn: 'urn:sg:task:task-1',
+      policy_version: 'policy/v1',
+    };
+    const page = { events: [event], latest_position: 1 };
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      seenUrls.push(url);
+      return jsonResponse(page);
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.listEvents()).resolves.toEqual(page);
+    await expect(
+      client.listEvents({
+        event_type: 'publish',
+        publication_urn: 'urn:test',
+        logical_key: 'skill:demo',
+        since: '2026-01-01',
+        until: '2026-12-31',
+        after_position: 0,
+        limit: 10,
+      }),
+    ).resolves.toEqual(page);
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/events',
+      'http://registry.test/v1/events?event_type=publish&publication_urn=urn%3Atest&logical_key=skill%3Ademo&since=2026-01-01&until=2026-12-31&after_position=0&limit=10',
+    ]);
+  });
+
   it('reads governance log state, inclusion proofs, and replay checks', async () => {
     const seenUrls: string[] = [];
     const state = { log_id: 'registry-governance', tree_size: 1, root_hash: null, leaves: [] };

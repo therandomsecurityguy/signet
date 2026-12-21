@@ -33,6 +33,7 @@ import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../con
 import type { RegistryGetGovernanceLogInput } from '../../contracts/tools/registry-get-governance-log.js';
 import type { RegistryGetGovernanceLogProofInput } from '../../contracts/tools/registry-get-governance-log-proof.js';
 import type { RegistryGetGovernanceLogReplayInput } from '../../contracts/tools/registry-get-governance-log-replay.js';
+import type { RegistryListEventsInput } from '../../contracts/tools/registry-list-events.js';
 import type { RegistryListTransparencyLogsInput } from '../../contracts/tools/registry-list-transparency-logs.js';
 import type { RegistryGetTransparencyLogInput } from '../../contracts/tools/registry-get-transparency-log.js';
 import type { RegistryGetTransparencyLogVerificationInput } from '../../contracts/tools/registry-get-transparency-log-verification.js';
@@ -333,6 +334,11 @@ async function executeToolByName(
     case ToolName.RegistryGetGovernanceLogReplay:
       return await connectors.registry.getGovernanceLogReplay(
         parsedInput as RegistryGetGovernanceLogReplayInput,
+        ctx,
+      );
+    case ToolName.RegistryListEvents:
+      return await connectors.registry.listEvents(
+        parsedInput as RegistryListEventsInput,
         ctx,
       );
     case ToolName.RegistryListTransparencyLogs:

@@ -31,6 +31,7 @@ import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clien
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
 import { runAdvisoriesCommand } from './advisories.js';
 import { runAttentionCommand } from './attention.js';
+import { runEventsCommand } from './events.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
@@ -89,6 +90,7 @@ type CliCommand =
     }
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'advisories'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'events'; action: 'list'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
@@ -172,6 +174,8 @@ export async function runCli(argv: string[]) {
       return await runAttentionCommand(env, command.args);
     case 'advisories':
       return await runAdvisoriesCommand(env, command.action, command.args);
+    case 'events':
+      return await runEventsCommand(env, command.action, command.args);
     case 'recertification':
       return await runRecertificationCommand(env, command.args);
     case 'revalidation':
@@ -245,6 +249,9 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'advisories' && (action === 'list' || action === 'get')) {
     return { group: 'advisories', action, args };
+  }
+  if (group === 'events' && action === 'list') {
+    return { group: 'events', action, args };
   }
   if (group === 'recertification' && action === 'queue') {
     return { group: 'recertification', action, args };

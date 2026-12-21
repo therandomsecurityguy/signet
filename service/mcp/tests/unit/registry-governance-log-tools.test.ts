@@ -171,7 +171,8 @@ describe('governance log tool registry metadata', () => {
     const start = names.indexOf('registry.get_governance_log');
     expect(start).toBe(names.indexOf('registry.get_governance_transparency_comparison') + 1);
     expect(expected.map((name) => names.indexOf(name))).toEqual([start, start + 1, start + 2]);
-    expect(names.indexOf('registry.list_transparency_logs')).toBe(start + 3);
+    expect(names.indexOf('registry.list_events')).toBe(start + 3);
+    expect(names.indexOf('registry.list_transparency_logs')).toBe(start + 4);
   });
 });
 
@@ -292,6 +293,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getGovernanceLog: vi.fn(),
     getGovernanceLogProof: vi.fn(),
     getGovernanceLogReplay: vi.fn(),
+    listEvents: vi.fn(),
     listTransparencyLogs: vi.fn(),
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),

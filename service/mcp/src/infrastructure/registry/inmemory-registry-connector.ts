@@ -79,6 +79,10 @@ import type {
   RegistryGetGovernanceLogReplayOutput,
 } from '../../contracts/tools/registry-get-governance-log-replay.js';
 import type {
+  RegistryListEventsInput,
+  RegistryListEventsOutput,
+} from '../../contracts/tools/registry-list-events.js';
+import type {
   RegistryListTransparencyLogsInput,
   RegistryListTransparencyLogsOutput,
 } from '../../contracts/tools/registry-list-transparency-logs.js';
@@ -235,6 +239,21 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     _ctx: ExecutionContext,
   ): Promise<RegistryGetGovernanceLogOutput> {
     return await this.verifier.getGovernanceLogState();
+  }
+
+  async listEvents(
+    input: RegistryListEventsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListEventsOutput> {
+    return await this.verifier.getGovernanceEvents({
+      ...(input.event_type !== undefined ? { event_type: input.event_type } : {}),
+      ...(input.publication_urn !== undefined ? { publication_urn: input.publication_urn } : {}),
+      ...(input.logical_key !== undefined ? { logical_key: input.logical_key } : {}),
+      ...(input.since !== undefined ? { since: input.since } : {}),
+      ...(input.until !== undefined ? { until: input.until } : {}),
+      ...(input.after_position !== undefined ? { after_position: input.after_position } : {}),
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+    });
   }
 
   async getGovernanceLogProof(

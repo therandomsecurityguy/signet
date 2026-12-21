@@ -312,6 +312,7 @@ describe('TUF tool registry metadata', () => {
     const governanceLog = names.indexOf('registry.get_governance_log');
     const governanceLogProof = names.indexOf('registry.get_governance_log_proof');
     const governanceLogReplay = names.indexOf('registry.get_governance_log_replay');
+    const listEvents = names.indexOf('registry.list_events');
     const listLogs = names.indexOf('registry.list_transparency_logs');
     const getLog = names.indexOf('registry.get_transparency_log');
     const getLogVerification = names.indexOf('registry.get_transparency_log_verification');
@@ -330,7 +331,8 @@ describe('TUF tool registry metadata', () => {
     expect(governanceLog).toBe(governanceComparison + 1);
     expect(governanceLogProof).toBe(governanceLog + 1);
     expect(governanceLogReplay).toBe(governanceLogProof + 1);
-    expect(listLogs).toBe(governanceLogReplay + 1);
+    expect(listEvents).toBe(governanceLogReplay + 1);
+    expect(listLogs).toBe(listEvents + 1);
     expect(getLog).toBe(listLogs + 1);
     expect(getLogVerification).toBe(getLog + 1);
     expect(getLogTimeline).toBe(getLogVerification + 1);
@@ -752,6 +754,7 @@ function makeExecuteUseCase(overrides: {
     getGovernanceLog: vi.fn(),
     getGovernanceLogProof: vi.fn(),
     getGovernanceLogReplay: vi.fn(),
+    listEvents: vi.fn(),
     listTransparencyLogs: vi.fn(),
     getTransparencyLog: vi.fn(),
     getTransparencyLogVerification: vi.fn(),

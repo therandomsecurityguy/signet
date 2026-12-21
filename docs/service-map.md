@@ -71,6 +71,10 @@ Current responsibilities:
   core (`consistent`/`companion_empty`/`divergent`; explicit
   `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching the API's
   409 when the companion is not configured; no writes)
+- expose the read-only governance event feed as `registry.list_events` over
+  the shared registry core (newest-first, or ascending with `after_position`;
+  exact event/publication/logical-key filters, inclusive `since`/`until` on
+  newest-first reads only, `limit` 1..200; no writes and SSE remains API-only)
 - expose read-only internal governance Merkle log inspection as
   `registry.get_governance_log`, `registry.get_governance_log_proof`, and
   `registry.get_governance_log_replay` over the shared registry core; missing

@@ -894,6 +894,17 @@ enforces advisories.
 | DELETE | `/v1/api-keys/{keyId}` | Revoke an API key (admin) |
 | POST | `/v1/api-keys/{keyId}/rotate` | Rotate an API key (admin) |
 
+The read-only governance event feed (`GET /v1/events`) is also exposed through
+MCP `registry.list_events`, the TS/Python SDKs (`listEvents`/`list_events`),
+and anonymous CLI `registry-operator events list [--event-type <type>]
+[--publication-urn <urn>] [--logical-key <key>] [--since <iso>]
+[--until <iso>] [--after-position >=0] [--limit 1..200]`. It returns governance
+events newest-first (ascending when `after_position` is set) with exact
+`event_type`/`publication_urn`/`logical_key` filters, inclusive
+`since`/`until` bounds on newest-first reads (not applied with
+`after_position`), `limit` 1..200, and `latest_position`. None of these read
+surfaces writes state, and the `/v1/events/stream` SSE feed remains API-only.
+
 ### Signed webhook delivery
 | Method | Path | Description |
 |---|---|---|

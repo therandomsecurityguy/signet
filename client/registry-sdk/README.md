@@ -121,6 +121,7 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `getTransparencyLogTimeline(logId)`
 - `getWitnessCoverage({ include_scoring? })` — read-only cross-log witness coverage from cryptographic evidence (per-log/total checkpoints witnessed, recency, cross-log totals); optional boolean `include_scoring` adds advisory deterministic trust scoring never read by gates
 - `listAdvisories({ limit?, offset? })` / `getAdvisory(advisoryId)` — read-only recorded threat-intel advisories with signature verification state and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing records)
+- `listEvents({ event_type?, publication_urn?, logical_key?, since?, until?, after_position?, limit? })` — read-only governance lifecycle event feed (newest-first, or ascending with `after_position`; exact filters, inclusive `since`/`until` on newest-first reads only, `limit` 1..200; no writes and SSE remains API-only)
 - `getGovernanceLog()`
 - `getGovernanceLogProof(leafIndex)` / `replayGovernanceLog()` — read-only RFC 6962 inclusion proof and root-recomputation replay check for the internal governance Merkle log (404 `GOVERNANCE_LOG_LEAF_NOT_FOUND` for missing leaves)
 - `getGovernanceTransparencyComparison()` — read-only governance-log/companion-log anchoring comparison (`consistent`/`companion_empty`/`divergent`; 409 `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` when the companion is not configured)

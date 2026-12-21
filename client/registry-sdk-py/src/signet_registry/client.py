@@ -326,6 +326,45 @@ class RegistryClient:
         """Read one recorded advisory by exact advisory_id."""
         return self._get_json(f"/v1/advisories/{_segment(advisory_id)}")
 
+    def list_events(
+        self,
+        *,
+        event_type: Optional[str] = None,
+        publication_urn: Optional[str] = None,
+        logical_key: Optional[str] = None,
+        since: Optional[str] = None,
+        until: Optional[str] = None,
+        after_position: Optional[int] = None,
+        limit: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """List governance lifecycle events (newest first; ascending after_position)."""
+        if after_position is not None and (
+            isinstance(after_position, bool)
+            or not isinstance(after_position, int)
+            or after_position < 0
+        ):
+            raise RegistryClientError(
+                "after_position must be a non-negative integer.", 400
+            )
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 200
+        ):
+            raise RegistryClientError("limit must be an integer between 1 and 200.", 400)
+        return self._get_json(
+            "/v1/events",
+            _without_none(
+                {
+                    "event_type": event_type,
+                    "publication_urn": publication_urn,
+                    "logical_key": logical_key,
+                    "since": since,
+                    "until": until,
+                    "after_position": after_position,
+                    "limit": limit,
+                }
+            ),
+        )
+
     def get_governance_log(self) -> dict[str, Any]:
         return self._get_json("/v1/governance-log")
 

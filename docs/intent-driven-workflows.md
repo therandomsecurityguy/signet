@@ -76,8 +76,10 @@ opencode) and an operator token for writes.
 
 The trace of all of this is inspectable afterwards: per-version provenance
 (`GET .../versions/{v}/provenance`), the webapp **Activity** surface
-(`GET /v1/tasks`), and the trust-event feed (`GET /v1/events`, with SSE at
-`GET /v1/events/stream`).
+(`GET /v1/tasks`), and the trust-event feed (`GET /v1/events`; read-only MCP
+`registry.list_events`, TS/Python SDK `listEvents`/`list_events`, and CLI
+`registry-operator events list`; SSE at `GET /v1/events/stream` remains
+API-only).
 
 ## 2. Interaction map
 
@@ -95,7 +97,7 @@ The trace of all of this is inspectable afterwards: per-version provenance
 | Release | HTTP | `POST .../versions/{v}/publish`, `.../certify`; `POST /v1/attestations` for build evidence |
 | Execute | CLI / SDK | `registry-operator pull <target> --out <dir>`; `registry-operator lock --skill <key>` |
 | Keep honest | CLI | `registry-operator verify lock [--strict]` (doctor: missing/revoked/drift/expired fail) |
-| Observe | HTTP | `GET /v1/tasks`, `GET .../provenance`, `GET /v1/events` (+ SSE at `/v1/events/stream`) |
+| Observe | HTTP / MCP / CLI | `GET /v1/tasks`, `GET .../provenance`, `GET /v1/events` (MCP `registry.list_events`, SDK `listEvents`/`list_events`, CLI `events list`; SSE at `/v1/events/stream` remains API-only) |
 
 MCP stays read-only by design: every step above that writes goes through
 `service/api` or the operator CLI — never through the AI-facing plane.
