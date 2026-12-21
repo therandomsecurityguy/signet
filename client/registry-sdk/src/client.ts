@@ -411,9 +411,22 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/attention', { params: { query: input ?? {} } }));
   }
 
+  /** Aggregate deployment-local usage counts for one exact publication or artifact; null when unrecorded. */
+  async getUsageSignal(input: { publication_urn?: string; artifact_sha256?: string }) {
+    const payload = await this.unwrap(
+      await this.client.GET('/v1/usage-signals', { params: { query: input } }),
+    );
+    return payload.usage;
+  }
+
   /** Advisory aggregate consumer feedback for one exact version; no actor list. */
   async getUsageFeedback(input: { publication_urn: string; window_days?: 30 | 90 }) {
     return this.unwrap(await this.client.GET('/v1/usage-feedback', { params: { query: input } }));
+  }
+
+  /** Read-only pending human-review queue (validated/published versions not approved). */
+  async listPendingReviews() {
+    return this.unwrap(await this.client.GET('/v1/reviews/pending', {}));
   }
 
   // ---- Policy and ontology packages (read-only) ----
