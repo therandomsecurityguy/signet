@@ -39,6 +39,7 @@ import { runReviewsCommand } from './reviews.js';
 import { runGateHintsCommand } from './gate-hints.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
+import { runTrustRootKeysCommand } from './trust-root-keys.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
 import { runGovernanceTransparencyCommand } from './governance-transparency.js';
 import { runGovernanceLogCommand } from './governance-log.js';
@@ -111,7 +112,11 @@ type CliCommand =
       action: 'state' | 'proof' | 'replay';
       args: Record<string, string | boolean | string[] | undefined>;
     }
-  | { group: 'trust-root'; action: 'posture'; args: Record<string, string | boolean | string[] | undefined> }
+  | {
+      group: 'trust-root';
+      action: 'posture' | 'keys' | 'key';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
   | {
       group: 'transparency';
       action: 'coverage' | 'comparison' | 'logs' | 'log' | 'log-verification' | 'log-timeline';
@@ -211,7 +216,10 @@ export async function runCli(argv: string[]) {
     case 'governance-log':
       return await runGovernanceLogCommand(env, command.action, command.args);
     case 'trust-root':
-      return await runTrustRootCommand(env, command.args);
+      if (command.action === 'posture') {
+        return await runTrustRootCommand(env, command.args);
+      }
+      return await runTrustRootKeysCommand(env, command.action, command.args);
     case 'transparency':
       if (command.action === 'comparison') {
         return await runGovernanceTransparencyCommand(env, command.args);
@@ -318,7 +326,10 @@ export function parseArgs(argv: string[]): CliCommand {
   ) {
     return { group: 'governance-log', action, args };
   }
-  if (group === 'trust-root' && action === 'posture') {
+  if (
+    group === 'trust-root' &&
+    (action === 'posture' || action === 'keys' || action === 'key')
+  ) {
     return { group: 'trust-root', action, args };
   }
   if (

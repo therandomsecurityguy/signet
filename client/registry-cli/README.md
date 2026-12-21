@@ -33,8 +33,9 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
-  feedback, pending reviews, gate hints, governance event feed, trust-root
-  posture, witness coverage, task lineage, governance-log inspection,
+  feedback, pending reviews, gate hints, governance event feed, trusted
+  public-key records, trust-root posture, witness coverage, task lineage,
+  governance-log inspection,
   governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
@@ -96,6 +97,12 @@ Its first job is local-first bootstrap:
   — read-only list of durable revalidation jobs (`GET /v1/revalidation-jobs`)
 - `registry-operator revalidation job --job-id <id>`
   — read-only inspection of one revalidation job (`GET /v1/revalidation-jobs/{jobId}`)
+- `registry-operator trust-root keys [--limit 1..500] [--offset >=0]`
+  — read-only list of trusted public keys (`GET /v1/public-keys`)
+- `registry-operator trust-root key --key-ref <ref>`
+  — read-only trusted public-key detail with linked artifact references
+  (`GET /v1/public-keys/{keyRef}`; missing keys fail with
+  `PUBLIC_KEY_NOT_FOUND`)
 - `registry-operator trust-root posture [--expiring-within-days 1..365]`
   — read-only trust-root rotation posture: key windows, rotation chain
   links/evidence, and the expiring/expired/revoked/superseded attention list
@@ -247,6 +254,22 @@ registry-operator recertification queue --state due --entity-type skill
 registry-operator revalidation jobs
 
 registry-operator revalidation job --job-id job-1
+```
+
+### Trusted public-key records
+
+`registry-operator trust-root keys` and `registry-operator trust-root key`
+wrap the anonymous read-only `GET /v1/public-keys` and
+`GET /v1/public-keys/{keyRef}` endpoints (Cloudflare Access headers applied
+when configured, JSON stdout, no writes). The list accepts `--limit` 1..500
+and `--offset` >=0; the detail returns the public key graph node and linked
+artifact references, and missing keys fail explicitly with
+`PUBLIC_KEY_NOT_FOUND`.
+
+```bash
+registry-operator trust-root keys --limit 25 --offset 0
+
+registry-operator trust-root key --key-ref kms://keys/team-1
 ```
 
 ### Trust-root rotation posture

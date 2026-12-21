@@ -162,7 +162,7 @@ describe('registry.get_trust_root_posture tool registry metadata', () => {
 
     const names = registry.list().map((entry) => entry.name);
     const index = names.indexOf('registry.get_trust_root_posture');
-    expect(index).toBe(names.indexOf('registry.get_attention') + 1);
+    expect(index).toBe(names.indexOf('registry.get_attention') + 3);
     expect(index).toBeLessThan(names.indexOf('registry.get_tuf_status'));
     expect(index).toBeLessThan(names.indexOf('registry.search'));
   });
@@ -218,6 +218,8 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPublishedOntologyImpact: vi.fn(),
     listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
+    listPublicKeys: vi.fn(),
+    getPublicKey: vi.fn(),
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),
     getGovernanceTransparencyComparison: vi.fn(),

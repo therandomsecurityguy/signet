@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance, attention, threat-intel advisory records, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
+(including ontology governance, attention, threat-intel advisory records, trusted public-key record reads, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 50 tools including `data.peek`, and six data-source
+(Current surface: 52 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -95,6 +95,7 @@ leaves behind:
 |---|---|
 | Is it revoked / stale / unverified? | `GET .../versions/{v}/verification`, `registry.verify_publication` (verdicts re-computed on read; read gates deny revoked by default) |
 | What's its trust posture in one read? | `trust_summary` on `registry.get_skill` / `registry.get_agent` (lifecycle, certification, freshness, usage, components exposed) |
+| Which trusted public keys are registered, and what is one key's record? | API `GET /v1/public-keys?limit=<1..500>&offset=<>=0>` and `GET /v1/public-keys/{keyRef}`, MCP `registry.list_public_keys` and `registry.get_public_key`, TS/Python SDK `listPublicKeys`/`list_public_keys` and `getPublicKey`/`get_public_key`, or CLI `registry-operator trust-root keys [--limit 1..500] [--offset >=0]` / `trust-root key --key-ref <ref>` (read-only paginated summaries and exact-reference detail with linked artifact references; missing keys fail with `PUBLIC_KEY_NOT_FOUND`; no writes, rotation, or revocation) |
 | What trust-root rotation posture applies? | `GET /v1/public-keys/trust-root-posture?expiring_within_days=N`, MCP `registry.get_trust_root_posture`, TS/Python SDK `getTrustRootPosture`/`get_trust_root_posture`, or `registry-operator trust-root posture [--expiring-within-days 1..365]` (read-only key windows, rotation chain evidence, and expiring/expired/revoked/superseded attention list; no writes or secrets) |
 | What cross-log witness coverage and advisory scoring exist? | `GET /v1/transparency-logs/witness/coverage[?include_scoring=true]`, MCP `registry.get_witness_coverage` (optional boolean `include_scoring`), TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, or `registry-operator transparency coverage [--include-scoring]` (read-only cryptographic-evidence coverage: per-log/total checkpoints witnessed, recency, cross-log totals, optional advisory deterministic scoring; never read by gates) |
 | Which policy and ontology packages are registered, and what do they contain? | API `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, `GET /v1/ontology-packages/{ontologyVersion}`, MCP `registry.list_policy_packages`, `registry.get_policy_package`, `registry.list_ontology_packages`, `registry.get_ontology_package`, TS/Python SDK `listPolicyPackages`/`list_policy_packages`, `getPolicyPackage`/`get_policy_package`, `listOntologyPackages`/`list_ontology_packages`, `getOntologyPackage`/`get_ontology_package`, or CLI `registry-operator policy-packages list|get --policy-version <version>` / `ontology-packages list|get --ontology-version <version>` (read-only; normalized policy gates null when unreadable; ontology lineage/kind/format/canonical RDF digest; missing packages fail explicitly; no writes, gate execution, currency inference, or recertification) |

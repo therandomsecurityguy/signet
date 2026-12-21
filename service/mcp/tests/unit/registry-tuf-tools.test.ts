@@ -325,7 +325,7 @@ describe('TUF tool registry metadata', () => {
     const verifyTarget = names.indexOf('registry.verify_tuf_target');
     const search = names.indexOf('registry.search');
 
-    expect(trustRootPosture).toBe(attention + 1);
+    expect(trustRootPosture).toBe(attention + 3);
     expect(witnessCoverage).toBe(trustRootPosture + 1);
     expect(governanceComparison).toBe(witnessCoverage + 1);
     expect(governanceLog).toBe(governanceComparison + 1);
@@ -759,6 +759,8 @@ function makeExecuteUseCase(overrides: {
     getPublishedOntologyImpact: vi.fn(),
     listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
+    listPublicKeys: vi.fn(),
+    getPublicKey: vi.fn(),
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),
     getGovernanceTransparencyComparison: vi.fn(),

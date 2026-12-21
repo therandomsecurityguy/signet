@@ -63,6 +63,7 @@ Human value:
 ### 4. Transparency and trust inspection
 Today the project also provides a real first transparency/governance trust layer:
 - trusted `PUBLIC_KEY`, `TRANSPARENCY_LOG`, and `TRANSPARENCY_WITNESS` records
+- trusted public-key record inspection (paginated key summaries and exact-reference detail with linked artifact references; missing keys fail with `PUBLIC_KEY_NOT_FOUND`) exposed read-only via API (`GET /v1/public-keys`, `GET /v1/public-keys/{keyRef}`), TS/Python SDK (`listPublicKeys`/`list_public_keys`, `getPublicKey`/`get_public_key`), MCP (`registry.list_public_keys`, `registry.get_public_key`), and CLI (`registry-operator trust-root keys|key`); no registration, rotation, revocation, or writes on these read surfaces
 - checkpoint registration, checkpoint history, and append-only consistency validation
 - witness attestations and quorum-aware verification (distinct-witness counting; per-log key independence enforced — one key material per party, same key across different logs allowed)
 - cross-log witness coverage reporting from cryptographic evidence (checkpoints witnessed per log, recency, cross-log totals) with opt-in advisory trust scoring — transparent components/weights/evidence, never read by gating; exposed read-only via MCP `registry.get_witness_coverage`, TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, and CLI `registry-operator transparency coverage [--include-scoring]`

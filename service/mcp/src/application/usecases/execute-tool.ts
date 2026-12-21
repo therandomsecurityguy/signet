@@ -23,6 +23,8 @@ import type { RegistryVerifyPublicationInput } from '../../contracts/tools/regis
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
 import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
 import type { RegistryGetAttentionInput } from '../../contracts/tools/registry-get-attention.js';
+import type { RegistryListPublicKeysInput } from '../../contracts/tools/registry-list-public-keys.js';
+import type { RegistryGetPublicKeyInput } from '../../contracts/tools/registry-get-public-key.js';
 import type { RegistryListTasksInput } from '../../contracts/tools/registry-list-tasks.js';
 import type { RegistryGetTaskInput } from '../../contracts/tools/registry-get-task.js';
 import type { RegistryListAdvisoriesInput } from '../../contracts/tools/registry-list-advisories.js';
@@ -370,6 +372,16 @@ async function executeToolByName(
     case ToolName.RegistryGetAttention:
       return await connectors.registry.getAttention(
         parsedInput as RegistryGetAttentionInput,
+        ctx,
+      );
+    case ToolName.RegistryListPublicKeys:
+      return await connectors.registry.listPublicKeys(
+        parsedInput as RegistryListPublicKeysInput,
+        ctx,
+      );
+    case ToolName.RegistryGetPublicKey:
+      return await connectors.registry.getPublicKey(
+        parsedInput as RegistryGetPublicKeyInput,
         ctx,
       );
     case ToolName.RegistryGetTrustRootPosture:

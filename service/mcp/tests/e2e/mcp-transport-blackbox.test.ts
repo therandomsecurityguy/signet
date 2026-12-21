@@ -196,6 +196,8 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_published_ontology_impact',
           'registry.list_pending_reviews',
           'registry.get_attention',
+          'registry.list_public_keys',
+          'registry.get_public_key',
           'registry.get_trust_root_posture',
           'registry.get_witness_coverage',
           'registry.get_governance_transparency_comparison',

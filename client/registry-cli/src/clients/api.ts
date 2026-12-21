@@ -185,7 +185,10 @@ export type RegistryOperatorApiClient = {
     version: number,
     apiToken?: string,
   ): Promise<Record<string, unknown>>;
-  listPublicKeys(apiToken?: string): Promise<Record<string, unknown>>;
+  listPublicKeys(
+    options?: { limit?: number; offset?: number },
+    apiToken?: string,
+  ): Promise<Record<string, unknown>>;
   getPublicKey(keyRef: string, apiToken?: string): Promise<Record<string, unknown>>;
   getTrustRootPosture(options?: { expiringWithinDays?: number }): Promise<Record<string, unknown>>;
   getArtifactBytes(
@@ -910,8 +913,19 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     );
   }
 
-  async listPublicKeys(apiToken?: string): Promise<Record<string, unknown>> {
-    return await this.fetchJson('/v1/public-keys', undefined, apiToken);
+  async listPublicKeys(
+    options: { limit?: number; offset?: number } = {},
+    apiToken?: string,
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(
+      `/v1/public-keys${search ? `?${search}` : ''}`,
+      undefined,
+      apiToken,
+    );
   }
 
   async getPublicKey(keyRef: string, apiToken?: string): Promise<Record<string, unknown>> {

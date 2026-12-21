@@ -163,6 +163,18 @@ platform administrators, and the explicit v1 non-goals.
 | POST | `/v1/public-keys` | Register trusted public key |
 | POST | `/v1/public-keys/{keyRef}/revoke` | Revoke trusted public key |
 
+The anonymous read-only trusted public-key record reads are
+`GET /v1/public-keys` (optional `limit` 1..500 and `offset` >=0; summaries
+with `key_urn`, `key_ref`, `algorithm`, and optional `trust_status`/`owner`)
+and `GET /v1/public-keys/{keyRef}` (public key graph node URN/properties plus
+linked artifact references with optional `sha256`; missing keys return 404
+`PUBLIC_KEY_NOT_FOUND`). The same reads are exposed through MCP
+`registry.list_public_keys` and `registry.get_public_key`, TS/Python SDK
+`listPublicKeys`/`list_public_keys` and `getPublicKey`/`get_public_key`, and
+anonymous CLI `registry-operator trust-root keys [--limit 1..500] [--offset >=0]`
+/ `trust-root key --key-ref <ref>`; none of these read surfaces writes,
+rotates, or revokes keys.
+
 ### TUF-style root/targets metadata
 
 The opt-in `signet-root-targets-v1` profile supports threshold-signed root and

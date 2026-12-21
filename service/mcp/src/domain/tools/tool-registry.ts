@@ -107,6 +107,14 @@ import {
   RegistryGetAttentionOutputSchema,
 } from '../../contracts/tools/registry-get-attention.js';
 import {
+  RegistryListPublicKeysInputSchema,
+  RegistryListPublicKeysOutputSchema,
+} from '../../contracts/tools/registry-list-public-keys.js';
+import {
+  RegistryGetPublicKeyInputSchema,
+  RegistryGetPublicKeyOutputSchema,
+} from '../../contracts/tools/registry-get-public-key.js';
+import {
   RegistryGetTrustRootPostureInputSchema,
   RegistryGetTrustRootPostureOutputSchema,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
@@ -490,6 +498,24 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAttentionInputSchema,
         outputSchema: RegistryGetAttentionOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListPublicKeys,
+        version: '1.0.0',
+        description:
+          'Read-only list of trusted public keys with optional pagination (limit 1..500, offset >=0): key URN, key_ref, algorithm, and optional trust_status/owner. No writes or key mutations.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListPublicKeysInputSchema,
+        outputSchema: RegistryListPublicKeysOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetPublicKey,
+        version: '1.0.0',
+        description:
+          'Read-only inspection of one trusted public key by exact key_ref: public key graph node (URN and properties) and linked artifact references (artifact URN and optional sha256). Missing keys return PUBLIC_KEY_NOT_FOUND; no writes or key mutations.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetPublicKeyInputSchema,
+        outputSchema: RegistryGetPublicKeyOutputSchema,
       },
       {
         name: ToolName.RegistryGetTrustRootPosture,

@@ -116,6 +116,14 @@ import type {
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
 import type {
+  RegistryListPublicKeysInput,
+  RegistryListPublicKeysOutput,
+} from '../../contracts/tools/registry-list-public-keys.js';
+import type {
+  RegistryGetPublicKeyInput,
+  RegistryGetPublicKeyOutput,
+} from '../../contracts/tools/registry-get-public-key.js';
+import type {
   RegistryGetTrustRootPostureInput,
   RegistryGetTrustRootPostureOutput,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
@@ -282,6 +290,14 @@ export interface RegistryConnector {
     input: RegistryGetAttentionInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAttentionOutput>;
+  listPublicKeys(
+    input: RegistryListPublicKeysInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListPublicKeysOutput>;
+  getPublicKey(
+    input: RegistryGetPublicKeyInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetPublicKeyOutput>;
   getTrustRootPosture(
     input: RegistryGetTrustRootPostureInput,
     ctx: ExecutionContext,

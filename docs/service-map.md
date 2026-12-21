@@ -87,6 +87,11 @@ Current responsibilities:
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
   no writes)
+- expose read-only trusted public-key record reads as
+  `registry.list_public_keys` (optional `limit` 1..500 and `offset` >=0
+  pagination) and `registry.get_public_key` (exact `key_ref`; missing keys
+  return `PUBLIC_KEY_NOT_FOUND`) over the shared registry core; no writes,
+  rotation, or revocation
 - expose read-only trust-root rotation posture as
   `registry.get_trust_root_posture` over the shared registry core (key
   windows, rotation chain evidence, and expiring/expired/revoked/superseded
@@ -201,8 +206,10 @@ Current responsibilities:
   - create draft workspace from ref
 - expose the current trust/transparency management-plane operations:
   - trusted public-key create/read/revoke flows with rotation policy
-    (algorithm/window validation, supersession chains, rotation evidence)
-    and the read-only trust-root-posture report
+    (algorithm/window validation, supersession chains, rotation evidence),
+    read-only paginated list/detail record reads (`GET /v1/public-keys`,
+    `GET /v1/public-keys/{keyRef}`), and the read-only trust-root-posture
+    report
   - transparency log and witness registration
   - transparency checkpoint registration with consistency-proof and witness-attestation support
   - transparency checkpoint observations and gossip events

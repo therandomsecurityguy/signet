@@ -118,11 +118,15 @@ describe('RegistryClient', () => {
       'http://registry.test/v1/agents': { body: { agents: [] } },
       'http://registry.test/v1/transparency-logs': { body: { logs: [] } },
       'http://registry.test/v1/public-keys': { body: { keys: [] } },
+      'http://registry.test/v1/public-keys?limit=10&offset=2': { body: { keys: [] } },
     });
     const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
     await expect(client.listAgents()).resolves.toEqual({ agents: [] });
     await expect(client.listTransparencyLogs()).resolves.toEqual({ logs: [] });
     await expect(client.listPublicKeys()).resolves.toEqual({ keys: [] });
+    await expect(client.listPublicKeys({ limit: 10, offset: 2 })).resolves.toEqual({
+      keys: [],
+    });
   });
 
   it('runs semantic search and preserves ontology-expansion evidence', async () => {

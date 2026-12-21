@@ -6,6 +6,7 @@ export const ErrorCode = {
   RegistryEntityNotFound: 'REGISTRY_ENTITY_NOT_FOUND',
   SkillVersionNotFound: 'SKILL_VERSION_NOT_FOUND',
   AgentVersionNotFound: 'AGENT_VERSION_NOT_FOUND',
+  PublicKeyNotFound: 'PUBLIC_KEY_NOT_FOUND',
   RegistryArtifactNotFound: 'REGISTRY_ARTIFACT_NOT_FOUND',
   RegistryArtifactDigestMismatch: 'ARTIFACT_DIGEST_MISMATCH',
   RegistryReadDeniedRevoked: 'REGISTRY_READ_DENIED_REVOKED',
