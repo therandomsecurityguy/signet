@@ -613,6 +613,15 @@ and `de-facto-terms analysis [--ontology-version <version>]`. None of these
 read surfaces records candidates, reviews or promotes terms, mutates
 ontologies, or writes state.
 
+The read-only pending review queue (`GET /v1/reviews/pending`) returns a typed
+OpenAPI output: validated/published versions whose `review_status` is not
+approved, sorted by `publication_urn`, with entity type, logical key,
+lifecycle status, review status, and optional `policy_version`. It is also
+exposed through MCP `registry.list_pending_reviews`, the TS/Python SDKs
+(`listPendingReviews`/`list_pending_reviews`), and anonymous CLI
+`registry-operator reviews pending`. Reading the queue never decides reviews,
+changes lifecycle state, evaluates policy gates, or writes state.
+
 ### Operator-approved current ontology declarations
 
 `GET /v1/ontology-current` is anonymous and returns one status per independent
@@ -936,6 +945,14 @@ events newest-first (ascending when `after_position` is set) with exact
 `after_position`), `limit` 1..200, and `latest_position`. None of these read
 surfaces writes state, and the `/v1/events/stream` SSE feed remains API-only.
 
+The read-only aggregate usage read (`GET /v1/usage-signals`) is also exposed
+through MCP `registry.get_usage_signal`, the TS/Python SDKs
+(`getUsageSignal`/`get_usage_signal`), and anonymous CLI
+`registry-operator usage-signals get (--publication-urn <urn> |
+--artifact-sha256 <hex>)`. Exactly one target is required; responses carry
+deployment-local counts and timestamps only (never identities), with
+`usage: null` when none is recorded. None of these surfaces writes state.
+
 ### Signed webhook delivery
 | Method | Path | Description |
 |---|---|---|
@@ -990,6 +1007,14 @@ counts, privacy-bucketed environments, and advisory recertification posture.
 Environment buckets with fewer than three distinct reporters are suppressed;
 no actor list, actor ids, email, or free text is returned. The summary is marked
 `advisory: true` and `affects_trust_ranking: false`.
+
+The read-only feedback read (`GET /v1/usage-feedback`) is also exposed through
+MCP `registry.get_usage_feedback`, the TS/Python SDKs
+(`getUsageFeedback`/`get_usage_feedback`), and anonymous CLI
+`registry-operator usage-feedback get --publication-urn <urn>
+[--window-days 30|90]`. Missing exact versions fail explicitly
+(`USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`); none of these read surfaces writes
+state and no actor identities are returned.
 
 Feedback **never** changes trust ranking, freshness, lifecycle state,
 verification verdicts, publication/ certification gates, or default
