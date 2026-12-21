@@ -80,6 +80,26 @@ const log = await client.getTransparencyLog('registry-governance-dev');
 - `getAgentProvenance(agentKey, version)`
 - `getAgentGateHints(agentKey, version)` — read-only publish/certify gate mirror
 
+### Time-aware (read-only)
+- `listCommits({ valid_at?, transaction_as_of? })`
+- `getCommit(commitId, { valid_at?, transaction_as_of? })`
+- `listRefs({ commit_urn?, valid_at?, transaction_as_of? })`
+- `getRef(refName)`
+- `listTags({ commit_urn?, valid_at?, transaction_as_of? })`
+- `getTag(tagName)`
+- `listWorkspaces({ base_commit_urn?, valid_at?, transaction_as_of? })`
+- `getWorkspace(workspaceId)`
+- `listArtifactManifests()`
+- `listRetentionRoots()`
+- `analyzeRetentionRoot(rootId, { valid_at?, transaction_as_of? })`
+- `previewGcPlan(rootId, { valid_at?, transaction_as_of? })`
+- `listGcJobs()`
+
+These wrap the anonymous read-only `/v1/time-aware/*` management reads
+(temporal filters, navigation details, retention-root analysis, GC plan
+preview, and GC job summaries). They never create commits, workspaces, or GC
+jobs and never execute GC.
+
 ### Discovery
 - `search({ query, type?, mode?, sort?, connector?, namespace_id?, limit? })` — keyword substring or deterministic semantic search; semantic results include bounded ontology-expansion evidence when the skill's active version binds a skill-area ontology
 

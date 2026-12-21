@@ -6,6 +6,18 @@ import type {
   SkillSeedPlan,
 } from '../types.js';
 
+function timeAwarePath(
+  apiPath: string,
+  params: Record<string, string | undefined>,
+): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) query.set(key, value);
+  }
+  const encoded = query.toString();
+  return encoded ? `${apiPath}?${encoded}` : apiPath;
+}
+
 export class RegistryOperatorApiError extends Error {
   constructor(
     message: string,
@@ -163,6 +175,43 @@ export type RegistryOperatorApiClient = {
   }): Promise<Record<string, unknown>>;
   getTask(taskUrn: string): Promise<Record<string, unknown>>;
   getGraphSubgraph(rootUrn: string, depth?: number): Promise<Record<string, unknown>>;
+  listCommits(options?: {
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<Record<string, unknown>>;
+  getCommit(
+    commitId: string,
+    options?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<Record<string, unknown>>;
+  listRefs(options?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<Record<string, unknown>>;
+  getRef(refName: string): Promise<Record<string, unknown>>;
+  listTags(options?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<Record<string, unknown>>;
+  getTag(tagName: string): Promise<Record<string, unknown>>;
+  listWorkspaces(options?: {
+    baseCommitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<Record<string, unknown>>;
+  getWorkspace(workspaceId: string): Promise<Record<string, unknown>>;
+  listArtifactManifests(): Promise<Record<string, unknown>>;
+  listRetentionRoots(): Promise<Record<string, unknown>>;
+  analyzeRetentionRoot(
+    rootId: string,
+    options?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<Record<string, unknown>>;
+  previewGcPlan(
+    rootId: string,
+    options?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<Record<string, unknown>>;
+  listGcJobs(): Promise<Record<string, unknown>>;
   getArtifactRetention(sha256: string): Promise<Record<string, unknown>>;
   listEvents(options?: {
     eventType?: string;
@@ -776,6 +825,119 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     query.set('root_urn', rootUrn);
     if (depth !== undefined) query.set('depth', String(depth));
     return await this.fetchJson(`/v1/graph/subgraph?${query.toString()}`);
+  }
+
+  async listCommits(options: { validAt?: string; transactionAsOf?: string } = {}): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath('/v1/time-aware/commits', {
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getCommit(
+    commitId: string,
+    options: { validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}`, {
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async listRefs(
+    options: { commitUrn?: string; validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath('/v1/time-aware/refs', {
+        commit_urn: options.commitUrn,
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getRef(refName: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/time-aware/refs/${encodeURIComponent(refName)}`);
+  }
+
+  async listTags(
+    options: { commitUrn?: string; validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath('/v1/time-aware/tags', {
+        commit_urn: options.commitUrn,
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getTag(tagName: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/time-aware/tags/${encodeURIComponent(tagName)}`);
+  }
+
+  async listWorkspaces(
+    options: { baseCommitUrn?: string; validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath('/v1/time-aware/workspaces', {
+        base_commit_urn: options.baseCommitUrn,
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getWorkspace(workspaceId: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/time-aware/workspaces/${encodeURIComponent(workspaceId)}`,
+    );
+  }
+
+  async listArtifactManifests(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/time-aware/manifests');
+  }
+
+  async listRetentionRoots(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/time-aware/retention-roots');
+  }
+
+  async analyzeRetentionRoot(
+    rootId: string,
+    options: { validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath(
+        `/v1/time-aware/retention-roots/${encodeURIComponent(rootId)}/analysis`,
+        {
+          valid_at: options.validAt,
+          transaction_as_of: options.transactionAsOf,
+        },
+      ),
+    );
+  }
+
+  async previewGcPlan(
+    rootId: string,
+    options: { validAt?: string; transactionAsOf?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath(
+        `/v1/time-aware/retention-roots/${encodeURIComponent(rootId)}/gc-plan`,
+        {
+          valid_at: options.validAt,
+          transaction_as_of: options.transactionAsOf,
+        },
+      ),
+    );
+  }
+
+  async listGcJobs(): Promise<Record<string, unknown>> {
+    return await this.fetchJson('/v1/time-aware/gc-jobs');
   }
 
   async getArtifactRetention(sha256: string): Promise<Record<string, unknown>> {

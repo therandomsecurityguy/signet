@@ -19,6 +19,7 @@ import { createDbProvider } from '../infrastructure/persistence/db-provider.js';
 import { SqliteApiKeyStore } from '../infrastructure/auth/sqlite-api-key-store.js';
 import { RegistryServiceConnector } from '../infrastructure/registry/registry-service-connector.js';
 import { RegistryReadGate } from '../infrastructure/registry/read-gate.js';
+import { buildTimeAwareReadCore } from '../infrastructure/registry/time-aware-core.js';
 import { DefaultCognitiveService } from '../infrastructure/cognitive/default-cognitive-service.js';
 import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
 import { parseTufBootstrapRoots } from '../../../registry/application/services/tuf-metadata-service.js';
@@ -167,6 +168,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
       bootstrap_root_sha256: parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP),
     },
   });
+  const timeAwareCore = buildTimeAwareReadCore(env);
   const registryConnector = new RegistryServiceConnector(
     registryCore.service,
     new RegistryReadGate(registryCore.service, {
@@ -174,6 +176,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
       require_verified: env.REGISTRY_READ_REQUIRE_VERIFIED ?? false,
     }),
     registryCore.tuf,
+    timeAwareCore.service,
   );
 
   const audit = new FanoutAuditPublisher([
@@ -201,6 +204,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     registryCas: registryCore.cas,
     registryCore: registryCore.service,
     tuf: registryCore.tuf,
+    timeAwareCore: timeAwareCore.service,
     registryConnector,
     audit,
     apiKeys,

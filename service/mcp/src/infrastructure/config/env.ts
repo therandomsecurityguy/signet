@@ -72,6 +72,16 @@ const EnvSchema = z.object({
   REGISTRY_S3_SECRET_ACCESS_KEY: z.string().optional(),
   REGISTRY_S3_SESSION_TOKEN: z.string().optional(),
 
+  // Time-aware read plane, mirroring service/api. MCP exposes read-only
+  // inspection over the same canonical internal time-aware core.
+  TIME_AWARE_GRAPH_BACKEND: z.enum(['json_file', 'memory', 'sparql']).default('json_file'),
+  TIME_AWARE_GRAPH_STATE_FILE: z.string().default('../../data/registry/graph/time-aware-state.json'),
+  TIME_AWARE_SPARQL_QUERY_URL: z.string().optional(),
+  TIME_AWARE_SPARQL_UPDATE_URL: z.string().optional(),
+  TIME_AWARE_SPARQL_USERNAME: z.string().optional(),
+  TIME_AWARE_SPARQL_PASSWORD: z.string().optional(),
+  TIME_AWARE_OBJECTS_DIR: z.string().default('../../data/registry/objects'),
+
   // Optional Tessera companion log, mirroring service/api. Enables the
   // read-only governance-log/companion-log anchoring comparison when
   // TESSERA_SIDECAR_URL, TRANSPARENCY_APPEND_LOG_ID, and one checkpoint trust

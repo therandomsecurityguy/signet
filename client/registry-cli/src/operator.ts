@@ -49,6 +49,11 @@ import { runTasksCommand } from './tasks.js';
 import { runGraphCommand } from './graph.js';
 import { runArtifactRetentionCommand } from './artifact-retention.js';
 import { runVersionCommand } from './versions.js';
+import {
+  resolveTimeAwareAction,
+  runTimeAwareCommand,
+  type TimeAwareAction,
+} from './time-aware.js';
 import { runTufCommand } from './tuf.js';
 import { runVerifyTufRootCommand, runVerifyTufTargetsCommand } from './tuf-verify.js';
 import { sha256Hex, isTrustedKeyUsableAt, verifyEnvelopeSignatures, verifyProvenanceSignature } from './clients/verify.js';
@@ -120,6 +125,11 @@ type CliCommand =
   | {
       group: 'agent-versions';
       action: 'list' | 'active';
+      args: Record<string, string | boolean | string[] | undefined>;
+    }
+  | {
+      group: 'time-aware';
+      action: TimeAwareAction;
       args: Record<string, string | boolean | string[] | undefined>;
     }
   | {
@@ -236,6 +246,8 @@ export async function runCli(argv: string[]) {
       return await runVersionCommand(env, 'skill', command.action, command.args);
     case 'agent-versions':
       return await runVersionCommand(env, 'agent', command.action, command.args);
+    case 'time-aware':
+      return await runTimeAwareCommand(env, command.action, command.args);
     case 'governance-log':
       return await runGovernanceLogCommand(env, command.action, command.args);
     case 'trust-root':
@@ -260,6 +272,24 @@ export function parseArgs(argv: string[]): CliCommand {
   const [group, maybeAction, ...rest] = argv;
   if (!group) {
     throw new Error('Usage: registry-operator <group> <action> [--options]');
+  }
+  if (group === 'time-aware') {
+    if (!maybeAction || maybeAction.startsWith('--')) {
+      throw new Error(
+        'Usage: registry-operator time-aware <resource> <action> [--options]',
+      );
+    }
+    const subAction = rest[0];
+    if (!subAction || subAction.startsWith('--')) {
+      throw new Error(
+        'Usage: registry-operator time-aware <resource> <action> [--options]',
+      );
+    }
+    const resolved = resolveTimeAwareAction(maybeAction, subAction);
+    if (!resolved) {
+      throw new Error(`Unknown command: time-aware ${maybeAction} ${subAction}`);
+    }
+    return { group: 'time-aware', action: resolved, args: parseOptions(rest.slice(1)) };
   }
   // `pull` takes positional targets: options and targets mix freely.
   if (group === 'pull') {

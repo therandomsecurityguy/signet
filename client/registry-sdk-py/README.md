@@ -42,6 +42,9 @@ results = client.search("pii handling", mode="semantic", entity_type="skill")
 tasks = client.list_tasks(operation="publish", limit=10)
 task = client.get_task("urn:sg:task:abc")
 graph = client.get_graph_subgraph("urn:sg:skill:skill:foo", depth=2)
+commits = client.list_commits(valid_at="2026-03-03T00:00:00Z")
+commit = client.get_commit("c1", transaction_as_of="2026-03-10T00:00:00Z")
+analysis = client.analyze_retention_root("root-1")
 inbox = client.get_attention(category="recertification")
 feedback = client.get_usage_feedback("urn:sg:skill-version:skill:foo@v1", window_days=30)
 
@@ -126,6 +129,20 @@ What you get:
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
   network request is made.
+- Read-only time-aware navigation and planning reads:
+  `list_commits(valid_at=..., transaction_as_of=...)`,
+  `get_commit(commit_id, valid_at=..., transaction_as_of=...)`,
+  `list_refs(commit_urn=..., valid_at=..., transaction_as_of=...)`,
+  `get_ref(ref_name)`,
+  `list_tags(commit_urn=..., valid_at=..., transaction_as_of=...)`,
+  `get_tag(tag_name)`,
+  `list_workspaces(base_commit_urn=..., valid_at=..., transaction_as_of=...)`,
+  `get_workspace(workspace_id)`, `list_artifact_manifests()`,
+  `list_retention_roots()`,
+  `analyze_retention_root(root_id, valid_at=..., transaction_as_of=...)`,
+  `preview_gc_plan(root_id, valid_at=..., transaction_as_of=...)`, and
+  `list_gc_jobs()`. These wrap the anonymous `/v1/time-aware/*` reads and never
+  create commits/workspaces/GC jobs or execute GC.
 - `list_public_keys(limit=..., offset=...)` / `get_public_key(key_ref)` —
   read-only trusted public-key record reads (optional pagination with
   client-side validation for limit 1..500 and non-negative offset; detail

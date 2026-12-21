@@ -35,6 +35,58 @@ import {
   RegistryGetGraphSubgraphOutputSchema,
 } from '../../contracts/tools/registry-get-graph-subgraph.js';
 import {
+  RegistryListCommitsInputSchema,
+  RegistryListCommitsOutputSchema,
+} from '../../contracts/tools/registry-list-commits.js';
+import {
+  RegistryGetCommitInputSchema,
+  RegistryGetCommitOutputSchema,
+} from '../../contracts/tools/registry-get-commit.js';
+import {
+  RegistryListRefsInputSchema,
+  RegistryListRefsOutputSchema,
+} from '../../contracts/tools/registry-list-refs.js';
+import {
+  RegistryGetRefInputSchema,
+  RegistryGetRefOutputSchema,
+} from '../../contracts/tools/registry-get-ref.js';
+import {
+  RegistryListTagsInputSchema,
+  RegistryListTagsOutputSchema,
+} from '../../contracts/tools/registry-list-tags.js';
+import {
+  RegistryGetTagInputSchema,
+  RegistryGetTagOutputSchema,
+} from '../../contracts/tools/registry-get-tag.js';
+import {
+  RegistryListWorkspacesInputSchema,
+  RegistryListWorkspacesOutputSchema,
+} from '../../contracts/tools/registry-list-workspaces.js';
+import {
+  RegistryGetWorkspaceInputSchema,
+  RegistryGetWorkspaceOutputSchema,
+} from '../../contracts/tools/registry-get-workspace.js';
+import {
+  RegistryListArtifactManifestsInputSchema,
+  RegistryListArtifactManifestsOutputSchema,
+} from '../../contracts/tools/registry-list-artifact-manifests.js';
+import {
+  RegistryListRetentionRootsInputSchema,
+  RegistryListRetentionRootsOutputSchema,
+} from '../../contracts/tools/registry-list-retention-roots.js';
+import {
+  RegistryAnalyzeRetentionRootInputSchema,
+  RegistryAnalyzeRetentionRootOutputSchema,
+} from '../../contracts/tools/registry-analyze-retention-root.js';
+import {
+  RegistryPreviewGcPlanInputSchema,
+  RegistryPreviewGcPlanOutputSchema,
+} from '../../contracts/tools/registry-preview-gc-plan.js';
+import {
+  RegistryListGcJobsInputSchema,
+  RegistryListGcJobsOutputSchema,
+} from '../../contracts/tools/registry-list-gc-jobs.js';
+import {
   RegistryVerifyPublicationInputSchema,
   RegistryVerifyPublicationOutputSchema,
 } from '../../contracts/tools/registry-verify-publication.js';
@@ -413,6 +465,121 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetGraphSubgraphInputSchema,
         outputSchema: RegistryGetGraphSubgraphOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListCommits,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware commit summaries with optional ISO-like valid_at and transaction_as_of temporal filters. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListCommitsInputSchema,
+        outputSchema: RegistryListCommitsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetCommit,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware commit detail for commit_id (optional ISO-like valid_at and transaction_as_of temporal filters): parent/child commits, manifests, blobs, refs, tags, and workspaces. Missing commits return COMMIT_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetCommitInputSchema,
+        outputSchema: RegistryGetCommitOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListRefs,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware ref summaries, optionally filtered by commit_urn and ISO-like valid_at/transaction_as_of. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListRefsInputSchema,
+        outputSchema: RegistryListRefsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetRef,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware ref detail for ref_name with resolved target commit and target commit parents. Missing refs return REF_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetRefInputSchema,
+        outputSchema: RegistryGetRefOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListTags,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware tag summaries, optionally filtered by commit_urn and ISO-like valid_at/transaction_as_of. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListTagsInputSchema,
+        outputSchema: RegistryListTagsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetTag,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware tag detail for tag_name with resolved target commit and target commit parents. Missing tags return TAG_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetTagInputSchema,
+        outputSchema: RegistryGetTagOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListWorkspaces,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware workspace summaries, optionally filtered by base_commit_urn and ISO-like valid_at/transaction_as_of. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListWorkspacesInputSchema,
+        outputSchema: RegistryListWorkspacesOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetWorkspace,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware workspace detail for workspace_id with resolved base commit and base commit parents. Missing workspaces return WORKSPACE_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetWorkspaceInputSchema,
+        outputSchema: RegistryGetWorkspaceOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListArtifactManifests,
+        version: '1.0.0',
+        description: 'Read-only list of time-aware artifact manifest summaries. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListArtifactManifestsInputSchema,
+        outputSchema: RegistryListArtifactManifestsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListRetentionRoots,
+        version: '1.0.0',
+        description: 'Read-only list of time-aware retention root summaries. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListRetentionRootsInputSchema,
+        outputSchema: RegistryListRetentionRootsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryAnalyzeRetentionRoot,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware retention-root reachability analysis for root_id with optional ISO-like valid_at/transaction_as_of filters: direct and reachable commits, reachable manifests and blobs, direct blobs, and pointing refs/tags/workspaces. Missing roots return RETENTION_ROOT_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryAnalyzeRetentionRootInputSchema,
+        outputSchema: RegistryAnalyzeRetentionRootOutputSchema,
+      },
+      {
+        name: ToolName.RegistryPreviewGcPlan,
+        version: '1.0.0',
+        description:
+          'Read-only time-aware GC plan preview for root_id with optional ISO-like valid_at/transaction_as_of filters: protected and candidate commits, manifests, and blobs with reasons plus blockers. Missing roots return RETENTION_ROOT_NOT_FOUND; preview only, no job execution, no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryPreviewGcPlanInputSchema,
+        outputSchema: RegistryPreviewGcPlanOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListGcJobs,
+        version: '1.0.0',
+        description:
+          'Read-only list of durable time-aware GC job summaries (including plan-only execution state). No writes, job creation, or execution.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListGcJobsInputSchema,
+        outputSchema: RegistryListGcJobsOutputSchema,
       },
       {
         name: ToolName.RegistryListTasks,

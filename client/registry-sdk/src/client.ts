@@ -404,6 +404,110 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/graph/subgraph', { params: { query: input } }));
   }
 
+  // ---- Time-aware reads (read-only) ----
+
+  async listCommits(input?: { valid_at?: string; transaction_as_of?: string }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/commits', { params: { query: input ?? {} } }),
+    );
+  }
+
+  async getCommit(commitId: string, input?: { valid_at?: string; transaction_as_of?: string }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/commits/{commitId}', {
+        params: { path: { commitId }, query: input ?? {} },
+      }),
+    );
+  }
+
+  async listRefs(input?: {
+    commit_urn?: string;
+    valid_at?: string;
+    transaction_as_of?: string;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/refs', { params: { query: input ?? {} } }),
+    );
+  }
+
+  async getRef(refName: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/refs/{refName}', {
+        params: { path: { refName } },
+      }),
+    );
+  }
+
+  async listTags(input?: {
+    commit_urn?: string;
+    valid_at?: string;
+    transaction_as_of?: string;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/tags', { params: { query: input ?? {} } }),
+    );
+  }
+
+  async getTag(tagName: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/tags/{tagName}', {
+        params: { path: { tagName } },
+      }),
+    );
+  }
+
+  async listWorkspaces(input?: {
+    base_commit_urn?: string;
+    valid_at?: string;
+    transaction_as_of?: string;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/workspaces', { params: { query: input ?? {} } }),
+    );
+  }
+
+  async getWorkspace(workspaceId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/workspaces/{workspaceId}', {
+        params: { path: { workspaceId } },
+      }),
+    );
+  }
+
+  async listArtifactManifests() {
+    return this.unwrap(await this.client.GET('/v1/time-aware/manifests', {}));
+  }
+
+  async listRetentionRoots() {
+    return this.unwrap(await this.client.GET('/v1/time-aware/retention-roots', {}));
+  }
+
+  async analyzeRetentionRoot(
+    rootId: string,
+    input?: { valid_at?: string; transaction_as_of?: string },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/retention-roots/{rootId}/analysis', {
+        params: { path: { rootId }, query: input ?? {} },
+      }),
+    );
+  }
+
+  async previewGcPlan(
+    rootId: string,
+    input?: { valid_at?: string; transaction_as_of?: string },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/time-aware/retention-roots/{rootId}/gc-plan', {
+        params: { path: { rootId }, query: input ?? {} },
+      }),
+    );
+  }
+
+  async listGcJobs() {
+    return this.unwrap(await this.client.GET('/v1/time-aware/gc-jobs', {}));
+  }
+
   /**
    * Operator attention inbox: read-only, fail-soft aggregate of trust-root
    * posture, recertification, ontology governance, pending reviews, advisories,

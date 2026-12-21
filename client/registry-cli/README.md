@@ -34,9 +34,9 @@ Its first job is local-first bootstrap:
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
   feedback, pending reviews, gate hints, skill/agent version history,
-  governance event feed, bounded graph subgraph reads, artifact retention
-  reads, trusted public-key records, trust-root posture, witness coverage,
-  task lineage, governance-log inspection,
+  time-aware navigation/planning, governance event feed, bounded graph
+  subgraph reads, artifact retention reads, trusted public-key records,
+  trust-root posture, witness coverage, task lineage, governance-log inspection,
   governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
@@ -170,6 +170,18 @@ Its first job is local-first bootstrap:
 - `registry-operator tasks get --task-urn <urn>`
   — read-only task detail with actors/roles and used evidence
   (`GET /v1/tasks/{taskUrn}`)
+- `registry-operator time-aware commits|refs|tags|workspaces list|get`
+  — read-only time-aware commit/ref/tag/workspace summaries and navigation
+  details (`GET /v1/time-aware/commits`, `/commits/{commitId}`, `/refs`,
+  `/refs/{refName}`, `/tags`, `/tags/{tagName}`, `/workspaces`,
+  `/workspaces/{workspaceId}`; optional `--valid-at`/`--transaction-as-of`
+  filters and commit/base-commit filters)
+- `registry-operator time-aware manifests|retention-roots|gc-jobs list` and
+  `registry-operator time-aware retention-roots analysis|gc-plan --root-id <id>`
+  — read-only manifest/retention-root/GC-job lists, retention reachability
+  analysis, and GC plan preview (`GET /v1/time-aware/manifests`,
+  `/retention-roots`, `/retention-roots/{rootId}/analysis`,
+  `/retention-roots/{rootId}/gc-plan`, `/gc-jobs`; no job execution or writes)
 - `registry-operator graph subgraph --root-urn <urn> [--depth 1..5]`
   — read-only bounded graph subgraph rooted at a URN
   (`GET /v1/graph/subgraph`; operator-only webhook/usage-feedback entities
@@ -317,6 +329,46 @@ registry-operator skill-versions active --skill-key skill:demo
 registry-operator agent-versions list --agent-key agent:demo
 
 registry-operator agent-versions active --agent-key agent:demo
+```
+
+### Time-aware reads
+
+`registry-operator time-aware commits|refs|tags|workspaces`, `manifests`,
+`retention-roots`, and `gc-jobs` wrap the anonymous read-only
+`GET /v1/time-aware/*` management GETs (Cloudflare Access headers applied when
+configured, JSON stdout, no writes). Optional temporal filters `--valid-at`
+and `--transaction-as-of` are validated locally as ISO-like datetimes;
+`refs list`/`tags list` accept `--commit-urn`, and `workspaces list` accepts
+`--base-commit-urn`. Detail/analysis commands require their exact identifier
+(`--commit-id`, `--ref-name`, `--tag-name`, `--workspace-id`, `--root-id`);
+identifiers/URNs are capped at 500 characters and temporal values at 100
+characters locally.
+Missing entities surface the API's `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/
+`TAG_NOT_FOUND`/`WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND` errors. No
+creation, job execution, or draft-workspace writes are exposed.
+
+```bash
+registry-operator time-aware commits list --valid-at 2026-03-03T00:00:00Z
+
+registry-operator time-aware commits get --commit-id c1 --transaction-as-of 2026-03-10T00:00:00Z
+
+registry-operator time-aware refs list --commit-urn urn:sg:commit:c1
+
+registry-operator time-aware refs get --ref-name main
+
+registry-operator time-aware tags get --tag-name release-1
+
+registry-operator time-aware workspaces get --workspace-id team-alpha
+
+registry-operator time-aware manifests list
+
+registry-operator time-aware retention-roots list
+
+registry-operator time-aware retention-roots analysis --root-id root-1
+
+registry-operator time-aware retention-roots gc-plan --root-id root-1
+
+registry-operator time-aware gc-jobs list
 ```
 
 ### Trusted public-key records

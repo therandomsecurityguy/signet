@@ -78,6 +78,43 @@ All tools are read-only. The canonical list is the source of truth
   configuration/delivery and usage-feedback entities and relation edges are
   excluded; missing or operator-only roots return `GRAPH_ROOT_NOT_FOUND`; no
   writes
+- `registry.list_commits` — read-only time-aware commit summaries with optional
+  ISO-like `valid_at` and `transaction_as_of` temporal filters; no writes
+- `registry.get_commit` — read-only commit detail for `commit_id` (optional
+  temporal filters): parent/child commits, manifests, blobs, refs, tags, and
+  workspaces; missing commits return `COMMIT_NOT_FOUND`; no writes
+- `registry.list_refs` / `registry.get_ref` — read-only ref summaries (optional
+  `commit_urn` and temporal filters) and ref detail for `ref_name` with target
+  commit and parents; missing refs return `REF_NOT_FOUND`; no writes
+- `registry.list_tags` / `registry.get_tag` — read-only tag summaries (optional
+  `commit_urn` and temporal filters) and tag detail for `tag_name` with target
+  commit and parents; missing tags return `TAG_NOT_FOUND`; no writes
+- `registry.list_workspaces` / `registry.get_workspace` — read-only workspace
+  summaries (optional `base_commit_urn` and temporal filters) and workspace
+  detail for `workspace_id` with base commit and parents; missing workspaces
+  return `WORKSPACE_NOT_FOUND`; no writes
+- `registry.list_artifact_manifests` — read-only list of time-aware artifact
+  manifest summaries; no writes
+- `registry.list_retention_roots` — read-only list of time-aware retention-root
+  summaries; no writes
+- `registry.analyze_retention_root` — read-only retention-root reachability
+  analysis for `root_id` (optional temporal filters): direct/reachable commits,
+  reachable manifests/blobs, direct blobs, and pointing refs/tags/workspaces;
+  missing roots return `RETENTION_ROOT_NOT_FOUND`; no writes
+- `registry.preview_gc_plan` — read-only GC plan preview for `root_id`
+  (optional temporal filters): protected/candidate commits, manifests, and
+  blobs with reasons plus blockers; missing roots return
+  `RETENTION_ROOT_NOT_FOUND`; preview only, no job execution or writes
+- `registry.list_gc_jobs` — read-only list of durable GC job summaries
+  (including plan-only execution state); no writes, job creation, or execution
+
+Time-aware tools mirror the API `TIME_AWARE_*` graph/CAS configuration
+(`TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`,
+`TIME_AWARE_SPARQL_*`, `TIME_AWARE_OBJECTS_DIR`); point MCP at the same
+time-aware state as the API (shared state file/SPARQL) or reads will see an
+empty store. Creation, draft-workspace, and GC-execution routes remain
+API-only.
+
 - `registry.verify_publication` — verify a published version before use (envelope
   digests, frozen-envelope artifact, detached signatures, transparency proofs)
 - `registry.get_attestations` — list attached DSSE/in-toto attestations (build
