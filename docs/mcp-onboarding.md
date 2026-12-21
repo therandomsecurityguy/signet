@@ -64,6 +64,17 @@ All tools are read-only. The canonical list is the source of truth
   package by exact `ontology_version`; missing packages return
   `ONTOLOGY_PACKAGE_NOT_FOUND`; no writes, gates, currency inference, or
   recertification
+- `registry.list_de_facto_terms` — read-only list of de facto vocabulary terms
+  sorted by term: URN, term, status (candidate/promoted/rejected), first/last
+  seen timestamps, seen_count, example publication URNs, and optional
+  review/promotion metadata; optional exact `status` filter; no writes,
+  candidate recording, or promotion
+- `registry.get_de_facto_terms_analysis` — read-only advisory corpus analysis
+  over skill/agent version snapshots: totals, per-term occurrences with
+  bound/unbound ontology versions and example version URNs (occurrences desc,
+  then term asc), and per-ontology statistics; optional exact
+  `ontology_version` filter; no writes, candidate recording, promotion, or
+  ontology mutation
 - `registry.get_ontology_current` — read-only advisory operator-current ontology
   declarations and immutable history for both kinds; current state fails closed
   and never falls back to the latest package

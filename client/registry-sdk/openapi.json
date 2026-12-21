@@ -16336,7 +16336,68 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "terms": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "urn": {
+                            "type": "string"
+                          },
+                          "term": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "candidate",
+                              "promoted",
+                              "rejected"
+                            ]
+                          },
+                          "first_seen_at": {
+                            "type": "string"
+                          },
+                          "last_seen_at": {
+                            "type": "string"
+                          },
+                          "seen_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "example_publication_urns": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "reviewed_by": {
+                            "type": "string"
+                          },
+                          "reviewed_at": {
+                            "type": "string"
+                          },
+                          "promoted_into_ontology_version": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "urn",
+                          "term",
+                          "status",
+                          "first_seen_at",
+                          "last_seen_at",
+                          "seen_count",
+                          "example_publication_urns"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "terms"
+                  ]
                 }
               }
             }
@@ -16394,7 +16455,137 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "versions_analyzed": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "versions_with_claims": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "versions_without_ontology": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "claims_total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "distinct_claims": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "bound_claims": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "unbound_claims": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "versions_analyzed",
+                        "versions_with_claims",
+                        "versions_without_ontology",
+                        "claims_total",
+                        "distinct_claims",
+                        "bound_claims",
+                        "unbound_claims"
+                      ]
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "term": {
+                            "type": "string"
+                          },
+                          "occurrences": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "bound_in": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "unbound_in": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "example_version_urns": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "term",
+                          "occurrences",
+                          "bound_in",
+                          "unbound_in",
+                          "example_version_urns"
+                        ]
+                      }
+                    },
+                    "ontology_versions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ontology_version": {
+                            "type": "string"
+                          },
+                          "versions_analyzed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "claims_total": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "distinct_claims": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "unbound_claims": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "unbound_terms": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "ontology_version",
+                          "versions_analyzed",
+                          "claims_total",
+                          "distinct_claims",
+                          "unbound_claims",
+                          "unbound_terms"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "totals",
+                    "candidates",
+                    "ontology_versions"
+                  ]
                 }
               }
             }
@@ -16496,7 +16687,57 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "nullable": true
+                  "type": "object",
+                  "properties": {
+                    "urn": {
+                      "type": "string"
+                    },
+                    "term": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "candidate",
+                        "promoted",
+                        "rejected"
+                      ]
+                    },
+                    "first_seen_at": {
+                      "type": "string"
+                    },
+                    "last_seen_at": {
+                      "type": "string"
+                    },
+                    "seen_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "example_publication_urns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "reviewed_by": {
+                      "type": "string"
+                    },
+                    "reviewed_at": {
+                      "type": "string"
+                    },
+                    "promoted_into_ontology_version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "urn",
+                    "term",
+                    "status",
+                    "first_seen_at",
+                    "last_seen_at",
+                    "seen_count",
+                    "example_publication_urns"
+                  ]
                 }
               }
             }

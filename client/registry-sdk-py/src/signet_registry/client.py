@@ -449,6 +449,34 @@ class RegistryClient:
         """Read one ontology package by exact ontology_version."""
         return self._get_json(f"/v1/ontology-packages/{_segment(ontology_version)}")
 
+    def list_de_facto_terms(
+        self, *, status: Optional[str] = None
+    ) -> dict[str, Any]:
+        """List de facto vocabulary terms sorted by term."""
+        if status is not None and status not in ("candidate", "promoted", "rejected"):
+            raise RegistryClientError(
+                "status must be one of: candidate, promoted, rejected.", 400
+            )
+        return self._get_json("/v1/de-facto-terms", _without_none({"status": status}))
+
+    def get_de_facto_terms_analysis(
+        self, *, ontology_version: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Read-only advisory corpus analysis of claims against resolved ontologies."""
+        if ontology_version is not None and (
+            not isinstance(ontology_version, str)
+            or len(ontology_version) < 1
+            or len(ontology_version) > 200
+        ):
+            raise RegistryClientError(
+                "ontology_version must be a string between 1 and 200 characters.",
+                400,
+            )
+        return self._get_json(
+            "/v1/de-facto-terms/analysis",
+            _without_none({"ontology_version": ontology_version}),
+        )
+
     # ---- Ontology governance (read-only, advisory) ----
 
     def get_ontology_current(self) -> dict[str, Any]:

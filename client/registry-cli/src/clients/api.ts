@@ -136,6 +136,12 @@ export type RegistryOperatorApiClient = {
   getPolicyPackage(policyVersion: string): Promise<Record<string, unknown>>;
   listOntologyPackages(): Promise<Record<string, unknown>>;
   getOntologyPackage(ontologyVersion: string): Promise<Record<string, unknown>>;
+  listDeFactoTerms(options?: {
+    status?: 'candidate' | 'promoted' | 'rejected';
+  }): Promise<Record<string, unknown>>;
+  getDeFactoTermsAnalysis(options?: {
+    ontologyVersion?: string;
+  }): Promise<Record<string, unknown>>;
   listTasks(options?: {
     limit?: number;
     offset?: number;
@@ -653,6 +659,24 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getOntologyPackage(ontologyVersion: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/ontology-packages/${encodeURIComponent(ontologyVersion)}`);
+  }
+
+  async listDeFactoTerms(
+    options: { status?: 'candidate' | 'promoted' | 'rejected' } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.status) query.set('status', options.status);
+    const search = query.toString();
+    return await this.fetchJson(`/v1/de-facto-terms${search ? `?${search}` : ''}`);
+  }
+
+  async getDeFactoTermsAnalysis(
+    options: { ontologyVersion?: string } = {},
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.ontologyVersion) query.set('ontology_version', options.ontologyVersion);
+    const search = query.toString();
+    return await this.fetchJson(`/v1/de-facto-terms/analysis${search ? `?${search}` : ''}`);
   }
 
   async listTasks(

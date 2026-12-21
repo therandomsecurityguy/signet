@@ -42,6 +42,8 @@ describe('Tool API routes', () => {
       'registry.get_policy_package',
       'registry.list_ontology_packages',
       'registry.get_ontology_package',
+      'registry.list_de_facto_terms',
+      'registry.get_de_facto_terms_analysis',
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
@@ -920,6 +922,75 @@ describe('Tool API routes', () => {
       ['registry.get_policy_package', { policy_version: '' }],
       ['registry.get_ontology_package', {}],
       ['registry.get_ontology_package', { ontology_version: 'x'.repeat(201) }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/de facto vocabulary tools:execute lists terms and corpus analysis', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const termsRes = await execute('registry.list_de_facto_terms', {});
+    expect(termsRes.status).toBe(200);
+    const termsBody = (await termsRes.json()) as Record<string, unknown>;
+    expect(termsBody['error']).toBeNull();
+    expect(termsBody['result']).toEqual({ terms: [] });
+
+    const filteredRes = await execute('registry.list_de_facto_terms', {
+      status: 'candidate',
+    });
+    expect(filteredRes.status).toBe(200);
+    await expect(filteredRes.json()).resolves.toMatchObject({
+      error: null,
+      result: { terms: [] },
+    });
+
+    const analysisRes = await execute('registry.get_de_facto_terms_analysis', {});
+    expect(analysisRes.status).toBe(200);
+    const analysisBody = (await analysisRes.json()) as Record<string, unknown>;
+    expect(analysisBody['error']).toBeNull();
+    expect(analysisBody['result']).toEqual({
+      totals: {
+        versions_analyzed: 0,
+        versions_with_claims: 0,
+        versions_without_ontology: 0,
+        claims_total: 0,
+        distinct_claims: 0,
+        bound_claims: 0,
+        unbound_claims: 0,
+      },
+      candidates: [],
+      ontology_versions: [],
+    });
+
+    for (const [tool, raw_input] of [
+      ['registry.list_de_facto_terms', { status: 'bogus' }],
+      ['registry.list_de_facto_terms', { status: '' }],
+      ['registry.get_de_facto_terms_analysis', { ontology_version: '' }],
+      ['registry.get_de_facto_terms_analysis', { ontology_version: 'x'.repeat(201) }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);

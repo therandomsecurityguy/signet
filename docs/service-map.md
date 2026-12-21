@@ -61,6 +61,11 @@ Current responsibilities:
   lineage/kind/format/canonical RDF digest; missing packages return
   `POLICY_PACKAGE_NOT_FOUND`/`ONTOLOGY_PACKAGE_NOT_FOUND`; no writes, gate
   execution, currency inference, or recertification)
+- expose read-only de facto vocabulary inspection as
+  `registry.list_de_facto_terms` and `registry.get_de_facto_terms_analysis`
+  over the shared registry core (optional exact status / ontology_version
+  filters; typed OpenAPI outputs; no writes, candidate recording, review,
+  promotion, or ontology mutation)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;

@@ -549,6 +549,58 @@ def test_package_reads_and_missing_404s():
     assert ontology_exc.value.code == "ONTOLOGY_PACKAGE_NOT_FOUND"
 
 
+def test_de_facto_terms_reads_and_validation():
+    base = "https://registry.test"
+    terms = {"terms": []}
+    analysis = {
+        "totals": {
+            "versions_analyzed": 0,
+            "versions_with_claims": 0,
+            "versions_without_ontology": 0,
+            "claims_total": 0,
+            "distinct_claims": 0,
+            "bound_claims": 0,
+            "unbound_claims": 0,
+        },
+        "candidates": [],
+        "ontology_versions": [],
+    }
+    routes = {
+        f"{base}/v1/de-facto-terms": terms,
+        f"{base}/v1/de-facto-terms?status=promoted": terms,
+        f"{base}/v1/de-facto-terms/analysis": analysis,
+        f"{base}/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1": analysis,
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+    assert client.list_de_facto_terms() == terms
+    assert client.list_de_facto_terms(status="promoted") == terms
+    assert client.get_de_facto_terms_analysis() == analysis
+    assert client.get_de_facto_terms_analysis(ontology_version="skill-area/v1") == analysis
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/de-facto-terms",
+        f"{base}/v1/de-facto-terms?status=promoted",
+        f"{base}/v1/de-facto-terms/analysis",
+        f"{base}/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+    for status in ("bogus", "", 1, True):
+        with pytest.raises(RegistryClientError) as status_exc:
+            client.list_de_facto_terms(status=status)  # type: ignore[arg-type]
+        assert status_exc.value.status == 400
+    for ontology_version in ("", "x" * 201, 1, True):
+        with pytest.raises(RegistryClientError) as version_exc:
+            client.get_de_facto_terms_analysis(
+                ontology_version=ontology_version  # type: ignore[arg-type]
+            )
+        assert version_exc.value.status == 400
+
+
 def test_governance_log_proof_validation_and_404():
     base = "https://registry.test"
 

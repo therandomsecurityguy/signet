@@ -138,6 +138,10 @@ What you get:
   read-only ontology packages with supersession lineage, kind/format,
   canonical RDF digest, and document (404 `ONTOLOGY_PACKAGE_NOT_FOUND` for
   missing records; no writes, currency inference, or recertification).
+- `list_de_facto_terms(status=...)` / `get_de_facto_terms_analysis(ontology_version=...)`
+  — read-only de facto vocabulary terms and advisory corpus analysis (optional
+  exact status / ontology-version filters with client-side validation; no
+  writes, candidate recording, review/promotion, or ontology mutation).
 - `list_advisories(limit=..., offset=...)` / `get_advisory(advisory_id)` —
   read-only recorded threat-intel advisories with signature verification state
   and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing

@@ -286,6 +286,8 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPolicyPackage: vi.fn(),
     listOntologyPackages: vi.fn(),
     getOntologyPackage: vi.fn(),
+    listDeFactoTerms: vi.fn(),
+    getDeFactoTermsAnalysis: vi.fn(),
     getOntologyCurrent: vi.fn(),
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),

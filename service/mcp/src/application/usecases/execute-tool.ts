@@ -31,6 +31,8 @@ import type { RegistryListPolicyPackagesInput } from '../../contracts/tools/regi
 import type { RegistryGetPolicyPackageInput } from '../../contracts/tools/registry-get-policy-package.js';
 import type { RegistryListOntologyPackagesInput } from '../../contracts/tools/registry-list-ontology-packages.js';
 import type { RegistryGetOntologyPackageInput } from '../../contracts/tools/registry-get-ontology-package.js';
+import type { RegistryListDeFactoTermsInput } from '../../contracts/tools/registry-list-de-facto-terms.js';
+import type { RegistryGetDeFactoTermsAnalysisInput } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
@@ -303,6 +305,16 @@ async function executeToolByName(
     case ToolName.RegistryGetOntologyPackage:
       return await connectors.registry.getOntologyPackage(
         parsedInput as RegistryGetOntologyPackageInput,
+        ctx,
+      );
+    case ToolName.RegistryListDeFactoTerms:
+      return await connectors.registry.listDeFactoTerms(
+        parsedInput as RegistryListDeFactoTermsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetDeFactoTermsAnalysis:
+      return await connectors.registry.getDeFactoTermsAnalysis(
+        parsedInput as RegistryGetDeFactoTermsAnalysisInput,
         ctx,
       );
     case ToolName.RegistryGetOntologyCurrent:

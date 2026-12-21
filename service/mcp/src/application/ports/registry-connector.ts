@@ -84,6 +84,14 @@ import type {
   RegistryGetOntologyPackageOutput,
 } from '../../contracts/tools/registry-get-ontology-package.js';
 import type {
+  RegistryListDeFactoTermsInput,
+  RegistryListDeFactoTermsOutput,
+} from '../../contracts/tools/registry-list-de-facto-terms.js';
+import type {
+  RegistryGetDeFactoTermsAnalysisInput,
+  RegistryGetDeFactoTermsAnalysisOutput,
+} from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -206,6 +214,14 @@ export interface RegistryConnector {
     input: RegistryGetOntologyPackageInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetOntologyPackageOutput>;
+  listDeFactoTerms(
+    input: RegistryListDeFactoTermsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListDeFactoTermsOutput>;
+  getDeFactoTermsAnalysis(
+    input: RegistryGetDeFactoTermsAnalysisInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetDeFactoTermsAnalysisOutput>;
   getOntologyCurrent(
     input: RegistryGetOntologyCurrentInput,
     ctx: ExecutionContext,

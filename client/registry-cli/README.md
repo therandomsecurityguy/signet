@@ -32,10 +32,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
-  ontology packages, governance event feed, trust-root posture, witness
-  coverage, task lineage, governance-log inspection, governance transparency
-  comparison, transparency log inspection, recertification/revalidation
-  inspection, and TUF inspection reads) and
+  ontology packages, de facto vocabulary, governance event feed, trust-root
+  posture, witness coverage, task lineage, governance-log inspection,
+  governance transparency comparison, transparency log inspection,
+  recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -121,6 +121,10 @@ Its first job is local-first bootstrap:
 - `registry-operator ontology-packages get --ontology-version <version>`
   — read-only ontology package detail
   (`GET /v1/ontology-packages/{ontologyVersion}`)
+- `registry-operator de-facto-terms list [--status candidate|promoted|rejected]`
+  — read-only de facto vocabulary terms (`GET /v1/de-facto-terms`)
+- `registry-operator de-facto-terms analysis [--ontology-version <version>]`
+  — read-only advisory corpus analysis (`GET /v1/de-facto-terms/analysis`)
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
@@ -312,6 +316,23 @@ registry-operator policy-packages get --policy-version policy/v1
 registry-operator ontology-packages list
 
 registry-operator ontology-packages get --ontology-version skill-area/v1
+```
+
+### De facto vocabulary reads
+
+`registry-operator de-facto-terms list` and
+`registry-operator de-facto-terms analysis` wrap the anonymous read-only
+`GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis` endpoints
+(Cloudflare Access headers applied when configured, JSON stdout, no writes).
+`list` accepts an optional exact `--status candidate|promoted|rejected`;
+`analysis` accepts an optional 1-200 character `--ontology-version` filter.
+These reads never record candidates, review or promote terms, mutate
+ontologies, or write state.
+
+```bash
+registry-operator de-facto-terms list --status promoted
+
+registry-operator de-facto-terms analysis --ontology-version skill-area/v1
 ```
 
 ### Governance event feed reads

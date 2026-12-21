@@ -75,6 +75,14 @@ import type {
   RegistryGetOntologyPackageOutput,
 } from '../../contracts/tools/registry-get-ontology-package.js';
 import type {
+  RegistryListDeFactoTermsInput,
+  RegistryListDeFactoTermsOutput,
+} from '../../contracts/tools/registry-list-de-facto-terms.js';
+import type {
+  RegistryGetDeFactoTermsAnalysisInput,
+  RegistryGetDeFactoTermsAnalysisOutput,
+} from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import type {
   RegistryGetOntologyCurrentInput,
   RegistryGetOntologyCurrentOutput,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -398,6 +406,26 @@ export class RegistryServiceConnector implements RegistryConnector {
     }
     if (!got) throw ontologyPackageNotFoundError();
     return got;
+  }
+
+  async listDeFactoTerms(
+    input: RegistryListDeFactoTermsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListDeFactoTermsOutput> {
+    return await this.service.listDeFactoTerms(
+      input.status !== undefined ? { status: input.status } : undefined,
+    );
+  }
+
+  async getDeFactoTermsAnalysis(
+    input: RegistryGetDeFactoTermsAnalysisInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetDeFactoTermsAnalysisOutput> {
+    return await this.service.analyzeDeFactoVocabulary(
+      input.ontology_version !== undefined
+        ? { ontology_version: input.ontology_version }
+        : undefined,
+    );
   }
 
   async getOntologyCurrent(
