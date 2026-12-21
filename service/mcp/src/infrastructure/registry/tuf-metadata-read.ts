@@ -9,7 +9,10 @@ export function tufDisabledError(): DomainError {
   });
 }
 
-export function parseTufDocumentObject(text: string): Record<string, unknown> {
+export function parseTufDocumentObject(
+  text: string,
+  safeMessage = 'TUF metadata document is invalid.',
+): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -17,14 +20,14 @@ export function parseTufDocumentObject(text: string): Record<string, unknown> {
     throw new DomainError({
       code: ErrorCode.TufDocumentInvalid,
       httpStatus: 400,
-      safeMessage: 'TUF metadata document is invalid.',
+      safeMessage,
     });
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new DomainError({
       code: ErrorCode.TufDocumentInvalid,
       httpStatus: 400,
-      safeMessage: 'TUF metadata document is invalid.',
+      safeMessage,
     });
   }
   return parsed as Record<string, unknown>;

@@ -46,7 +46,8 @@ still be bound to the new root).
   root → targets → snapshot → timestamp chain; status reports
   `snapshot_valid`/`timestamp_valid` alongside `root_valid`/`targets_valid`.
 - Read-only MCP inspection tools (`registry.get_tuf_status`,
-  `registry.get_tuf_metadata`, `registry.verify_tuf_target`) over the same
+  `registry.get_tuf_metadata`, `registry.get_tuf_target_content`,
+  `registry.verify_tuf_target`) over the same
   canonical core; metadata reads accept `root`, `targets`, `snapshot`, or
   `timestamp`; no TUF writes via MCP.
 - Read-only SDK inspection reads in TypeScript (`getTufStatus`,
@@ -155,23 +156,27 @@ registry's ordinary artifact integrity mode is `warn`.
 
 ### MCP read-only inspection
 
-The authenticated MCP gateway exposes three read-only TUF inspection tools
+The authenticated MCP gateway exposes four read-only TUF inspection tools
 over the same registry core:
 
 | Tool | Purpose |
 |---|---|
 | `registry.get_tuf_status` | Current root/targets/snapshot/timestamp metadata details and validity posture for a repository |
 | `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, or `timestamp` (latest or explicit version) |
+| `registry.get_tuf_target_content` | Digest-verified target content (`repository_id`, `target_path`, signed `target_sha256`, byte `length`, parsed JSON document) for one safe single-segment target path |
 | `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one safe single-segment target path |
 
 MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment
 configuration for read inspection. When TUF is disabled, calls fail explicitly
 with `TUF_DISABLED`; unbootstrapped repositories fail explicitly (status reports
-`root_valid: false`, metadata reads return `TUF_METADATA_NOT_FOUND`, and target
+`root_valid: false`, metadata reads return `TUF_METADATA_NOT_FOUND`,
+target-content reads return `TUF_REPOSITORY_NOT_BOOTSTRAPPED`, and target
 verification returns a `valid: false` verdict with
-`TUF_REPOSITORY_NOT_BOOTSTRAPPED`). MCP exposes no TUF writes: bootstrap, root
-rotation, and targets publication remain API-only (`tuf:write`) and audited.
-No signing-key custody is added.
+`TUF_REPOSITORY_NOT_BOOTSTRAPPED`). Missing targets return
+`TUF_TARGET_NOT_FOUND`; non-JSON or non-object target content returns
+`TUF_DOCUMENT_INVALID` (`TUF target content document is invalid.`). MCP
+exposes no TUF writes: bootstrap, root rotation, and targets publication remain
+API-only (`tuf:write`) and audited. No signing-key custody is added.
 
 ### SDK and CLI read-only inspection
 

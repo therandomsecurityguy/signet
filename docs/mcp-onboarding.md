@@ -229,6 +229,11 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_tuf_metadata` — read-only digest-verified TUF `root`, `targets`,
   `snapshot`, or `timestamp` metadata details plus the exact JSON document
   (latest or explicit version); disabled/unbootstrapped fail explicitly
+- `registry.get_tuf_target_content` — read-only digest-verified TUF target
+  content for one safe single-segment `target_path`: repository_id,
+  target_path, signed `target_sha256`, byte `length`, and parsed JSON document;
+  missing targets return `TUF_TARGET_NOT_FOUND`;
+  disabled/unbootstrapped repositories fail explicitly; no writes
 - `registry.verify_tuf_target` — read-only opt-in TUF target verification
   verdict for one safe single-segment target path (signed metadata,
   publication binding, artifact digests); returns `valid`/`reason` unchanged,

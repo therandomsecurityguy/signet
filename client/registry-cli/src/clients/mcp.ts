@@ -92,6 +92,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_revalidation_job',
         'registry.get_tuf_status',
         'registry.get_tuf_metadata',
+        'registry.get_tuf_target_content',
         'registry.verify_tuf_target',
       ]) {
         if (!toolNames.includes(required)) {

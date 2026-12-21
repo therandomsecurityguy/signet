@@ -153,10 +153,13 @@ Verify the publication before relying on the artifact.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
   plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
   returns digest-verified details and the exact JSON document for `root`,
-  `targets`, `snapshot`, or `timestamp`; `registry.verify_tuf_target` returns
-  the opt-in target verification verdict for one safe target path (requiring
-  the full snapshot/timestamp chain when the root declares those roles).
-  Disabled or unbootstrapped TUF repositories fail explicitly; TUF writes
+  `targets`, `snapshot`, or `timestamp`; `registry.get_tuf_target_content`
+  returns digest-verified target content (repository_id, target_path, signed
+  target_sha256, byte length, parsed JSON document; missing targets return
+  `TUF_TARGET_NOT_FOUND`); `registry.verify_tuf_target` returns the opt-in
+  target verification verdict for one safe target path (requiring the full
+  snapshot/timestamp chain when the root declares those roles). Disabled or
+  unbootstrapped TUF repositories fail explicitly; TUF writes
   (bootstrap/root/targets/snapshot/timestamp) stay API-only.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
@@ -236,6 +239,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_revalidation_job`
 - `registry.get_tuf_status`
 - `registry.get_tuf_metadata`
+- `registry.get_tuf_target_content`
 - `registry.verify_tuf_target`
 
 The MCP gateway is a read-only trust surface. It does not publish, certify,

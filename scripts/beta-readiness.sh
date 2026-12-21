@@ -89,7 +89,7 @@ if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
       "registry.list_transparency_logs","registry.get_transparency_log",
       "registry.get_transparency_log_verification","registry.get_transparency_log_timeline",
       "registry.get_recertification_queue","registry.list_revalidation_jobs","registry.get_revalidation_job",
-      "registry.get_tuf_status","registry.get_tuf_metadata","registry.verify_tuf_target",
+      "registry.get_tuf_status","registry.get_tuf_metadata","registry.get_tuf_target_content","registry.verify_tuf_target",
       "data.query","data.list_tables","data.describe_table"
     ]' '[.tools[]?.name] as $have | $want - $have | join(",")' <<<"$tools")"
   if [ -z "$missing" ]; then

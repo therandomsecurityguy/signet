@@ -54,6 +54,7 @@ import type { RegistryListRevalidationJobsInput } from '../../contracts/tools/re
 import type { RegistryGetRevalidationJobInput } from '../../contracts/tools/registry-get-revalidation-job.js';
 import type { RegistryGetTufStatusInput } from '../../contracts/tools/registry-get-tuf-status.js';
 import type { RegistryGetTufMetadataInput } from '../../contracts/tools/registry-get-tuf-metadata.js';
+import type { RegistryGetTufTargetContentInput } from '../../contracts/tools/registry-get-tuf-target-content.js';
 import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registry-verify-tuf-target.js';
 import type { RegistryGetOntologyDriftInput } from '../../contracts/tools/registry-get-ontology-drift.js';
 import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/registry-get-ontology-impact.js';
@@ -468,6 +469,11 @@ async function executeToolByName(
     case ToolName.RegistryGetTufMetadata:
       return await connectors.registry.getTufMetadata(
         parsedInput as RegistryGetTufMetadataInput,
+        ctx,
+      );
+    case ToolName.RegistryGetTufTargetContent:
+      return await connectors.registry.getTufTargetContent(
+        parsedInput as RegistryGetTufTargetContentInput,
         ctx,
       );
     case ToolName.RegistryVerifyTufTarget:

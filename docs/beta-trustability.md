@@ -47,7 +47,7 @@ Verified against the local demo in a historical **pre-expansion** run
 (the transcript below has 11 results and predates the added policy-gate
 readability detail plus recertification-queue, operator-current ontology, and
 ontology impact attention checks; the tool-surface line reflects the current
-53-tool list and data rows are otherwise older). Re-run
+54-tool list and data rows are otherwise older). Re-run
 `scripts/beta-readiness.sh` for the current 14-check state:
 
 ```text
@@ -55,7 +55,7 @@ ontology impact attention checks; the tool-surface line reflects the current
 ok    api /healthz
 ok    mcp /healthz
 ok    api boundary descriptor (auth dual / okta mock)
-ok    mcp tool surface complete (53 tools)
+ok    mcp tool surface complete (54 tools)
 ok    trusted public keys: 1
 WARN  no transparency log registered (reconciliation reports companion_empty; embedding an external log is optional)
 WARN  no policy packages registered (versions fall back to the unregistered default policy; gates are permissive)
@@ -66,7 +66,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 53 tools including `data.peek`, and six data-source
+(Current surface: 54 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -107,7 +107,7 @@ leaves behind:
 | Is the internal governance log anchored in the companion transparency log? | `GET /v1/governance-log/transparency-comparison`, MCP `registry.get_governance_transparency_comparison`, TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`, or `registry-operator transparency comparison` (read-only anchoring verdicts `consistent`/`companion_empty`/`divergent`; a missing companion fails explicitly with `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`, matching the API's 409) |
 | Which transparency logs exist, are they verified, and what happened over time? | API `GET /v1/transparency-logs`, `/v1/transparency-logs/{logId}`, `/verification`, `/timeline`, MCP `registry.list_transparency_logs`, `registry.get_transparency_log`, `registry.get_transparency_log_verification`, `registry.get_transparency_log_timeline`, TS/Python SDK `listTransparencyLogs`/`list_transparency_logs`, `getTransparencyLog`/`get_transparency_log`, `getTransparencyLogVerification`/`get_transparency_log_verification`, `getTransparencyLogTimeline`/`get_transparency_log_timeline`, or CLI `registry-operator transparency logs|log|log-verification|log-timeline` (read-only; missing logs fail explicitly; no writes) |
 | Which versions are due or approaching recertification, and what revalidation jobs exist? | API `GET /v1/recertification/queue`, `GET /v1/revalidation-jobs`, `GET /v1/revalidation-jobs/{jobId}`, MCP `registry.get_recertification_queue`, `registry.list_revalidation_jobs`, `registry.get_revalidation_job`, TS/Python SDK `getRecertificationQueue`/`get_recertification_queue`, `listRevalidationJobs`/`list_revalidation_jobs`, `getRevalidationJob`/`get_revalidation_job`, or CLI `registry-operator recertification queue [--state ...] [--entity-type ...] [--limit ...] [--offset ...]` / `revalidation jobs|job --job-id <id>` (read-only; missing jobs fail explicitly; no writes, job execution, or automatic recertification) |
-| What TUF root/targets/snapshot/timestamp posture and target verdicts apply? | API `GET /v1/tuf/repositories/{repositoryId}/status`, `/root`, `/targets`, `/snapshot`, `/timestamp`, `/target-content/{targetPath}`, `/verify/{targetPath}`, MCP `registry.get_tuf_status`, `registry.get_tuf_metadata`, `registry.verify_tuf_target`, TS/Python SDK TUF read methods, or `registry-operator tuf status|metadata|target-content|verify-target` (read-only; same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` config; disabled/unbootstrapped fail explicitly; raw SDK/CLI reads verify `Content-Digest` locally; TUF writes stay API-only) and offline local metadata verification via `registry-operator verify tuf-root|tuf-targets` or TS/Python SDK verifier helpers (`verifyTufRootMetadata`/`verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`) for pins, dual-threshold rotation, expiry, binding, version progression, and snapshot/timestamp chain verification when configured |
+| What TUF root/targets/snapshot/timestamp posture and target verdicts apply? | API `GET /v1/tuf/repositories/{repositoryId}/status`, `/root`, `/targets`, `/snapshot`, `/timestamp`, `/target-content/{targetPath}`, `/verify/{targetPath}`, MCP `registry.get_tuf_status`, `registry.get_tuf_metadata`, `registry.get_tuf_target_content`, `registry.verify_tuf_target`, TS/Python SDK TUF read methods, or `registry-operator tuf status|metadata|target-content|verify-target` (read-only; same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP` config; disabled/unbootstrapped fail explicitly; raw SDK/CLI reads verify `Content-Digest` locally; TUF writes stay API-only) and offline local metadata verification via `registry-operator verify tuf-root|tuf-targets` or TS/Python SDK verifier helpers (`verifyTufRootMetadata`/`verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`) for pins, dual-threshold rotation, expiry, binding, version progression, and snapshot/timestamp chain verification when configured |
 | Does exact certification evidence predate operator-current ontology semantics? | `GET /v1/recertification/ontology-impact?ontology_kind=skill_area|registry_shape`, CLI `ontology impact [--ontology-kind ...]`, webapp `/ontology-governance`, or MCP `registry.get_ontology_impact` (read-only, exact CAS fingerprints, bounded scope; `lifecycle=deprecated|all` opts in still-recertifiable deprecated rows; never triggers recertification) |
 | Did an exact published validation report use ontology semantics older than operator-current? | `GET /v1/recertification/published-ontology-impact` or MCP `registry.get_published_ontology_impact` (operator-selected report URN; read-only, strict CAS evidence; never infers the latest report) |
 | Where can a human inspect ontology current/drift/impact read-only? | webapp `/ontology-governance` (anonymous advisory GET view over operator-current declarations, drift, certified/deprecated impact queue, and published validation-report impact; no writes, gates, or automatic recertification) |

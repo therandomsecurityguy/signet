@@ -6,7 +6,10 @@ import { ErrorCode } from '../../domain/errors/error-codes.js';
  * Maps expected TUF read failures onto explicit, safe DomainErrors. Returns
  * null for anything else so callers rethrow it unchanged.
  */
-export function mapTufReadError(err: unknown): DomainError | null {
+export function mapTufReadError(
+  err: unknown,
+  options: { documentSafeMessage?: string } = {},
+): DomainError | null {
   if (!(err instanceof RegistryCoreError)) return null;
   switch (err.code) {
     case 'TUF_DISABLED':
@@ -49,7 +52,7 @@ export function mapTufReadError(err: unknown): DomainError | null {
       return new DomainError({
         code: ErrorCode.TufDocumentInvalid,
         httpStatus: 400,
-        safeMessage: 'TUF metadata document is invalid.',
+        safeMessage: options.documentSafeMessage ?? 'TUF metadata document is invalid.',
       });
     case 'TUF_REPOSITORY_INVALID':
       return new DomainError({

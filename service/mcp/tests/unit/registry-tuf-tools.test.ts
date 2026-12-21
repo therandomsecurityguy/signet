@@ -24,6 +24,10 @@ import {
   RegistryGetTufStatusOutputSchema,
 } from '../../src/contracts/tools/registry-get-tuf-status.js';
 import {
+  RegistryGetTufTargetContentInputSchema,
+  RegistryGetTufTargetContentOutputSchema,
+} from '../../src/contracts/tools/registry-get-tuf-target-content.js';
+import {
   RegistryVerifyTufTargetInputSchema,
   RegistryVerifyTufTargetOutputSchema,
 } from '../../src/contracts/tools/registry-verify-tuf-target.js';
@@ -89,6 +93,16 @@ const metadataDocument = {
   signatures: [{ keyid: SHA_B, sig: '00' }],
 };
 
+const targetContentText = JSON.stringify(metadataDocument);
+
+const targetContentOutput = {
+  repository_id: 'signet',
+  target_path: 'skill.md',
+  target_sha256: SHA_A,
+  length: targetContentText.length,
+  document: metadataDocument,
+};
+
 const verificationOutput = {
   repository_id: 'signet',
   target_path: 'skill.md',
@@ -130,6 +144,11 @@ describe('TUF tool input/output schemas', () => {
     for (const target_path of ['skill.md', 'a', 'A1._-', 'artifact-name_1.tar.gz', 'a'.repeat(200)]) {
       expect(
         RegistryVerifyTufTargetInputSchema.safeParse({ repository_id: 'signet', target_path }).success,
+        target_path,
+      ).toBe(true);
+      expect(
+        RegistryGetTufTargetContentInputSchema.safeParse({ repository_id: 'signet', target_path })
+          .success,
         target_path,
       ).toBe(true);
     }
@@ -189,6 +208,22 @@ describe('TUF tool input/output schemas', () => {
         RegistryVerifyTufTargetInputSchema.safeParse({ repository_id: 'signet', target_path }).success,
         target_path,
       ).toBe(false);
+      expect(
+        RegistryGetTufTargetContentInputSchema.safeParse({ repository_id: 'signet', target_path })
+          .success,
+        target_path,
+      ).toBe(false);
+    }
+    for (const payload of [
+      {},
+      { repository_id: 'Bad', target_path: 'skill.md' },
+      { repository_id: 'signet' },
+      { repository_id: 'signet', target_path: undefined },
+    ]) {
+      expect(
+        RegistryGetTufTargetContentInputSchema.safeParse(payload).success,
+        JSON.stringify(payload),
+      ).toBe(false);
     }
   });
 
@@ -226,6 +261,21 @@ describe('TUF tool input/output schemas', () => {
         reason: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',
       }).success,
     ).toBe(true);
+    expect(
+      RegistryGetTufTargetContentOutputSchema.safeParse(targetContentOutput).success,
+    ).toBe(true);
+    for (const payload of [
+      { ...targetContentOutput, target_sha256: 'bad' },
+      { ...targetContentOutput, length: -1 },
+      { ...targetContentOutput, document: [] },
+      { ...targetContentOutput, target_path: '../escape' },
+      { ...targetContentOutput, repository_id: 'Bad' },
+    ]) {
+      expect(
+        RegistryGetTufTargetContentOutputSchema.safeParse(payload).success,
+        JSON.stringify(payload),
+      ).toBe(false);
+    }
 
     expect(
       RegistryGetTufStatusOutputSchema.safeParse({ ...statusOutput, profile: 'other' }).success,
@@ -283,6 +333,8 @@ describe('TUF tool input/output schemas', () => {
       RegistryGetTufStatusOutputSchema,
       RegistryGetTufMetadataInputSchema,
       RegistryGetTufMetadataOutputSchema,
+      RegistryGetTufTargetContentInputSchema,
+      RegistryGetTufTargetContentOutputSchema,
       RegistryVerifyTufTargetInputSchema,
       RegistryVerifyTufTargetOutputSchema,
     ];
@@ -298,11 +350,13 @@ describe('TUF tool input/output schemas', () => {
     });
     const verifyInputJson = z.toJSONSchema(RegistryVerifyTufTargetInputSchema);
     expect(verifyInputJson.properties?.target_path).toBeDefined();
+    const targetContentInputJson = z.toJSONSchema(RegistryGetTufTargetContentInputSchema);
+    expect(targetContentInputJson.properties?.target_path).toBeDefined();
   });
 });
 
 describe('TUF tool registry metadata', () => {
-  it('registers three READ_ONLY version 1.0.0 tools ordered after governance and transparency log reads and before search', () => {
+  it('registers four READ_ONLY version 1.0.0 tools ordered after governance and transparency log reads and before search', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((tool) => tool.name);
     const attention = names.indexOf('registry.get_attention');
@@ -322,6 +376,7 @@ describe('TUF tool registry metadata', () => {
     const getRevalidationJob = names.indexOf('registry.get_revalidation_job');
     const tufStatus = names.indexOf('registry.get_tuf_status');
     const tufMetadata = names.indexOf('registry.get_tuf_metadata');
+    const tufTargetContent = names.indexOf('registry.get_tuf_target_content');
     const verifyTarget = names.indexOf('registry.verify_tuf_target');
     const search = names.indexOf('registry.search');
 
@@ -341,12 +396,14 @@ describe('TUF tool registry metadata', () => {
     expect(getRevalidationJob).toBe(listRevalidationJobs + 1);
     expect(tufStatus).toBe(getRevalidationJob + 1);
     expect(tufMetadata).toBe(tufStatus + 1);
-    expect(verifyTarget).toBe(tufMetadata + 1);
+    expect(tufTargetContent).toBe(tufMetadata + 1);
+    expect(verifyTarget).toBe(tufTargetContent + 1);
     expect(search).toBe(verifyTarget + 1);
 
     for (const name of [
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
+      'registry.get_tuf_target_content',
       'registry.verify_tuf_target',
     ]) {
       const tool = registry.get(name);
@@ -426,6 +483,51 @@ describe('RegistryServiceConnector TUF reads', () => {
     }
   });
 
+  it('forwards get_tuf_target_content and parses the JSON document', async () => {
+    const getTargetBytes = vi.fn(async () => ({
+      bytes: new TextEncoder().encode(targetContentText),
+      text: targetContentText,
+      target_sha256: SHA_A,
+      length: targetContentText.length,
+    }));
+    const connector = makeTufConnector({ getTargetBytes } as unknown as TufMetadataService);
+
+    await expect(
+      connector.getTufTargetContent(
+        { repository_id: 'signet', target_path: 'skill.md' },
+        ctx,
+      ),
+    ).resolves.toEqual(targetContentOutput);
+    expect(getTargetBytes).toHaveBeenCalledWith({
+      repository_id: 'signet',
+      target_path: 'skill.md',
+    });
+  });
+
+  it('rejects a non-object target content document as TUF_DOCUMENT_INVALID', async () => {
+    for (const text of ['not-json', '[]', 'null']) {
+      const connector = makeTufConnector({
+        getTargetBytes: vi.fn(async () => ({
+          bytes: new Uint8Array(),
+          text,
+          target_sha256: SHA_A,
+          length: 0,
+        })),
+      } as unknown as TufMetadataService);
+      await expect(
+        connector.getTufTargetContent(
+          { repository_id: 'signet', target_path: 'skill.md' },
+          ctx,
+        ),
+        text,
+      ).rejects.toMatchObject({
+        code: 'TUF_DOCUMENT_INVALID',
+        httpStatus: 400,
+        safeMessage: 'TUF target content document is invalid.',
+      });
+    }
+  });
+
   it('forwards verify_tuf_target and preserves failed verdicts unchanged', async () => {
     const failedVerdict = {
       repository_id: 'signet',
@@ -467,6 +569,12 @@ describe('RegistryServiceConnector TUF reads', () => {
     });
     await expect(
       connector.getTufMetadata({ repository_id: 'signet', role: 'root' }, ctx),
+    ).rejects.toMatchObject({ code: ErrorCode.TufDisabled, httpStatus: 503 });
+    await expect(
+      connector.getTufTargetContent(
+        { repository_id: 'signet', target_path: 'skill.md' },
+        ctx,
+      ),
     ).rejects.toMatchObject({ code: ErrorCode.TufDisabled, httpStatus: 503 });
     await expect(
       connector.verifyTufTarget({ repository_id: 'signet', target_path: 'skill.md' }, ctx),
@@ -601,7 +709,7 @@ describe('RegistryServiceConnector TUF reads', () => {
     },
   ];
 
-  it('maps expected RegistryCoreError codes to explicit safe DomainErrors across all three methods', async () => {
+  it('maps expected RegistryCoreError codes to explicit safe DomainErrors across all four methods', async () => {
     for (const testCase of errorCases) {
       const error = new RegistryCoreError(testCase.coreCode, 'raw detail');
       const statusConnector = makeTufConnector({
@@ -630,6 +738,26 @@ describe('RegistryServiceConnector TUF reads', () => {
         code: testCase.code,
         httpStatus: testCase.status,
         safeMessage: testCase.safeMessage,
+      });
+
+      const targetConnector = makeTufConnector({
+        getTargetBytes: vi.fn(async () => {
+          throw error;
+        }),
+      } as unknown as TufMetadataService);
+      await expect(
+        targetConnector.getTufTargetContent(
+          { repository_id: 'signet', target_path: 'skill.md' },
+          ctx,
+        ),
+        `${testCase.coreCode} target content`,
+      ).rejects.toMatchObject({
+        code: testCase.code,
+        httpStatus: testCase.status,
+        safeMessage:
+          testCase.coreCode === 'TUF_DOCUMENT_INVALID'
+            ? 'TUF target content document is invalid.'
+            : testCase.safeMessage,
       });
 
       const verifyConnector = makeTufConnector({
@@ -662,6 +790,18 @@ describe('RegistryServiceConnector TUF reads', () => {
       await expect(
         connector.getTufStatus({ repository_id: 'signet' }, ctx),
       ).rejects.toBe(error);
+
+      const targetConnector = makeTufConnector({
+        getTargetBytes: vi.fn(async () => {
+          throw error;
+        }),
+      } as unknown as TufMetadataService);
+      await expect(
+        targetConnector.getTufTargetContent(
+          { repository_id: 'signet', target_path: 'skill.md' },
+          ctx,
+        ),
+      ).rejects.toBe(error);
     }
   });
 });
@@ -679,6 +819,12 @@ describe('InMemoryRegistryConnector TUF reads', () => {
     ).rejects.toBeInstanceOf(DomainError);
     await expect(
       connector.getTufStatus({ repository_id: 'signet' }, ctx),
+    ).rejects.toMatchObject({ code: ErrorCode.TufDisabled, httpStatus: 503 });
+    await expect(
+      connector.getTufTargetContent(
+        { repository_id: 'signet', target_path: 'skill.md' },
+        ctx,
+      ),
     ).rejects.toMatchObject({ code: ErrorCode.TufDisabled, httpStatus: 503 });
     await expect(
       connector.verifyTufTarget({ repository_id: 'signet', target_path: 'skill.md' }, ctx),
@@ -778,6 +924,7 @@ function makeExecuteUseCase(overrides: {
     getRevalidationJob: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
+    getTufTargetContent: vi.fn(),
     verifyTufTarget: vi.fn(),
     search: vi.fn(),
     ...overrides.connector,
@@ -830,6 +977,12 @@ describe('ExecuteToolUseCase TUF dispatch', () => {
       result: { details: rootDetails, document: metadataDocument },
     },
     {
+      tool_name: 'registry.get_tuf_target_content',
+      raw_input: { repository_id: 'signet', target_path: 'skill.md' },
+      method: 'getTufTargetContent' as const,
+      result: targetContentOutput,
+    },
+    {
       tool_name: 'registry.verify_tuf_target',
       raw_input: { repository_id: 'signet', target_path: 'skill.md' },
       method: 'verifyTufTarget' as const,
@@ -875,6 +1028,18 @@ describe('ExecuteToolUseCase TUF dispatch', () => {
         raw_input: { repository_id: 'signet', role: 'root', version: 2_147_483_648 },
       },
       {
+        tool_name: 'registry.get_tuf_target_content',
+        raw_input: { repository_id: 'signet', target_path: '../escape' },
+      },
+      {
+        tool_name: 'registry.get_tuf_target_content',
+        raw_input: { repository_id: 'Bad', target_path: 'skill.md' },
+      },
+      {
+        tool_name: 'registry.get_tuf_target_content',
+        raw_input: { repository_id: 'signet' },
+      },
+      {
         tool_name: 'registry.verify_tuf_target',
         raw_input: { repository_id: 'signet', target_path: '../escape' },
       },
@@ -909,6 +1074,7 @@ describe('ExecuteToolUseCase TUF dispatch', () => {
       expect(audit.publishToolExecution).not.toHaveBeenCalled();
       expect(connector.getTufStatus).not.toHaveBeenCalled();
       expect(connector.getTufMetadata).not.toHaveBeenCalled();
+      expect(connector.getTufTargetContent).not.toHaveBeenCalled();
       expect(connector.verifyTufTarget).not.toHaveBeenCalled();
     }
   });

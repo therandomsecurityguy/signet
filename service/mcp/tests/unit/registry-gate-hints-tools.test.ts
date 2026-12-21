@@ -343,6 +343,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getRevalidationJob: vi.fn(),
     getTufStatus: vi.fn(),
     getTufMetadata: vi.fn(),
+    getTufTargetContent: vi.fn(),
     verifyTufTarget: vi.fn(),
     search: vi.fn(),
     ...overrides.connector,

@@ -79,6 +79,7 @@ describe('Tool API routes', () => {
       'registry.get_revalidation_job',
       'registry.get_tuf_status',
       'registry.get_tuf_metadata',
+      'registry.get_tuf_target_content',
       'registry.verify_tuf_target',
       'registry.search',
     ]);
@@ -1477,6 +1478,18 @@ describe('Tool API routes', () => {
       message: 'TUF metadata version was not found.',
     });
 
+    const targetContentRes = await execute('registry.get_tuf_target_content', {
+      repository_id: 'signet',
+      target_path: 'skill.md',
+    });
+    expect(targetContentRes.status).toBe(200);
+    const targetContentBody = (await targetContentRes.json()) as Record<string, unknown>;
+    expect(targetContentBody['result']).toBeNull();
+    expect(targetContentBody['error']).toEqual({
+      code: 'TUF_REPOSITORY_NOT_BOOTSTRAPPED',
+      message: 'TUF repository has not been bootstrapped.',
+    });
+
     const verifyRes = await execute('registry.verify_tuf_target', {
       repository_id: 'signet',
       target_path: 'skill.md',
@@ -1499,6 +1512,18 @@ describe('Tool API routes', () => {
     const invalidBody = (await invalidRes.json()) as Record<string, unknown>;
     expect(invalidBody['result']).toBeNull();
     expect(invalidBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const invalidTargetContentRes = await execute('registry.get_tuf_target_content', {
+      repository_id: 'signet',
+      target_path: '../escape',
+    });
+    expect(invalidTargetContentRes.status).toBe(400);
+    const invalidTargetContentBody = (await invalidTargetContentRes.json()) as Record<
+      string,
+      unknown
+    >;
+    expect(invalidTargetContentBody['result']).toBeNull();
+    expect(invalidTargetContentBody['error']).toMatchObject({ code: 'VALIDATION_ERROR' });
 
     const invalidTargetRes = await execute('registry.verify_tuf_target', {
       repository_id: 'signet',
