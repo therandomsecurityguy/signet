@@ -52,6 +52,10 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryListPendingReviewsInput,
+  RegistryListPendingReviewsOutput,
+} from '../../contracts/tools/registry-list-pending-reviews.js';
+import type {
   RegistryListTasksInput,
   RegistryListTasksOutput,
 } from '../../contracts/tools/registry-list-tasks.js';
@@ -91,6 +95,14 @@ import type {
   RegistryGetDeFactoTermsAnalysisInput,
   RegistryGetDeFactoTermsAnalysisOutput,
 } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import type {
+  RegistryGetUsageSignalInput,
+  RegistryGetUsageSignalOutput,
+} from '../../contracts/tools/registry-get-usage-signal.js';
+import type {
+  RegistryGetUsageFeedbackInput,
+  RegistryGetUsageFeedbackOutput,
+} from '../../contracts/tools/registry-get-usage-feedback.js';
 import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
@@ -222,6 +234,14 @@ export interface RegistryConnector {
     input: RegistryGetDeFactoTermsAnalysisInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetDeFactoTermsAnalysisOutput>;
+  getUsageSignal(
+    input: RegistryGetUsageSignalInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageSignalOutput>;
+  getUsageFeedback(
+    input: RegistryGetUsageFeedbackInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageFeedbackOutput>;
   getOntologyCurrent(
     input: RegistryGetOntologyCurrentInput,
     ctx: ExecutionContext,
@@ -238,6 +258,10 @@ export interface RegistryConnector {
     input: RegistryGetPublishedOntologyImpactInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetPublishedOntologyImpactOutput>;
+  listPendingReviews(
+    input: RegistryListPendingReviewsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListPendingReviewsOutput>;
   getAttention(
     input: RegistryGetAttentionInput,
     ctx: ExecutionContext,
