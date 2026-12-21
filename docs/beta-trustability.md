@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance, attention, threat-intel advisory records, trusted public-key record reads, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
+(including ontology governance, attention, threat-intel advisory records, trusted public-key record reads, bounded graph subgraph reads, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -46,7 +46,8 @@ environment repo's pipeline.
 Verified against the local demo in a historical **pre-expansion** run
 (the transcript below has 11 results and predates the added policy-gate
 readability detail plus recertification-queue, operator-current ontology, and
-ontology impact attention checks; tool/data rows are also older). Re-run
+ontology impact attention checks; the tool-surface line reflects the current
+53-tool list and data rows are otherwise older). Re-run
 `scripts/beta-readiness.sh` for the current 14-check state:
 
 ```text
@@ -54,7 +55,7 @@ ontology impact attention checks; tool/data rows are also older). Re-run
 ok    api /healthz
 ok    mcp /healthz
 ok    api boundary descriptor (auth dual / okta mock)
-ok    mcp tool surface complete (12 tools)
+ok    mcp tool surface complete (53 tools)
 ok    trusted public keys: 1
 WARN  no transparency log registered (reconciliation reports companion_empty; embedding an external log is optional)
 WARN  no policy packages registered (versions fall back to the unregistered default policy; gates are permissive)
@@ -65,7 +66,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 52 tools including `data.peek`, and six data-source
+(Current surface: 53 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -118,6 +119,7 @@ leaves behind:
 | Would a release be blocked, and why? | API `GET .../versions/{version}/gate-hints`, MCP `registry.get_skill_gate_hints`, `registry.get_agent_gate_hints`, TS/Python SDK `getSkillGateHints`/`get_skill_gate_hints`, `getAgentGateHints`/`get_agent_gate_hints`, or CLI `registry-operator gate-hints get (--skill <key> or --agent <key>) --version <n>` (read-only non-throwing lifecycle-gate mirror; missing versions fail explicitly; no publishing, certifying, gate execution, or writes); `simulate` separately predicts shape-violation failures |
 | What's the security posture right now? | `GET /v1/advisories`, `GET /v1/advisories/{advisoryId}`, MCP `registry.list_advisories`/`registry.get_advisory`, TS/Python SDK `listAdvisories`/`list_advisories` and `getAdvisory`/`get_advisory`, or CLI `registry-operator advisories list` / `advisories get --advisory-id <id>` (read-only recorded advisories with matched publications/outcomes; missing advisories fail explicitly; no writes); trust-event feed `GET /v1/events` (+ SSE) |
 | What lifecycle tasks happened, with actors and used evidence? | `GET /v1/tasks`, `GET /v1/tasks/{taskUrn}`, MCP `registry.list_tasks`, `registry.get_task`, TS/Python SDK `listTasks`/`list_tasks`, `getTask`/`get_task`, or CLI `registry-operator tasks list [--operation ...] [--skill-key ...] [--agent-key ...] [--limit ...] [--offset ...]` / `tasks get --task-urn <urn>` (read-only; list rows are lean, detail rows include actors/roles and used evidence; missing tasks fail explicitly; no writes) |
+| How is a registry entity linked to its neighbors? | API `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>`, MCP `registry.get_graph_subgraph`, TS/Python SDK `getGraphSubgraph`/`get_graph_subgraph`, or CLI `registry-operator graph subgraph --root-urn <urn> [--depth 1..5]` (read-only bounded deterministic node/edge projection, default depth 3; operator-only webhook configuration/delivery and usage-feedback entities excluded; missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`; no writes) |
 | Where did this version come from? | `GET .../versions/{v}/provenance` (+ provenance signatures; Activity view for the task trail) |
 
 ## 5. Beta exit checklist

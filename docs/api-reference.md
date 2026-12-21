@@ -1357,6 +1357,19 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
+The anonymous read-only graph subgraph endpoint is
+`GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
+deterministic sorted nodes (`id`, `urn`, `entity_type`, `label`,
+`properties`) and outbound edges (`id`, `from_urn`, `to_urn`, `predicate`,
+`label`) rooted at `root_urn`. Operator-only webhook configuration/delivery
+and usage-feedback entities (and their relation edges) are excluded from the
+public projection. Missing or operator-only roots return 404
+`GRAPH_ROOT_NOT_FOUND`. The same read-only projection is exposed through MCP
+`registry.get_graph_subgraph`, TS/Python SDK
+`getGraphSubgraph`/`get_graph_subgraph`, and anonymous CLI
+`registry-operator graph subgraph --root-urn <urn> [--depth 1..5]`; none of
+these read surfaces modifies graph state.
+
 ## Error model
 
 Errors use a stable machine-readable shape:

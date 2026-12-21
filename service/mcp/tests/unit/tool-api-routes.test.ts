@@ -5,6 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
+import {
+  agentUrn,
+  skillUrn,
+} from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 
 describe('Tool API routes', () => {
   it('GET /v1/tools lists canonical tools', async () => {
@@ -36,6 +40,7 @@ describe('Tool API routes', () => {
       'registry.get_skill_gate_hints',
       'registry.get_artifact',
       'registry.get_provenance',
+      'registry.get_graph_subgraph',
       'registry.list_tasks',
       'registry.get_task',
       'registry.verify_publication',
@@ -763,6 +768,118 @@ describe('Tool API routes', () => {
       { after_position: '0' },
       { event_type: '' },
       { publication_urn: 'x'.repeat(501) },
+    ]) {
+      const invalidRes = await execute(raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/registry.get_graph_subgraph:execute reads bounded subgraphs and maps missing roots', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const agent = agentUrn('cursor:graph-tool');
+    const skill = skillUrn('skill:graph-tool');
+    const webhook = 'urn:sg:webhook-subscription:graph-tool';
+    await deps.registryGraph.upsertNode({
+      urn: agent,
+      entity_type: 'AGENT',
+      properties: { agent_key: 'cursor:graph-tool', display_name: 'Graph Tool Agent' },
+    });
+    await deps.registryGraph.upsertNode({
+      urn: skill,
+      entity_type: 'SKILL',
+      properties: { skill_key: 'skill:graph-tool', display_name: 'Graph Tool Skill' },
+    });
+    await deps.registryGraph.upsertNode({
+      urn: webhook,
+      entity_type: 'WEBHOOK_SUBSCRIPTION',
+      properties: {},
+    });
+    await deps.registryGraph.upsertEdge({
+      from_urn: agent,
+      to_urn: skill,
+      predicate: 'sg:usesSkill',
+      properties: {},
+    });
+    await deps.registryGraph.upsertEdge({
+      from_urn: agent,
+      to_urn: webhook,
+      predicate: 'sg:hasWebhookSubscription',
+      properties: {},
+    });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.get_graph_subgraph:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const res = await execute({ root_urn: agent });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body['error']).toBeNull();
+    expect(body['result']).toMatchObject({
+      root_urn: agent,
+      depth: 3,
+      nodes: expect.arrayContaining([
+        expect.objectContaining({ urn: agent, label: 'Graph Tool Agent' }),
+        expect.objectContaining({ urn: skill, label: 'Graph Tool Skill' }),
+      ]),
+      edges: [
+        expect.objectContaining({
+          from_urn: agent,
+          to_urn: skill,
+          predicate: 'sg:usesSkill',
+        }),
+      ],
+    });
+    expect(
+      (body['result'] as { nodes: Array<{ urn: string }> }).nodes.some(
+        (node) => node.urn === webhook,
+      ),
+    ).toBe(false);
+
+    const bounded = await execute({ root_urn: agent, depth: 1 });
+    await expect(bounded.json()).resolves.toMatchObject({
+      error: null,
+      result: { root_urn: agent, depth: 1 },
+    });
+
+    const missing = await execute({ root_urn: 'urn:sg:missing-graph-root' });
+    const missingBody = (await missing.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'GRAPH_ROOT_NOT_FOUND',
+      message: 'Graph root not found.',
+    });
+
+    const operatorOnly = await execute({ root_urn: webhook });
+    await expect(operatorOnly.json()).resolves.toMatchObject({
+      result: null,
+      error: { code: 'GRAPH_ROOT_NOT_FOUND' },
+    });
+
+    for (const raw_input of [
+      {},
+      { root_urn: '' },
+      { root_urn: agent, depth: 0 },
+      { root_urn: agent, depth: 6 },
+      { root_urn: agent, depth: '3' },
     ]) {
       const invalidRes = await execute(raw_input);
       expect(invalidRes.status).toBe(400);

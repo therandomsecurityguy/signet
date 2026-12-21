@@ -128,14 +128,16 @@ describe('task tool schemas', () => {
 });
 
 describe('task tool registry metadata', () => {
-  it('registers two READ_ONLY version 1.0.0 tools after provenance and before verification', () => {
+  it('registers two READ_ONLY version 1.0.0 tools after graph subgraph and before verification', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const provenance = names.indexOf('registry.get_provenance');
+    const graphSubgraph = names.indexOf('registry.get_graph_subgraph');
     const listTasks = names.indexOf('registry.list_tasks');
     const getTask = names.indexOf('registry.get_task');
     const verify = names.indexOf('registry.verify_publication');
-    expect(listTasks).toBe(provenance + 1);
+    expect(graphSubgraph).toBe(provenance + 1);
+    expect(listTasks).toBe(graphSubgraph + 1);
     expect(getTask).toBe(listTasks + 1);
     expect(verify).toBe(getTask + 1);
     for (const name of ['registry.list_tasks', 'registry.get_task'] as const) {
@@ -247,6 +249,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getSkillGateHints: vi.fn(),
     getArtifact: vi.fn(),
     getProvenance: vi.fn(),
+    getGraphSubgraph: vi.fn(),
     listTasks: vi.fn(),
     getTask: vi.fn(),
     verifyPublication: vi.fn(),

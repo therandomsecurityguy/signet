@@ -83,6 +83,12 @@ Current responsibilities:
   validated/published versions whose review status is not approved; typed
   OpenAPI output; no review decisions, lifecycle changes, gate evaluation, or
   writes)
+- expose read-only bounded graph subgraph projection as
+  `registry.get_graph_subgraph` over the shared registry core (root_urn plus
+  optional depth 1..5, default 3; deterministic sorted nodes/edges;
+  operator-only webhook configuration/delivery and usage-feedback entities and
+  relation edges excluded; missing or operator-only roots return
+  `GRAPH_ROOT_NOT_FOUND`; no writes)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
@@ -145,6 +151,9 @@ Current runtime status:
 Primary purpose:
 - hold the canonical internal registry domain/application layer and storage seams for:
   - graph metadata
+  - bounded read-only graph subgraph projection shared by API and MCP
+    (`root_urn`, depth 1..5; operator-only webhook/usage-feedback entities
+    excluded)
   - content-addressed artifacts
   - ingestion logic
 

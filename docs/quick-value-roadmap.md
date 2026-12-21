@@ -42,6 +42,7 @@ Today the project also provides:
 - registry browsing for agents and skills
 - lifecycle actions for skill versions
 - graph exploration and Fuseki query shortcuts
+- bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery and usage-feedback entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
 
 Human value:
 - operators can inspect and manage registry metadata without only using curl or raw Fuseki

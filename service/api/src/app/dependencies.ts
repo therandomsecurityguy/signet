@@ -284,7 +284,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     createSkill: new CreateSkillUseCase(skillRegistry),
     search: new SearchRegistryUseCase(new GraphRegistrySearch(registryCore.service)),
     setTags: new SetTagsUseCase(new GraphRegistryTags(registryCore.service)),
-    readGraphSubgraph: new ReadGraphSubgraphUseCase(registryCore.graph),
+    readGraphSubgraph: new ReadGraphSubgraphUseCase(registryCore.service),
     skillLifecycle: new SkillLifecycleUseCase(registryCore.service),
     timeAwareRegistry: new TimeAwareRegistryUseCase(timeAwareCore.service),
     advisories: new AdvisoriesUseCase(registryCore.service),

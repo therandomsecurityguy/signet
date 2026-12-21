@@ -46,6 +46,11 @@ Verify the publication before relying on the artifact.
 - `registry.verify_publication` — envelope digests, frozen-envelope artifact, detached signatures, and transparency proofs for a version. Treat anything other than `verification_status: verified` as untrusted.
 - `registry.get_attestations` — build provenance and SBOM attestations attached to the version.
 - `registry.get_provenance` — PROV-O provenance chain and audit replay.
+- Graph subgraph (read-only): `registry.get_graph_subgraph` returns the
+  bounded deterministic node/edge projection rooted at `root_urn` (depth
+  1..5, default 3); operator-only webhook configuration/delivery and
+  usage-feedback entities and relation edges are excluded, missing or
+  operator-only roots return `GRAPH_ROOT_NOT_FOUND`, and reading never writes.
 - Ontology governance (read-only advisory): `registry.get_ontology_current` /
   `registry.get_ontology_drift` expose fail-closed current declarations and
   drift reports; `registry.get_ontology_impact` and
@@ -204,6 +209,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_usage_signal`
 - `registry.get_usage_feedback`
 - `registry.get_provenance`
+- `registry.get_graph_subgraph`
 - `registry.list_tasks`
 - `registry.get_task`
 - `registry.get_ontology_current`

@@ -27,6 +27,10 @@ import {
   RegistryGetProvenanceOutputSchema,
 } from '../../contracts/tools/registry-get-provenance.js';
 import {
+  RegistryGetGraphSubgraphInputSchema,
+  RegistryGetGraphSubgraphOutputSchema,
+} from '../../contracts/tools/registry-get-graph-subgraph.js';
+import {
   RegistryVerifyPublicationInputSchema,
   RegistryVerifyPublicationOutputSchema,
 } from '../../contracts/tools/registry-verify-publication.js';
@@ -318,6 +322,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetProvenanceInputSchema,
         outputSchema: RegistryGetProvenanceOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetGraphSubgraph,
+        version: '1.0.0',
+        description:
+          'Read-only bounded graph subgraph rooted at root_urn (depth 1..5, default 3): sorted nodes (id, urn, entity_type, label, properties) and outbound edges (id, from_urn, to_urn, predicate, label). Operator-only webhook configuration/delivery and usage feedback entities are excluded from the public projection. Missing or operator-only roots return GRAPH_ROOT_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetGraphSubgraphInputSchema,
+        outputSchema: RegistryGetGraphSubgraphOutputSchema,
       },
       {
         name: ToolName.RegistryListTasks,

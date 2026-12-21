@@ -46,6 +46,13 @@ All tools are read-only. The canonical list is the source of truth
   publishes, certifies, executes gates, or writes
 - `registry.get_artifact` — fetch an artifact (content-addressed file)
 - `registry.get_provenance` — PROV-O provenance chain and audit replay
+- `registry.get_graph_subgraph` — read-only bounded graph subgraph rooted at
+  `root_urn` (optional `depth` 1..5, default 3): deterministic sorted nodes
+  (`id`, `urn`, `entity_type`, `label`, `properties`) and outbound edges (`id`,
+  `from_urn`, `to_urn`, `predicate`, `label`); operator-only webhook
+  configuration/delivery and usage-feedback entities and relation edges are
+  excluded; missing or operator-only roots return `GRAPH_ROOT_NOT_FOUND`; no
+  writes
 - `registry.verify_publication` — verify a published version before use (envelope
   digests, frozen-envelope artifact, detached signatures, transparency proofs)
 - `registry.get_attestations` — list attached DSSE/in-toto attestations (build

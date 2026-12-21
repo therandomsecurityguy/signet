@@ -20,6 +20,10 @@ import type {
   RegistryGetProvenanceOutput,
 } from '../../contracts/tools/registry-get-provenance.js';
 import type {
+  RegistryGetGraphSubgraphInput,
+  RegistryGetGraphSubgraphOutput,
+} from '../../contracts/tools/registry-get-graph-subgraph.js';
+import type {
   RegistryGetSkillInput,
   RegistryGetSkillOutput,
 } from '../../contracts/tools/registry-get-skill.js';
@@ -213,6 +217,10 @@ export interface RegistryConnector {
     input: RegistryGetProvenanceInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetProvenanceOutput>;
+  getGraphSubgraph(
+    input: RegistryGetGraphSubgraphInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetGraphSubgraphOutput>;
   listTasks(
     input: RegistryListTasksInput,
     ctx: ExecutionContext,

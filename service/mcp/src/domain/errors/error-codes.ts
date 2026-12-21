@@ -4,6 +4,7 @@ export const ErrorCode = {
   AuthUnauthenticated: 'AUTH_UNAUTHENTICATED',
   AuthForbidden: 'AUTH_FORBIDDEN',
   RegistryEntityNotFound: 'REGISTRY_ENTITY_NOT_FOUND',
+  GraphRootNotFound: 'GRAPH_ROOT_NOT_FOUND',
   SkillVersionNotFound: 'SKILL_VERSION_NOT_FOUND',
   AgentVersionNotFound: 'AGENT_VERSION_NOT_FOUND',
   PublicKeyNotFound: 'PUBLIC_KEY_NOT_FOUND',
