@@ -431,6 +431,24 @@ class RegistryClient:
         )
         return body.get("usage")
 
+    # ---- Policy and ontology packages (read-only) ----
+
+    def list_policy_packages(self) -> dict[str, Any]:
+        """List registered policy packages sorted by policy_version."""
+        return self._get_json("/v1/policy-packages")
+
+    def get_policy_package(self, policy_version: str) -> dict[str, Any]:
+        """Read one policy package by exact policy_version."""
+        return self._get_json(f"/v1/policy-packages/{_segment(policy_version)}")
+
+    def list_ontology_packages(self) -> dict[str, Any]:
+        """List registered ontology packages sorted by ontology_version."""
+        return self._get_json("/v1/ontology-packages")
+
+    def get_ontology_package(self, ontology_version: str) -> dict[str, Any]:
+        """Read one ontology package by exact ontology_version."""
+        return self._get_json(f"/v1/ontology-packages/{_segment(ontology_version)}")
+
     # ---- Ontology governance (read-only, advisory) ----
 
     def get_ontology_current(self) -> dict[str, Any]:

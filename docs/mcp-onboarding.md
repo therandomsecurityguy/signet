@@ -47,6 +47,23 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_advisory` — read-only inspection of one recorded threat-intel
   advisory by exact `advisory_id`; missing advisories return
   `ADVISORY_NOT_FOUND`; no writes
+- `registry.list_policy_packages` — read-only list of registered policy
+  packages sorted by `policy_version` (artifact URN/digest, created_by/at,
+  optional description, `shapes_format`, shapes document, and normalized
+  `gates` — `null` when the envelope is unreadable; audit/readiness
+  configuration only, never gate execution); no writes
+- `registry.get_policy_package` — read-only inspection of one policy package
+  by exact `policy_version`; missing packages return
+  `POLICY_PACKAGE_NOT_FOUND`; no writes or gate execution
+- `registry.list_ontology_packages` — read-only list of registered ontology
+  packages sorted by `ontology_version` (artifact URN/digest, supersession
+  lineage, `ontology_kind`, `ontology_format`, canonical RDF
+  digest/artifact URN, created_by/at, optional description, and ontology
+  document); no writes, gates, currency inference, or recertification
+- `registry.get_ontology_package` — read-only inspection of one ontology
+  package by exact `ontology_version`; missing packages return
+  `ONTOLOGY_PACKAGE_NOT_FOUND`; no writes, gates, currency inference, or
+  recertification
 - `registry.get_ontology_current` — read-only advisory operator-current ontology
   declarations and immutable history for both kinds; current state fails closed
   and never falls back to the latest package

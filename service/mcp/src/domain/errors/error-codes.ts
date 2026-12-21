@@ -8,6 +8,7 @@ export const ErrorCode = {
   RegistryArtifactDigestMismatch: 'ARTIFACT_DIGEST_MISMATCH',
   RegistryReadDeniedRevoked: 'REGISTRY_READ_DENIED_REVOKED',
   RegistryReadDeniedUnverified: 'REGISTRY_READ_DENIED_UNVERIFIED',
+  PolicyPackageNotFound: 'POLICY_PACKAGE_NOT_FOUND',
   OntologyPackageNotFound: 'ONTOLOGY_PACKAGE_NOT_FOUND',
   OntologyPackageInvalid: 'ONTOLOGY_PACKAGE_INVALID',
   OntologyDriftInvalid: 'ONTOLOGY_DRIFT_INVALID',

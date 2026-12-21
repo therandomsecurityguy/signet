@@ -51,6 +51,22 @@ import {
   RegistryGetAdvisoryOutputSchema,
 } from '../../contracts/tools/registry-get-advisory.js';
 import {
+  RegistryListPolicyPackagesInputSchema,
+  RegistryListPolicyPackagesOutputSchema,
+} from '../../contracts/tools/registry-list-policy-packages.js';
+import {
+  RegistryGetPolicyPackageInputSchema,
+  RegistryGetPolicyPackageOutputSchema,
+} from '../../contracts/tools/registry-get-policy-package.js';
+import {
+  RegistryListOntologyPackagesInputSchema,
+  RegistryListOntologyPackagesOutputSchema,
+} from '../../contracts/tools/registry-list-ontology-packages.js';
+import {
+  RegistryGetOntologyPackageInputSchema,
+  RegistryGetOntologyPackageOutputSchema,
+} from '../../contracts/tools/registry-get-ontology-package.js';
+import {
   RegistryGetOntologyCurrentInputSchema,
   RegistryGetOntologyCurrentOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -302,6 +318,42 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAdvisoryInputSchema,
         outputSchema: RegistryGetAdvisoryOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListPolicyPackages,
+        version: '1.0.0',
+        description:
+          'Read-only list of registered policy packages sorted by policy_version: artifact URN/digest, policy_version, created_by/created_at, optional description, shapes_format (legacy-json-v1 or shacl-turtle), shapes document, and normalized gates (null when the policy envelope is unreadable; declared configuration for audit/readiness only, never gate execution). No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListPolicyPackagesInputSchema,
+        outputSchema: RegistryListPolicyPackagesOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetPolicyPackage,
+        version: '1.0.0',
+        description:
+          'Read-only inspection of one registered policy package by exact policy_version, including shapes_format, shapes document, and normalized gates (null when the envelope is unreadable). Missing policy packages return POLICY_PACKAGE_NOT_FOUND; no writes and no gate execution.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetPolicyPackageInputSchema,
+        outputSchema: RegistryGetPolicyPackageOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListOntologyPackages,
+        version: '1.0.0',
+        description:
+          'Read-only list of registered ontology packages sorted by ontology_version: artifact URN/digest, ontology_version, supersession lineage (supersedes/superseded_by), ontology_kind (registry_shape or skill_area), ontology_format (legacy-json-v1 or owl-turtle), canonical RDF digest/artifact URN, created_by/created_at, optional description, and ontology document. No writes, gates, currency inference, or recertification.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListOntologyPackagesInputSchema,
+        outputSchema: RegistryListOntologyPackagesOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetOntologyPackage,
+        version: '1.0.0',
+        description:
+          'Read-only inspection of one registered ontology package by exact ontology_version, including lineage, kind/format, canonical RDF digest/artifact URN, and ontology document. Missing ontology packages return ONTOLOGY_PACKAGE_NOT_FOUND; no writes, gates, currency inference, or recertification.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetOntologyPackageInputSchema,
+        outputSchema: RegistryGetOntologyPackageOutputSchema,
       },
       {
         name: ToolName.RegistryGetOntologyCurrent,

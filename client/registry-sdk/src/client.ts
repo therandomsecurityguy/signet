@@ -416,6 +416,36 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/usage-feedback', { params: { query: input } }));
   }
 
+  // ---- Policy and ontology packages (read-only) ----
+
+  /** Read-only sorted list of registered policy packages. */
+  async listPolicyPackages() {
+    return this.unwrap(await this.client.GET('/v1/policy-packages', {}));
+  }
+
+  /** Read-only inspection of one policy package by exact policy_version. */
+  async getPolicyPackage(policyVersion: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/policy-packages/{policyVersion}', {
+        params: { path: { policyVersion } },
+      }),
+    );
+  }
+
+  /** Read-only sorted list of registered ontology packages with lineage. */
+  async listOntologyPackages() {
+    return this.unwrap(await this.client.GET('/v1/ontology-packages', {}));
+  }
+
+  /** Read-only inspection of one ontology package by exact ontology_version. */
+  async getOntologyPackage(ontologyVersion: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/ontology-packages/{ontologyVersion}', {
+        params: { path: { ontologyVersion } },
+      }),
+    );
+  }
+
   // ---- Ontology governance (read-only, advisory) ----
 
   /**

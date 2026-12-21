@@ -135,16 +135,16 @@ describe('advisory tool schemas', () => {
 });
 
 describe('advisory tool registry metadata', () => {
-  it('registers two READ_ONLY version 1.0.0 tools after attestations and before ontology', () => {
+  it('registers two READ_ONLY version 1.0.0 tools after attestations and before governance package reads', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const attestations = names.indexOf('registry.get_attestations');
     const listAdvisories = names.indexOf('registry.list_advisories');
     const getAdvisory = names.indexOf('registry.get_advisory');
-    const ontology = names.indexOf('registry.get_ontology_current');
+    const listPolicyPackages = names.indexOf('registry.list_policy_packages');
     expect(listAdvisories).toBe(attestations + 1);
     expect(getAdvisory).toBe(listAdvisories + 1);
-    expect(ontology).toBe(getAdvisory + 1);
+    expect(listPolicyPackages).toBe(getAdvisory + 1);
     for (const name of ['registry.list_advisories', 'registry.get_advisory'] as const) {
       const tool = registry.get(name);
       expect(tool?.version, name).toBe('1.0.0');
@@ -301,6 +301,10 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getAttestations: vi.fn(),
     listAdvisories: vi.fn(),
     getAdvisory: vi.fn(),
+    listPolicyPackages: vi.fn(),
+    getPolicyPackage: vi.fn(),
+    listOntologyPackages: vi.fn(),
+    getOntologyPackage: vi.fn(),
     getOntologyCurrent: vi.fn(),
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),

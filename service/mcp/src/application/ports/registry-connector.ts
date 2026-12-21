@@ -68,6 +68,22 @@ import type {
   RegistryGetAdvisoryOutput,
 } from '../../contracts/tools/registry-get-advisory.js';
 import type {
+  RegistryListPolicyPackagesInput,
+  RegistryListPolicyPackagesOutput,
+} from '../../contracts/tools/registry-list-policy-packages.js';
+import type {
+  RegistryGetPolicyPackageInput,
+  RegistryGetPolicyPackageOutput,
+} from '../../contracts/tools/registry-get-policy-package.js';
+import type {
+  RegistryListOntologyPackagesInput,
+  RegistryListOntologyPackagesOutput,
+} from '../../contracts/tools/registry-list-ontology-packages.js';
+import type {
+  RegistryGetOntologyPackageInput,
+  RegistryGetOntologyPackageOutput,
+} from '../../contracts/tools/registry-get-ontology-package.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -174,6 +190,22 @@ export interface RegistryConnector {
     input: RegistryGetAdvisoryInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAdvisoryOutput>;
+  listPolicyPackages(
+    input: RegistryListPolicyPackagesInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListPolicyPackagesOutput>;
+  getPolicyPackage(
+    input: RegistryGetPolicyPackageInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetPolicyPackageOutput>;
+  listOntologyPackages(
+    input: RegistryListOntologyPackagesInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListOntologyPackagesOutput>;
+  getOntologyPackage(
+    input: RegistryGetOntologyPackageInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyPackageOutput>;
   getOntologyCurrent(
     input: RegistryGetOntologyCurrentInput,
     ctx: ExecutionContext,

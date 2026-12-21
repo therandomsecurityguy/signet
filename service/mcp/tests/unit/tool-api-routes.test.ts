@@ -38,6 +38,10 @@ describe('Tool API routes', () => {
       'registry.get_attestations',
       'registry.list_advisories',
       'registry.get_advisory',
+      'registry.list_policy_packages',
+      'registry.get_policy_package',
+      'registry.list_ontology_packages',
+      'registry.get_ontology_package',
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
@@ -848,6 +852,74 @@ describe('Tool API routes', () => {
       ['registry.list_advisories', { limit: 0 }],
       ['registry.list_advisories', { offset: -1 }],
       ['registry.get_advisory', { advisory_id: '' }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/package tools:execute lists packages and maps missing packages', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    for (const [tool, expected] of [
+      ['registry.list_policy_packages', { policy_packages: [] }],
+      ['registry.list_ontology_packages', { ontology_packages: [] }],
+    ] as const) {
+      const listRes = await execute(tool, {});
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as Record<string, unknown>;
+      expect(listBody['error']).toBeNull();
+      expect(listBody['result']).toEqual(expected);
+    }
+
+    for (const [tool, raw_input, code, message] of [
+      [
+        'registry.get_policy_package',
+        { policy_version: 'policy/missing' },
+        'POLICY_PACKAGE_NOT_FOUND',
+        'Policy package not found.',
+      ],
+      [
+        'registry.get_ontology_package',
+        { ontology_version: 'ontology/missing' },
+        'ONTOLOGY_PACKAGE_NOT_FOUND',
+        'Ontology package not found.',
+      ],
+    ] as const) {
+      const missingRes = await execute(tool, raw_input);
+      expect(missingRes.status).toBe(200);
+      const missingBody = (await missingRes.json()) as Record<string, unknown>;
+      expect(missingBody['result']).toBeNull();
+      expect(missingBody['error']).toEqual({ code, message });
+    }
+
+    for (const [tool, raw_input] of [
+      ['registry.get_policy_package', {}],
+      ['registry.get_policy_package', { policy_version: '' }],
+      ['registry.get_ontology_package', {}],
+      ['registry.get_ontology_package', { ontology_version: 'x'.repeat(201) }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);

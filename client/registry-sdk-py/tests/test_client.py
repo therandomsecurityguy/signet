@@ -196,6 +196,10 @@ def test_read_surface_parity_and_auth_headers():
             "events": [],
             "latest_position": None,
         },
+        f"{base}/v1/policy-packages": {"policy_packages": []},
+        f"{base}/v1/policy-packages/policy%2Fv1": {"policy_version": "policy/v1"},
+        f"{base}/v1/ontology-packages": {"ontology_packages": []},
+        f"{base}/v1/ontology-packages/skill-area%2Fv1": {"ontology_version": "skill-area/v1"},
         f"{base}/v1/governance-log": {"tree_size": 0},
         f"{base}/v1/governance-log/proofs/2": {"leaf_index": 2},
         f"{base}/v1/governance-log/replay": {"consistent": True},
@@ -268,6 +272,10 @@ def test_read_surface_parity_and_auth_headers():
             "after_position": 0,
             "limit": 10,
         }),
+        ("list_policy_packages", (), {}),
+        ("get_policy_package", ("policy/v1",), {}),
+        ("list_ontology_packages", (), {}),
+        ("get_ontology_package", ("skill-area/v1",), {}),
         ("get_governance_log", (), {}),
         ("get_governance_log_proof", (2,), {}),
         ("replay_governance_log", (), {}),
@@ -480,6 +488,65 @@ def test_events_reads_and_validation():
         with pytest.raises(RegistryClientError) as invalid_exc:
             client.list_events(**kwargs)  # type: ignore[arg-type]
         assert invalid_exc.value.status == 400
+
+
+def test_package_reads_and_missing_404s():
+    base = "https://registry.test"
+    routes = {
+        f"{base}/v1/policy-packages": {"policy_packages": []},
+        f"{base}/v1/policy-packages/policy%2Fv1": {"policy_version": "policy/v1"},
+        f"{base}/v1/ontology-packages": {"ontology_packages": []},
+        f"{base}/v1/ontology-packages/skill-area%2Fv1": {
+            "ontology_version": "skill-area/v1"
+        },
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
+    assert client.list_policy_packages() == {"policy_packages": []}
+    assert client.get_policy_package("policy/v1") == {"policy_version": "policy/v1"}
+    assert client.list_ontology_packages() == {"ontology_packages": []}
+    assert client.get_ontology_package("skill-area/v1") == {
+        "ontology_version": "skill-area/v1"
+    }
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/policy-packages",
+        f"{base}/v1/policy-packages/policy%2Fv1",
+        f"{base}/v1/ontology-packages",
+        f"{base}/v1/ontology-packages/skill-area%2Fv1",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") is None
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+    def missing_opener(request):
+        code = (
+            "POLICY_PACKAGE_NOT_FOUND"
+            if "/policy-packages/" in request.full_url
+            else "ONTOLOGY_PACKAGE_NOT_FOUND"
+        )
+        raise urllib.error.HTTPError(
+            request.full_url,
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"error": {"code": code, "message": f"{code}."}}
+                ).encode()
+            ),
+        )
+
+    missing_client = RegistryClient(base, opener=missing_opener)
+    with pytest.raises(RegistryClientError) as policy_exc:
+        missing_client.get_policy_package("missing")
+    assert policy_exc.value.status == 404
+    assert policy_exc.value.code == "POLICY_PACKAGE_NOT_FOUND"
+    with pytest.raises(RegistryClientError) as ontology_exc:
+        missing_client.get_ontology_package("missing")
+    assert ontology_exc.value.status == 404
+    assert ontology_exc.value.code == "ONTOLOGY_PACKAGE_NOT_FOUND"
 
 
 def test_governance_log_proof_validation_and_404():

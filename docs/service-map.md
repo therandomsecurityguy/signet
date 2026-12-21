@@ -54,6 +54,13 @@ Current responsibilities:
   `registry.list_advisories` and `registry.get_advisory` over the shared
   registry core (optional pagination; missing advisories return
   `ADVISORY_NOT_FOUND`; no writes)
+- expose read-only policy and ontology package inspection as
+  `registry.list_policy_packages`, `registry.get_policy_package`,
+  `registry.list_ontology_packages`, and `registry.get_ontology_package` over
+  the shared registry core (sorted lists; normalized policy gates; ontology
+  lineage/kind/format/canonical RDF digest; missing packages return
+  `POLICY_PACKAGE_NOT_FOUND`/`ONTOLOGY_PACKAGE_NOT_FOUND`; no writes, gate
+  execution, currency inference, or recertification)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;
