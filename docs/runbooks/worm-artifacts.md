@@ -65,6 +65,16 @@ curl -s "$API/v1/artifacts/<sha256>/retention" | jq
   cannot report Object Lock (file system) — expected only in dev.
 - `immutability_enforced` is true for COMPLIANCE, and for GOVERNANCE while
   the retention window is active.
+
+The same read-only report is available through MCP
+`registry.get_artifact_retention` (by `sha256` or `artifact_urn`), TS/Python
+SDK `getArtifactRetention`/`get_artifact_retention`, and the anonymous CLI:
+
+```bash
+registry-operator artifact retention --sha256 <sha256>
+registry-operator artifact retention --artifact-urn urn:sg:artifact:sha256:<sha256>
+```
+
 - An artifact whose bytes no longer match its digest is already rejected by
   the read path (`ARTIFACT_DIGEST_MISMATCH`), independently of Object Lock.
 

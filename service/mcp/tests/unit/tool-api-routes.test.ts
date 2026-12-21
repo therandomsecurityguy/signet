@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
@@ -39,6 +39,7 @@ describe('Tool API routes', () => {
       'registry.get_skill',
       'registry.get_skill_gate_hints',
       'registry.get_artifact',
+      'registry.get_artifact_retention',
       'registry.get_provenance',
       'registry.get_graph_subgraph',
       'registry.list_tasks',
@@ -885,6 +886,86 @@ describe('Tool API routes', () => {
       const invalidRes = await execute(raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/registry.get_artifact_retention:execute reports artifact retention and maps missing artifacts', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const sha256 = 'a'.repeat(64);
+    const artifactCas = {
+      put: vi.fn(),
+      getBySha256: vi.fn(async (candidate: string) =>
+        candidate === sha256
+          ? {
+              record: { sha256: candidate, size_bytes: 3, original_path: 'x' },
+              bytes: new TextEncoder().encode('abc'),
+              computed_sha256: candidate,
+              digest_verified: true,
+            }
+          : null,
+      ),
+      getRetention: vi.fn(async () => ({
+        mode: 'COMPLIANCE' as const,
+        retain_until: '2030-01-01T00:00:00.000Z',
+        legal_hold: true,
+      })),
+    };
+    const deps = buildAppDependencies(env, { artifact_store: artifactCas });
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (raw_input: Record<string, unknown>) =>
+      app.request('/v1/tools/registry.get_artifact_retention:execute', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const expected = {
+      sha256,
+      present: true,
+      object_lock: {
+        mode: 'COMPLIANCE',
+        retain_until: '2030-01-01T00:00:00.000Z',
+        legal_hold: true,
+      },
+      immutability_enforced: true,
+    };
+    for (const input of [
+      { sha256 },
+      { artifact_urn: `urn:sg:artifact:sha256:${sha256}` },
+    ]) {
+      const res = await execute(input);
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({
+        error: null,
+        result: expected,
+      });
+    }
+
+    const missing = await execute({ sha256: 'b'.repeat(64) });
+    const missingBody = (await missing.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'REGISTRY_ARTIFACT_NOT_FOUND',
+      message: 'Registry artifact not found.',
+    });
+
+    for (const raw_input of [{}, { sha256: 'short' }, { artifact_urn: 'bad' }]) {
+      const invalid = await execute(raw_input);
+      expect(invalid.status).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
         result: null,
         error: { code: 'VALIDATION_ERROR' },
       });

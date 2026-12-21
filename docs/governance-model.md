@@ -666,7 +666,7 @@ The project already has:
 - detached signature records linked to publication snapshots
 - verification endpoints that recompute envelope digests, resolve trusted public keys, and verify detached signatures cryptographically
 - frozen publication envelope artifacts with CAS digest verification on read (warn by default, `enforce` opt-in)
-- per-artifact WORM reporting for S3 Object Lock buckets (`GET /v1/artifacts/{sha256}/retention`): mode, retention window, and legal hold as enforced by the storage layer, read-only and explicit live-drift reporting
+- per-artifact WORM reporting for S3 Object Lock buckets (`GET /v1/artifacts/{sha256}/retention`): mode, retention window, and legal hold as enforced by the storage layer, read-only and explicit live-drift reporting; exposed read-only via MCP `registry.get_artifact_retention` (by `sha256` or `artifact_urn`), TS/Python SDK `getArtifactRetention`/`get_artifact_retention`, and CLI `registry-operator artifact retention (--sha256 <hex>|--artifact-urn <urn>)` (no writes)
 - DSSE/in-toto attestations as first-class evidence: PAE-verified signatures against trusted `PUBLIC_KEY` roots, recorded predicate types, subject binding to publication artifacts, CAS-stored records linked `sg:attestedBy`, and aggregate verdicts in publication verification
 - generated governance artifacts for policy, validation, and certification evidence
 - explicit skill revocation and supersession states

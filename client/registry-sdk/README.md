@@ -136,6 +136,7 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `listPendingReviews()` — read-only pending human-review queue (sorted validated/published versions not approved; no review decisions or writes)
 - `getUsageFeedback({ publication_urn, window_days? })` — bounded advisory consumer reliability summary; no actor identities (404 `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND` for missing versions)
 - `fetchArtifact({ sha256 | artifact_urn })` — bytes re-hashed locally
+- `getArtifactRetention({ sha256 | artifact_urn })` — read-only WORM immutability report (`sha256`, `present`, `object_lock` mode/retention/legal-hold or null, `immutability_enforced`; 404 `ARTIFACT_NOT_FOUND` for missing artifacts)
 
 ## Client-side verification (verify before load)
 

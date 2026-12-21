@@ -18,6 +18,7 @@ import type { DataQueryInput } from '../../contracts/tools/data-query.js';
 import type { DataQueryOutput } from '../../contracts/tools/data-query.js';
 import type { RegistryGetAgentInput } from '../../contracts/tools/registry-get-agent.js';
 import type { RegistryGetArtifactInput, RegistryGetArtifactOutput } from '../../contracts/tools/registry-get-artifact.js';
+import type { RegistryGetArtifactRetentionInput } from '../../contracts/tools/registry-get-artifact-retention.js';
 import type { RegistryGetProvenanceInput } from '../../contracts/tools/registry-get-provenance.js';
 import type { RegistryGetGraphSubgraphInput } from '../../contracts/tools/registry-get-graph-subgraph.js';
 import type { RegistryVerifyPublicationInput } from '../../contracts/tools/registry-verify-publication.js';
@@ -286,6 +287,11 @@ async function executeToolByName(
       );
     case ToolName.RegistryGetArtifact:
       return await connectors.registry.getArtifact(parsedInput as RegistryGetArtifactInput, ctx);
+    case ToolName.RegistryGetArtifactRetention:
+      return await connectors.registry.getArtifactRetention(
+        parsedInput as RegistryGetArtifactRetentionInput,
+        ctx,
+      );
     case ToolName.RegistryGetProvenance:
       return await connectors.registry.getProvenance(parsedInput as RegistryGetProvenanceInput, ctx);
     case ToolName.RegistryGetGraphSubgraph:

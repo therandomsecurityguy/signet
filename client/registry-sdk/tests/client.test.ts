@@ -98,6 +98,56 @@ describe('RegistryClient', () => {
     expect(result.skill.urn).toBe('urn:sg:skill:demo');
   });
 
+  it('reads artifact retention by sha256 or artifact_urn', async () => {
+    const sha256 = 'a'.repeat(64);
+    const payload = {
+      sha256,
+      present: true,
+      object_lock: {
+        mode: 'COMPLIANCE',
+        retain_until: '2030-01-01T00:00:00.000Z',
+        legal_hold: true,
+      },
+      immutability_enforced: true,
+    };
+    const fetchFn = mockFetch({
+      [`http://registry.test/v1/artifacts/${sha256}/retention`]: { body: payload },
+    });
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+
+    await expect(client.getArtifactRetention({ sha256 })).resolves.toEqual(payload);
+    await expect(
+      client.getArtifactRetention({ artifact_urn: `urn:sg:artifact:sha256:${sha256}` }),
+    ).resolves.toEqual(payload);
+    await expect(client.getArtifactRetention({})).rejects.toMatchObject({
+      name: 'RegistryClientError',
+      status: 400,
+    });
+    await expect(
+      client.getArtifactRetention({ artifact_urn: 'urn:sg:artifact:sha256:zzz' }),
+    ).rejects.toMatchObject({ name: 'RegistryClientError', status: 400 });
+    await expect(client.getArtifactRetention({ sha256: 'short' })).rejects.toMatchObject({
+      name: 'RegistryClientError',
+      status: 400,
+    });
+
+    const missingSha = 'b'.repeat(64);
+    const missingClient = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: mockFetch({
+        [`http://registry.test/v1/artifacts/${missingSha}/retention`]: {
+          body: { error: { code: 'ARTIFACT_NOT_FOUND', message: 'Artifact not found.' } },
+          status: 404,
+        },
+      }),
+    });
+    await expect(missingClient.getArtifactRetention({ sha256: missingSha })).rejects.toMatchObject({
+      name: 'RegistryClientError',
+      status: 404,
+      code: 'ARTIFACT_NOT_FOUND',
+    });
+  });
+
   it('throws RegistryClientError on an error response', async () => {
     const fetchFn = mockFetch({
       'http://registry.test/v1/skills/skill%3Amissing': {

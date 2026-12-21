@@ -203,6 +203,7 @@ import {
 } from './gate-hints-error-mapping.js';
 import { publicKeyNotFoundError } from './public-key-error-mapping.js';
 import { graphRootNotFoundError } from './graph-subgraph-error-mapping.js';
+import { artifactNotFoundError, resolveArtifactSha256 } from './artifact-retention.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -215,6 +216,10 @@ import type {
   RegistryGetArtifactInput,
   RegistryGetArtifactOutput,
 } from '../../contracts/tools/registry-get-artifact.js';
+import type {
+  RegistryGetArtifactRetentionInput,
+  RegistryGetArtifactRetentionOutput,
+} from '../../contracts/tools/registry-get-artifact-retention.js';
 import type {
   RegistryGetSkillInput,
   RegistryGetSkillOutput,
@@ -1071,6 +1076,16 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       content_truncated: false,
       digest_verified: got.digest_verified,
     };
+  }
+
+  async getArtifactRetention(
+    input: RegistryGetArtifactRetentionInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetArtifactRetentionOutput> {
+    const sha256 = resolveArtifactSha256(input);
+    const got = await this.verifier.getArtifactRetention({ sha256 });
+    if (!got) throw artifactNotFoundError();
+    return got;
   }
 
   async search(input: RegistrySearchInput, _ctx: ExecutionContext): Promise<RegistrySearchOutput> {

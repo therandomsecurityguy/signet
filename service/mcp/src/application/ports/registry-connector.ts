@@ -16,6 +16,10 @@ import type {
   RegistryGetArtifactOutput,
 } from '../../contracts/tools/registry-get-artifact.js';
 import type {
+  RegistryGetArtifactRetentionInput,
+  RegistryGetArtifactRetentionOutput,
+} from '../../contracts/tools/registry-get-artifact-retention.js';
+import type {
   RegistryGetProvenanceInput,
   RegistryGetProvenanceOutput,
 } from '../../contracts/tools/registry-get-provenance.js';
@@ -217,6 +221,10 @@ export interface RegistryConnector {
     input: RegistryGetArtifactInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetArtifactOutput>;
+  getArtifactRetention(
+    input: RegistryGetArtifactRetentionInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetArtifactRetentionOutput>;
   getProvenance(
     input: RegistryGetProvenanceInput,
     ctx: ExecutionContext,

@@ -162,6 +162,7 @@ export type RegistryOperatorApiClient = {
   }): Promise<Record<string, unknown>>;
   getTask(taskUrn: string): Promise<Record<string, unknown>>;
   getGraphSubgraph(rootUrn: string, depth?: number): Promise<Record<string, unknown>>;
+  getArtifactRetention(sha256: string): Promise<Record<string, unknown>>;
   listEvents(options?: {
     eventType?: string;
     publicationUrn?: string;
@@ -766,6 +767,10 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     query.set('root_urn', rootUrn);
     if (depth !== undefined) query.set('depth', String(depth));
     return await this.fetchJson(`/v1/graph/subgraph?${query.toString()}`);
+  }
+
+  async getArtifactRetention(sha256: string): Promise<Record<string, unknown>> {
+    return await this.fetchJson(`/v1/artifacts/${encodeURIComponent(sha256)}/retention`);
   }
 
   async listEvents(

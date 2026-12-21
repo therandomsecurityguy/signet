@@ -753,6 +753,18 @@ class RegistryClient:
             raise RegistryClientError("Registry response was not a JSON object.", 502)
         return payload
 
+    def get_artifact_retention(
+        self,
+        *,
+        sha256: Optional[str] = None,
+        artifact_urn: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Read the WORM immutability report for one artifact."""
+        digest = sha256 if sha256 is not None else (parse_artifact_sha256(artifact_urn) if artifact_urn else None)
+        if not digest or not _SHA256_PATTERN.match(digest):
+            raise RegistryClientError("A sha256 or artifact_urn is required.", 400)
+        return self._get_json(f"/v1/artifacts/{_segment(digest)}/retention")
+
     def fetch_artifact(
         self,
         *,

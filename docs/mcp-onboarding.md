@@ -45,6 +45,12 @@ All tools are read-only. The canonical list is the source of truth
   as agent hints); missing versions return `SKILL_VERSION_NOT_FOUND`; never
   publishes, certifies, executes gates, or writes
 - `registry.get_artifact` — fetch an artifact (content-addressed file)
+- `registry.get_artifact_retention` — read-only WORM immutability report for
+  one content-addressed artifact by `sha256` or `artifact_urn`: `sha256`,
+  `present`, `object_lock` (`{mode, retain_until, legal_hold}` or null on
+  backends that cannot report Object Lock), and `immutability_enforced` (true
+  for COMPLIANCE or active GOVERNANCE retention); missing artifacts return
+  `REGISTRY_ARTIFACT_NOT_FOUND`; no writes
 - `registry.get_provenance` — PROV-O provenance chain and audit replay
 - `registry.get_graph_subgraph` — read-only bounded graph subgraph rooted at
   `root_urn` (optional `depth` 1..5, default 3): deterministic sorted nodes

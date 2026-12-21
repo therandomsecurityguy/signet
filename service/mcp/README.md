@@ -73,6 +73,7 @@ Registry (graph + CAS, mock-first):
 - `registry.get_skill`
 - `registry.get_skill_gate_hints`
 - `registry.get_artifact`
+- `registry.get_artifact_retention`
 - `registry.get_provenance`
 - `registry.get_graph_subgraph`
 - `registry.list_tasks`
@@ -121,6 +122,7 @@ Current registry behavior:
 - missing registry entities now return explicit not-found errors instead of empty placeholders
 - publication gate hints are read-only over the shared registry core: `registry.get_skill_gate_hints` and `registry.get_agent_gate_hints` return a non-throwing mirror of bound-policy publish/certify gates (`publication_urn`, bound `policy_version` or null, gate applicability/satisfaction/reasons with non-applicable gates normalized to `satisfied: true`, `would_publish`, `would_certify`); missing versions return `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`. No publishing, certifying, gate execution, or writes
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
+- artifact retention reads are read-only over the shared registry core: `registry.get_artifact_retention` resolves `sha256` or `artifact_urn` and returns `sha256`, `present`, `object_lock` (`{mode, retain_until, legal_hold}` or null on non-WORM backends), and `immutability_enforced`; missing artifacts return `REGISTRY_ARTIFACT_NOT_FOUND`. No writes
 - threat-intel advisory records are read-only over the shared registry core: `registry.list_advisories` lists recorded advisories newest-ingest-first with optional positive `limit` and non-negative `offset`; `registry.get_advisory` returns one advisory by exact `advisory_id` including signature verification state and matched publications/outcomes (missing advisories return `ADVISORY_NOT_FOUND`). No writes
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)
 - graph subgraph reads are read-only over the shared registry core: `registry.get_graph_subgraph` returns the bounded deterministic sorted node/edge projection rooted at `root_urn` (depth 1..5, default 3), excluding operator-only webhook configuration/delivery and usage-feedback entities and relation edges; missing or operator-only roots return `GRAPH_ROOT_NOT_FOUND`. No writes

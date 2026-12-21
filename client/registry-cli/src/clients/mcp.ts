@@ -52,6 +52,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_skill',
         'registry.get_skill_gate_hints',
         'registry.get_artifact',
+        'registry.get_artifact_retention',
         'registry.verify_publication',
         'registry.get_provenance',
         'registry.get_graph_subgraph',

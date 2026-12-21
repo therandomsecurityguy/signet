@@ -348,6 +348,7 @@ function makeExecuteUseCase(overrides: {
     getSkill: vi.fn(),
     getSkillGateHints: vi.fn(),
     getArtifact: vi.fn(),
+    getArtifactRetention: vi.fn(),
     getProvenance: vi.fn(),
     getGraphSubgraph: vi.fn(),
     listTasks: vi.fn(),
