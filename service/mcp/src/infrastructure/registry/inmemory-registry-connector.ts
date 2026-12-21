@@ -6,6 +6,10 @@ import { TufMetadataService } from '../../../../registry/application/services/tu
 import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { computeFreshness, freshnessInputFromProperties } from '../../../../registry/application/services/freshness.js';
 import { effectiveNamespaceId } from '../../../../registry/domain/signet/db/graph/freeform/registry/namespaces.js';
+import {
+  agentVersionUrn,
+  skillVersionUrn,
+} from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../domain/errors/error-codes.js';
 import type { RegistryConnector } from '../../application/ports/registry-connector.js';
@@ -14,6 +18,14 @@ import type {
   RegistryVerifyPublicationInput,
   RegistryVerifyPublicationOutput,
 } from '../../contracts/tools/registry-verify-publication.js';
+import type {
+  RegistryGetAgentGateHintsInput,
+  RegistryGetAgentGateHintsOutput,
+} from '../../contracts/tools/registry-get-agent-gate-hints.js';
+import type {
+  RegistryGetSkillGateHintsInput,
+  RegistryGetSkillGateHintsOutput,
+} from '../../contracts/tools/registry-get-skill-gate-hints.js';
 import type {
   RegistryGetAttestationsInput,
   RegistryGetAttestationsOutput,
@@ -173,6 +185,10 @@ import { taskNotFoundError } from './task-error-mapping.js';
 import { advisoryNotFoundError } from './advisory-error-mapping.js';
 import { policyPackageNotFoundError } from './policy-error-mapping.js';
 import { usageFeedbackPublicationNotFoundError } from './usage-error-mapping.js';
+import {
+  agentVersionNotFoundError,
+  skillVersionNotFoundError,
+} from './gate-hints-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -783,6 +799,17 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     };
   }
 
+  async getAgentGateHints(
+    input: RegistryGetAgentGateHintsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetAgentGateHintsOutput> {
+    const got = await this.verifier.getPublicationGateHints({
+      publication_urn: agentVersionUrn(input.agent_key, input.version),
+    });
+    if (!got) throw agentVersionNotFoundError();
+    return got;
+  }
+
   async getSkill(input: RegistryGetSkillInput, _ctx: ExecutionContext): Promise<RegistryGetSkillOutput> {
     const node = await this.deps.graph.getNode(input.skill_urn);
     if (!node) {
@@ -911,6 +938,17 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       derivation_chain,
       replay,
     };
+  }
+
+  async getSkillGateHints(
+    input: RegistryGetSkillGateHintsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillGateHintsOutput> {
+    const got = await this.verifier.getPublicationGateHints({
+      publication_urn: skillVersionUrn(input.skill_key, input.version),
+    });
+    if (!got) throw skillVersionNotFoundError();
+    return got;
   }
 
   async getArtifact(

@@ -4,6 +4,14 @@ import type {
   RegistryGetAgentOutput,
 } from '../../contracts/tools/registry-get-agent.js';
 import type {
+  RegistryGetAgentGateHintsInput,
+  RegistryGetAgentGateHintsOutput,
+} from '../../contracts/tools/registry-get-agent-gate-hints.js';
+import type {
+  RegistryGetSkillGateHintsInput,
+  RegistryGetSkillGateHintsOutput,
+} from '../../contracts/tools/registry-get-skill-gate-hints.js';
+import type {
   RegistryGetArtifactInput,
   RegistryGetArtifactOutput,
 } from '../../contracts/tools/registry-get-artifact.js';
@@ -179,8 +187,16 @@ import type {
 export interface RegistryConnector {
   listAgents(input: RegistryListAgentsInput, ctx: ExecutionContext): Promise<RegistryListAgentsOutput>;
   getAgent(input: RegistryGetAgentInput, ctx: ExecutionContext): Promise<RegistryGetAgentOutput>;
+  getAgentGateHints(
+    input: RegistryGetAgentGateHintsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetAgentGateHintsOutput>;
   listSkills(input: RegistryListSkillsInput, ctx: ExecutionContext): Promise<RegistryListSkillsOutput>;
   getSkill(input: RegistryGetSkillInput, ctx: ExecutionContext): Promise<RegistryGetSkillOutput>;
+  getSkillGateHints(
+    input: RegistryGetSkillGateHintsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillGateHintsOutput>;
   getArtifact(
     input: RegistryGetArtifactInput,
     ctx: ExecutionContext,

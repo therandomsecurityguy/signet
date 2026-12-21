@@ -1,6 +1,10 @@
 import type { RegistryConnector } from '../../application/ports/registry-connector.js';
 import type { ExecutionContext } from '../../application/ports/warehouse-connector.js';
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
+import {
+  agentVersionUrn,
+  skillVersionUrn,
+} from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import type { TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
 import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
@@ -18,6 +22,14 @@ import type {
   RegistryGetSkillInput,
   RegistryGetSkillOutput,
 } from '../../contracts/tools/registry-get-skill.js';
+import type {
+  RegistryGetAgentGateHintsInput,
+  RegistryGetAgentGateHintsOutput,
+} from '../../contracts/tools/registry-get-agent-gate-hints.js';
+import type {
+  RegistryGetSkillGateHintsInput,
+  RegistryGetSkillGateHintsOutput,
+} from '../../contracts/tools/registry-get-skill-gate-hints.js';
 import type {
   RegistryListAgentsInput,
   RegistryListAgentsOutput,
@@ -197,6 +209,10 @@ import { taskNotFoundError } from './task-error-mapping.js';
 import { advisoryNotFoundError } from './advisory-error-mapping.js';
 import { policyPackageNotFoundError } from './policy-error-mapping.js';
 import { usageFeedbackPublicationNotFoundError } from './usage-error-mapping.js';
+import {
+  agentVersionNotFoundError,
+  skillVersionNotFoundError,
+} from './gate-hints-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -281,7 +297,21 @@ export class RegistryServiceConnector implements RegistryConnector {
     return { skills };
   }
 
-  async getSkill(input: RegistryGetSkillInput, _ctx: ExecutionContext): Promise<RegistryGetSkillOutput> {
+  async getAgentGateHints(
+    input: RegistryGetAgentGateHintsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetAgentGateHintsOutput> {
+    const got = await this.service.getPublicationGateHints({
+      publication_urn: agentVersionUrn(input.agent_key, input.version),
+    });
+    if (!got) throw agentVersionNotFoundError();
+    return got;
+  }
+
+  async getSkill(
+    input: RegistryGetSkillInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillOutput> {
     const got = await this.service.getSkillByUrn({ skill_urn: input.skill_urn });
     if (!got) {
       throw new DomainError({
@@ -773,6 +803,17 @@ export class RegistryServiceConnector implements RegistryConnector {
         safeMessage: 'Registry entity not found.',
       });
     }
+    return got;
+  }
+
+  async getSkillGateHints(
+    input: RegistryGetSkillGateHintsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetSkillGateHintsOutput> {
+    const got = await this.service.getPublicationGateHints({
+      publication_urn: skillVersionUrn(input.skill_key, input.version),
+    });
+    if (!got) throw skillVersionNotFoundError();
     return got;
   }
 

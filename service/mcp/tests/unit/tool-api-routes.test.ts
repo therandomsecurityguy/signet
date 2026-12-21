@@ -28,8 +28,10 @@ describe('Tool API routes', () => {
       'data.peek',
       'registry.list_agents',
       'registry.get_agent',
+      'registry.get_agent_gate_hints',
       'registry.list_skills',
       'registry.get_skill',
+      'registry.get_skill_gate_hints',
       'registry.get_artifact',
       'registry.get_provenance',
       'registry.list_tasks',
@@ -1096,6 +1098,64 @@ describe('Tool API routes', () => {
 
     for (const raw_input of [[], null, 'x']) {
       const invalidRes = await execute(raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/gate-hints tools:execute maps missing versions and rejects invalid inputs', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    for (const [tool, raw_input, code, message] of [
+      [
+        'registry.get_skill_gate_hints',
+        { skill_key: 'skill:missing', version: 1 },
+        'SKILL_VERSION_NOT_FOUND',
+        'Skill version not found.',
+      ],
+      [
+        'registry.get_agent_gate_hints',
+        { agent_key: 'agent:missing', version: 1 },
+        'AGENT_VERSION_NOT_FOUND',
+        'Agent version not found.',
+      ],
+    ] as const) {
+      const missingRes = await execute(tool, raw_input);
+      expect(missingRes.status).toBe(200);
+      const missingBody = (await missingRes.json()) as Record<string, unknown>;
+      expect(missingBody['result']).toBeNull();
+      expect(missingBody['error']).toEqual({ code, message });
+    }
+
+    for (const [tool, raw_input] of [
+      ['registry.get_skill_gate_hints', {}],
+      ['registry.get_skill_gate_hints', { skill_key: 'skill:demo', version: 0 }],
+      ['registry.get_skill_gate_hints', { skill_key: 'bad key', version: 1 }],
+      ['registry.get_agent_gate_hints', {}],
+      ['registry.get_agent_gate_hints', { agent_key: 'agent:demo', version: '1' }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);
       await expect(invalidRes.json()).resolves.toMatchObject({
         result: null,

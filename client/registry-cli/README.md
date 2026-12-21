@@ -33,9 +33,9 @@ Its first job is local-first bootstrap:
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
   ontology packages, de facto vocabulary, usage signals and reliability
-  feedback, pending reviews, governance event feed, trust-root posture,
-  witness coverage, task lineage, governance-log inspection, governance
-  transparency comparison, transparency log inspection,
+  feedback, pending reviews, gate hints, governance event feed, trust-root
+  posture, witness coverage, task lineage, governance-log inspection,
+  governance transparency comparison, transparency log inspection,
   recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
@@ -135,6 +135,9 @@ Its first job is local-first bootstrap:
   `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`)
 - `registry-operator reviews pending`
   — read-only pending human-review queue (`GET /v1/reviews/pending`)
+- `registry-operator gate-hints get (--skill <key> | --agent <key>) --version <n>`
+  — read-only non-throwing publish/certify gate mirror
+  (`GET .../versions/{version}/gate-hints`)
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
@@ -365,6 +368,25 @@ registry-operator usage-signals get --publication-urn urn:sg:skill-version:skill
 registry-operator usage-signals get --artifact-sha256 <64-hex>
 
 registry-operator usage-feedback get --publication-urn urn:sg:skill-version:skill:demo@v1 --window-days 90
+```
+
+### Gate hint reads
+
+`registry-operator gate-hints get` wraps the anonymous read-only
+`GET /v1/skills/{skillKey}/versions/{version}/gate-hints` and
+`GET /v1/agents/{agentKey}/versions/{version}/gate-hints` endpoints
+(Cloudflare Access headers applied when configured, JSON stdout, no writes).
+Exactly one of `--skill` or `--agent` (1-200 IRI-safe characters) and a
+positive integer `--version` are required and validated locally. The
+non-throwing mirror reports bound-policy gate applicability, satisfaction, and
+reasons plus `would_publish`/`would_certify`; missing versions fail with the
+API's `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND` error. It never
+publishes, certifies, executes gates, or writes state.
+
+```bash
+registry-operator gate-hints get --skill skill:demo --version 1
+
+registry-operator gate-hints get --agent agent:demo --version 2
 ```
 
 ### Pending review queue reads

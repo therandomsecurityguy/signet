@@ -495,7 +495,15 @@ Policy dry-run and publish-time hints:
   `required_ontology_version`) it reports `applicable`,
   `satisfied`, and a human-readable `reason`, plus `would_publish` /
   `would_certify`. Gates the policy does not configure are normalized to
-  `applicable: false, satisfied: true`; nothing is recorded.
+  `applicable: false, satisfied: true`; nothing is recorded. The same read-only
+  hints are exposed through MCP `registry.get_skill_gate_hints` and
+  `registry.get_agent_gate_hints`, the TS/Python SDKs
+  (`getSkillGateHints`/`get_skill_gate_hints`,
+  `getAgentGateHints`/`get_agent_gate_hints`), and anonymous CLI
+  `registry-operator gate-hints get (--skill <key> | --agent <key>)
+  --version <n>`; missing versions fail explicitly
+  (`SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`) and none of these
+  surfaces publishes, certifies, executes gates, or writes state.
 
 `required_ontology_version` is a certify/recertify-only gate. When set, the
 publication's validated `ontology_version` must exactly match and resolve to a

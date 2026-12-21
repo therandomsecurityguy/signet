@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 48 tools including `data.peek`, and six data-source
+(Current surface: 50 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -114,7 +114,7 @@ leaves behind:
 | What governance attention needs a human decision right now? | `GET /v1/attention`, `registry-operator attention` (read-only anonymous CLI with `--category`/`--severity`/`--expiring-within-days` filters), MCP `registry.get_attention` (authenticated read-only fail-soft read of the same shared inbox/filters, including ontology governance; no writes, gates, or automatic recertification), or webapp `/attention` (read-only, fail-soft per category, with a GET-only filter form for `category`/`severity`/`expiring_within_days` validated locally and forwarded to the API; the `ontology` category surfaces invalid operator-current declarations, undeclared/cleared `skill_area` current posture, and certified `skill_area`/`registry_shape` ontology impact rows for each declared current (cross-kind legal rows not duplicated, unreadable rows emitted once, per-kind unavailable warnings); nothing is written or recertified) |
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
-| Would a release be blocked, and why? | `GET .../gate-hints` (read-only lifecycle-gate mirror); `simulate` separately predicts shape-violation failures |
+| Would a release be blocked, and why? | API `GET .../versions/{version}/gate-hints`, MCP `registry.get_skill_gate_hints`, `registry.get_agent_gate_hints`, TS/Python SDK `getSkillGateHints`/`get_skill_gate_hints`, `getAgentGateHints`/`get_agent_gate_hints`, or CLI `registry-operator gate-hints get (--skill <key> or --agent <key>) --version <n>` (read-only non-throwing lifecycle-gate mirror; missing versions fail explicitly; no publishing, certifying, gate execution, or writes); `simulate` separately predicts shape-violation failures |
 | What's the security posture right now? | `GET /v1/advisories`, `GET /v1/advisories/{advisoryId}`, MCP `registry.list_advisories`/`registry.get_advisory`, TS/Python SDK `listAdvisories`/`list_advisories` and `getAdvisory`/`get_advisory`, or CLI `registry-operator advisories list` / `advisories get --advisory-id <id>` (read-only recorded advisories with matched publications/outcomes; missing advisories fail explicitly; no writes); trust-event feed `GET /v1/events` (+ SSE) |
 | What lifecycle tasks happened, with actors and used evidence? | `GET /v1/tasks`, `GET /v1/tasks/{taskUrn}`, MCP `registry.list_tasks`, `registry.get_task`, TS/Python SDK `listTasks`/`list_tasks`, `getTask`/`get_task`, or CLI `registry-operator tasks list [--operation ...] [--skill-key ...] [--agent-key ...] [--limit ...] [--offset ...]` / `tasks get --task-urn <urn>` (read-only; list rows are lean, detail rows include actors/roles and used evidence; missing tasks fail explicitly; no writes) |
 | Where did this version come from? | `GET .../versions/{v}/provenance` (+ provenance signatures; Activity view for the task trail) |

@@ -179,6 +179,14 @@ import {
   RegistryGetSkillOutputSchema,
 } from '../../contracts/tools/registry-get-skill.js';
 import {
+  RegistryGetAgentGateHintsInputSchema,
+  RegistryGetAgentGateHintsOutputSchema,
+} from '../../contracts/tools/registry-get-agent-gate-hints.js';
+import {
+  RegistryGetSkillGateHintsInputSchema,
+  RegistryGetSkillGateHintsOutputSchema,
+} from '../../contracts/tools/registry-get-skill-gate-hints.js';
+import {
   RegistryListAgentsInputSchema,
   RegistryListAgentsOutputSchema,
 } from '../../contracts/tools/registry-list-agents.js';
@@ -253,6 +261,15 @@ export class ToolRegistry {
         outputSchema: RegistryGetAgentOutputSchema,
       },
       {
+        name: ToolName.RegistryGetAgentGateHints,
+        version: '1.0.0',
+        description:
+          'Read-only, non-throwing mirror of policy-driven publish/certify gates for one exact agent version: publication_urn, bound policy_version (or null), gate hints (gate, operation, applicable, satisfied, reason; non-applicable gates normalized to satisfied:true), would_publish, and would_certify. Declared gate readiness only; never publishes, certifies, executes gates, or writes. Missing versions return AGENT_VERSION_NOT_FOUND.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetAgentGateHintsInputSchema,
+        outputSchema: RegistryGetAgentGateHintsOutputSchema,
+      },
+      {
         name: ToolName.RegistryListSkills,
         version: '1.0.0',
         description: 'List skills in the registry.',
@@ -267,6 +284,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetSkillInputSchema,
         outputSchema: RegistryGetSkillOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetSkillGateHints,
+        version: '1.0.0',
+        description:
+          'Read-only, non-throwing mirror of policy-driven publish/certify gates for one exact skill version: publication_urn, bound policy_version (or null), gate hints (gate, operation, applicable, satisfied, reason; non-applicable gates normalized to satisfied:true), would_publish, and would_certify. Declared gate readiness only; never publishes, certifies, executes gates, or writes. Missing versions return SKILL_VERSION_NOT_FOUND.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetSkillGateHintsInputSchema,
+        outputSchema: RegistryGetSkillGateHintsOutputSchema,
       },
       {
         name: ToolName.RegistryGetArtifact,

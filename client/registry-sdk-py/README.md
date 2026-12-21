@@ -146,6 +146,12 @@ What you get:
   read-only recorded threat-intel advisories with signature verification state
   and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing
   records; client-side validation for positive limit/non-negative offset).
+- `get_skill_gate_hints(skill_key, version)` /
+  `get_agent_gate_hints(agent_key, version)` — read-only non-throwing mirror of
+  bound-policy publish/certify gates (applicability/satisfaction/reasons and
+  `would_publish`/`would_certify`; missing versions fail with
+  `SKILL_VERSION_NOT_FOUND`/`AGENT_VERSION_NOT_FOUND`; no publishing,
+  certifying, gate execution, or writes).
 - `list_pending_reviews()` — read-only pending human-review queue (sorted
   validated/published versions whose review status is not approved; no review
   decisions, lifecycle changes, gate evaluation, or writes).

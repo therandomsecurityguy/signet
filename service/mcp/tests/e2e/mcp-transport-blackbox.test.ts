@@ -174,9 +174,11 @@ describe('MCP transport blackbox e2e', () => {
         expect.arrayContaining([
           'registry.list_agents',
           'registry.get_agent',
+          'registry.get_agent_gate_hints',
           'registry.list_tasks',
           'registry.get_task',
           'registry.get_skill',
+          'registry.get_skill_gate_hints',
           'registry.get_artifact',
           'registry.list_advisories',
           'registry.get_advisory',

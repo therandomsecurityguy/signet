@@ -151,6 +151,8 @@ export type RegistryOperatorApiClient = {
     windowDays?: 30 | 90;
   }): Promise<Record<string, unknown>>;
   listPendingReviews(): Promise<Record<string, unknown>>;
+  getSkillGateHints(skillKey: string, version: number): Promise<Record<string, unknown>>;
+  getAgentGateHints(agentKey: string, version: number): Promise<Record<string, unknown>>;
   listTasks(options?: {
     limit?: number;
     offset?: number;
@@ -712,6 +714,24 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async listPendingReviews(): Promise<Record<string, unknown>> {
     return await this.fetchJson('/v1/reviews/pending');
+  }
+
+  async getSkillGateHints(
+    skillKey: string,
+    version: number,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/skills/${encodeURIComponent(skillKey)}/versions/${version}/gate-hints`,
+    );
+  }
+
+  async getAgentGateHints(
+    agentKey: string,
+    version: number,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/gate-hints`,
+    );
   }
 
   async listTasks(

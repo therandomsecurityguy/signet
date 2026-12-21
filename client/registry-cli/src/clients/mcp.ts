@@ -47,8 +47,10 @@ export class RegistryOperatorMcpClient {
       for (const required of [
         'registry.list_agents',
         'registry.get_agent',
+        'registry.get_agent_gate_hints',
         'registry.list_skills',
         'registry.get_skill',
+        'registry.get_skill_gate_hints',
         'registry.get_artifact',
         'registry.verify_publication',
         'registry.get_provenance',

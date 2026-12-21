@@ -57,6 +57,8 @@ import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/regis
 import type { RegistryGetPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type { RegistryListPendingReviewsInput } from '../../contracts/tools/registry-list-pending-reviews.js';
 import type { RegistryGetSkillInput } from '../../contracts/tools/registry-get-skill.js';
+import type { RegistryGetAgentGateHintsInput } from '../../contracts/tools/registry-get-agent-gate-hints.js';
+import type { RegistryGetSkillGateHintsInput } from '../../contracts/tools/registry-get-skill-gate-hints.js';
 import type { RegistryListAgentsInput } from '../../contracts/tools/registry-list-agents.js';
 import type { RegistryListSkillsInput } from '../../contracts/tools/registry-list-skills.js';
 import type { RegistrySearchInput } from '../../contracts/tools/registry-search.js';
@@ -264,10 +266,20 @@ async function executeToolByName(
       return await connectors.registry.listAgents(parsedInput as RegistryListAgentsInput, ctx);
     case ToolName.RegistryGetAgent:
       return await connectors.registry.getAgent(parsedInput as RegistryGetAgentInput, ctx);
+    case ToolName.RegistryGetAgentGateHints:
+      return await connectors.registry.getAgentGateHints(
+        parsedInput as RegistryGetAgentGateHintsInput,
+        ctx,
+      );
     case ToolName.RegistryListSkills:
       return await connectors.registry.listSkills(parsedInput as RegistryListSkillsInput, ctx);
     case ToolName.RegistryGetSkill:
       return await connectors.registry.getSkill(parsedInput as RegistryGetSkillInput, ctx);
+    case ToolName.RegistryGetSkillGateHints:
+      return await connectors.registry.getSkillGateHints(
+        parsedInput as RegistryGetSkillGateHintsInput,
+        ctx,
+      );
     case ToolName.RegistryGetArtifact:
       return await connectors.registry.getArtifact(parsedInput as RegistryGetArtifactInput, ctx);
     case ToolName.RegistryGetProvenance:
