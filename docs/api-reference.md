@@ -1015,16 +1015,28 @@ deployment-local counts and timestamps only (never identities), with
 |---|---|---|
 | POST | `/v1/webhook-subscriptions` | Create a signed webhook subscription (`webhooks:write`) |
 | GET | `/v1/webhook-subscriptions` | List subscriptions (authenticated) |
-| GET | `/v1/webhook-subscriptions/{subscription_id}` | Get one subscription + resume cursor |
+| GET | `/v1/webhook-subscriptions/{subscription_id}` | Get one subscription + resume cursor (authenticated) |
 | PATCH | `/v1/webhook-subscriptions/{subscription_id}` | Update endpoint/filters/enabled (`webhooks:write`) |
 | DELETE | `/v1/webhook-subscriptions/{subscription_id}` | Disable a subscription, retaining audit history |
-| GET | `/v1/webhook-subscriptions/{subscription_id}/deliveries` | Durable delivery history for a subscription |
+| GET | `/v1/webhook-subscriptions/{subscription_id}/deliveries` | Durable delivery history for a subscription (authenticated) |
 | POST | `/v1/webhook-deliveries/drain` | Bounded due-delivery drain (`webhooks:write`; cron seam) |
 | POST | `/v1/webhook-deliveries/{delivery_id}/replay` | Create a fresh replay generation (`webhooks:write`) |
 
 All webhook routes require authentication; mutations require
 `webhooks:write`. Subscriptions persist endpoint/filter configuration and a
-canonical event cursor — never the HMAC signing secret. Delivery pulls the
+canonical event cursor — never the HMAC signing secret. The read-only
+inspection GETs (`/v1/webhook-subscriptions`,
+`/v1/webhook-subscriptions/{subscription_id}`, and
+`/v1/webhook-subscriptions/{subscription_id}/deliveries`; the list and
+deliveries routes accept optional `limit` 1..200 / `offset` >=0, while the
+single-subscription route has no pagination) are exposed through TS/Python SDK
+(`listWebhookSubscriptions`/`list_webhook_subscriptions`,
+`getWebhookSubscription`/`get_webhook_subscription`,
+`listWebhookDeliveries`/`list_webhook_deliveries`) and CLI
+`registry-operator webhooks list|get|deliveries --api-token <token>`; missing
+subscriptions return 404 `WEBHOOK_SUBSCRIPTION_NOT_FOUND`. These surfaces
+never return the signing secret, expose no mutation commands, and MCP remains
+read-only with no webhook tools. Delivery pulls the
 same governance events exposed by `/v1/events`, including `revoke` and
 threat-intel-generated revocations. Each outbox row is deterministic per
 (subscription, event position, event digest, generation); retries preserve the

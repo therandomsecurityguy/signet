@@ -8,7 +8,7 @@ system:
 - events remain the exact `RegistryGovernanceEvent` records already exposed by
   `GET /v1/events` and documented as `GovernanceEventSchema`;
 - lifecycle semantics and the `revoke` event type are unchanged;
-- `service/mcp` remains read-only and gains no webhook write tools;
+- `service/mcp` remains read-only and gains no webhook tools (read or write);
 - subscriptions/deliveries persist in the registry graph, so delivery survives
   process restarts and works across replicas; operator-only webhook entities
   and relation edges are excluded from the public graph-subgraph projection.
@@ -84,6 +84,30 @@ A new subscription starts at the **current governance-log head**: only events
 newer than its `cursor_position` are enqueued. Historical backfill is not a v1
 feature; use the pull feed (`GET /v1/events?after_position=…`) for replay from
 an older position, and manual replay for a specific existing delivery.
+
+### Read-only inspection
+
+Operator-facing read inspection of subscriptions and delivery history is
+available without widening the AI-facing plane:
+
+- TypeScript SDK: `listWebhookSubscriptions({ limit?, offset? })`,
+  `getWebhookSubscription(subscriptionId)`, and
+  `listWebhookDeliveries(subscriptionId, { limit?, offset? })`.
+- Python SDK: `list_webhook_subscriptions(limit=..., offset=...)`,
+  `get_webhook_subscription(subscription_id)`, and
+  `list_webhook_deliveries(subscription_id, limit=..., offset=...)`.
+- Operator CLI: `registry-operator webhooks list [--limit 1..200]
+  [--offset >=0] --api-token <token>`, `webhooks get --subscription-id <id>
+  --api-token <token>`, and `webhooks deliveries --subscription-id <id>
+  [--limit 1..200] [--offset >=0] --api-token <token>`.
+
+All three are GET-only and require an authenticated principal (API key bearer
+token for the SDK/CLI; Cloudflare Access headers apply on the CLI tunnel and
+are supported by either SDK's custom headers configuration).
+They return subscription configuration/cursors and durable delivery
+generations/attempt status — never the signing secret — and fail with 404
+`WEBHOOK_SUBSCRIPTION_NOT_FOUND` for unknown subscriptions. MCP exposes no
+webhook tools, and no CLI/SDK mutation or replay commands are added here.
 
 ## Delivery lifecycle
 

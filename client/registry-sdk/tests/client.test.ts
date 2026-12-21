@@ -148,6 +148,88 @@ describe('RegistryClient', () => {
     });
   });
 
+  it('reads webhook subscriptions and deliveries with authenticated GET requests', async () => {
+    const seen: Array<{ url: URL; method: string; auth: string | null; cfId: string | null }> = [];
+    const payload = {
+      subscriptions: [
+        {
+          subscription_id: 'revocations',
+          subscription_urn: 'urn:sg:webhook-subscription:revocations',
+          endpoint_url: 'https://hooks.example.test/signet',
+          event_types: ['revoke'],
+          publication_urns: [],
+          logical_keys: [],
+          enabled: true,
+          cursor_position: 3,
+          created_at: '2026-12-20T00:00:00.000Z',
+          updated_at: '2026-12-20T00:00:00.000Z',
+          created_by: 'operator',
+        },
+      ],
+    };
+    const fetchFn = async (input: Request | string) => {
+      const req = input as Request;
+      seen.push({
+        url: new URL(req.url),
+        method: req.method,
+        auth: req.headers.get('authorization'),
+        cfId: req.headers.get('cf-access-client-id'),
+      });
+      return jsonResponse(payload);
+    };
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      apiToken: 'agk_test',
+      headers: { 'CF-Access-Client-Id': 'cf-id' },
+      fetch: fetchFn,
+    });
+
+    await expect(client.listWebhookSubscriptions()).resolves.toEqual(payload);
+    await expect(
+      client.listWebhookSubscriptions({ limit: 10, offset: 2 }),
+    ).resolves.toEqual(payload);
+    await expect(client.getWebhookSubscription('team/revocations')).resolves.toEqual(payload);
+    await expect(client.listWebhookDeliveries('team/revocations')).resolves.toEqual(payload);
+    await expect(
+      client.listWebhookDeliveries('team/revocations', { limit: 5, offset: 0 }),
+    ).resolves.toEqual(payload);
+
+    expect(seen.map((item) => `${item.url.pathname}${item.url.search}`)).toEqual([
+      '/v1/webhook-subscriptions',
+      '/v1/webhook-subscriptions?limit=10&offset=2',
+      '/v1/webhook-subscriptions/team%2Frevocations',
+      '/v1/webhook-subscriptions/team%2Frevocations/deliveries',
+      '/v1/webhook-subscriptions/team%2Frevocations/deliveries?limit=5&offset=0',
+    ]);
+    expect(seen.every((item) => item.method === 'GET')).toBe(true);
+    expect(seen.every((item) => item.auth === 'Bearer agk_test')).toBe(true);
+    expect(seen.every((item) => item.cfId === 'cf-id')).toBe(true);
+
+    const missing = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      apiToken: 'agk_test',
+      fetch: async () =>
+        jsonResponse(
+          {
+            error: {
+              code: 'WEBHOOK_SUBSCRIPTION_NOT_FOUND',
+              message: 'Webhook subscription not found.',
+            },
+          },
+          404,
+        ),
+    });
+    for (const call of [
+      () => missing.getWebhookSubscription('missing'),
+      () => missing.listWebhookDeliveries('missing'),
+    ]) {
+      await expect(call()).rejects.toMatchObject({
+        status: 404,
+        code: 'WEBHOOK_SUBSCRIPTION_NOT_FOUND',
+      });
+    }
+  });
+
   it('throws RegistryClientError on an error response', async () => {
     const fetchFn = mockFetch({
       'http://registry.test/v1/skills/skill%3Amissing': {

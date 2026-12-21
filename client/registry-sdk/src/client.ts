@@ -404,6 +404,38 @@ export class RegistryClient {
     return this.unwrap(await this.client.GET('/v1/graph/subgraph', { params: { query: input } }));
   }
 
+  // ---- Signed webhook delivery inspection (authenticated, read-only) ----
+
+  /** Read-only list of webhook subscriptions (requires an authenticated principal). */
+  async listWebhookSubscriptions(input?: { limit?: number; offset?: number }) {
+    return this.unwrap(
+      await this.client.GET('/v1/webhook-subscriptions', {
+        params: { query: input ?? {} },
+      }),
+    );
+  }
+
+  /** Read-only inspection of one webhook subscription and its resume cursor. */
+  async getWebhookSubscription(subscriptionId: string) {
+    return this.unwrap(
+      await this.client.GET('/v1/webhook-subscriptions/{subscription_id}', {
+        params: { path: { subscription_id: subscriptionId } },
+      }),
+    );
+  }
+
+  /** Read-only durable delivery history for one webhook subscription. */
+  async listWebhookDeliveries(
+    subscriptionId: string,
+    input?: { limit?: number; offset?: number },
+  ) {
+    return this.unwrap(
+      await this.client.GET('/v1/webhook-subscriptions/{subscription_id}/deliveries', {
+        params: { path: { subscription_id: subscriptionId }, query: input ?? {} },
+      }),
+    );
+  }
+
   // ---- Time-aware reads (read-only) ----
 
   async listCommits(input?: { valid_at?: string; transaction_as_of?: string }) {

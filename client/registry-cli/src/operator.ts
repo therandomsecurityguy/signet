@@ -49,6 +49,7 @@ import { runTasksCommand } from './tasks.js';
 import { runGraphCommand } from './graph.js';
 import { runArtifactRetentionCommand } from './artifact-retention.js';
 import { runVersionCommand } from './versions.js';
+import { runWebhooksCommand } from './webhooks.js';
 import {
   resolveTimeAwareAction,
   runTimeAwareCommand,
@@ -105,6 +106,7 @@ type CliCommand =
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'advisories'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'events'; action: 'list'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'webhooks'; action: 'list' | 'get' | 'deliveries'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'policy-packages'; action: 'list' | 'get' | 'simulate'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'ontology-packages'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'de-facto-terms'; action: 'list' | 'analysis'; args: Record<string, string | boolean | string[] | undefined> }
@@ -218,6 +220,8 @@ export async function runCli(argv: string[]) {
       return await runAdvisoriesCommand(env, command.action, command.args);
     case 'events':
       return await runEventsCommand(env, command.action, command.args);
+    case 'webhooks':
+      return await runWebhooksCommand(env, command.action, command.args);
     case 'policy-packages':
       return await runPolicyPackagesCommand(env, command.action, command.args);
     case 'ontology-packages':
@@ -339,6 +343,12 @@ export function parseArgs(argv: string[]): CliCommand {
   }
   if (group === 'events' && action === 'list') {
     return { group: 'events', action, args };
+  }
+  if (
+    group === 'webhooks' &&
+    (action === 'list' || action === 'get' || action === 'deliveries')
+  ) {
+    return { group, action, args };
   }
   if (
     group === 'policy-packages' &&
