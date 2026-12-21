@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { buildAppDependencies } from '../../src/app/dependencies.js';
@@ -54,6 +56,8 @@ describe('Tool API routes', () => {
       'registry.get_published_ontology_impact',
       'registry.list_pending_reviews',
       'registry.get_attention',
+      'registry.list_public_keys',
+      'registry.get_public_key',
       'registry.get_trust_root_posture',
       'registry.get_witness_coverage',
       'registry.get_governance_transparency_comparison',
@@ -1154,6 +1158,120 @@ describe('Tool API routes', () => {
       ['registry.get_skill_gate_hints', { skill_key: 'bad key', version: 1 }],
       ['registry.get_agent_gate_hints', {}],
       ['registry.get_agent_gate_hints', { agent_key: 'agent:demo', version: '1' }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/public-key tools:execute lists keys and maps missing key lookups', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const { publicKey } = generateKeyPairSync('ed25519');
+    await deps.registryCore.createTrustedPublicKey({
+      key_ref: 'kms://keys/route-test',
+      algorithm: 'ed25519',
+      public_key_pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+      owner: 'security-team',
+    });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const listRes = await execute('registry.list_public_keys', {});
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as Record<string, unknown>;
+    expect(listBody['error']).toBeNull();
+    expect(listBody['result']).toMatchObject({
+      public_keys: [
+        {
+          key_ref: 'kms://keys/route-test',
+          algorithm: 'ed25519',
+          trust_status: 'trusted',
+          owner: 'security-team',
+        },
+      ],
+    });
+
+    const pagedRes = await execute('registry.list_public_keys', { limit: 10, offset: 0 });
+    expect(pagedRes.status).toBe(200);
+    await expect(pagedRes.json()).resolves.toMatchObject({
+      error: null,
+      result: {
+        public_keys: [
+          {
+            key_ref: 'kms://keys/route-test',
+            algorithm: 'ed25519',
+          },
+        ],
+      },
+    });
+
+    const offsetRes = await execute('registry.list_public_keys', { limit: 1, offset: 1 });
+    expect(offsetRes.status).toBe(200);
+    await expect(offsetRes.json()).resolves.toMatchObject({
+      error: null,
+      result: { public_keys: [] },
+    });
+
+    const detailRes = await execute('registry.get_public_key', {
+      key_ref: 'kms://keys/route-test',
+    });
+    expect(detailRes.status).toBe(200);
+    const detailBody = (await detailRes.json()) as Record<string, unknown>;
+    expect(detailBody['error']).toBeNull();
+    expect(detailBody['result']).toMatchObject({
+      public_key: {
+        urn: expect.stringContaining('kms://keys/route-test'),
+        properties: {
+          key_ref: 'kms://keys/route-test',
+          algorithm: 'ed25519',
+          trust_status: 'trusted',
+          owner: 'security-team',
+        },
+      },
+      artifacts: [
+        {
+          artifact_urn: expect.stringMatching(/^urn:sg:artifact:sha256:/),
+          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        },
+      ],
+    });
+
+    const missingRes = await execute('registry.get_public_key', { key_ref: 'missing' });
+    expect(missingRes.status).toBe(200);
+    const missingBody = (await missingRes.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'PUBLIC_KEY_NOT_FOUND',
+      message: 'Trusted public key not found.',
+    });
+
+    for (const [tool, raw_input] of [
+      ['registry.list_public_keys', { limit: 0 }],
+      ['registry.list_public_keys', { limit: 501 }],
+      ['registry.list_public_keys', { offset: -1 }],
+      ['registry.get_public_key', {}],
+      ['registry.get_public_key', { key_ref: '' }],
+      ['registry.get_public_key', { key_ref: 'x'.repeat(501) }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);

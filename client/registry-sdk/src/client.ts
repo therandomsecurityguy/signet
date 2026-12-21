@@ -270,8 +270,10 @@ export class RegistryClient {
 
   // ---- Trust / transparency ----
 
-  async listPublicKeys() {
-    return this.unwrap(await this.client.GET('/v1/public-keys', {}));
+  async listPublicKeys(input?: { limit?: number; offset?: number }) {
+    return this.unwrap(
+      await this.client.GET('/v1/public-keys', { params: { query: input ?? {} } }),
+    );
   }
 
   async getPublicKey(keyRef: string) {

@@ -100,6 +100,12 @@ Verify the publication before relying on the artifact.
   trust-root, recertification, ontology governance, pending-review, advisory,
   and transparency attention items with optional `category`/`severity`/
   `expiring_within_days` filters; nothing is written, gated, or recertified.
+- Trusted public-key records (read-only): `registry.list_public_keys` lists
+  trusted public keys with optional `limit` (1..500) and `offset` pagination
+  (key URN, `key_ref`, algorithm, optional trust status/owner);
+  `registry.get_public_key` returns one key's graph-node record and linked
+  artifact references by exact `key_ref`. Missing keys return
+  `PUBLIC_KEY_NOT_FOUND`; no writes or key mutations.
 - Trust-root rotation posture (read-only): `registry.get_trust_root_posture`
   reports key windows, rotation chain evidence, and the
   expiring/expired/revoked/superseded attention list with optional
@@ -206,6 +212,8 @@ Re-run the trust step when a skill changes.
 - `registry.get_published_ontology_impact`
 - `registry.list_pending_reviews`
 - `registry.get_attention`
+- `registry.list_public_keys`
+- `registry.get_public_key`
 - `registry.get_trust_root_posture`
 - `registry.get_witness_coverage`
 - `registry.get_governance_transparency_comparison`

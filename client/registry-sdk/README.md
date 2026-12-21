@@ -111,8 +111,8 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict (registry revocation still wins)
 
 ### Trust / transparency
-- `listPublicKeys()`
-- `getPublicKey(keyRef)`
+- `listPublicKeys({ limit?, offset? })` — read-only trusted public key summaries (optional pagination; `PUBLIC_KEY_NOT_FOUND` is a 404 on detail reads)
+- `getPublicKey(keyRef)` — read-only trusted public key record with linked artifact references (404 `PUBLIC_KEY_NOT_FOUND` for missing keys)
 - `getTrustRootPosture({ expiring_within_days? })` — read-only key windows, rotation chain links/evidence, and expiring/expired/revoked/superseded-without-successor attention list (optional 1..365-day expiry window)
 - `getAttention({ category?, severity?, expiring_within_days? })` — read-only fail-soft attention inbox aggregate
 - `listTransparencyLogs()`

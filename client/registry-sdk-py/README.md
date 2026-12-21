@@ -122,6 +122,11 @@ What you get:
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
   network request is made.
+- `list_public_keys(limit=..., offset=...)` / `get_public_key(key_ref)` —
+  read-only trusted public-key record reads (optional pagination with
+  client-side validation for limit 1..500 and non-negative offset; detail
+  returns the key node and linked artifact references; missing keys fail with
+  404 `PUBLIC_KEY_NOT_FOUND`; no writes, rotation, or revocation).
 - `get_trust_root_posture(expiring_within_days=...)` — read-only trust-root
   rotation posture: key windows, rotation chain links/evidence, and the
   expiring/expired/revoked/superseded-without-successor attention list

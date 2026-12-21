@@ -175,6 +175,7 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/agents/agent%3Afoo/versions/2/gate-hints": {"gates": []},
         f"{base}/v1/agents/agent%3Afoo/versions/2/provenance": {"replay": []},
         f"{base}/v1/public-keys": {"public_keys": []},
+        f"{base}/v1/public-keys?limit=10&offset=2": {"public_keys": []},
         f"{base}/v1/public-keys/kms%3A%2F%2Fkeys%2Ftest": {"public_key": {}},
         f"{base}/v1/public-keys/trust-root-posture?expiring_within_days=30": {"keys": [], "attention": []},
         f"{base}/v1/recertification/queue": {"items": [], "total": 0},
@@ -254,6 +255,7 @@ def test_read_surface_parity_and_auth_headers():
         ("get_agent_gate_hints", ("agent:foo", 2), {}),
         ("get_agent_provenance", ("agent:foo", 2), {}),
         ("list_public_keys", (), {}),
+        ("list_public_keys", (), {"limit": 10, "offset": 2}),
         ("get_public_key", ("kms://keys/test",), {}),
         ("get_trust_root_posture", (), {"expiring_within_days": 30}),
         ("list_transparency_logs", (), {}),
@@ -383,6 +385,48 @@ def test_trust_root_posture_optional_defaults():
         assert request.get_header("Authorization") is None
         assert request.get_header("Accept") == "application/json"
         assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_public_key_validation_and_404():
+    base = "https://registry.test"
+
+    def opener(request):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {
+                        "error": {
+                            "code": "PUBLIC_KEY_NOT_FOUND",
+                            "message": "Trusted public key not found.",
+                        }
+                    }
+                ).encode()
+            ),
+        )
+
+    client = RegistryClient(base, opener=opener)
+    for kwargs in (
+        {"limit": 0},
+        {"limit": 501},
+        {"limit": True},
+        {"limit": 1.5},
+        {"limit": "10"},
+        {"offset": -1},
+        {"offset": True},
+        {"offset": 1.5},
+        {"offset": "0"},
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            client.list_public_keys(**kwargs)  # type: ignore[arg-type]
+        assert invalid_exc.value.status == 400
+    with pytest.raises(RegistryClientError) as exc_info:
+        client.get_public_key("kms://keys/missing")
+    assert exc_info.value.status == 404
+    assert exc_info.value.code == "PUBLIC_KEY_NOT_FOUND"
 
 
 def test_witness_coverage_reads_and_scoring_flag():

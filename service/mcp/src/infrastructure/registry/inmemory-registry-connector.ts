@@ -103,6 +103,14 @@ import type {
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
 import type {
+  RegistryListPublicKeysInput,
+  RegistryListPublicKeysOutput,
+} from '../../contracts/tools/registry-list-public-keys.js';
+import type {
+  RegistryGetPublicKeyInput,
+  RegistryGetPublicKeyOutput,
+} from '../../contracts/tools/registry-get-public-key.js';
+import type {
   RegistryGetTrustRootPostureInput,
   RegistryGetTrustRootPostureOutput,
 } from '../../contracts/tools/registry-get-trust-root-posture.js';
@@ -189,6 +197,7 @@ import {
   agentVersionNotFoundError,
   skillVersionNotFoundError,
 } from './gate-hints-error-mapping.js';
+import { publicKeyNotFoundError } from './public-key-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -263,6 +272,25 @@ export class InMemoryRegistryConnector implements RegistryConnector {
         ? { expiring_within_days: input.expiring_within_days }
         : {}),
     });
+  }
+
+  async listPublicKeys(
+    input: RegistryListPublicKeysInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListPublicKeysOutput> {
+    return await this.verifier.listTrustedPublicKeys({
+      ...(input.limit !== undefined ? { limit: input.limit } : {}),
+      ...(input.offset !== undefined ? { offset: input.offset } : {}),
+    });
+  }
+
+  async getPublicKey(
+    input: RegistryGetPublicKeyInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetPublicKeyOutput> {
+    const got = await this.verifier.getTrustedPublicKey({ key_ref: input.key_ref });
+    if (!got) throw publicKeyNotFoundError();
+    return got;
   }
 
   async getTrustRootPosture(

@@ -140,6 +140,13 @@ All tools are read-only. The canonical list is the source of truth
 - `registry.get_task` — read-only lifecycle task detail by exact `task_urn`
   including actors/roles and used evidence; missing tasks return
   `TASK_NOT_FOUND`; no writes
+- `registry.list_public_keys` — read-only list of trusted public keys with
+  optional `limit` (1..500) and `offset` (>=0) pagination: key URN, `key_ref`,
+  algorithm, and optional trust status/owner; no writes or key mutations
+- `registry.get_public_key` — read-only inspection of one trusted public key
+  by exact `key_ref`: public key graph node (URN and properties) and linked
+  artifact references (artifact URN and optional `sha256`); missing keys
+  return `PUBLIC_KEY_NOT_FOUND`; no writes or key mutations
 - `registry.get_trust_root_posture` — read-only trust-root rotation posture:
   key windows, supersession chain links and rotation evidence, and the
   expiring/expired/revoked/superseded-without-successor attention list;

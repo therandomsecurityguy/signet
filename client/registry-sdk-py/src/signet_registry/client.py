@@ -258,8 +258,22 @@ class RegistryClient:
 
     # ---- Trust / transparency ----
 
-    def list_public_keys(self) -> dict[str, Any]:
-        return self._get_json("/v1/public-keys")
+    def list_public_keys(
+        self, *, limit: Optional[int] = None, offset: Optional[int] = None
+    ) -> dict[str, Any]:
+        """List trusted public keys with optional pagination."""
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 500
+        ):
+            raise RegistryClientError("limit must be an integer between 1 and 500.", 400)
+        if offset is not None and (
+            isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+        ):
+            raise RegistryClientError("offset must be a non-negative integer.", 400)
+        return self._get_json(
+            "/v1/public-keys",
+            _without_none({"limit": limit, "offset": offset}),
+        )
 
     def get_public_key(self, key_ref: str) -> dict[str, Any]:
         return self._get_json(f"/v1/public-keys/{_segment(key_ref)}")
