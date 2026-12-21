@@ -217,7 +217,7 @@ describe('de facto vocabulary tool registry metadata', () => {
     expect(names.indexOf('registry.get_de_facto_terms_analysis')).toBe(
       getOntologyPackage + 2,
     );
-    expect(names.indexOf('registry.get_ontology_current')).toBe(getOntologyPackage + 3);
+    expect(names.indexOf('registry.get_ontology_current')).toBe(getOntologyPackage + 5);
     for (const name of [
       'registry.list_de_facto_terms',
       'registry.get_de_facto_terms_analysis',
@@ -447,10 +447,13 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getOntologyPackage: vi.fn(),
     listDeFactoTerms: vi.fn(),
     getDeFactoTermsAnalysis: vi.fn(),
+    getUsageSignal: vi.fn(),
+    getUsageFeedback: vi.fn(),
     getOntologyCurrent: vi.fn(),
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
+    listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
     getTrustRootPosture: vi.fn(),
     getWitnessCoverage: vi.fn(),

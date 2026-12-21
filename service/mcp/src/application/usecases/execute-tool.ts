@@ -33,6 +33,8 @@ import type { RegistryListOntologyPackagesInput } from '../../contracts/tools/re
 import type { RegistryGetOntologyPackageInput } from '../../contracts/tools/registry-get-ontology-package.js';
 import type { RegistryListDeFactoTermsInput } from '../../contracts/tools/registry-list-de-facto-terms.js';
 import type { RegistryGetDeFactoTermsAnalysisInput } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import type { RegistryGetUsageSignalInput } from '../../contracts/tools/registry-get-usage-signal.js';
+import type { RegistryGetUsageFeedbackInput } from '../../contracts/tools/registry-get-usage-feedback.js';
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
@@ -53,6 +55,7 @@ import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registr
 import type { RegistryGetOntologyDriftInput } from '../../contracts/tools/registry-get-ontology-drift.js';
 import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/registry-get-ontology-impact.js';
 import type { RegistryGetPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import type { RegistryListPendingReviewsInput } from '../../contracts/tools/registry-list-pending-reviews.js';
 import type { RegistryGetSkillInput } from '../../contracts/tools/registry-get-skill.js';
 import type { RegistryListAgentsInput } from '../../contracts/tools/registry-list-agents.js';
 import type { RegistryListSkillsInput } from '../../contracts/tools/registry-list-skills.js';
@@ -317,6 +320,16 @@ async function executeToolByName(
         parsedInput as RegistryGetDeFactoTermsAnalysisInput,
         ctx,
       );
+    case ToolName.RegistryGetUsageSignal:
+      return await connectors.registry.getUsageSignal(
+        parsedInput as RegistryGetUsageSignalInput,
+        ctx,
+      );
+    case ToolName.RegistryGetUsageFeedback:
+      return await connectors.registry.getUsageFeedback(
+        parsedInput as RegistryGetUsageFeedbackInput,
+        ctx,
+      );
     case ToolName.RegistryGetOntologyCurrent:
       return await connectors.registry.getOntologyCurrent(
         parsedInput as RegistryGetOntologyCurrentInput,
@@ -335,6 +348,11 @@ async function executeToolByName(
     case ToolName.RegistryGetPublishedOntologyImpact:
       return await connectors.registry.getPublishedOntologyImpact(
         parsedInput as RegistryGetPublishedOntologyImpactInput,
+        ctx,
+      );
+    case ToolName.RegistryListPendingReviews:
+      return await connectors.registry.listPendingReviews(
+        parsedInput as RegistryListPendingReviewsInput,
         ctx,
       );
     case ToolName.RegistryGetAttention:
