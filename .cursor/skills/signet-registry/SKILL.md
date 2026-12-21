@@ -41,6 +41,15 @@ Understand a candidate before loading it.
   chronological (version ascending); missing versions return
   `SKILL_VERSION_NOT_FOUND`/`SKILL_ACTIVE_VERSION_NOT_FOUND`/
   `AGENT_ACTIVE_VERSION_NOT_FOUND`; configured read gates apply; no writes.
+- Time-aware reads (read-only): `registry.list_commits`/`get_commit`,
+  `registry.list_refs`/`get_ref`, `registry.list_tags`/`get_tag`,
+  `registry.list_workspaces`/`get_workspace`, `registry.list_artifact_manifests`,
+  `registry.list_retention_roots`, `registry.analyze_retention_root`,
+  `registry.preview_gc_plan`, and `registry.list_gc_jobs` expose temporal
+  navigation and planning reads (optional ISO-like `valid_at` /
+  `transaction_as_of` filters). Missing entities return
+  `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/`TAG_NOT_FOUND`/`WORKSPACE_NOT_FOUND`/
+  `RETENTION_ROOT_NOT_FOUND`; no writes, job execution, or draft creation.
 
 Check the metadata: does it do what you need? Is there an active version?
 
@@ -224,6 +233,15 @@ Re-run the trust step when a skill changes.
 - `registry.get_usage_feedback`
 - `registry.get_provenance`
 - `registry.get_graph_subgraph`
+- `registry.list_commits` / `registry.get_commit`
+- `registry.list_refs` / `registry.get_ref`
+- `registry.list_tags` / `registry.get_tag`
+- `registry.list_workspaces` / `registry.get_workspace`
+- `registry.list_artifact_manifests`
+- `registry.list_retention_roots`
+- `registry.analyze_retention_root`
+- `registry.preview_gc_plan`
+- `registry.list_gc_jobs`
 - `registry.list_tasks`
 - `registry.get_task`
 - `registry.get_ontology_current`

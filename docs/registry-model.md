@@ -535,6 +535,7 @@ Current history/navigation layer:
 
 Current management-plane read surface now includes:
 - list summaries for commits/refs/tags/workspaces/manifests/retention roots/gc jobs
+- read-only MCP (`registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`), TS/Python SDK, and CLI (`registry-operator time-aware ...`) parity over these GETs, with MCP mirroring the API `TIME_AWARE_*` graph/CAS configuration and no create/execute/draft writes on those surfaces
 - commit/ref/tag/workspace detail reads with resolved graph edges
 - commit artifact details through `COMMIT -> ARTIFACT_MANIFEST -> ARTIFACT_BLOB`
 - filtered ref/tag/workspace list queries by target/base commit

@@ -47,6 +47,19 @@ describe('Tool API routes', () => {
       'registry.get_artifact_retention',
       'registry.get_provenance',
       'registry.get_graph_subgraph',
+      'registry.list_commits',
+      'registry.get_commit',
+      'registry.list_refs',
+      'registry.get_ref',
+      'registry.list_tags',
+      'registry.get_tag',
+      'registry.list_workspaces',
+      'registry.get_workspace',
+      'registry.list_artifact_manifests',
+      'registry.list_retention_roots',
+      'registry.analyze_retention_root',
+      'registry.preview_gc_plan',
+      'registry.list_gc_jobs',
       'registry.list_tasks',
       'registry.get_task',
       'registry.verify_publication',
@@ -1438,6 +1451,226 @@ describe('Tool API routes', () => {
       ['registry.get_active_skill_version', { skill_key: '' }],
       ['registry.list_agent_versions', {}],
       ['registry.get_active_agent_version', { agent_key: 'bad key' }],
+    ] as const) {
+      const res = await execute(tool, raw_input);
+      expect(res.status, `${tool} ${JSON.stringify(raw_input)}`).toBe(400);
+      await expect(res.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/time-aware tools:execute serves temporal reads and maps missing entities', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+      TIME_AWARE_GRAPH_BACKEND: 'memory',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const parent = await deps.timeAwareCore.createCommit({
+      commit_id: 'c0',
+      author: 'alice',
+      message: 'parent commit',
+      transaction_time: '2026-03-01T00:00:00Z',
+      valid_from: '2026-03-01T00:00:00Z',
+      valid_to: '2026-03-05T00:00:00Z',
+    });
+    const child = await deps.timeAwareCore.createCommit({
+      commit_id: 'c1',
+      author: 'alice',
+      message: 'child commit',
+      parent_commit_urns: [parent.value.urn],
+      transaction_time: '2026-03-05T00:00:00Z',
+      valid_from: '2026-03-05T00:00:00Z',
+    });
+    await deps.timeAwareCore.createRef({
+      ref_name: 'main',
+      commit_urn: child.value.urn,
+      author: 'alice',
+    });
+    await deps.timeAwareCore.createTag({
+      tag_name: 'release-1',
+      commit_urn: child.value.urn,
+      author: 'alice',
+    });
+    await deps.timeAwareCore.createWorkspace({
+      workspace_id: 'team-alpha',
+      base_commit_urn: child.value.urn,
+      owner: 'alpha',
+    });
+    const root = await deps.timeAwareCore.createRetentionRoot({
+      root_id: 'root-1',
+      root_kind: 'release',
+      commit_urns: [child.value.urn],
+    });
+    await deps.timeAwareCore.createGcJob({
+      job_id: 'job-1',
+      author: 'alice',
+      retention_root_urns: [root.value.urn],
+    });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: unknown) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const commits = await execute('registry.list_commits', {});
+    expect(commits.status).toBe(200);
+    await expect(commits.json()).resolves.toMatchObject({
+      error: null,
+      result: { commits: [{ urn: parent.value.urn }, { urn: child.value.urn }] },
+    });
+    const temporal = await execute('registry.list_commits', {
+      valid_at: '2026-03-03T00:00:00Z',
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
+    await expect(temporal.json()).resolves.toMatchObject({
+      error: null,
+      result: { commits: [{ urn: parent.value.urn }] },
+    });
+    const details = await execute('registry.get_commit', { commit_id: 'c1' });
+    await expect(details.json()).resolves.toMatchObject({
+      error: null,
+      result: {
+        commit: { urn: child.value.urn },
+        parent_commits: [{ urn: parent.value.urn }],
+        refs: [{ urn: 'urn:sg:ref:main' }],
+        tags: [{ urn: 'urn:sg:tag:release-1' }],
+        workspaces: [{ urn: 'urn:sg:workspace:team-alpha' }],
+      },
+    });
+    await expect(
+      (await execute('registry.get_ref', { ref_name: 'main' })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { ref: { urn: 'urn:sg:ref:main' }, target_commit: { urn: child.value.urn } },
+    });
+    await expect(
+      (await execute('registry.get_tag', { tag_name: 'release-1' })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { tag: { urn: 'urn:sg:tag:release-1' }, target_commit: { urn: child.value.urn } },
+    });
+    await expect(
+      (await execute('registry.get_workspace', { workspace_id: 'team-alpha' })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: {
+        workspace: { urn: 'urn:sg:workspace:team-alpha' },
+        base_commit: { urn: child.value.urn },
+      },
+    });
+    await expect(
+      (await execute('registry.list_artifact_manifests', {})).json(),
+    ).resolves.toMatchObject({ error: null, result: { manifests: [] } });
+    await expect(
+      (await execute('registry.list_refs', { commit_urn: child.value.urn })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { refs: [{ urn: 'urn:sg:ref:main' }] },
+    });
+    await expect(
+      (await execute('registry.list_tags', {})).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { tags: [{ urn: 'urn:sg:tag:release-1' }] },
+    });
+    await expect(
+      (await execute('registry.list_workspaces', { base_commit_urn: child.value.urn })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { workspaces: [{ urn: 'urn:sg:workspace:team-alpha' }] },
+    });
+    await expect(
+      (await execute('registry.list_retention_roots', {})).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { retention_roots: [{ urn: root.value.urn }] },
+    });
+    await expect(
+      (await execute('registry.analyze_retention_root', { root_id: 'root-1' })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: {
+        retention_root: { urn: root.value.urn },
+        direct_commits: [{ urn: child.value.urn }],
+        reachable_commits: [{ urn: parent.value.urn }, { urn: child.value.urn }],
+        refs: [{ urn: 'urn:sg:ref:main' }],
+      },
+    });
+    await expect(
+      (await execute('registry.preview_gc_plan', { root_id: 'root-1' })).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: {
+        retention_root: { urn: root.value.urn },
+        protected_commits: [
+          { object: { urn: parent.value.urn } },
+          { object: { urn: child.value.urn } },
+        ],
+      },
+    });
+    await expect(
+      (await execute('registry.list_gc_jobs', {})).json(),
+    ).resolves.toMatchObject({
+      error: null,
+      result: { gc_jobs: [{ urn: 'urn:sg:gc-job:job-1' }] },
+    });
+
+    for (const [tool, raw_input, code, message] of [
+      ['registry.get_commit', { commit_id: 'missing' }, 'COMMIT_NOT_FOUND', 'Commit not found.'],
+      ['registry.get_ref', { ref_name: 'missing' }, 'REF_NOT_FOUND', 'Ref not found.'],
+      ['registry.get_tag', { tag_name: 'missing' }, 'TAG_NOT_FOUND', 'Tag not found.'],
+      [
+        'registry.get_workspace',
+        { workspace_id: 'missing' },
+        'WORKSPACE_NOT_FOUND',
+        'Workspace not found.',
+      ],
+      [
+        'registry.analyze_retention_root',
+        { root_id: 'missing' },
+        'RETENTION_ROOT_NOT_FOUND',
+        'Retention root not found.',
+      ],
+      [
+        'registry.preview_gc_plan',
+        { root_id: 'missing' },
+        'RETENTION_ROOT_NOT_FOUND',
+        'Retention root not found.',
+      ],
+    ] as const) {
+      const res = await execute(tool, raw_input);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(body['result'], tool).toBeNull();
+      expect(body['error'], tool).toEqual({ code, message });
+    }
+
+    for (const [tool, raw_input] of [
+      ['registry.list_commits', { valid_at: 'not-a-date' }],
+      ['registry.get_commit', {}],
+      ['registry.get_commit', { commit_id: '' }],
+      ['registry.list_refs', { commit_urn: '' }],
+      ['registry.get_ref', {}],
+      ['registry.list_tags', { transaction_as_of: 'not-a-date' }],
+      ['registry.get_tag', { tag_name: '' }],
+      ['registry.list_workspaces', { base_commit_urn: '' }],
+      ['registry.get_workspace', {}],
+      ['registry.list_artifact_manifests', null],
+      ['registry.list_retention_roots', []],
+      ['registry.analyze_retention_root', {}],
+      ['registry.preview_gc_plan', { root_id: 'root-1', valid_at: 'not-a-date' }],
+      ['registry.list_gc_jobs', null],
     ] as const) {
       const res = await execute(tool, raw_input);
       expect(res.status, `${tool} ${JSON.stringify(raw_input)}`).toBe(400);

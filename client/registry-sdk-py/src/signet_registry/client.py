@@ -405,6 +405,137 @@ class RegistryClient:
             "/v1/graph/subgraph", _without_none({"root_urn": root_urn, "depth": depth})
         )
 
+    # ---- Time-aware reads (read-only) ----
+
+    def list_commits(
+        self,
+        *,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/time-aware/commits",
+            _without_none(
+                {"valid_at": valid_at, "transaction_as_of": transaction_as_of}
+            ),
+        )
+
+    def get_commit(
+        self,
+        commit_id: str,
+        *,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/commits/{_segment(commit_id)}",
+            _without_none(
+                {"valid_at": valid_at, "transaction_as_of": transaction_as_of}
+            ),
+        )
+
+    def list_refs(
+        self,
+        *,
+        commit_urn: Optional[str] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/time-aware/refs",
+            _without_none(
+                {
+                    "commit_urn": commit_urn,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
+    def get_ref(self, ref_name: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/time-aware/refs/{_segment(ref_name)}")
+
+    def list_tags(
+        self,
+        *,
+        commit_urn: Optional[str] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/time-aware/tags",
+            _without_none(
+                {
+                    "commit_urn": commit_urn,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
+    def get_tag(self, tag_name: str) -> dict[str, Any]:
+        return self._get_json(f"/v1/time-aware/tags/{_segment(tag_name)}")
+
+    def list_workspaces(
+        self,
+        *,
+        base_commit_urn: Optional[str] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            "/v1/time-aware/workspaces",
+            _without_none(
+                {
+                    "base_commit_urn": base_commit_urn,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/workspaces/{_segment(workspace_id)}"
+        )
+
+    def list_artifact_manifests(self) -> dict[str, Any]:
+        return self._get_json("/v1/time-aware/manifests")
+
+    def list_retention_roots(self) -> dict[str, Any]:
+        return self._get_json("/v1/time-aware/retention-roots")
+
+    def analyze_retention_root(
+        self,
+        root_id: str,
+        *,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/retention-roots/{_segment(root_id)}/analysis",
+            _without_none(
+                {"valid_at": valid_at, "transaction_as_of": transaction_as_of}
+            ),
+        )
+
+    def preview_gc_plan(
+        self,
+        root_id: str,
+        *,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/retention-roots/{_segment(root_id)}/gc-plan",
+            _without_none(
+                {"valid_at": valid_at, "transaction_as_of": transaction_as_of}
+            ),
+        )
+
+    def list_gc_jobs(self) -> dict[str, Any]:
+        return self._get_json("/v1/time-aware/gc-jobs")
+
     def get_attention(
         self,
         *,

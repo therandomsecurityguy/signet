@@ -102,6 +102,19 @@ Current responsibilities:
   operator-only webhook configuration/delivery and usage-feedback entities and
   relation edges excluded; missing or operator-only roots return
   `GRAPH_ROOT_NOT_FOUND`; no writes)
+- expose read-only time-aware navigation and planning as
+  `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
+  `registry.get_ref`, `registry.list_tags`, `registry.get_tag`,
+  `registry.list_workspaces`, `registry.get_workspace`,
+  `registry.list_artifact_manifests`, `registry.list_retention_roots`,
+  `registry.analyze_retention_root`, `registry.preview_gc_plan`, and
+  `registry.list_gc_jobs` over the canonical internal time-aware core
+  (optional ISO-like `valid_at`/`transaction_as_of` temporal filters,
+  navigation details, retention reachability, GC plan preview, and job
+  summaries; missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/
+  `TAG_NOT_FOUND`/`WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`; MCP
+  mirrors API `TIME_AWARE_*` graph/CAS configuration; no writes, job
+  execution, or draft creation)
 - expose read-only lifecycle task lineage as `registry.list_tasks` and
   `registry.get_task` over the shared registry core (newest-first filters and
   task detail with actors/used evidence; missing tasks return `TASK_NOT_FOUND`;

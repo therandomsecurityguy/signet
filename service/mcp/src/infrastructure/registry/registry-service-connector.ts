@@ -3,9 +3,15 @@ import type { ExecutionContext } from '../../application/ports/warehouse-connect
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import {
   agentVersionUrn,
+  commitUrn,
+  refUrn,
+  retentionRootUrn,
   skillVersionUrn,
+  tagUrn,
+  workspaceUrn,
 } from '../../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import type { TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
+import type { TimeAwareRegistry } from '../../../../registry/application/time-aware/ports/time-aware-registry.js';
 import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import { DomainError } from '../../domain/errors/domain-error.js';
@@ -70,6 +76,58 @@ import type {
   RegistryGetGraphSubgraphInput,
   RegistryGetGraphSubgraphOutput,
 } from '../../contracts/tools/registry-get-graph-subgraph.js';
+import type {
+  RegistryListCommitsInput,
+  RegistryListCommitsOutput,
+} from '../../contracts/tools/registry-list-commits.js';
+import type {
+  RegistryGetCommitInput,
+  RegistryGetCommitOutput,
+} from '../../contracts/tools/registry-get-commit.js';
+import type {
+  RegistryListRefsInput,
+  RegistryListRefsOutput,
+} from '../../contracts/tools/registry-list-refs.js';
+import type {
+  RegistryGetRefInput,
+  RegistryGetRefOutput,
+} from '../../contracts/tools/registry-get-ref.js';
+import type {
+  RegistryListTagsInput,
+  RegistryListTagsOutput,
+} from '../../contracts/tools/registry-list-tags.js';
+import type {
+  RegistryGetTagInput,
+  RegistryGetTagOutput,
+} from '../../contracts/tools/registry-get-tag.js';
+import type {
+  RegistryListWorkspacesInput,
+  RegistryListWorkspacesOutput,
+} from '../../contracts/tools/registry-list-workspaces.js';
+import type {
+  RegistryGetWorkspaceInput,
+  RegistryGetWorkspaceOutput,
+} from '../../contracts/tools/registry-get-workspace.js';
+import type {
+  RegistryListArtifactManifestsInput,
+  RegistryListArtifactManifestsOutput,
+} from '../../contracts/tools/registry-list-artifact-manifests.js';
+import type {
+  RegistryListRetentionRootsInput,
+  RegistryListRetentionRootsOutput,
+} from '../../contracts/tools/registry-list-retention-roots.js';
+import type {
+  RegistryAnalyzeRetentionRootInput,
+  RegistryAnalyzeRetentionRootOutput,
+} from '../../contracts/tools/registry-analyze-retention-root.js';
+import type {
+  RegistryPreviewGcPlanInput,
+  RegistryPreviewGcPlanOutput,
+} from '../../contracts/tools/registry-preview-gc-plan.js';
+import type {
+  RegistryListGcJobsInput,
+  RegistryListGcJobsOutput,
+} from '../../contracts/tools/registry-list-gc-jobs.js';
 import type {
   RegistrySearchInput,
   RegistrySearchOutput,
@@ -260,6 +318,14 @@ import {
   agentActiveVersionNotFoundError,
   skillActiveVersionNotFoundError,
 } from './version-error-mapping.js';
+import {
+  commitNotFoundError,
+  refNotFoundError,
+  retentionRootNotFoundError,
+  tagNotFoundError,
+  workspaceNotFoundError,
+} from './time-aware-error-mapping.js';
+import { temporalQuery } from './time-aware-reads.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -270,6 +336,7 @@ export class RegistryServiceConnector implements RegistryConnector {
     private readonly service: RegistryService,
     private readonly readGate: RegistryReadGate,
     private readonly tuf?: TufMetadataService,
+    private readonly timeAware?: TimeAwareRegistry,
   ) {}
 
   async listAgents(input: RegistryListAgentsInput, _ctx: ExecutionContext): Promise<RegistryListAgentsOutput> {
@@ -482,6 +549,142 @@ export class RegistryServiceConnector implements RegistryConnector {
     });
     if (!got) throw graphRootNotFoundError();
     return got;
+  }
+
+  async listCommits(
+    input: RegistryListCommitsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListCommitsOutput> {
+    return await this.requireTimeAware().listCommits(temporalQuery(input));
+  }
+
+  async getCommit(
+    input: RegistryGetCommitInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitOutput> {
+    const got = await this.requireTimeAware().getCommitDetails({
+      commit_urn: commitUrn(input.commit_id),
+      ...temporalQuery(input),
+    });
+    if (!got) throw commitNotFoundError();
+    return got;
+  }
+
+  async listRefs(
+    input: RegistryListRefsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListRefsOutput> {
+    const filter = {
+      ...(input.commit_urn ? { commit_urn: input.commit_urn } : {}),
+      ...temporalQuery(input),
+    };
+    return await this.requireTimeAware().listRefs(
+      Object.keys(filter).length > 0 ? filter : undefined,
+    );
+  }
+
+  async getRef(
+    input: RegistryGetRefInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetRefOutput> {
+    const got = await this.requireTimeAware().getRefDetails({
+      ref_urn: refUrn(input.ref_name),
+    });
+    if (!got) throw refNotFoundError();
+    return got;
+  }
+
+  async listTags(
+    input: RegistryListTagsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListTagsOutput> {
+    const filter = {
+      ...(input.commit_urn ? { commit_urn: input.commit_urn } : {}),
+      ...temporalQuery(input),
+    };
+    return await this.requireTimeAware().listTags(
+      Object.keys(filter).length > 0 ? filter : undefined,
+    );
+  }
+
+  async getTag(
+    input: RegistryGetTagInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetTagOutput> {
+    const got = await this.requireTimeAware().getTagDetails({
+      tag_urn: tagUrn(input.tag_name),
+    });
+    if (!got) throw tagNotFoundError();
+    return got;
+  }
+
+  async listWorkspaces(
+    input: RegistryListWorkspacesInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListWorkspacesOutput> {
+    const filter = {
+      ...(input.base_commit_urn ? { base_commit_urn: input.base_commit_urn } : {}),
+      ...temporalQuery(input),
+    };
+    return await this.requireTimeAware().listWorkspaces(
+      Object.keys(filter).length > 0 ? filter : undefined,
+    );
+  }
+
+  async getWorkspace(
+    input: RegistryGetWorkspaceInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetWorkspaceOutput> {
+    const got = await this.requireTimeAware().getWorkspaceDetails({
+      workspace_urn: workspaceUrn(input.workspace_id),
+    });
+    if (!got) throw workspaceNotFoundError();
+    return got;
+  }
+
+  async listArtifactManifests(
+    _input: RegistryListArtifactManifestsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListArtifactManifestsOutput> {
+    return await this.requireTimeAware().listArtifactManifests();
+  }
+
+  async listRetentionRoots(
+    _input: RegistryListRetentionRootsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListRetentionRootsOutput> {
+    return await this.requireTimeAware().listRetentionRoots();
+  }
+
+  async analyzeRetentionRoot(
+    input: RegistryAnalyzeRetentionRootInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryAnalyzeRetentionRootOutput> {
+    const got = await this.requireTimeAware().analyzeRetentionRoot({
+      retention_root_urn: retentionRootUrn(input.root_id),
+      ...temporalQuery(input),
+    });
+    if (!got) throw retentionRootNotFoundError();
+    return got;
+  }
+
+  async previewGcPlan(
+    input: RegistryPreviewGcPlanInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryPreviewGcPlanOutput> {
+    const got = await this.requireTimeAware().previewGcPlan({
+      retention_root_urn: retentionRootUrn(input.root_id),
+      ...temporalQuery(input),
+    });
+    if (!got) throw retentionRootNotFoundError();
+    return got;
+  }
+
+  async listGcJobs(
+    _input: RegistryListGcJobsInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListGcJobsOutput> {
+    return await this.requireTimeAware().listGcJobs();
   }
 
   async listTasks(
@@ -1170,5 +1373,16 @@ export class RegistryServiceConnector implements RegistryConnector {
       if (err instanceof DomainError) return false;
       throw err;
     }
+  }
+
+  private requireTimeAware(): TimeAwareRegistry {
+    if (!this.timeAware) {
+      throw new DomainError({
+        code: ErrorCode.InternalError,
+        httpStatus: 500,
+        safeMessage: 'Time-aware registry is not configured.',
+      });
+    }
+    return this.timeAware;
   }
 }

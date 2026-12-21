@@ -42,6 +42,7 @@ Today the project also provides:
 - registry browsing for agents and skills
 - lifecycle actions for skill versions
 - graph exploration and Fuseki query shortcuts
+- read-only time-aware navigation and planning inspection (temporal `valid_at`/`transaction_as_of` filters over commits/refs/tags/workspaces, commit/ref/tag/workspace details, manifest/retention-root/GC-job lists, retention-root reachability analysis, and GC plan preview) exposed via API `GET /v1/time-aware/*`, TS/Python SDK time-aware read methods, MCP `registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/`list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/`list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`, and CLI `registry-operator time-aware ...`; missing entities fail explicitly, MCP mirrors the API `TIME_AWARE_*` graph/CAS configuration, and no create/execute/draft writes are exposed
 - bounded read-only graph subgraph inspection (`GET /v1/graph/subgraph` with `root_urn` and optional depth 1..5 default 3) shared by API, MCP (`registry.get_graph_subgraph`), TS/Python SDK (`getGraphSubgraph`/`get_graph_subgraph`), and CLI (`registry-operator graph subgraph`); deterministic sorted nodes/edges, operator-only webhook configuration/delivery and usage-feedback entities excluded, missing or operator-only roots fail with `GRAPH_ROOT_NOT_FOUND`, and no writes are exposed
 
 Human value:

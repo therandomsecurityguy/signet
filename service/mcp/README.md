@@ -81,6 +81,19 @@ Registry (graph + CAS, mock-first):
 - `registry.get_artifact_retention`
 - `registry.get_provenance`
 - `registry.get_graph_subgraph`
+- `registry.list_commits`
+- `registry.get_commit`
+- `registry.list_refs`
+- `registry.get_ref`
+- `registry.list_tags`
+- `registry.get_tag`
+- `registry.list_workspaces`
+- `registry.get_workspace`
+- `registry.list_artifact_manifests`
+- `registry.list_retention_roots`
+- `registry.analyze_retention_root`
+- `registry.preview_gc_plan`
+- `registry.list_gc_jobs`
 - `registry.list_tasks`
 - `registry.get_task`
 - `registry.verify_publication`
@@ -132,6 +145,7 @@ Current registry behavior:
 - threat-intel advisory records are read-only over the shared registry core: `registry.list_advisories` lists recorded advisories newest-ingest-first with optional positive `limit` and non-negative `offset`; `registry.get_advisory` returns one advisory by exact `advisory_id` including signature verification state and matched publications/outcomes (missing advisories return `ADVISORY_NOT_FOUND`). No writes
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)
 - graph subgraph reads are read-only over the shared registry core: `registry.get_graph_subgraph` returns the bounded deterministic sorted node/edge projection rooted at `root_urn` (depth 1..5, default 3), excluding operator-only webhook configuration/delivery and usage-feedback entities and relation edges; missing or operator-only roots return `GRAPH_ROOT_NOT_FOUND`. No writes
+- time-aware reads are read-only over the canonical internal time-aware core (configured like `service/api` via `TIME_AWARE_GRAPH_BACKEND`, `TIME_AWARE_GRAPH_STATE_FILE`, `TIME_AWARE_SPARQL_*`, and `TIME_AWARE_OBJECTS_DIR`; point MCP at the same time-aware state as the API or reads see an empty store): `registry.list_commits`/`list_refs`/`list_tags`/`list_workspaces` accept optional ISO-like `valid_at`/`transaction_as_of` filters (plus `commit_urn`/`base_commit_urn`), `registry.get_commit`/`get_ref`/`get_tag`/`get_workspace` return navigation details, `registry.list_artifact_manifests`/`list_retention_roots`/`list_gc_jobs` return summaries, and `registry.analyze_retention_root`/`preview_gc_plan` return reachability analysis and read-only GC plan previews. Missing entities return `COMMIT_NOT_FOUND`/`REF_NOT_FOUND`/`TAG_NOT_FOUND`/`WORKSPACE_NOT_FOUND`/`RETENTION_ROOT_NOT_FOUND`. No writes, job execution, or draft-workspace creation
 - task lineage is read-only over the shared registry core: `registry.list_tasks` returns lifecycle tasks newest-first with optional `limit` (1..200), `offset`, and exact `operation`/`skill_key`/`agent_key` filters (list rows carry empty lineage arrays); `registry.get_task` returns full task detail with actors/roles and used evidence for an exact `task_urn` (missing tasks return `TASK_NOT_FOUND`). No writes
 - pending human-review queue reads are read-only over the shared registry core: `registry.list_pending_reviews` returns validated/published versions whose `review_status` is not approved, sorted by `publication_urn`, with entity type, logical key, lifecycle/review status, and optional `policy_version`. Reading never decides reviews, changes lifecycle state, evaluates gates, or writes
 - `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation
@@ -163,6 +177,9 @@ Important local env defaults:
 - `REGISTRY_GRAPH_BACKEND=json_file`
 - `REGISTRY_GRAPH_STATE_FILE=../../data/registry/graph/registry-state.json`
 - `REGISTRY_OBJECTS_DIR=../../data/registry/objects`
+- `TIME_AWARE_GRAPH_BACKEND=json_file`
+- `TIME_AWARE_GRAPH_STATE_FILE=../../data/registry/graph/time-aware-state.json`
+- `TIME_AWARE_OBJECTS_DIR=../../data/registry/objects`
 
 ### Run with Docker Compose (system infra)
 

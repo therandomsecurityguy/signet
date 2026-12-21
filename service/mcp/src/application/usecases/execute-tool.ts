@@ -26,6 +26,19 @@ import type { RegistryGetArtifactInput, RegistryGetArtifactOutput } from '../../
 import type { RegistryGetArtifactRetentionInput } from '../../contracts/tools/registry-get-artifact-retention.js';
 import type { RegistryGetProvenanceInput } from '../../contracts/tools/registry-get-provenance.js';
 import type { RegistryGetGraphSubgraphInput } from '../../contracts/tools/registry-get-graph-subgraph.js';
+import type { RegistryListCommitsInput } from '../../contracts/tools/registry-list-commits.js';
+import type { RegistryGetCommitInput } from '../../contracts/tools/registry-get-commit.js';
+import type { RegistryListRefsInput } from '../../contracts/tools/registry-list-refs.js';
+import type { RegistryGetRefInput } from '../../contracts/tools/registry-get-ref.js';
+import type { RegistryListTagsInput } from '../../contracts/tools/registry-list-tags.js';
+import type { RegistryGetTagInput } from '../../contracts/tools/registry-get-tag.js';
+import type { RegistryListWorkspacesInput } from '../../contracts/tools/registry-list-workspaces.js';
+import type { RegistryGetWorkspaceInput } from '../../contracts/tools/registry-get-workspace.js';
+import type { RegistryListArtifactManifestsInput } from '../../contracts/tools/registry-list-artifact-manifests.js';
+import type { RegistryListRetentionRootsInput } from '../../contracts/tools/registry-list-retention-roots.js';
+import type { RegistryAnalyzeRetentionRootInput } from '../../contracts/tools/registry-analyze-retention-root.js';
+import type { RegistryPreviewGcPlanInput } from '../../contracts/tools/registry-preview-gc-plan.js';
+import type { RegistryListGcJobsInput } from '../../contracts/tools/registry-list-gc-jobs.js';
 import type { RegistryVerifyPublicationInput } from '../../contracts/tools/registry-verify-publication.js';
 import type { RegistryGetAttestationsInput } from '../../contracts/tools/registry-get-attestations.js';
 import type { RegistryGetOntologyCurrentInput } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -327,6 +340,56 @@ async function executeToolByName(
     case ToolName.RegistryGetGraphSubgraph:
       return await connectors.registry.getGraphSubgraph(
         parsedInput as RegistryGetGraphSubgraphInput,
+        ctx,
+      );
+    case ToolName.RegistryListCommits:
+      return await connectors.registry.listCommits(
+        parsedInput as RegistryListCommitsInput,
+        ctx,
+      );
+    case ToolName.RegistryGetCommit:
+      return await connectors.registry.getCommit(parsedInput as RegistryGetCommitInput, ctx);
+    case ToolName.RegistryListRefs:
+      return await connectors.registry.listRefs(parsedInput as RegistryListRefsInput, ctx);
+    case ToolName.RegistryGetRef:
+      return await connectors.registry.getRef(parsedInput as RegistryGetRefInput, ctx);
+    case ToolName.RegistryListTags:
+      return await connectors.registry.listTags(parsedInput as RegistryListTagsInput, ctx);
+    case ToolName.RegistryGetTag:
+      return await connectors.registry.getTag(parsedInput as RegistryGetTagInput, ctx);
+    case ToolName.RegistryListWorkspaces:
+      return await connectors.registry.listWorkspaces(
+        parsedInput as RegistryListWorkspacesInput,
+        ctx,
+      );
+    case ToolName.RegistryGetWorkspace:
+      return await connectors.registry.getWorkspace(
+        parsedInput as RegistryGetWorkspaceInput,
+        ctx,
+      );
+    case ToolName.RegistryListArtifactManifests:
+      return await connectors.registry.listArtifactManifests(
+        parsedInput as RegistryListArtifactManifestsInput,
+        ctx,
+      );
+    case ToolName.RegistryListRetentionRoots:
+      return await connectors.registry.listRetentionRoots(
+        parsedInput as RegistryListRetentionRootsInput,
+        ctx,
+      );
+    case ToolName.RegistryAnalyzeRetentionRoot:
+      return await connectors.registry.analyzeRetentionRoot(
+        parsedInput as RegistryAnalyzeRetentionRootInput,
+        ctx,
+      );
+    case ToolName.RegistryPreviewGcPlan:
+      return await connectors.registry.previewGcPlan(
+        parsedInput as RegistryPreviewGcPlanInput,
+        ctx,
+      );
+    case ToolName.RegistryListGcJobs:
+      return await connectors.registry.listGcJobs(
+        parsedInput as RegistryListGcJobsInput,
         ctx,
       );
     case ToolName.RegistryListTasks:

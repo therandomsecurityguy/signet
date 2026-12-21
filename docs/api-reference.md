@@ -1384,6 +1384,23 @@ it never changes claim metadata, trust, certification, or read gates.
 | POST | `/v1/time-aware/refs/{refName}/workspaces/{workspaceId}/draft` | Create draft workspace |
 | GET | `/v1/graph/subgraph` | Read graph subgraph |
 
+The time-aware read GETs listed above (`/commits`, `/refs`, `/tags`,
+`/workspaces`, `/manifests`, `/retention-roots`, `/retention-roots/{rootId}/analysis`,
+`/retention-roots/{rootId}/gc-plan`, and `/gc-jobs`) are exposed read-only
+through MCP `registry.list_commits`, `registry.get_commit`, `registry.list_refs`,
+`registry.get_ref`, `registry.list_tags`, `registry.get_tag`,
+`registry.list_workspaces`, `registry.get_workspace`,
+`registry.list_artifact_manifests`, `registry.list_retention_roots`,
+`registry.analyze_retention_root`, `registry.preview_gc_plan`, and
+`registry.list_gc_jobs` (list, commit-detail, analysis, and GC-plan preview
+reads accept optional `valid_at`/`transaction_as_of` ISO-like temporal filters;
+missing entities return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
+`WORKSPACE_NOT_FOUND`, or `RETENTION_ROOT_NOT_FOUND`; MCP mirrors the API
+`TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
+or draft creation), TS/Python SDK time-aware read methods, and anonymous CLI
+`registry-operator time-aware ...` subcommands. Creation and execution routes
+(`POST /v1/time-aware/*`) remain API-only.
+
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
 deterministic sorted nodes (`id`, `urn`, `entity_type`, `label`,

@@ -48,6 +48,58 @@ import type {
   RegistryGetGraphSubgraphOutput,
 } from '../../contracts/tools/registry-get-graph-subgraph.js';
 import type {
+  RegistryListCommitsInput,
+  RegistryListCommitsOutput,
+} from '../../contracts/tools/registry-list-commits.js';
+import type {
+  RegistryGetCommitInput,
+  RegistryGetCommitOutput,
+} from '../../contracts/tools/registry-get-commit.js';
+import type {
+  RegistryListRefsInput,
+  RegistryListRefsOutput,
+} from '../../contracts/tools/registry-list-refs.js';
+import type {
+  RegistryGetRefInput,
+  RegistryGetRefOutput,
+} from '../../contracts/tools/registry-get-ref.js';
+import type {
+  RegistryListTagsInput,
+  RegistryListTagsOutput,
+} from '../../contracts/tools/registry-list-tags.js';
+import type {
+  RegistryGetTagInput,
+  RegistryGetTagOutput,
+} from '../../contracts/tools/registry-get-tag.js';
+import type {
+  RegistryListWorkspacesInput,
+  RegistryListWorkspacesOutput,
+} from '../../contracts/tools/registry-list-workspaces.js';
+import type {
+  RegistryGetWorkspaceInput,
+  RegistryGetWorkspaceOutput,
+} from '../../contracts/tools/registry-get-workspace.js';
+import type {
+  RegistryListArtifactManifestsInput,
+  RegistryListArtifactManifestsOutput,
+} from '../../contracts/tools/registry-list-artifact-manifests.js';
+import type {
+  RegistryListRetentionRootsInput,
+  RegistryListRetentionRootsOutput,
+} from '../../contracts/tools/registry-list-retention-roots.js';
+import type {
+  RegistryAnalyzeRetentionRootInput,
+  RegistryAnalyzeRetentionRootOutput,
+} from '../../contracts/tools/registry-analyze-retention-root.js';
+import type {
+  RegistryPreviewGcPlanInput,
+  RegistryPreviewGcPlanOutput,
+} from '../../contracts/tools/registry-preview-gc-plan.js';
+import type {
+  RegistryListGcJobsInput,
+  RegistryListGcJobsOutput,
+} from '../../contracts/tools/registry-list-gc-jobs.js';
+import type {
   RegistryGetSkillInput,
   RegistryGetSkillOutput,
 } from '../../contracts/tools/registry-get-skill.js';
@@ -273,6 +325,43 @@ export interface RegistryConnector {
     input: RegistryGetGraphSubgraphInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetGraphSubgraphOutput>;
+  listCommits(
+    input: RegistryListCommitsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListCommitsOutput>;
+  getCommit(input: RegistryGetCommitInput, ctx: ExecutionContext): Promise<RegistryGetCommitOutput>;
+  listRefs(input: RegistryListRefsInput, ctx: ExecutionContext): Promise<RegistryListRefsOutput>;
+  getRef(input: RegistryGetRefInput, ctx: ExecutionContext): Promise<RegistryGetRefOutput>;
+  listTags(input: RegistryListTagsInput, ctx: ExecutionContext): Promise<RegistryListTagsOutput>;
+  getTag(input: RegistryGetTagInput, ctx: ExecutionContext): Promise<RegistryGetTagOutput>;
+  listWorkspaces(
+    input: RegistryListWorkspacesInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListWorkspacesOutput>;
+  getWorkspace(
+    input: RegistryGetWorkspaceInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetWorkspaceOutput>;
+  listArtifactManifests(
+    input: RegistryListArtifactManifestsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListArtifactManifestsOutput>;
+  listRetentionRoots(
+    input: RegistryListRetentionRootsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListRetentionRootsOutput>;
+  analyzeRetentionRoot(
+    input: RegistryAnalyzeRetentionRootInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryAnalyzeRetentionRootOutput>;
+  previewGcPlan(
+    input: RegistryPreviewGcPlanInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryPreviewGcPlanOutput>;
+  listGcJobs(
+    input: RegistryListGcJobsInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListGcJobsOutput>;
   listTasks(
     input: RegistryListTasksInput,
     ctx: ExecutionContext,
