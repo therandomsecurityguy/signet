@@ -142,6 +142,14 @@ export type RegistryOperatorApiClient = {
   getDeFactoTermsAnalysis(options?: {
     ontologyVersion?: string;
   }): Promise<Record<string, unknown>>;
+  getUsageSignal(options: {
+    publicationUrn?: string;
+    artifactSha256?: string;
+  }): Promise<Record<string, unknown>>;
+  getUsageFeedback(options: {
+    publicationUrn: string;
+    windowDays?: 30 | 90;
+  }): Promise<Record<string, unknown>>;
   listTasks(options?: {
     limit?: number;
     offset?: number;
@@ -677,6 +685,28 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     if (options.ontologyVersion) query.set('ontology_version', options.ontologyVersion);
     const search = query.toString();
     return await this.fetchJson(`/v1/de-facto-terms/analysis${search ? `?${search}` : ''}`);
+  }
+
+  async getUsageSignal(options: {
+    publicationUrn?: string;
+    artifactSha256?: string;
+  }): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.publicationUrn) query.set('publication_urn', options.publicationUrn);
+    if (options.artifactSha256) query.set('artifact_sha256', options.artifactSha256);
+    return await this.fetchJson(`/v1/usage-signals?${query.toString()}`);
+  }
+
+  async getUsageFeedback(options: {
+    publicationUrn: string;
+    windowDays?: 30 | 90;
+  }): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    query.set('publication_urn', options.publicationUrn);
+    if (options.windowDays !== undefined) {
+      query.set('window_days', String(options.windowDays));
+    }
+    return await this.fetchJson(`/v1/usage-feedback?${query.toString()}`);
   }
 
   async listTasks(

@@ -33,6 +33,8 @@ import type { RegistryListOntologyPackagesInput } from '../../contracts/tools/re
 import type { RegistryGetOntologyPackageInput } from '../../contracts/tools/registry-get-ontology-package.js';
 import type { RegistryListDeFactoTermsInput } from '../../contracts/tools/registry-list-de-facto-terms.js';
 import type { RegistryGetDeFactoTermsAnalysisInput } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
+import type { RegistryGetUsageSignalInput } from '../../contracts/tools/registry-get-usage-signal.js';
+import type { RegistryGetUsageFeedbackInput } from '../../contracts/tools/registry-get-usage-feedback.js';
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
@@ -315,6 +317,16 @@ async function executeToolByName(
     case ToolName.RegistryGetDeFactoTermsAnalysis:
       return await connectors.registry.getDeFactoTermsAnalysis(
         parsedInput as RegistryGetDeFactoTermsAnalysisInput,
+        ctx,
+      );
+    case ToolName.RegistryGetUsageSignal:
+      return await connectors.registry.getUsageSignal(
+        parsedInput as RegistryGetUsageSignalInput,
+        ctx,
+      );
+    case ToolName.RegistryGetUsageFeedback:
+      return await connectors.registry.getUsageFeedback(
+        parsedInput as RegistryGetUsageFeedbackInput,
         ctx,
       );
     case ToolName.RegistryGetOntologyCurrent:

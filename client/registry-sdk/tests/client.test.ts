@@ -190,6 +190,39 @@ describe('RegistryClient', () => {
     expect(seenUrl).toContain('publication_urn=urn%3Asg%3Askill-version%3Askill%3Apii%40v1');
   });
 
+  it('reads aggregate usage signals for a publication or artifact and unwraps null', async () => {
+    const usage = {
+      kind: 'version',
+      publication_urn: 'urn:sg:skill-version:skill:pii@v1',
+      load_count: 2,
+      artifact_fetch_count: 0,
+      verify_count: 1,
+      verify_failure_count: 0,
+      last_loaded_at: '2026-12-15T00:00:00.000Z',
+      last_fetched_at: null,
+      last_verified_at: '2026-12-15T00:00:00.000Z',
+      last_verify_failed_at: null,
+      updated_at: '2026-12-15T00:00:00.000Z',
+    };
+    const seenUrls: string[] = [];
+    const fetchFn = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      seenUrls.push(url);
+      return jsonResponse({ usage: url.includes('artifact_sha256=') ? null : usage });
+    };
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(
+      client.getUsageSignal({ publication_urn: usage.publication_urn }),
+    ).resolves.toEqual(usage);
+    await expect(
+      client.getUsageSignal({ artifact_sha256: 'a'.repeat(64) }),
+    ).resolves.toBeNull();
+    expect(seenUrls).toEqual([
+      'http://registry.test/v1/usage-signals?publication_urn=urn%3Asg%3Askill-version%3Askill%3Apii%40v1',
+      `http://registry.test/v1/usage-signals?artifact_sha256=${'a'.repeat(64)}`,
+    ]);
+  });
+
   it('reads trust-root rotation posture with an optional expiry window', async () => {
     const seenUrls: string[] = [];
     const posture = {

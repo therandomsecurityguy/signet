@@ -67,6 +67,14 @@ Verify the publication before relying on the artifact.
   versions, and per-ontology stats with optional exact `ontology_version`
   filter. No writes, candidate recording, review/promotion, or ontology
   mutation.
+- Usage and reliability feedback (read-only): `registry.get_usage_signal`
+  returns aggregate deployment-local counts/timestamps for exactly one
+  `publication_urn` or `artifact_sha256` (`usage: null` when unrecorded; no
+  identities); `registry.get_usage_feedback` returns the advisory 30/90-day
+  reliability summary for one exact `publication_urn` (privacy-suppressed
+  environment buckets, advisory recertification posture; missing versions
+  return `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`). No writes; feedback is never
+  read by trust ranking or gates.
 - Threat-intel advisories (read-only): `registry.list_advisories` lists
   recorded advisories newest-ingest-first with optional limit/offset;
   `registry.get_advisory` returns one advisory by exact `advisory_id` with
@@ -174,6 +182,8 @@ Re-run the trust step when a skill changes.
 - `registry.get_ontology_package`
 - `registry.list_de_facto_terms`
 - `registry.get_de_facto_terms_analysis`
+- `registry.get_usage_signal`
+- `registry.get_usage_feedback`
 - `registry.get_provenance`
 - `registry.list_tasks`
 - `registry.get_task`

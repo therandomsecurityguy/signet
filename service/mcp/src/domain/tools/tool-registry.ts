@@ -75,6 +75,14 @@ import {
   RegistryGetDeFactoTermsAnalysisOutputSchema,
 } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
 import {
+  RegistryGetUsageSignalInputSchema,
+  RegistryGetUsageSignalOutputSchema,
+} from '../../contracts/tools/registry-get-usage-signal.js';
+import {
+  RegistryGetUsageFeedbackInputSchema,
+  RegistryGetUsageFeedbackOutputSchema,
+} from '../../contracts/tools/registry-get-usage-feedback.js';
+import {
   RegistryGetOntologyCurrentInputSchema,
   RegistryGetOntologyCurrentOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -380,6 +388,24 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetDeFactoTermsAnalysisInputSchema,
         outputSchema: RegistryGetDeFactoTermsAnalysisOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetUsageSignal,
+        version: '1.0.0',
+        description:
+          'Read-only aggregate deployment-local usage counts for exactly one target (publication_urn or artifact_sha256): kind, load/artifact-fetch/verify/verify-failure counts, last-* timestamps, and updated_at; returns usage: null when none recorded. Counts and timestamps only (no identities); no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetUsageSignalInputSchema,
+        outputSchema: RegistryGetUsageSignalOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetUsageFeedback,
+        version: '1.0.0',
+        description:
+          'Read-only advisory consumer reliability feedback summary for one exact publication_urn over 30 (default) or 90 days: report/distinct-reporter/invocation counts, outcome counts, privacy-suppressed environment buckets (minimum three distinct reporters), last-reported timestamps, and advisory recertification posture/reasons (advisory true, affects_trust_ranking false). Missing exact versions return USAGE_FEEDBACK_PUBLICATION_NOT_FOUND; no writes, no actor identities, and never read by trust ranking or gates.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetUsageFeedbackInputSchema,
+        outputSchema: RegistryGetUsageFeedbackOutputSchema,
       },
       {
         name: ToolName.RegistryGetOntologyCurrent,

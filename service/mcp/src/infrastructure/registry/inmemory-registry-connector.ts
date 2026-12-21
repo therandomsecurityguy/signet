@@ -59,6 +59,14 @@ import type {
   RegistryGetDeFactoTermsAnalysisOutput,
 } from '../../contracts/tools/registry-get-de-facto-terms-analysis.js';
 import type {
+  RegistryGetUsageSignalInput,
+  RegistryGetUsageSignalOutput,
+} from '../../contracts/tools/registry-get-usage-signal.js';
+import type {
+  RegistryGetUsageFeedbackInput,
+  RegistryGetUsageFeedbackOutput,
+} from '../../contracts/tools/registry-get-usage-feedback.js';
+import type {
   RegistryGetOntologyCurrentInput,
   RegistryGetOntologyCurrentOutput,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -160,6 +168,7 @@ import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.j
 import { taskNotFoundError } from './task-error-mapping.js';
 import { advisoryNotFoundError } from './advisory-error-mapping.js';
 import { policyPackageNotFoundError } from './policy-error-mapping.js';
+import { usageFeedbackPublicationNotFoundError } from './usage-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -548,6 +557,33 @@ export class InMemoryRegistryConnector implements RegistryConnector {
         ? { ontology_version: input.ontology_version }
         : undefined,
     );
+  }
+
+  async getUsageSignal(
+    input: RegistryGetUsageSignalInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageSignalOutput> {
+    const usage = await this.verifier.getUsageSignal({
+      ...(input.publication_urn !== undefined
+        ? { publication_urn: input.publication_urn }
+        : {}),
+      ...(input.artifact_sha256 !== undefined
+        ? { artifact_sha256: input.artifact_sha256 }
+        : {}),
+    });
+    return { usage };
+  }
+
+  async getUsageFeedback(
+    input: RegistryGetUsageFeedbackInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetUsageFeedbackOutput> {
+    const summary = await this.verifier.getUsageFeedbackSummary({
+      publication_urn: input.publication_urn,
+      ...(input.window_days !== undefined ? { window_days: input.window_days } : {}),
+    });
+    if (!summary) throw usageFeedbackPublicationNotFoundError();
+    return summary;
   }
 
   async getOntologyCurrent(

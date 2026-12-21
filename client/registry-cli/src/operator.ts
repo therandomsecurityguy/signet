@@ -34,6 +34,7 @@ import { runAttentionCommand } from './attention.js';
 import { runEventsCommand } from './events.js';
 import { runDeFactoTermsCommand } from './de-facto-terms.js';
 import { runOntologyPackagesCommand, runPolicyPackagesCommand } from './packages.js';
+import { runUsageFeedbackCommand, runUsageSignalsCommand } from './usage.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
 import { runWitnessCoverageCommand } from './witness-coverage.js';
@@ -96,6 +97,8 @@ type CliCommand =
   | { group: 'policy-packages'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'ontology-packages'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'de-facto-terms'; action: 'list' | 'analysis'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'usage-signals'; action: 'get'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'usage-feedback'; action: 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
@@ -187,6 +190,10 @@ export async function runCli(argv: string[]) {
       return await runOntologyPackagesCommand(env, command.action, command.args);
     case 'de-facto-terms':
       return await runDeFactoTermsCommand(env, command.action, command.args);
+    case 'usage-signals':
+      return await runUsageSignalsCommand(env, command.action, command.args);
+    case 'usage-feedback':
+      return await runUsageFeedbackCommand(env, command.action, command.args);
     case 'recertification':
       return await runRecertificationCommand(env, command.args);
     case 'revalidation':
@@ -274,6 +281,12 @@ export function parseArgs(argv: string[]): CliCommand {
     group === 'de-facto-terms' &&
     (action === 'list' || action === 'analysis')
   ) {
+    return { group, action, args };
+  }
+  if (group === 'usage-signals' && action === 'get') {
+    return { group, action, args };
+  }
+  if (group === 'usage-feedback' && action === 'get') {
     return { group, action, args };
   }
   if (group === 'recertification' && action === 'queue') {

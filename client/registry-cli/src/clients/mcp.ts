@@ -63,6 +63,8 @@ export class RegistryOperatorMcpClient {
         'registry.get_ontology_package',
         'registry.list_de_facto_terms',
         'registry.get_de_facto_terms_analysis',
+        'registry.get_usage_signal',
+        'registry.get_usage_feedback',
         'registry.get_ontology_current',
         'registry.get_ontology_drift',
         'registry.get_ontology_impact',
