@@ -590,6 +590,44 @@ class RegistryClient:
         """Read one policy package by exact policy_version."""
         return self._get_json(f"/v1/policy-packages/{_segment(policy_version)}")
 
+    def simulate_policy_package(
+        self, policy_version: str, publication_urns: list[str]
+    ) -> dict[str, Any]:
+        """Dry-run one exact policy package against 1..25 publication URNs.
+
+        Zero lifecycle side effects: no reports, artifacts, tasks, events, or
+        node writes. The API route requires an authenticated principal with
+        the ``policies:write`` scope.
+        """
+        if (
+            not isinstance(policy_version, str)
+            or len(policy_version) < 1
+            or len(policy_version) > 200
+        ):
+            raise RegistryClientError(
+                "policy_version must be a string between 1 and 200 characters.",
+                400,
+            )
+        if (
+            not isinstance(publication_urns, list)
+            or len(publication_urns) < 1
+            or len(publication_urns) > 25
+        ):
+            raise RegistryClientError(
+                "publication_urns must be a list of 1 to 25 strings.",
+                400,
+            )
+        for urn in publication_urns:
+            if not isinstance(urn, str) or len(urn) < 1 or len(urn) > 500:
+                raise RegistryClientError(
+                    "Each publication_urn must be a string between 1 and 500 characters.",
+                    400,
+                )
+        return self._post_json(
+            f"/v1/policy-packages/{_segment(policy_version)}/simulate",
+            {"publication_urns": publication_urns},
+        )
+
     def list_ontology_packages(self) -> dict[str, Any]:
         """List registered ontology packages sorted by ontology_version."""
         return self._get_json("/v1/ontology-packages")
@@ -860,6 +898,31 @@ class RegistryClient:
                 return response.read(), response.headers.get("content-digest")
         except urllib.error.HTTPError as error:
             raise _http_error(error, fallback) from error
+
+    def _post_json(
+        self,
+        path: str,
+        payload: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        request = urllib.request.Request(
+            f"{self.base_url}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+        )
+        request.add_header("accept", "application/json")
+        request.add_header("content-type", "application/json")
+        if self._api_token:
+            request.add_header("authorization", f"Bearer {self._api_token}")
+        for key, value in self._headers.items():
+            request.add_header(key, value)
+        try:
+            with self._opener(request) as response:
+                response_payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            raise _http_error(error, "Registry request failed") from error
+        if not isinstance(response_payload, dict):
+            raise RegistryClientError("Registry response was not a JSON object.", 502)
+        return response_payload
 
     def _get_json(
         self,

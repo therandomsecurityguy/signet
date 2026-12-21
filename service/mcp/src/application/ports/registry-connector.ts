@@ -168,6 +168,10 @@ import type {
   RegistryGetPolicyPackageOutput,
 } from '../../contracts/tools/registry-get-policy-package.js';
 import type {
+  RegistrySimulatePolicyPackageInput,
+  RegistrySimulatePolicyPackageOutput,
+} from '../../contracts/tools/registry-simulate-policy-package.js';
+import type {
   RegistryListOntologyPackagesInput,
   RegistryListOntologyPackagesOutput,
 } from '../../contracts/tools/registry-list-ontology-packages.js';
@@ -391,6 +395,10 @@ export interface RegistryConnector {
     input: RegistryGetPolicyPackageInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetPolicyPackageOutput>;
+  simulatePolicyPackage(
+    input: RegistrySimulatePolicyPackageInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistrySimulatePolicyPackageOutput>;
   listOntologyPackages(
     input: RegistryListOntologyPackagesInput,
     ctx: ExecutionContext,

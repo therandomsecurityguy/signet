@@ -51,6 +51,7 @@ import type { RegistryListAdvisoriesInput } from '../../contracts/tools/registry
 import type { RegistryGetAdvisoryInput } from '../../contracts/tools/registry-get-advisory.js';
 import type { RegistryListPolicyPackagesInput } from '../../contracts/tools/registry-list-policy-packages.js';
 import type { RegistryGetPolicyPackageInput } from '../../contracts/tools/registry-get-policy-package.js';
+import type { RegistrySimulatePolicyPackageInput } from '../../contracts/tools/registry-simulate-policy-package.js';
 import type { RegistryListOntologyPackagesInput } from '../../contracts/tools/registry-list-ontology-packages.js';
 import type { RegistryGetOntologyPackageInput } from '../../contracts/tools/registry-get-ontology-package.js';
 import type { RegistryListDeFactoTermsInput } from '../../contracts/tools/registry-list-de-facto-terms.js';
@@ -418,6 +419,11 @@ async function executeToolByName(
     case ToolName.RegistryGetPolicyPackage:
       return await connectors.registry.getPolicyPackage(
         parsedInput as RegistryGetPolicyPackageInput,
+        ctx,
+      );
+    case ToolName.RegistrySimulatePolicyPackage:
+      return await connectors.registry.simulatePolicyPackage(
+        parsedInput as RegistrySimulatePolicyPackageInput,
         ctx,
       );
     case ToolName.RegistryListOntologyPackages:

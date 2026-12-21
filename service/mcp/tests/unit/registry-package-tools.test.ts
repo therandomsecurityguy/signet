@@ -10,6 +10,7 @@ import {
   type GetArtifactResult,
 } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import { InMemoryGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
+import { skillVersionUrn } from '../../../registry/domain/signet/db/graph/freeform/registry/urn.js';
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
 import type { AuditPublisher } from '../../src/application/ports/audit-publisher.js';
 import type { CognitiveService } from '../../src/application/ports/cognitive-service.js';
@@ -28,6 +29,10 @@ import {
   RegistryGetPolicyPackageInputSchema,
   RegistryGetPolicyPackageOutputSchema,
 } from '../../src/contracts/tools/registry-get-policy-package.js';
+import {
+  RegistrySimulatePolicyPackageInputSchema,
+  RegistrySimulatePolicyPackageOutputSchema,
+} from '../../src/contracts/tools/registry-simulate-policy-package.js';
 import {
   RegistryListOntologyPackagesInputSchema,
   RegistryListOntologyPackagesOutputSchema,
@@ -73,6 +78,46 @@ const policyPackage = {
   },
 };
 
+const simulation = {
+  policy_version: 'policy/v1',
+  policy_package_sha256: 'a'.repeat(64),
+  conforms: false,
+  targets: [
+    {
+      publication_urn: 'urn:sg:skill-version:skill:demo@v1',
+      entity_type: 'SKILL_VERSION' as const,
+      logical_key: 'skill:demo',
+      version: 1,
+      found: true,
+      conforms: false,
+      failures: ['description_required'],
+      violations: [
+        {
+          focusNode: 'urn:sg:skill-version:skill:demo@v1',
+          resultPath: 'urn:sg:property:description',
+          sourceConstraintComponent: 'sh:MinCountConstraintComponent',
+          sourceShape: 'urn:policy:sim-description',
+          message: 'description_required',
+          severity: 'Violation' as const,
+        },
+      ],
+      policy: {
+        resolved: true,
+        shapes_format: 'shacl-turtle',
+        shapes_sha256: 'a'.repeat(64),
+        engine: 'rdf-validate-shacl',
+      },
+    },
+    {
+      publication_urn: 'not-a-urn',
+      found: false,
+      conforms: false,
+      failures: ['INVALID_PUBLICATION_URN'],
+      violations: [],
+    },
+  ],
+};
+
 const ontologyPackage = {
   artifact_urn: `urn:sg:artifact:sha256:${'b'.repeat(64)}`,
   sha256: 'b'.repeat(64),
@@ -107,6 +152,70 @@ describe('governance package tool schemas', () => {
       null,
     ]) {
       expect(RegistryGetPolicyPackageInputSchema.safeParse(payload).success).toBe(false);
+    }
+  });
+
+  it('validates policy simulation inputs and outputs', () => {
+    for (const payload of [
+      { policy_version: 'policy/v1', publication_urns: ['urn:sg:skill-version:skill:x@v1'] },
+      {
+        policy_version: 'x'.repeat(200),
+        publication_urns: Array.from({ length: 25 }, (_v, index) => `urn:${index}`),
+      },
+      { policy_version: 'policy/v1', publication_urns: ['x'.repeat(500)] },
+    ]) {
+      expect(RegistrySimulatePolicyPackageInputSchema.safeParse(payload).success).toBe(true);
+    }
+    for (const payload of [
+      null,
+      {},
+      { policy_version: '', publication_urns: ['urn:1'] },
+      { policy_version: 'x'.repeat(201), publication_urns: ['urn:1'] },
+      { policy_version: 'policy/v1', publication_urns: [] },
+      { policy_version: 'policy/v1', publication_urns: [''] },
+      { policy_version: 'policy/v1', publication_urns: ['x'.repeat(501)] },
+      { policy_version: 'policy/v1', publication_urns: [1] },
+      {
+        policy_version: 'policy/v1',
+        publication_urns: Array.from({ length: 26 }, (_v, index) => `urn:${index}`),
+      },
+    ]) {
+      expect(
+        RegistrySimulatePolicyPackageInputSchema.safeParse(payload).success,
+        JSON.stringify(payload),
+      ).toBe(false);
+    }
+    expect(RegistrySimulatePolicyPackageOutputSchema.safeParse(simulation).success).toBe(true);
+    expect(
+      RegistrySimulatePolicyPackageOutputSchema.safeParse({
+        ...simulation,
+        policy_package_sha256: null,
+        conforms: true,
+        targets: [],
+      }).success,
+    ).toBe(true);
+    for (const payload of [
+      null,
+      {},
+      { ...simulation, policy_version: 1 },
+      { ...simulation, policy_package_sha256: undefined },
+      { ...simulation, conforms: 'false' },
+      { ...simulation, targets: [{ ...simulation.targets[0]!, entity_type: 'OTHER' }] },
+      {
+        ...simulation,
+        targets: [
+          {
+            ...simulation.targets[0]!,
+            violations: [{ ...simulation.targets[0]!.violations[0]!, severity: 'Fatal' }],
+          },
+        ],
+      },
+      {
+        ...simulation,
+        targets: [{ ...simulation.targets[0]!, policy: { resolved: 'yes' } }],
+      },
+    ]) {
+      expect(RegistrySimulatePolicyPackageOutputSchema.safeParse(payload).success).toBe(false);
     }
   });
 
@@ -211,6 +320,7 @@ describe('governance package tool schemas', () => {
     for (const [input, output] of [
       [RegistryListPolicyPackagesInputSchema, RegistryListPolicyPackagesOutputSchema],
       [RegistryGetPolicyPackageInputSchema, RegistryGetPolicyPackageOutputSchema],
+      [RegistrySimulatePolicyPackageInputSchema, RegistrySimulatePolicyPackageOutputSchema],
       [RegistryListOntologyPackagesInputSchema, RegistryListOntologyPackagesOutputSchema],
       [RegistryGetOntologyPackageInputSchema, RegistryGetOntologyPackageOutputSchema],
     ] as const) {
@@ -221,13 +331,14 @@ describe('governance package tool schemas', () => {
 });
 
 describe('governance package tool registry metadata', () => {
-  it('registers four READ_ONLY version 1.0.0 tools between advisories and ontology current', () => {
+  it('registers five READ_ONLY version 1.0.0 tools between advisories and ontology current', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const getAdvisory = names.indexOf('registry.get_advisory');
     const expected = [
       'registry.list_policy_packages',
       'registry.get_policy_package',
+      'registry.simulate_policy_package',
       'registry.list_ontology_packages',
       'registry.get_ontology_package',
     ] as const;
@@ -236,8 +347,9 @@ describe('governance package tool registry metadata', () => {
       getAdvisory + 2,
       getAdvisory + 3,
       getAdvisory + 4,
+      getAdvisory + 5,
     ]);
-    expect(names.indexOf('registry.get_ontology_current')).toBe(getAdvisory + 9);
+    expect(names.indexOf('registry.get_ontology_current')).toBe(getAdvisory + 10);
     for (const name of expected) {
       const tool = registry.get(name);
       expect(tool?.version, name).toBe('1.0.0');
@@ -248,6 +360,9 @@ describe('governance package tool registry metadata', () => {
     }
     expect(registry.get('registry.get_policy_package')?.description).toContain(
       'POLICY_PACKAGE_NOT_FOUND',
+    );
+    expect(registry.get('registry.simulate_policy_package')?.description).toContain(
+      'zero lifecycle side effects',
     );
     expect(registry.get('registry.get_ontology_package')?.description).toContain(
       'ONTOLOGY_PACKAGE_NOT_FOUND',
@@ -283,6 +398,46 @@ describe('RegistryServiceConnector governance package reads', () => {
       httpStatus: 404,
       safeMessage: 'Policy package not found.',
     });
+  });
+
+  it('forwards policy simulation and maps missing/invalid policy errors', async () => {
+    const simulatePolicyPackage = vi.fn(async () => simulation);
+    const connector = makeConnector({ simulatePolicyPackage });
+    const input = {
+      policy_version: 'policy/v1',
+      publication_urns: ['urn:sg:skill-version:skill:demo@v1', 'not-a-urn'],
+    };
+    await expect(connector.simulatePolicyPackage(input, ctx)).resolves.toEqual(simulation);
+    expect(simulatePolicyPackage).toHaveBeenCalledWith({
+      policy_version: 'policy/v1',
+      publication_urns: input.publication_urns,
+    });
+
+    for (const [code, mappedCode, mappedStatus, message] of [
+      [
+        'POLICY_PACKAGE_NOT_FOUND',
+        ErrorCode.PolicyPackageNotFound,
+        404,
+        'Policy package not found.',
+      ],
+      [
+        'POLICY_PACKAGE_INVALID',
+        ErrorCode.PolicyPackageInvalid,
+        400,
+        'Policy package is invalid.',
+      ],
+    ] as const) {
+      const failing = makeConnector({
+        simulatePolicyPackage: vi.fn(async () => {
+          throw new RegistryCoreError(code, 'simulation failed');
+        }),
+      });
+      await expect(failing.simulatePolicyPackage(input, ctx)).rejects.toMatchObject({
+        code: mappedCode,
+        httpStatus: mappedStatus,
+        safeMessage: message,
+      });
+    }
   });
 
   it('lists and gets ontology packages and maps missing/invalid packages', async () => {
@@ -469,6 +624,88 @@ describe('InMemoryRegistryConnector governance package reads', () => {
       ontology: { concepts: [{ id: 'data-processing' }, { id: 'pii-handling' }] },
     });
   });
+
+  it('simulates a registered policy against found and missing targets without side effects', async () => {
+    const graph = new InMemoryGraphStore();
+    const cas = memoryCas();
+    const service = new DefaultRegistryService({ graph, cas });
+    const connector = new InMemoryRegistryConnector(
+      { graph, cas },
+      new RegistryReadGate({} as unknown as RegistryService, REGISTRY_READ_GATE_OFF),
+    );
+    await service.createPolicyPackage({
+      policy_version: 'policy/sim/v1',
+      author: 'alice',
+      shapes: {
+        shapes: [{ id: 'policy/sim/v1', target: { entity_type: 'SKILL_VERSION' } }],
+      },
+    });
+    const versionUrnValue = skillVersionUrn('skill:sim', 1);
+    await graph.upsertNode({
+      urn: versionUrnValue,
+      entity_type: 'SKILL_VERSION',
+      properties: { skill_key: 'skill:sim', version: 1, lifecycle_status: 'draft' },
+    });
+    const beforeNode = await graph.getNode(versionUrnValue);
+    const beforeTasks = (await graph.listNodesByType('TASK')).length;
+    const beforeArtifacts = (await graph.listNodesByType('ARTIFACT')).length;
+
+    const result = RegistrySimulatePolicyPackageOutputSchema.parse(
+      await connector.simulatePolicyPackage(
+        {
+          policy_version: 'policy/sim/v1',
+          publication_urns: [
+            versionUrnValue,
+            'not-a-urn',
+            'urn:sg:skill-version:skill:missing@v1',
+          ],
+        },
+        ctx,
+      ),
+    );
+    expect(result.policy_version).toBe('policy/sim/v1');
+    expect(result.policy_package_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.conforms).toBe(false);
+    expect(result.targets).toHaveLength(3);
+    expect(result.targets[0]).toMatchObject({
+      publication_urn: versionUrnValue,
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:sim',
+      version: 1,
+      found: true,
+      conforms: true,
+      failures: [],
+      violations: [],
+      policy: { resolved: true, shapes_format: 'legacy-json-v1' },
+    });
+    expect(result.targets[1]).toMatchObject({
+      publication_urn: 'not-a-urn',
+      found: false,
+      conforms: false,
+      failures: ['INVALID_PUBLICATION_URN'],
+      violations: [],
+    });
+    expect(result.targets[2]).toMatchObject({
+      publication_urn: 'urn:sg:skill-version:skill:missing@v1',
+      found: false,
+      conforms: false,
+      failures: ['PUBLICATION_NOT_FOUND'],
+      violations: [],
+    });
+    expect((await graph.getNode(versionUrnValue))?.properties).toEqual(beforeNode?.properties);
+    expect((await graph.listNodesByType('TASK')).length).toBe(beforeTasks);
+    expect((await graph.listNodesByType('ARTIFACT')).length).toBe(beforeArtifacts);
+    await expect(
+      connector.simulatePolicyPackage(
+        { policy_version: 'policy/missing', publication_urns: [versionUrnValue] },
+        ctx,
+      ),
+    ).rejects.toMatchObject({
+      code: ErrorCode.PolicyPackageNotFound,
+      httpStatus: 404,
+      safeMessage: 'Policy package not found.',
+    });
+  });
 });
 
 function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> } = {}) {
@@ -509,6 +746,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getAdvisory: vi.fn(),
     listPolicyPackages: vi.fn(),
     getPolicyPackage: vi.fn(),
+    simulatePolicyPackage: vi.fn(),
     listOntologyPackages: vi.fn(),
     getOntologyPackage: vi.fn(),
     listDeFactoTerms: vi.fn(),
@@ -588,6 +826,12 @@ describe('ExecuteToolUseCase governance package dispatch', () => {
       result: policyPackage,
     },
     {
+      tool_name: 'registry.simulate_policy_package',
+      connector_key: 'simulatePolicyPackage' as const,
+      raw_input: { policy_version: 'policy/v1', publication_urns: ['urn:sg:skill-version:skill:demo@v1'] },
+      result: simulation,
+    },
+    {
       tool_name: 'registry.list_ontology_packages',
       connector_key: 'listOntologyPackages' as const,
       raw_input: {},
@@ -627,6 +871,16 @@ describe('ExecuteToolUseCase governance package dispatch', () => {
     for (const [tool_name, raw_input] of [
       ['registry.get_policy_package', {}],
       ['registry.get_policy_package', { policy_version: '' }],
+      ['registry.simulate_policy_package', {}],
+      ['registry.simulate_policy_package', { policy_version: 'policy/v1', publication_urns: [] }],
+      ['registry.simulate_policy_package', { policy_version: 'policy/v1', publication_urns: [''] }],
+      [
+        'registry.simulate_policy_package',
+        {
+          policy_version: 'policy/v1',
+          publication_urns: Array.from({ length: 26 }, (_v, index) => `urn:${index}`),
+        },
+      ],
       ['registry.get_ontology_package', {}],
       ['registry.get_ontology_package', { ontology_version: 'x'.repeat(201) }],
     ] as const) {
@@ -642,6 +896,7 @@ describe('ExecuteToolUseCase governance package dispatch', () => {
       expect(policy.evaluate).not.toHaveBeenCalled();
       expect(audit.publishToolExecution).not.toHaveBeenCalled();
       expect(connector.getPolicyPackage).not.toHaveBeenCalled();
+      expect(connector.simulatePolicyPackage).not.toHaveBeenCalled();
       expect(connector.getOntologyPackage).not.toHaveBeenCalled();
     }
   });

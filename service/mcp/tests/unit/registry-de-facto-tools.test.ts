@@ -465,6 +465,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getAdvisory: vi.fn(),
     listPolicyPackages: vi.fn(),
     getPolicyPackage: vi.fn(),
+    simulatePolicyPackage: vi.fn(),
     listOntologyPackages: vi.fn(),
     getOntologyPackage: vi.fn(),
     listDeFactoTerms: vi.fn(),

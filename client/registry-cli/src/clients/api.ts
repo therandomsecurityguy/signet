@@ -147,6 +147,11 @@ export type RegistryOperatorApiClient = {
   getAdvisory(advisoryId: string): Promise<Record<string, unknown>>;
   listPolicyPackages(): Promise<Record<string, unknown>>;
   getPolicyPackage(policyVersion: string): Promise<Record<string, unknown>>;
+  simulatePolicyPackage(
+    policyVersion: string,
+    publicationUrns: string[],
+    apiToken: string,
+  ): Promise<Record<string, unknown>>;
   listOntologyPackages(): Promise<Record<string, unknown>>;
   getOntologyPackage(ontologyVersion: string): Promise<Record<string, unknown>>;
   listDeFactoTerms(options?: {
@@ -725,6 +730,21 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getPolicyPackage(policyVersion: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/policy-packages/${encodeURIComponent(policyVersion)}`);
+  }
+
+  async simulatePolicyPackage(
+    policyVersion: string,
+    publicationUrns: string[],
+    apiToken: string,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/policy-packages/${encodeURIComponent(policyVersion)}/simulate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ publication_urns: publicationUrns }),
+      },
+      apiToken,
+    );
   }
 
   async listOntologyPackages(): Promise<Record<string, unknown>> {

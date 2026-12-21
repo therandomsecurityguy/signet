@@ -119,6 +119,10 @@ import {
   RegistryGetPolicyPackageOutputSchema,
 } from '../../contracts/tools/registry-get-policy-package.js';
 import {
+  RegistrySimulatePolicyPackageInputSchema,
+  RegistrySimulatePolicyPackageOutputSchema,
+} from '../../contracts/tools/registry-simulate-policy-package.js';
+import {
   RegistryListOntologyPackagesInputSchema,
   RegistryListOntologyPackagesOutputSchema,
 } from '../../contracts/tools/registry-list-ontology-packages.js';
@@ -652,6 +656,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetPolicyPackageInputSchema,
         outputSchema: RegistryGetPolicyPackageOutputSchema,
+      },
+      {
+        name: ToolName.RegistrySimulatePolicyPackage,
+        version: '1.0.0',
+        description:
+          'Read-only dry-run policy simulation for one exact policy_version against 1..25 publication URNs: per-target verdicts (found, conforms, failures, SHACL violations, policy resolution/format/digest/engine) with zero lifecycle side effects — no reports, artifacts, tasks, events, or node writes. Missing policies return POLICY_PACKAGE_NOT_FOUND; malformed or missing targets are reported per target (INVALID_PUBLICATION_URN/PUBLICATION_NOT_FOUND). No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistrySimulatePolicyPackageInputSchema,
+        outputSchema: RegistrySimulatePolicyPackageOutputSchema,
       },
       {
         name: ToolName.RegistryListOntologyPackages,

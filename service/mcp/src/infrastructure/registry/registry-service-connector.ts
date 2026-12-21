@@ -165,6 +165,10 @@ import type {
   RegistryGetPolicyPackageOutput,
 } from '../../contracts/tools/registry-get-policy-package.js';
 import type {
+  RegistrySimulatePolicyPackageInput,
+  RegistrySimulatePolicyPackageOutput,
+} from '../../contracts/tools/registry-simulate-policy-package.js';
+import type {
   RegistryListOntologyPackagesInput,
   RegistryListOntologyPackagesOutput,
 } from '../../contracts/tools/registry-list-ontology-packages.js';
@@ -305,7 +309,10 @@ import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
 import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.js';
 import { taskNotFoundError } from './task-error-mapping.js';
 import { advisoryNotFoundError } from './advisory-error-mapping.js';
-import { policyPackageNotFoundError } from './policy-error-mapping.js';
+import {
+  mapPolicyPackageError,
+  policyPackageNotFoundError,
+} from './policy-error-mapping.js';
 import { usageFeedbackPublicationNotFoundError } from './usage-error-mapping.js';
 import {
   agentVersionNotFoundError,
@@ -770,6 +777,20 @@ export class RegistryServiceConnector implements RegistryConnector {
     const got = await this.service.getPolicyPackage({ policy_version: input.policy_version });
     if (!got) throw policyPackageNotFoundError();
     return got;
+  }
+
+  async simulatePolicyPackage(
+    input: RegistrySimulatePolicyPackageInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistrySimulatePolicyPackageOutput> {
+    try {
+      return await this.service.simulatePolicyPackage({
+        policy_version: input.policy_version,
+        publication_urns: input.publication_urns,
+      });
+    } catch (err) {
+      throw mapPolicyPackageError(err) ?? err;
+    }
   }
 
   async listOntologyPackages(

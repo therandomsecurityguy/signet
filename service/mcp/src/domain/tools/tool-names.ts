@@ -40,6 +40,7 @@ export const ToolName = {
   RegistryGetAdvisory: 'registry.get_advisory',
   RegistryListPolicyPackages: 'registry.list_policy_packages',
   RegistryGetPolicyPackage: 'registry.get_policy_package',
+  RegistrySimulatePolicyPackage: 'registry.simulate_policy_package',
   RegistryListOntologyPackages: 'registry.list_ontology_packages',
   RegistryGetOntologyPackage: 'registry.get_ontology_package',
   RegistryListDeFactoTerms: 'registry.list_de_facto_terms',

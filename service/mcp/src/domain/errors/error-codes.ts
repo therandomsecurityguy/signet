@@ -20,6 +20,7 @@ export const ErrorCode = {
   RegistryReadDeniedRevoked: 'REGISTRY_READ_DENIED_REVOKED',
   RegistryReadDeniedUnverified: 'REGISTRY_READ_DENIED_UNVERIFIED',
   PolicyPackageNotFound: 'POLICY_PACKAGE_NOT_FOUND',
+  PolicyPackageInvalid: 'POLICY_PACKAGE_INVALID',
   OntologyPackageNotFound: 'ONTOLOGY_PACKAGE_NOT_FOUND',
   OntologyPackageInvalid: 'ONTOLOGY_PACKAGE_INVALID',
   OntologyDriftInvalid: 'ONTOLOGY_DRIFT_INVALID',
