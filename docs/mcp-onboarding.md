@@ -135,6 +135,17 @@ API-only.
 - `registry.get_policy_package` — read-only inspection of one policy package
   by exact `policy_version`; missing packages return
   `POLICY_PACKAGE_NOT_FOUND`; no writes or gate execution
+- `registry.simulate_policy_package` — read-only dry-run of one exact
+  `policy_version` against 1..25 `publication_urns`: per-target `found`,
+  `conforms`, `failures`, SHACL `violations`, and resolved policy layer
+  (`resolved`, `shapes_format`, `shapes_sha256`, `engine`); malformed/missing
+  targets report `INVALID_PUBLICATION_URN`/`PUBLICATION_NOT_FOUND` per target;
+  missing policies return `POLICY_PACKAGE_NOT_FOUND`; zero lifecycle side
+  effects (no reports, artifacts, tasks, events, or node writes). MCP runs
+  this dry-run over the shared core; authorization follows MCP
+  auth/`AUTHZ_RULES` rather than the HTTP route's `policies:write` scope
+  check, so include or exclude `registry.simulate_policy_package` in tool
+  allowlists accordingly
 - `registry.list_ontology_packages` — read-only list of registered ontology
   packages sorted by `ontology_version` (artifact URN/digest, supersession
   lineage, `ontology_kind`, `ontology_format`, canonical RDF

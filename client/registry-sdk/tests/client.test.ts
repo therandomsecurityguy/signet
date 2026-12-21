@@ -445,6 +445,62 @@ describe('RegistryClient', () => {
     });
   });
 
+  it('dry-runs policy simulation with the exact POST body and encoded version path', async () => {
+    const simulation = {
+      policy_version: 'policy/v2',
+      policy_package_sha256: 'a'.repeat(64),
+      conforms: false,
+      targets: [
+        {
+          publication_urn: 'urn:sg:skill-version:skill:demo@v1',
+          found: true,
+          conforms: false,
+          failures: ['description_required'],
+          violations: [],
+        },
+      ],
+    };
+    let seen: { url: string; method: string; body: unknown; contentType: string | null } | undefined;
+    const fetchFn = async (input: Request | string) => {
+      const req = input as Request;
+      seen = {
+        url: req.url,
+        method: req.method,
+        body: await req.json(),
+        contentType: req.headers.get('content-type'),
+      };
+      return jsonResponse(simulation);
+    };
+    const client = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      apiToken: 'tok-1',
+      fetch: fetchFn,
+    });
+    await expect(
+      client.simulatePolicyPackage('policy/v2', {
+        publication_urns: ['urn:sg:skill-version:skill:demo@v1'],
+      }),
+    ).resolves.toEqual(simulation);
+    expect(seen).toEqual({
+      url: 'http://registry.test/v1/policy-packages/policy%2Fv2/simulate',
+      method: 'POST',
+      body: { publication_urns: ['urn:sg:skill-version:skill:demo@v1'] },
+      contentType: 'application/json',
+    });
+
+    const missing = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: async () =>
+        jsonResponse(
+          { error: { code: 'POLICY_PACKAGE_NOT_FOUND', message: 'Policy package not found.' } },
+          404,
+        ),
+    });
+    await expect(
+      missing.simulatePolicyPackage('policy/missing', { publication_urns: ['urn:one'] }),
+    ).rejects.toMatchObject({ status: 404, code: 'POLICY_PACKAGE_NOT_FOUND' });
+  });
+
   it('reads de facto vocabulary terms and corpus analysis with filters', async () => {
     const term = {
       urn: 'urn:sg:defacto-term:teleportation',

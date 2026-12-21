@@ -77,7 +77,10 @@ Verify the publication before relying on the artifact.
 - Policy and ontology packages (read-only): `registry.list_policy_packages`
   and `registry.get_policy_package` inspect registered policy packages
   (normalized gates are `null` when the envelope is unreadable; missing
-  packages return `POLICY_PACKAGE_NOT_FOUND`); `registry.list_ontology_packages`
+  packages return `POLICY_PACKAGE_NOT_FOUND`); `registry.simulate_policy_package`
+  dry-runs one exact policy against 1–25 publication URNs with per-target
+  verdicts/violations and zero lifecycle side effects (missing policies return
+  `POLICY_PACKAGE_NOT_FOUND`); `registry.list_ontology_packages`
   and `registry.get_ontology_package` inspect ontology packages with
   lineage/kind/format/canonical RDF digest (missing packages return
   `ONTOLOGY_PACKAGE_NOT_FOUND`). No writes, gate execution, currency
@@ -225,6 +228,7 @@ Re-run the trust step when a skill changes.
 - `registry.get_advisory`
 - `registry.list_policy_packages`
 - `registry.get_policy_package`
+- `registry.simulate_policy_package`
 - `registry.list_ontology_packages`
 - `registry.get_ontology_package`
 - `registry.list_de_facto_terms`

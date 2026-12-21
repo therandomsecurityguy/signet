@@ -81,7 +81,7 @@ if tools="$(mcp_get /v1/tools 2>/dev/null)"; then
       "registry.analyze_retention_root","registry.preview_gc_plan","registry.list_gc_jobs",
       "registry.get_artifact_retention","registry.list_tasks","registry.get_task","registry.get_attestations",
       "registry.list_advisories","registry.get_advisory",
-      "registry.list_policy_packages","registry.get_policy_package",
+      "registry.list_policy_packages","registry.get_policy_package","registry.simulate_policy_package",
       "registry.list_ontology_packages","registry.get_ontology_package",
       "registry.list_de_facto_terms","registry.get_de_facto_terms_analysis",
       "registry.get_usage_signal","registry.get_usage_feedback",

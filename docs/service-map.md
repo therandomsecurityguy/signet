@@ -56,11 +56,15 @@ Current responsibilities:
   `ADVISORY_NOT_FOUND`; no writes)
 - expose read-only policy and ontology package inspection as
   `registry.list_policy_packages`, `registry.get_policy_package`,
-  `registry.list_ontology_packages`, and `registry.get_ontology_package` over
-  the shared registry core (sorted lists; normalized policy gates; ontology
+  `registry.list_ontology_packages`, and `registry.get_ontology_package`, plus
+  dry-run policy simulation as `registry.simulate_policy_package`, over the
+  shared registry core (sorted lists; normalized policy gates; ontology
   lineage/kind/format/canonical RDF digest; missing packages return
-  `POLICY_PACKAGE_NOT_FOUND`/`ONTOLOGY_PACKAGE_NOT_FOUND`; no writes, gate
-  execution, currency inference, or recertification)
+  `POLICY_PACKAGE_NOT_FOUND`/`ONTOLOGY_PACKAGE_NOT_FOUND`; simulation accepts
+  1..25 publication URNs, returns per-target `found`/`conforms`/`failures`/SHACL
+  violations and resolved policy layer, and has zero lifecycle side effects; no
+  package writes, lifecycle gate execution, currency inference, or
+  recertification)
 - expose read-only de facto vocabulary inspection as
   `registry.list_de_facto_terms` and `registry.get_de_facto_terms_analysis`
   over the shared registry core (optional exact status / ontology_version

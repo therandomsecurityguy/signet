@@ -629,6 +629,12 @@ def test_package_reads_and_missing_404s():
     routes = {
         f"{base}/v1/policy-packages": {"policy_packages": []},
         f"{base}/v1/policy-packages/policy%2Fv1": {"policy_version": "policy/v1"},
+        f"{base}/v1/policy-packages/policy%2Fv1/simulate": {
+            "policy_version": "policy/v1",
+            "policy_package_sha256": "a" * 64,
+            "conforms": True,
+            "targets": [],
+        },
         f"{base}/v1/ontology-packages": {"ontology_packages": []},
         f"{base}/v1/ontology-packages/skill-area%2Fv1": {
             "ontology_version": "skill-area/v1"
@@ -642,17 +648,50 @@ def test_package_reads_and_missing_404s():
     assert client.get_ontology_package("skill-area/v1") == {
         "ontology_version": "skill-area/v1"
     }
+    simulation_client = RegistryClient(
+        base,
+        api_token="tok-1",
+        headers={"CF-Access-Client-Id": "cf-id"},
+        opener=opener,
+    )
+    assert simulation_client.simulate_policy_package("policy/v1", ["urn:one", "urn:two"]) == {
+        "policy_version": "policy/v1",
+        "policy_package_sha256": "a" * 64,
+        "conforms": True,
+        "targets": [],
+    }
     assert [request.full_url for request in opener.requests] == [
         f"{base}/v1/policy-packages",
         f"{base}/v1/policy-packages/policy%2Fv1",
         f"{base}/v1/ontology-packages",
         f"{base}/v1/ontology-packages/skill-area%2Fv1",
+        f"{base}/v1/policy-packages/policy%2Fv1/simulate",
     ]
-    for request in opener.requests:
+    for request in opener.requests[:4]:
         assert request.get_method() == "GET"
         assert request.get_header("Authorization") is None
         assert request.get_header("Accept") == "application/json"
         assert request.get_header("Cf-access-client-id") == "cf-id"
+    simulation_request = opener.requests[4]
+    assert simulation_request.get_method() == "POST"
+    assert simulation_request.get_header("Authorization") == "Bearer tok-1"
+    assert simulation_request.get_header("Accept") == "application/json"
+    assert simulation_request.get_header("Content-type") == "application/json"
+    assert simulation_request.get_header("Cf-access-client-id") == "cf-id"
+    assert json.loads(simulation_request.data.decode("utf-8")) == {
+        "publication_urns": ["urn:one", "urn:two"]
+    }
+    for invalid_args in (
+        ("", ["urn:one"]),
+        ("x" * 201, ["urn:one"]),
+        ("policy/v1", []),
+        ("policy/v1", ["urn:one"] * 26),
+        ("policy/v1", [""]),
+        ("policy/v1", ["x" * 501]),
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            simulation_client.simulate_policy_package(*invalid_args)  # type: ignore[arg-type]
+        assert invalid_exc.value.status == 400
 
     def missing_opener(request):
         code = (
@@ -681,6 +720,18 @@ def test_package_reads_and_missing_404s():
         missing_client.get_ontology_package("missing")
     assert ontology_exc.value.status == 404
     assert ontology_exc.value.code == "ONTOLOGY_PACKAGE_NOT_FOUND"
+    with pytest.raises(RegistryClientError) as simulation_exc:
+        missing_client.simulate_policy_package("missing", ["urn:one"])
+    assert simulation_exc.value.status == 404
+    assert simulation_exc.value.code == "POLICY_PACKAGE_NOT_FOUND"
+
+    non_object_client = RegistryClient(
+        base,
+        opener=RecordingOpener({f"{base}/v1/policy-packages/policy%2Fv1/simulate": [1, 2]}),
+    )
+    with pytest.raises(RegistryClientError) as non_object_exc:
+        non_object_client.simulate_policy_package("policy/v1", ["urn:one"])
+    assert non_object_exc.value.status == 502
 
 
 def test_de_facto_terms_reads_and_validation():

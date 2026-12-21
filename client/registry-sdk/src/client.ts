@@ -562,6 +562,20 @@ export class RegistryClient {
     );
   }
 
+  /**
+   * Dry-run one exact policy package against 1..25 publication URNs.
+   * Zero lifecycle side effects: no reports, artifacts, tasks, events, or
+   * node writes.
+   */
+  async simulatePolicyPackage(policyVersion: string, input: { publication_urns: string[] }) {
+    return this.unwrap(
+      await this.client.POST('/v1/policy-packages/{policyVersion}/simulate', {
+        params: { path: { policyVersion } },
+        body: input,
+      }),
+    );
+  }
+
   /** Read-only sorted list of registered ontology packages with lineage. */
   async listOntologyPackages() {
     return this.unwrap(await this.client.GET('/v1/ontology-packages', {}));

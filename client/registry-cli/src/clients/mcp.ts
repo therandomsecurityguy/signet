@@ -81,6 +81,7 @@ export class RegistryOperatorMcpClient {
         'registry.get_advisory',
         'registry.list_policy_packages',
         'registry.get_policy_package',
+        'registry.simulate_policy_package',
         'registry.list_ontology_packages',
         'registry.get_ontology_package',
         'registry.list_de_facto_terms',

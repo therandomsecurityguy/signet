@@ -68,6 +68,7 @@ describe('Tool API routes', () => {
       'registry.get_advisory',
       'registry.list_policy_packages',
       'registry.get_policy_package',
+      'registry.simulate_policy_package',
       'registry.list_ontology_packages',
       'registry.get_ontology_package',
       'registry.list_de_facto_terms',
@@ -1130,6 +1131,15 @@ describe('Tool API routes', () => {
         'Policy package not found.',
       ],
       [
+        'registry.simulate_policy_package',
+        {
+          policy_version: 'policy/missing',
+          publication_urns: ['urn:sg:skill-version:skill:demo@v1'],
+        },
+        'POLICY_PACKAGE_NOT_FOUND',
+        'Policy package not found.',
+      ],
+      [
         'registry.get_ontology_package',
         { ontology_version: 'ontology/missing' },
         'ONTOLOGY_PACKAGE_NOT_FOUND',
@@ -1146,6 +1156,16 @@ describe('Tool API routes', () => {
     for (const [tool, raw_input] of [
       ['registry.get_policy_package', {}],
       ['registry.get_policy_package', { policy_version: '' }],
+      ['registry.simulate_policy_package', {}],
+      ['registry.simulate_policy_package', { policy_version: 'policy/v1', publication_urns: [] }],
+      ['registry.simulate_policy_package', { policy_version: 'policy/v1', publication_urns: [''] }],
+      [
+        'registry.simulate_policy_package',
+        {
+          policy_version: 'policy/v1',
+          publication_urns: Array.from({ length: 26 }, (_v, index) => `urn:${index}`),
+        },
+      ],
       ['registry.get_ontology_package', {}],
       ['registry.get_ontology_package', { ontology_version: 'x'.repeat(201) }],
     ] as const) {

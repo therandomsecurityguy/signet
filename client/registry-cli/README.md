@@ -32,7 +32,7 @@ Its first job is local-first bootstrap:
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
   (including ontology governance, attention, advisory records, policy and
-  ontology packages, de facto vocabulary, usage signals and reliability
+  ontology packages, policy dry-run simulation, de facto vocabulary, usage signals and reliability
   feedback, pending reviews, gate hints, skill/agent version history,
   time-aware navigation/planning, governance event feed, bounded graph
   subgraph reads, artifact retention reads, trusted public-key records,
@@ -140,6 +140,11 @@ Its first job is local-first bootstrap:
   (`GET /v1/policy-packages`)
 - `registry-operator policy-packages get --policy-version <version>`
   — read-only policy package detail (`GET /v1/policy-packages/{policyVersion}`)
+- `registry-operator policy-packages simulate --policy-version <version> --publication-urn <urn> [--publication-urn <urn> ...] --api-token <token>`
+  — dry-run a registered policy against 1–25 publication URNs
+  (`POST /v1/policy-packages/{policyVersion}/simulate`; per-target verdicts
+  and SHACL violations with zero lifecycle side effects; requires
+  `policies:write`, missing policies fail with `POLICY_PACKAGE_NOT_FOUND`)
 - `registry-operator ontology-packages list`
   — read-only list of registered ontology packages with lineage and canonical
   RDF digests (`GET /v1/ontology-packages`)
@@ -456,13 +461,27 @@ endpoints (Cloudflare Access headers applied when configured, JSON stdout, no
 writes). Lists are sorted by version; detail commands require a 1-200
 character `--policy-version` or `--ontology-version`. Missing packages fail
 with the API's `POLICY_PACKAGE_NOT_FOUND` / `ONTOLOGY_PACKAGE_NOT_FOUND`
-errors. Package creation and simulation remain API-only; these reads execute
-no gates, infer no current ontology, and trigger no recertification.
+errors. Package creation remains API-only; these reads execute no gates,
+infer no current ontology, and trigger no recertification.
+
+`registry-operator policy-packages simulate` dry-runs one exact registered
+policy against 1–25 `--publication-urn` values through
+`POST /v1/policy-packages/{policyVersion}/simulate` (requires
+`--api-token` with `policies:write`; local bounds validation; JSON stdout).
+It returns per-target `found`/`conforms`/`failures`/SHACL `violations` and
+policy layer resolution with zero lifecycle side effects; missing policies
+fail with `POLICY_PACKAGE_NOT_FOUND` and malformed/missing targets are
+reported per target.
 
 ```bash
 registry-operator policy-packages list
 
 registry-operator policy-packages get --policy-version policy/v1
+
+registry-operator policy-packages simulate \
+  --policy-version policy/v1 \
+  --publication-urn urn:sg:skill-version:skill:demo@v1 \
+  --api-token "$API_TOKEN"
 
 registry-operator ontology-packages list
 

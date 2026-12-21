@@ -520,7 +520,14 @@ Policy dry-run and publish-time hints:
   `shapes_sha256` / `engine`) with **zero lifecycle side effects** — no
   reports, artifacts, tasks, events, or node writes. Malformed or missing
   targets are reported per entry (`INVALID_PUBLICATION_URN` /
-  `PUBLICATION_NOT_FOUND`) without failing the batch.
+  `PUBLICATION_NOT_FOUND`) without failing the batch. The route requires an
+  authenticated principal with `policies:write`; the same dry-run is exposed
+  through MCP `registry.simulate_policy_package`, TS/Python SDK
+  (`simulatePolicyPackage`/`simulate_policy_package`), and CLI
+  `registry-operator policy-packages simulate --policy-version <version>
+  --publication-urn <urn> ... --api-token <token>` (local 1–25 URN
+  validation). Missing policies fail with `POLICY_PACKAGE_NOT_FOUND` and none
+  of these surfaces writes validation evidence or changes lifecycle state.
 - `GET .../versions/{version}/gate-hints` (skills and agents) is a
   non-throwing, read-only mirror of the policy-driven gate enforcement: for
   each gate the bound policy configures (`require_human_review`,
@@ -594,9 +601,12 @@ TS/Python SDKs (`listPolicyPackages`/`list_policy_packages`,
 anonymous CLI `registry-operator policy-packages list|get --policy-version
 <version>` and `ontology-packages list|get --ontology-version <version>`.
 Missing packages fail explicitly (`POLICY_PACKAGE_NOT_FOUND` /
-`ONTOLOGY_PACKAGE_NOT_FOUND`); package creation and simulation remain
-API-only, and none of these read surfaces executes gates, infers current
-ontology, or triggers recertification.
+`ONTOLOGY_PACKAGE_NOT_FOUND`); package creation remains API-only, and none of
+these read surfaces executes gates, infers current ontology, or triggers
+recertification. Policy dry-run simulation is exposed separately through MCP
+`registry.simulate_policy_package`, TS/Python SDK
+(`simulatePolicyPackage`/`simulate_policy_package`), and CLI
+`registry-operator policy-packages simulate` (see policy dry-run above).
 
 New packages may also set `supersedes_ontology_version` (1–200 characters) to
 identify an existing immediate predecessor of the same `ontology_kind`. The

@@ -105,7 +105,7 @@ type CliCommand =
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'advisories'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'events'; action: 'list'; args: Record<string, string | boolean | string[] | undefined> }
-  | { group: 'policy-packages'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'policy-packages'; action: 'list' | 'get' | 'simulate'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'ontology-packages'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'de-facto-terms'; action: 'list' | 'analysis'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'usage-signals'; action: 'get'; args: Record<string, string | boolean | string[] | undefined> }
@@ -340,7 +340,10 @@ export function parseArgs(argv: string[]): CliCommand {
   if (group === 'events' && action === 'list') {
     return { group: 'events', action, args };
   }
-  if (group === 'policy-packages' && (action === 'list' || action === 'get')) {
+  if (
+    group === 'policy-packages' &&
+    (action === 'list' || action === 'get' || action === 'simulate')
+  ) {
     return { group, action, args };
   }
   if (group === 'ontology-packages' && (action === 'list' || action === 'get')) {

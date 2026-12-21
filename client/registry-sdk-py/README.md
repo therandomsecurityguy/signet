@@ -160,6 +160,12 @@ What you get:
   policy packages with normalized gates (`null` when unreadable) and shapes
   (404 `POLICY_PACKAGE_NOT_FOUND` for missing records; no gate execution or
   writes).
+- `simulate_policy_package(policy_version, publication_urns)` — dry-run one
+  exact registered policy against 1..25 publication URNs with zero lifecycle
+  side effects; returns per-target conformity/failures/violations and policy
+  layer resolution (client-side input bounds; HTTP route requires an
+  authenticated `policies:write` principal; missing policies fail with
+  `POLICY_PACKAGE_NOT_FOUND`).
 - `list_ontology_packages()` / `get_ontology_package(ontology_version)` —
   read-only ontology packages with supersession lineage, kind/format,
   canonical RDF digest, and document (404 `ONTOLOGY_PACKAGE_NOT_FOUND` for
