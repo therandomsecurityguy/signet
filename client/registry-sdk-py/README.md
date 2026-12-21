@@ -130,6 +130,14 @@ What you get:
   coverage from cryptographic evidence (per-log/total checkpoints witnessed,
   recency, cross-log totals); optional keyword boolean `include_scoring` adds
   advisory deterministic trust scoring never read by gates.
+- `list_policy_packages()` / `get_policy_package(policy_version)` — read-only
+  policy packages with normalized gates (`null` when unreadable) and shapes
+  (404 `POLICY_PACKAGE_NOT_FOUND` for missing records; no gate execution or
+  writes).
+- `list_ontology_packages()` / `get_ontology_package(ontology_version)` —
+  read-only ontology packages with supersession lineage, kind/format,
+  canonical RDF digest, and document (404 `ONTOLOGY_PACKAGE_NOT_FOUND` for
+  missing records; no writes, currency inference, or recertification).
 - `list_advisories(limit=..., offset=...)` / `get_advisory(advisory_id)` —
   read-only recorded threat-intel advisories with signature verification state
   and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing

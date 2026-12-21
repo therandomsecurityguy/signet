@@ -263,6 +263,82 @@ describe('RegistryClient', () => {
     });
   });
 
+  it('reads policy and ontology packages and maps missing package 404s', async () => {
+    const policy = {
+      artifact_urn: `urn:sg:artifact:sha256:${'a'.repeat(64)}`,
+      sha256: 'a'.repeat(64),
+      policy_version: 'policy/v2',
+      created_by: 'alice',
+      created_at: '2026-12-20T00:00:00.000Z',
+      shapes_format: 'legacy-json-v1',
+      shapes: { shapes: [] },
+      gates: {
+        require_human_review: true,
+        require_validation: false,
+        require_signature: false,
+        require_trusted_publisher: false,
+        require_build_provenance: false,
+        require_sbom: false,
+        require_pqc_signature: false,
+        required_ontology_version: null,
+      },
+    };
+    const ontology = {
+      artifact_urn: `urn:sg:artifact:sha256:${'b'.repeat(64)}`,
+      sha256: 'b'.repeat(64),
+      ontology_version: 'skill-area/v1',
+      superseded_by_ontology_versions: [],
+      ontology_kind: 'skill_area',
+      ontology_format: 'legacy-json-v1',
+      canonical_rdf_sha256: 'c'.repeat(64),
+      canonical_rdf_artifact_urn: `urn:sg:artifact:sha256:${'c'.repeat(64)}`,
+      created_by: 'alice',
+      created_at: '2026-12-20T00:00:00.000Z',
+      ontology: { kind: 'skill_area', concepts: [], disjoint: [] },
+    };
+    const fetchFn = mockFetch({
+      'http://registry.test/v1/policy-packages': { body: { policy_packages: [policy] } },
+      'http://registry.test/v1/policy-packages/policy%2Fv2': { body: policy },
+      'http://registry.test/v1/ontology-packages': {
+        body: { ontology_packages: [ontology] },
+      },
+      'http://registry.test/v1/ontology-packages/skill-area%2Fv1': { body: ontology },
+    });
+    const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
+    await expect(client.listPolicyPackages()).resolves.toEqual({ policy_packages: [policy] });
+    await expect(client.getPolicyPackage('policy/v2')).resolves.toEqual(policy);
+    await expect(client.listOntologyPackages()).resolves.toEqual({
+      ontology_packages: [ontology],
+    });
+    await expect(client.getOntologyPackage('skill-area/v1')).resolves.toEqual(ontology);
+
+    const missingFetch = async (input: Request | string) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.includes('/policy-packages/')) {
+        return jsonResponse(
+          { error: { code: 'POLICY_PACKAGE_NOT_FOUND', message: 'Policy package not found.' } },
+          404,
+        );
+      }
+      return jsonResponse(
+        { error: { code: 'ONTOLOGY_PACKAGE_NOT_FOUND', message: 'Ontology package not found.' } },
+        404,
+      );
+    };
+    const missingClient = new RegistryClient({
+      baseUrl: 'http://registry.test',
+      fetch: missingFetch,
+    });
+    await expect(missingClient.getPolicyPackage('missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'POLICY_PACKAGE_NOT_FOUND',
+    });
+    await expect(missingClient.getOntologyPackage('missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'ONTOLOGY_PACKAGE_NOT_FOUND',
+    });
+  });
+
   it('reads governance events with filters and defaults', async () => {
     const seenUrls: string[] = [];
     const event = {

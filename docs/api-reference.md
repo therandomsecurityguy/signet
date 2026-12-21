@@ -541,6 +541,21 @@ over the format-independent semantic projection — equivalent JSON and OWL
 documents digest identically) and `canonical_rdf_artifact_urn` (fetch via
 `GET /v1/artifacts/{sha256}`).
 
+The read-only policy and ontology package reads (`GET /v1/policy-packages`,
+`GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and
+`GET /v1/ontology-packages/{ontologyVersion}`) are also exposed through MCP
+`registry.list_policy_packages`, `registry.get_policy_package`,
+`registry.list_ontology_packages`, and `registry.get_ontology_package`, the
+TS/Python SDKs (`listPolicyPackages`/`list_policy_packages`,
+`getPolicyPackage`/`get_policy_package`, `listOntologyPackages`/
+`list_ontology_packages`, `getOntologyPackage`/`get_ontology_package`), and
+anonymous CLI `registry-operator policy-packages list|get --policy-version
+<version>` and `ontology-packages list|get --ontology-version <version>`.
+Missing packages fail explicitly (`POLICY_PACKAGE_NOT_FOUND` /
+`ONTOLOGY_PACKAGE_NOT_FOUND`); package creation and simulation remain
+API-only, and none of these read surfaces executes gates, infers current
+ontology, or triggers recertification.
+
 New packages may also set `supersedes_ontology_version` (1–200 characters) to
 identify an existing immediate predecessor of the same `ontology_kind`. The
 declaration is stored in the content-addressed package envelope and represented

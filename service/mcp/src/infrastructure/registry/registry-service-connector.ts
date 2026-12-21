@@ -59,6 +59,22 @@ import type {
   RegistryGetAdvisoryOutput,
 } from '../../contracts/tools/registry-get-advisory.js';
 import type {
+  RegistryListPolicyPackagesInput,
+  RegistryListPolicyPackagesOutput,
+} from '../../contracts/tools/registry-list-policy-packages.js';
+import type {
+  RegistryGetPolicyPackageInput,
+  RegistryGetPolicyPackageOutput,
+} from '../../contracts/tools/registry-get-policy-package.js';
+import type {
+  RegistryListOntologyPackagesInput,
+  RegistryListOntologyPackagesOutput,
+} from '../../contracts/tools/registry-list-ontology-packages.js';
+import type {
+  RegistryGetOntologyPackageInput,
+  RegistryGetOntologyPackageOutput,
+} from '../../contracts/tools/registry-get-ontology-package.js';
+import type {
   RegistryGetOntologyCurrentInput,
   RegistryGetOntologyCurrentOutput,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -146,7 +162,10 @@ import type {
   RegistryVerifyTufTargetInput,
   RegistryVerifyTufTargetOutput,
 } from '../../contracts/tools/registry-verify-tuf-target.js';
-import { mapOntologyGovernanceError } from './ontology-governance-error-mapping.js';
+import {
+  mapOntologyGovernanceError,
+  ontologyPackageNotFoundError,
+} from './ontology-governance-error-mapping.js';
 import { mapTufReadError } from './tuf-metadata-error-mapping.js';
 import {
   mapTransparencyReadError,
@@ -156,6 +175,7 @@ import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
 import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.js';
 import { taskNotFoundError } from './task-error-mapping.js';
 import { advisoryNotFoundError } from './advisory-error-mapping.js';
+import { policyPackageNotFoundError } from './policy-error-mapping.js';
 import { parseTufDocumentObject, tufDisabledError } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -336,6 +356,47 @@ export class RegistryServiceConnector implements RegistryConnector {
   ): Promise<RegistryGetAdvisoryOutput> {
     const got = await this.service.getAdvisory({ advisory_id: input.advisory_id });
     if (!got) throw advisoryNotFoundError();
+    return got;
+  }
+
+  async listPolicyPackages(
+    _input: RegistryListPolicyPackagesInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListPolicyPackagesOutput> {
+    return await this.service.listPolicyPackages();
+  }
+
+  async getPolicyPackage(
+    input: RegistryGetPolicyPackageInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetPolicyPackageOutput> {
+    const got = await this.service.getPolicyPackage({ policy_version: input.policy_version });
+    if (!got) throw policyPackageNotFoundError();
+    return got;
+  }
+
+  async listOntologyPackages(
+    _input: RegistryListOntologyPackagesInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListOntologyPackagesOutput> {
+    try {
+      return await this.service.listOntologyPackages();
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+  }
+
+  async getOntologyPackage(
+    input: RegistryGetOntologyPackageInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetOntologyPackageOutput> {
+    let got: RegistryGetOntologyPackageOutput | null;
+    try {
+      got = await this.service.getOntologyPackage({ ontology_version: input.ontology_version });
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+    if (!got) throw ontologyPackageNotFoundError();
     return got;
   }
 

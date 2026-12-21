@@ -31,11 +31,11 @@ Its first job is local-first bootstrap:
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
-  (including ontology governance, attention, advisory records, governance
-  event feed, trust-root posture, witness coverage, task lineage,
-  governance-log inspection, governance transparency comparison, transparency
-  log inspection, recertification/revalidation inspection, and TUF inspection
-  reads) and
+  (including ontology governance, attention, advisory records, policy and
+  ontology packages, governance event feed, trust-root posture, witness
+  coverage, task lineage, governance-log inspection, governance transparency
+  comparison, transparency log inspection, recertification/revalidation
+  inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -110,6 +110,17 @@ Its first job is local-first bootstrap:
 - `registry-operator advisories get --advisory-id <id>`
   — read-only advisory detail with matched publications/outcomes
   (`GET /v1/advisories/{advisoryId}`)
+- `registry-operator policy-packages list`
+  — read-only list of registered policy packages with normalized gates
+  (`GET /v1/policy-packages`)
+- `registry-operator policy-packages get --policy-version <version>`
+  — read-only policy package detail (`GET /v1/policy-packages/{policyVersion}`)
+- `registry-operator ontology-packages list`
+  — read-only list of registered ontology packages with lineage and canonical
+  RDF digests (`GET /v1/ontology-packages`)
+- `registry-operator ontology-packages get --ontology-version <version>`
+  — read-only ontology package detail
+  (`GET /v1/ontology-packages/{ontologyVersion}`)
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
@@ -278,6 +289,29 @@ optional positive `--limit` and non-negative `--offset`; `get` requires a
 registry-operator advisories list --limit 10
 
 registry-operator advisories get --advisory-id GHSA-test-0001
+```
+
+### Policy and ontology package reads
+
+`registry-operator policy-packages list|get` and
+`registry-operator ontology-packages list|get` wrap the anonymous read-only
+`GET /v1/policy-packages`, `/v1/policy-packages/{policyVersion}`,
+`GET /v1/ontology-packages`, and `/v1/ontology-packages/{ontologyVersion}`
+endpoints (Cloudflare Access headers applied when configured, JSON stdout, no
+writes). Lists are sorted by version; detail commands require a 1-200
+character `--policy-version` or `--ontology-version`. Missing packages fail
+with the API's `POLICY_PACKAGE_NOT_FOUND` / `ONTOLOGY_PACKAGE_NOT_FOUND`
+errors. Package creation and simulation remain API-only; these reads execute
+no gates, infer no current ontology, and trigger no recertification.
+
+```bash
+registry-operator policy-packages list
+
+registry-operator policy-packages get --policy-version policy/v1
+
+registry-operator ontology-packages list
+
+registry-operator ontology-packages get --ontology-version skill-area/v1
 ```
 
 ### Governance event feed reads

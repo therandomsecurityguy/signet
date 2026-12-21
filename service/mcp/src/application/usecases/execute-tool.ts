@@ -27,6 +27,10 @@ import type { RegistryListTasksInput } from '../../contracts/tools/registry-list
 import type { RegistryGetTaskInput } from '../../contracts/tools/registry-get-task.js';
 import type { RegistryListAdvisoriesInput } from '../../contracts/tools/registry-list-advisories.js';
 import type { RegistryGetAdvisoryInput } from '../../contracts/tools/registry-get-advisory.js';
+import type { RegistryListPolicyPackagesInput } from '../../contracts/tools/registry-list-policy-packages.js';
+import type { RegistryGetPolicyPackageInput } from '../../contracts/tools/registry-get-policy-package.js';
+import type { RegistryListOntologyPackagesInput } from '../../contracts/tools/registry-list-ontology-packages.js';
+import type { RegistryGetOntologyPackageInput } from '../../contracts/tools/registry-get-ontology-package.js';
 import type { RegistryGetTrustRootPostureInput } from '../../contracts/tools/registry-get-trust-root-posture.js';
 import type { RegistryGetWitnessCoverageInput } from '../../contracts/tools/registry-get-witness-coverage.js';
 import type { RegistryGetGovernanceTransparencyComparisonInput } from '../../contracts/tools/registry-get-governance-transparency-comparison.js';
@@ -279,6 +283,26 @@ async function executeToolByName(
     case ToolName.RegistryGetAdvisory:
       return await connectors.registry.getAdvisory(
         parsedInput as RegistryGetAdvisoryInput,
+        ctx,
+      );
+    case ToolName.RegistryListPolicyPackages:
+      return await connectors.registry.listPolicyPackages(
+        parsedInput as RegistryListPolicyPackagesInput,
+        ctx,
+      );
+    case ToolName.RegistryGetPolicyPackage:
+      return await connectors.registry.getPolicyPackage(
+        parsedInput as RegistryGetPolicyPackageInput,
+        ctx,
+      );
+    case ToolName.RegistryListOntologyPackages:
+      return await connectors.registry.listOntologyPackages(
+        parsedInput as RegistryListOntologyPackagesInput,
+        ctx,
+      );
+    case ToolName.RegistryGetOntologyPackage:
+      return await connectors.registry.getOntologyPackage(
+        parsedInput as RegistryGetOntologyPackageInput,
         ctx,
       );
     case ToolName.RegistryGetOntologyCurrent:

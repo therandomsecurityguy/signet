@@ -3,6 +3,14 @@ import { RegistryCoreError } from '../../../../registry/application/errors/regis
 import { DomainError } from '../../domain/errors/domain-error.js';
 import { ErrorCode } from '../../domain/errors/error-codes.js';
 
+export function ontologyPackageNotFoundError(): DomainError {
+  return new DomainError({
+    code: ErrorCode.OntologyPackageNotFound,
+    httpStatus: 404,
+    safeMessage: 'Ontology package not found.',
+  });
+}
+
 /**
  * Maps expected ontology governance read failures onto explicit, safe
  * DomainErrors. Returns null for anything else so callers rethrow it
