@@ -31,10 +31,10 @@ Its first job is local-first bootstrap:
 - `registry-operator seed transparency-sample`
 - `registry-operator verify api`
 - `registry-operator verify mcp` — checks the required MCP tool surface
-  (including ontology governance, attention, trust-root posture, witness
-  coverage, task lineage, governance-log inspection, governance transparency
-  comparison, transparency log inspection, recertification/revalidation
-  inspection, and TUF inspection reads) and
+  (including ontology governance, attention, advisory records, trust-root
+  posture, witness coverage, task lineage, governance-log inspection,
+  governance transparency comparison, transparency log inspection,
+  recertification/revalidation inspection, and TUF inspection reads) and
   re-hashes every fetched artifact locally (`digest_verified` plus a content
   hash when not truncated)
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
@@ -104,6 +104,11 @@ Its first job is local-first bootstrap:
 - `registry-operator transparency comparison`
   — read-only governance-log/companion-log anchoring comparison
   (`GET /v1/governance-log/transparency-comparison`)
+- `registry-operator advisories list [--limit <n>] [--offset >=0]`
+  — read-only list of recorded threat-intel advisories (`GET /v1/advisories`)
+- `registry-operator advisories get --advisory-id <id>`
+  — read-only advisory detail with matched publications/outcomes
+  (`GET /v1/advisories/{advisoryId}`)
 - `registry-operator tasks list [--operation <name>] [--skill-key <key>] [--agent-key <key>] [--limit 1..200] [--offset >=0]`
   — read-only lifecycle task list (`GET /v1/tasks`)
 - `registry-operator tasks get --task-urn <urn>`
@@ -254,6 +259,21 @@ error; the structured error code is `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`
 
 ```bash
 registry-operator transparency comparison
+```
+
+### Advisory record reads
+
+`registry-operator advisories list|get` wrap the anonymous read-only
+`GET /v1/advisories` and `/v1/advisories/{advisoryId}` endpoints (Cloudflare
+Access headers applied when configured, JSON stdout, no writes). `list` accepts
+optional positive `--limit` and non-negative `--offset`; `get` requires a
+1-200 character `--advisory-id`. Missing advisories fail with the API's
+`ADVISORY_NOT_FOUND` error.
+
+```bash
+registry-operator advisories list --limit 10
+
+registry-operator advisories get --advisory-id GHSA-test-0001
 ```
 
 ### Task lineage reads

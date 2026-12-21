@@ -60,6 +60,14 @@ import type {
   RegistryGetTaskOutput,
 } from '../../contracts/tools/registry-get-task.js';
 import type {
+  RegistryListAdvisoriesInput,
+  RegistryListAdvisoriesOutput,
+} from '../../contracts/tools/registry-list-advisories.js';
+import type {
+  RegistryGetAdvisoryInput,
+  RegistryGetAdvisoryOutput,
+} from '../../contracts/tools/registry-get-advisory.js';
+import type {
   RegistryGetAttentionInput,
   RegistryGetAttentionOutput,
 } from '../../contracts/tools/registry-get-attention.js';
@@ -154,6 +162,14 @@ export interface RegistryConnector {
     input: RegistryGetAttestationsInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetAttestationsOutput>;
+  listAdvisories(
+    input: RegistryListAdvisoriesInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryListAdvisoriesOutput>;
+  getAdvisory(
+    input: RegistryGetAdvisoryInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetAdvisoryOutput>;
   getOntologyCurrent(
     input: RegistryGetOntologyCurrentInput,
     ctx: ExecutionContext,

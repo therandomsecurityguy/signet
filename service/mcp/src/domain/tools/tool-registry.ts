@@ -43,6 +43,14 @@ import {
   RegistryGetTaskOutputSchema,
 } from '../../contracts/tools/registry-get-task.js';
 import {
+  RegistryListAdvisoriesInputSchema,
+  RegistryListAdvisoriesOutputSchema,
+} from '../../contracts/tools/registry-list-advisories.js';
+import {
+  RegistryGetAdvisoryInputSchema,
+  RegistryGetAdvisoryOutputSchema,
+} from '../../contracts/tools/registry-get-advisory.js';
+import {
   RegistryGetOntologyCurrentInputSchema,
   RegistryGetOntologyCurrentOutputSchema,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -272,6 +280,24 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetAttestationsInputSchema,
         outputSchema: RegistryGetAttestationsOutputSchema,
+      },
+      {
+        name: ToolName.RegistryListAdvisories,
+        version: '1.0.0',
+        description:
+          'Read-only list of recorded threat-intel advisories, newest ingest first: advisory URN/digest/id, source, severity, summary, references, signer/key/signature verification state, mode (report/enforce), ingested_at, and matched publications with outcomes. Optional positive limit and non-negative offset. No writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryListAdvisoriesInputSchema,
+        outputSchema: RegistryListAdvisoriesOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetAdvisory,
+        version: '1.0.0',
+        description:
+          'Read-only inspection of one recorded threat-intel advisory by exact advisory_id, including signature verification state and its matched publications/outcomes. Missing advisories return ADVISORY_NOT_FOUND; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetAdvisoryInputSchema,
+        outputSchema: RegistryGetAdvisoryOutputSchema,
       },
       {
         name: ToolName.RegistryGetOntologyCurrent,

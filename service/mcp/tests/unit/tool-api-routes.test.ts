@@ -36,6 +36,8 @@ describe('Tool API routes', () => {
       'registry.get_task',
       'registry.verify_publication',
       'registry.get_attestations',
+      'registry.list_advisories',
+      'registry.get_advisory',
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
@@ -744,6 +746,56 @@ describe('Tool API routes', () => {
       ['registry.list_tasks', { limit: 0 }],
       ['registry.list_tasks', { operation: '' }],
       ['registry.get_task', { task_urn: '' }],
+    ] as const) {
+      const invalidRes = await execute(tool, raw_input);
+      expect(invalidRes.status).toBe(400);
+      await expect(invalidRes.json()).resolves.toMatchObject({
+        result: null,
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
+  it('POST /v1/tools/advisory tools:execute lists advisories and maps missing advisories', async () => {
+    const env = loadEnv({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'silent',
+      DATABASE_URL: ':memory:',
+    });
+    const deps = buildAppDependencies(env);
+    await deps.ready();
+    const { token } = await deps.apiKeys.create({ owner_label: 'Test User' });
+    const app = buildApp(deps);
+    const execute = (tool: string, raw_input: Record<string, unknown>) =>
+      app.request(`/v1/tools/${tool}:execute`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-agent-client': 'test',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(raw_input),
+      });
+
+    const listRes = await execute('registry.list_advisories', {});
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as Record<string, unknown>;
+    expect(listBody['error']).toBeNull();
+    expect(listBody['result']).toEqual({ advisories: [] });
+
+    const missingRes = await execute('registry.get_advisory', { advisory_id: 'GHSA-missing' });
+    expect(missingRes.status).toBe(200);
+    const missingBody = (await missingRes.json()) as Record<string, unknown>;
+    expect(missingBody['result']).toBeNull();
+    expect(missingBody['error']).toEqual({
+      code: 'ADVISORY_NOT_FOUND',
+      message: 'Advisory not found.',
+    });
+
+    for (const [tool, raw_input] of [
+      ['registry.list_advisories', { limit: 0 }],
+      ['registry.list_advisories', { offset: -1 }],
+      ['registry.get_advisory', { advisory_id: '' }],
     ] as const) {
       const invalidRes = await execute(tool, raw_input);
       expect(invalidRes.status).toBe(400);

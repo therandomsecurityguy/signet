@@ -178,6 +178,8 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_task',
           'registry.get_skill',
           'registry.get_artifact',
+          'registry.list_advisories',
+          'registry.get_advisory',
           'registry.get_ontology_current',
           'registry.get_ontology_drift',
           'registry.get_ontology_impact',

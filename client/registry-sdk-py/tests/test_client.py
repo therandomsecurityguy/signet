@@ -188,6 +188,9 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/transparency-logs/log-1": {"transparency_log": {}},
         f"{base}/v1/transparency-logs/log-1/verification": {"verified": True},
         f"{base}/v1/transparency-logs/log-1/timeline": {"events": []},
+        f"{base}/v1/advisories": {"advisories": []},
+        f"{base}/v1/advisories?limit=10&offset=2": {"advisories": []},
+        f"{base}/v1/advisories/GHSA-test-0001": {"advisory": {"advisory_id": "GHSA-test-0001"}},
         f"{base}/v1/governance-log": {"tree_size": 0},
         f"{base}/v1/governance-log/proofs/2": {"leaf_index": 2},
         f"{base}/v1/governance-log/replay": {"consistent": True},
@@ -247,6 +250,9 @@ def test_read_surface_parity_and_auth_headers():
         ("get_transparency_log", ("log-1",), {}),
         ("get_transparency_log_verification", ("log-1",), {}),
         ("get_transparency_log_timeline", ("log-1",), {}),
+        ("list_advisories", (), {}),
+        ("list_advisories", (), {"limit": 10, "offset": 2}),
+        ("get_advisory", ("GHSA-test-0001",), {}),
         ("get_governance_log", (), {}),
         ("get_governance_log_proof", (2,), {}),
         ("replay_governance_log", (), {}),
@@ -385,6 +391,43 @@ def test_witness_coverage_reads_and_scoring_flag():
         assert request.get_header("Authorization") is None
         assert request.get_header("Accept") == "application/json"
         assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_advisory_validation_and_404():
+    base = "https://registry.test"
+
+    def opener(request):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {"error": {"code": "ADVISORY_NOT_FOUND", "message": "Advisory not found."}}
+                ).encode()
+            ),
+        )
+
+    client = RegistryClient(base, opener=opener)
+    for kwargs in (
+        {"limit": 0},
+        {"limit": -1},
+        {"limit": True},
+        {"limit": 1.5},
+        {"limit": "10"},
+        {"offset": -1},
+        {"offset": True},
+        {"offset": 1.5},
+        {"offset": "0"},
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            client.list_advisories(**kwargs)  # type: ignore[arg-type]
+        assert invalid_exc.value.status == 400
+    with pytest.raises(RegistryClientError) as exc_info:
+        client.get_advisory("GHSA-missing")
+    assert exc_info.value.status == 404
+    assert exc_info.value.code == "ADVISORY_NOT_FOUND"
 
 
 def test_governance_log_proof_validation_and_404():

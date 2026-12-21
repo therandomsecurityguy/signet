@@ -302,6 +302,30 @@ class RegistryClient:
             ),
         )
 
+    def list_advisories(
+        self,
+        *,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """List recorded threat-intel advisories (newest ingest first)."""
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0
+        ):
+            raise RegistryClientError("limit must be a positive integer.", 400)
+        if offset is not None and (
+            isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+        ):
+            raise RegistryClientError("offset must be a non-negative integer.", 400)
+        return self._get_json(
+            "/v1/advisories",
+            _without_none({"limit": limit, "offset": offset}),
+        )
+
+    def get_advisory(self, advisory_id: str) -> dict[str, Any]:
+        """Read one recorded advisory by exact advisory_id."""
+        return self._get_json(f"/v1/advisories/{_segment(advisory_id)}")
+
     def get_governance_log(self) -> dict[str, Any]:
         return self._get_json("/v1/governance-log")
 

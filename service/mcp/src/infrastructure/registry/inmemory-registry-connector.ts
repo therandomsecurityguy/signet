@@ -27,6 +27,14 @@ import type {
   RegistryGetTaskOutput,
 } from '../../contracts/tools/registry-get-task.js';
 import type {
+  RegistryListAdvisoriesInput,
+  RegistryListAdvisoriesOutput,
+} from '../../contracts/tools/registry-list-advisories.js';
+import type {
+  RegistryGetAdvisoryInput,
+  RegistryGetAdvisoryOutput,
+} from '../../contracts/tools/registry-get-advisory.js';
+import type {
   RegistryGetOntologyCurrentInput,
   RegistryGetOntologyCurrentOutput,
 } from '../../contracts/tools/registry-get-ontology-current.js';
@@ -119,6 +127,7 @@ import {
 import { revalidationJobNotFoundError } from './revalidation-error-mapping.js';
 import { governanceLogLeafNotFoundError } from './governance-log-error-mapping.js';
 import { taskNotFoundError } from './task-error-mapping.js';
+import { advisoryNotFoundError } from './advisory-error-mapping.js';
 import { parseTufDocumentObject } from './tuf-metadata-read.js';
 import { toVerifyPublicationOutput } from './publication-verification-output.js';
 import type { RegistryReadGate } from './read-gate.js';
@@ -412,6 +421,25 @@ export class InMemoryRegistryConnector implements RegistryConnector {
       });
     }
     return { attestations: got.attestations };
+  }
+
+  async listAdvisories(
+    input: RegistryListAdvisoriesInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryListAdvisoriesOutput> {
+    return await this.verifier.listAdvisories({
+      ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+      ...(typeof input.offset === 'number' ? { offset: input.offset } : {}),
+    });
+  }
+
+  async getAdvisory(
+    input: RegistryGetAdvisoryInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetAdvisoryOutput> {
+    const got = await this.verifier.getAdvisory({ advisory_id: input.advisory_id });
+    if (!got) throw advisoryNotFoundError();
+    return got;
   }
 
   async getOntologyCurrent(

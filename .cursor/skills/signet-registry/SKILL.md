@@ -52,6 +52,11 @@ Verify the publication before relying on the artifact.
   `registry.get_published_ontology_impact` surface advisory impact views from
   exact certification/validation evidence without triggering recertification,
   certification, validation, or inferring a latest report.
+- Threat-intel advisories (read-only): `registry.list_advisories` lists
+  recorded advisories newest-ingest-first with optional limit/offset;
+  `registry.get_advisory` returns one advisory by exact `advisory_id` with
+  signature verification state and matched publications/outcomes. Missing
+  advisories return `ADVISORY_NOT_FOUND`; no ingest or enforce writes.
 - Task lineage (read-only): `registry.list_tasks` returns lifecycle tasks
   newest-first with optional operation/skill/agent filters and pagination
   (list rows have empty lineage arrays); `registry.get_task` returns task
@@ -140,6 +145,8 @@ Re-run the trust step when a skill changes.
 - `registry.get_artifact`
 - `registry.verify_publication`
 - `registry.get_attestations`
+- `registry.list_advisories`
+- `registry.get_advisory`
 - `registry.get_provenance`
 - `registry.list_tasks`
 - `registry.get_task`

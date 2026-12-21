@@ -76,6 +76,8 @@ Registry (graph + CAS, mock-first):
 - `registry.get_task`
 - `registry.verify_publication`
 - `registry.get_attestations`
+- `registry.list_advisories`
+- `registry.get_advisory`
 - `registry.get_ontology_current`
 - `registry.get_ontology_drift`
 - `registry.get_ontology_impact`
@@ -102,6 +104,7 @@ Registry (graph + CAS, mock-first):
 Current registry behavior:
 - missing registry entities now return explicit not-found errors instead of empty placeholders
 - registry tools remain read-only and now participate in the same policy/audit envelope as the warehouse tools
+- threat-intel advisory records are read-only over the shared registry core: `registry.list_advisories` lists recorded advisories newest-ingest-first with optional positive `limit` and non-negative `offset`; `registry.get_advisory` returns one advisory by exact `advisory_id` including signature verification state and matched publications/outcomes (missing advisories return `ADVISORY_NOT_FOUND`). No writes
 - ontology governance tools are read-only advisory projections of the shared registry core: fail-closed current declarations (never fall back to latest), deterministic drift and exact-evidence impact views, no writes, gates, usage signals, or automatic recertification/certification/validation (`registry.get_ontology_impact` defaults to `ontology_kind=skill_area` and accepts `registry_shape`)
 - task lineage is read-only over the shared registry core: `registry.list_tasks` returns lifecycle tasks newest-first with optional `limit` (1..200), `offset`, and exact `operation`/`skill_key`/`agent_key` filters (list rows carry empty lineage arrays); `registry.get_task` returns full task detail with actors/roles and used evidence for an exact `task_urn` (missing tasks return `TASK_NOT_FOUND`). No writes
 - `registry.get_attention` exposes the same read-only fail-soft operator attention inbox as API `GET /v1/attention`, through one shared registry-core aggregation: trust-root posture, recertification queue/feedback, ontology governance, pending reviews, advisories, and transparency verification/disagreements, with optional `category`/`severity`/`expiring_within_days` filters. Failing categories degrade to `unavailable`; no writes, gates, or automatic recertification/certification/validation

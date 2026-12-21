@@ -23,7 +23,7 @@ surfaces that answer "is this safe to use?".
 
 `scripts/beta-readiness.sh` verifies a **running deployment's** trustability
 posture — API + MCP health, the boundary fingerprint, the MCP tool surface
-(including ontology governance, attention, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
+(including ontology governance, attention, threat-intel advisory records, trust-root posture, witness coverage, task lineage, governance log inspection, governance transparency comparison, transparency log inspection, recertification/revalidation inspection, and TUF inspection reads), trust roots,
 transparency posture, policy package gate readability and
 PQC/ontology-gate coverage, recertification queue due/approaching counts,
 operator-current ontology declaration status, ontology impact attention
@@ -65,7 +65,7 @@ ok    advisories: 0 recorded
 == summary: 7 ok, 4 warn, 0 fail
 ```
 
-(Current surface: 36 tools including `data.peek`, and six data-source
+(Current surface: 38 tools including `data.peek`, and six data-source
 readiness rows — snowflake, athena, motherduck, pinot, kafka, kinesis.)
 
 The demo's warnings are expected (no sidecar, no bound policy, seeded
@@ -110,7 +110,7 @@ leaves behind:
 | How fresh is the active version? | freshness chips in the webapp; freshness fields in list APIs |
 | Is anyone actually using it? | aggregate usage signals (ranking component + read surfaces) |
 | Would a release be blocked, and why? | `GET .../gate-hints` (read-only lifecycle-gate mirror); `simulate` separately predicts shape-violation failures |
-| What's the security posture right now? | `GET /v1/advisories`; trust-event feed `GET /v1/events` (+ SSE) |
+| What's the security posture right now? | `GET /v1/advisories`, `GET /v1/advisories/{advisoryId}`, MCP `registry.list_advisories`/`registry.get_advisory`, TS/Python SDK `listAdvisories`/`list_advisories` and `getAdvisory`/`get_advisory`, or CLI `registry-operator advisories list` / `advisories get --advisory-id <id>` (read-only recorded advisories with matched publications/outcomes; missing advisories fail explicitly; no writes); trust-event feed `GET /v1/events` (+ SSE) |
 | What lifecycle tasks happened, with actors and used evidence? | `GET /v1/tasks`, `GET /v1/tasks/{taskUrn}`, MCP `registry.list_tasks`, `registry.get_task`, TS/Python SDK `listTasks`/`list_tasks`, `getTask`/`get_task`, or CLI `registry-operator tasks list [--operation ...] [--skill-key ...] [--agent-key ...] [--limit ...] [--offset ...]` / `tasks get --task-urn <urn>` (read-only; list rows are lean, detail rows include actors/roles and used evidence; missing tasks fail explicitly; no writes) |
 | Where did this version come from? | `GET .../versions/{v}/provenance` (+ provenance signatures; Activity view for the task trail) |
 

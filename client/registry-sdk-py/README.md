@@ -130,6 +130,10 @@ What you get:
   coverage from cryptographic evidence (per-log/total checkpoints witnessed,
   recency, cross-log totals); optional keyword boolean `include_scoring` adds
   advisory deterministic trust scoring never read by gates.
+- `list_advisories(limit=..., offset=...)` / `get_advisory(advisory_id)` —
+  read-only recorded threat-intel advisories with signature verification state
+  and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing
+  records; client-side validation for positive limit/non-negative offset).
 - `get_governance_log()` / `get_governance_log_proof(leaf_index)` /
   `replay_governance_log()` — read-only internal governance Merkle log state,
   per-leaf RFC 6962 inclusion proof, and root-recomputation replay check

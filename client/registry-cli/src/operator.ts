@@ -29,6 +29,7 @@ import {
 } from './types.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
 import { RegistryOperatorMcpClient } from './clients/mcp.js';
+import { runAdvisoriesCommand } from './advisories.js';
 import { runAttentionCommand } from './attention.js';
 import { runOntologyCommand } from './ontology.js';
 import { runTrustRootCommand } from './trust-root.js';
@@ -87,6 +88,7 @@ type CliCommand =
       args: Record<string, string | boolean | string[] | undefined>;
     }
   | { group: 'attention'; action: 'inbox'; args: Record<string, string | boolean | string[] | undefined> }
+  | { group: 'advisories'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'recertification'; action: 'queue'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'revalidation'; action: 'jobs' | 'job'; args: Record<string, string | boolean | string[] | undefined> }
   | { group: 'tasks'; action: 'list' | 'get'; args: Record<string, string | boolean | string[] | undefined> }
@@ -168,6 +170,8 @@ export async function runCli(argv: string[]) {
       return await runOntologyCommand(env, command.action, command.args);
     case 'attention':
       return await runAttentionCommand(env, command.args);
+    case 'advisories':
+      return await runAdvisoriesCommand(env, command.action, command.args);
     case 'recertification':
       return await runRecertificationCommand(env, command.args);
     case 'revalidation':
@@ -238,6 +242,9 @@ export function parseArgs(argv: string[]): CliCommand {
     (action === 'current' || action === 'drift' || action === 'impact' || action === 'report-impact')
   ) {
     return { group: 'ontology', action, args };
+  }
+  if (group === 'advisories' && (action === 'list' || action === 'get')) {
+    return { group: 'advisories', action, args };
   }
   if (group === 'recertification' && action === 'queue') {
     return { group: 'recertification', action, args };
