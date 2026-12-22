@@ -494,6 +494,39 @@ export type WebhookDelivery = {
   last_error_code?: string;
 };
 
+export type TrustRootPostureKey = {
+  key_ref: string;
+  key_urn: string;
+  algorithm: string;
+  trust_status: string;
+  owner?: string;
+  valid_from?: string;
+  valid_to?: string;
+  days_until_expiry: number | null;
+  supersedes_key_ref?: string;
+  superseded_by_key_ref?: string;
+  superseded_at?: string;
+  revoked_at?: string;
+  rotation_evidence: Array<{
+    artifact_urn: string;
+    sha256: string;
+    rotated_at: string;
+  }>;
+};
+
+export type TrustRootPostureAttentionItem = {
+  key_ref: string;
+  reason: 'expiring_soon' | 'expired' | 'superseded_without_successor' | 'revoked';
+  detail: string;
+};
+
+export type TrustRootPosture = {
+  evaluated_at: string;
+  expiring_within_days: number;
+  keys: TrustRootPostureKey[];
+  attention: TrustRootPostureAttentionItem[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -947,6 +980,7 @@ export interface RegistryApiClient {
     severity?: AttentionSeverity;
     expiringWithinDays?: number;
   }): Promise<AttentionInbox>;
+  getTrustRootPosture(opts?: { expiringWithinDays?: number }): Promise<TrustRootPosture>;
   listWebhookSubscriptions(
     opts: { limit?: number; offset?: number } | undefined,
     apiToken: string,
@@ -1233,6 +1267,15 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     }
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/attention${suffix}`);
+  }
+
+  async getTrustRootPosture(opts?: { expiringWithinDays?: number }): Promise<TrustRootPosture> {
+    const query = new URLSearchParams();
+    if (typeof opts?.expiringWithinDays === 'number') {
+      query.set('expiring_within_days', String(opts.expiringWithinDays));
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/public-keys/trust-root-posture${suffix}`);
   }
 
   async listWebhookSubscriptions(

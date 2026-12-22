@@ -414,6 +414,12 @@ function makeRegistryApiClient(): RegistryApiClient {
       created_by: 'operator',
     }),
     listWebhookDeliveries: async () => ({ deliveries: [] }),
+    getTrustRootPosture: async () => ({
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      expiring_within_days: 30,
+      keys: [],
+      attention: [],
+    }),
     getUsageSignal: async () => null,
     getUsageFeedback: async (input) => ({
       publication_urn: input.publicationUrn,

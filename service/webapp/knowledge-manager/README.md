@@ -18,6 +18,14 @@ It is intentionally thin:
   | `transparency`), `severity` (`critical` | `warning` | `info`), and
   `expiring_within_days` (integer 1–365) to the API; invalid input is rejected
   locally with status 400 and never calls the API
+- an anonymous read-only trust-root posture page (`/trust-roots`) over
+  `GET /v1/public-keys/trust-root-posture`: trust status, ownership,
+  validity windows, days until expiry, rotation chain links and evidence,
+  and the expiring/expired/revoked/superseded attention list. The optional
+  `expiring_within_days` GET query (1–365) is validated locally and invalid
+  input returns status 400 without calling the API; all values are escaped
+  and no key registration, rotation, revocation, or write controls are
+  exposed
 - an authenticated read-only webhook inspection page (`/webhooks`) over
   `GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscription_id}`, and
@@ -187,7 +195,8 @@ Current lightweight graph UI:
 - `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
-- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`)
+- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`)
+- `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
