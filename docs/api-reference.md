@@ -680,11 +680,13 @@ occurrences with bound/unbound ontology versions and example version URNs
 exposed through MCP `registry.list_de_facto_terms` and
 `registry.get_de_facto_terms_analysis`, the TS/Python SDKs
 (`listDeFactoTerms`/`list_de_facto_terms`,
-`getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), and anonymous CLI
+`getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), anonymous CLI
 `registry-operator de-facto-terms list [--status candidate|promoted|rejected]`
-and `de-facto-terms analysis [--ontology-version <version>]`. None of these
-read surfaces records candidates, reviews or promotes terms, mutates
-ontologies, or writes state.
+and `de-facto-terms analysis [--ontology-version <version>]`, and the
+anonymous read-only webapp page `/de-facto-terms` (GET-only; local `status`/
+`ontology_version` validation with 400 and no API call on invalid input;
+fail-soft term/analysis sections). None of these read surfaces records
+candidates, reviews or promotes terms, mutates ontologies, or writes state.
 
 The read-only pending review queue (`GET /v1/reviews/pending`) returns a typed
 OpenAPI output: validated/published versions whose `review_status` is not

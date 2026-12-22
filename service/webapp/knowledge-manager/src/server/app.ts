@@ -19,6 +19,7 @@ import {
   type CreateSkillDraftInput,
   type CreateSkillInput,
   type DeFactoTermDetails,
+  type DeFactoVocabularyAnalysis,
   type GovernanceArtifactRef,
   type GovernanceEventPage,
   type GovernanceLogProof,
@@ -78,6 +79,7 @@ import {
   renderAdvisories,
   renderAgentDetails,
   renderAgents,
+  renderDeFactoTerms,
   renderEvents,
   renderGovernanceLog,
   renderGraphPage,
@@ -742,6 +744,88 @@ codeVerifier,
         ...(selectedErrors.length > 0 ? { error: selectedErrors.join(' ') } : {}),
       },
       selectedStatus,
+    );
+  });
+
+  app.get('/de-facto-terms', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      status: (c.req.query('status') ?? '').trim(),
+      ontologyVersion: (c.req.query('ontology_version') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        terms?: DeFactoTermDetails[];
+        analysis?: DeFactoVocabularyAnalysis;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderDeFactoTerms({
+          values,
+          ...(extra.terms !== undefined ? { terms: extra.terms } : {}),
+          ...(extra.analysis !== undefined ? { analysis: extra.analysis } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    let statusFilter: DeFactoTermDetails['status'] | undefined;
+    if (values.status) {
+      if (
+        values.status === 'candidate' ||
+        values.status === 'promoted' ||
+        values.status === 'rejected'
+      ) {
+        statusFilter = values.status;
+      } else {
+        validationErrors.push('Status must be candidate, promoted, or rejected.');
+      }
+    }
+    if (values.ontologyVersion.length > 200) {
+      validationErrors.push('Ontology version must be at most 200 characters.');
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+
+    let terms: DeFactoTermDetails[] | undefined;
+    let analysis: DeFactoVocabularyAnalysis | undefined;
+    const readErrors: string[] = [];
+    let readStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    try {
+      terms = (
+        await deps.registryApi.listDeFactoTerms(
+          statusFilter ? { status: statusFilter } : undefined,
+        )
+      ).terms;
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      readStatus = mapped.status;
+      readErrors.push(mapped.message);
+    }
+    try {
+      analysis = await deps.registryApi.getDeFactoTermsAnalysis(
+        values.ontologyVersion ? { ontologyVersion: values.ontologyVersion } : undefined,
+      );
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      if (readStatus === 200 || (readStatus < 500 && mapped.status >= 500)) {
+        readStatus = mapped.status;
+      }
+      readErrors.push(mapped.message);
+    }
+    return render(
+      {
+        ...(terms !== undefined ? { terms } : {}),
+        ...(analysis !== undefined ? { analysis } : {}),
+        ...(readErrors.length > 0 ? { error: readErrors.join(' ') } : {}),
+      },
+      readStatus,
     );
   });
 

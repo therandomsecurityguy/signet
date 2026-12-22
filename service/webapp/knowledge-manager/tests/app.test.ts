@@ -1056,6 +1056,7 @@ describe('knowledge-manager app', () => {
     expect(page.status).toBe(200);
     const text = await page.text();
     expect(text).toContain('/packages?ontology_version=registry-shape%2Fv1');
+    expect(text).toContain('href="/de-facto-terms"');
     expect(text).toContain('registry-shape/v1');
     expect(text).toContain('otel');
     expect(text).toContain('vocabulary');
@@ -2490,6 +2491,19 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       would_certify: true,
     }),
     listDeFactoTerms: async () => ({ terms: [] }),
+    getDeFactoTermsAnalysis: async () => ({
+      totals: {
+        versions_analyzed: 0,
+        versions_with_claims: 0,
+        versions_without_ontology: 0,
+        claims_total: 0,
+        distinct_claims: 0,
+        bound_claims: 0,
+        unbound_claims: 0,
+      },
+      candidates: [],
+      ontology_versions: [],
+    }),
     reviewDeFactoTerm: async (term, input) => ({
       urn: `urn:sg:de-facto-term:${term}`,
       term,

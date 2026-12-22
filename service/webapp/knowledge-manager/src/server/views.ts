@@ -6,6 +6,8 @@ import type {
   AttentionCategory,
   AttentionInbox,
   AttentionSeverity,
+  DeFactoTermDetails,
+  DeFactoVocabularyAnalysis,
   Freshness,
   GovernanceEvent,
   GovernanceEventPage,
@@ -1293,6 +1295,7 @@ export function renderOntologyProjects(input: {
       <p class="breadcrumb"><a href="/">Home</a> / Ontology</p>
       <p class="button-row">
         <a role="button" href="/ontology-governance">Ontology governance</a>
+        <a role="button" class="secondary" href="/de-facto-terms">De facto terms</a>
       </p>
       ${
         input.registryError
@@ -4167,6 +4170,191 @@ export function renderPackages(input: {
   );
 }
 
+const DE_FACTO_TERM_STATUSES = ['candidate', 'promoted', 'rejected'] as const;
+
+const DE_FACTO_TOTAL_ROWS: Array<[keyof DeFactoVocabularyAnalysis['totals'], string]> = [
+  ['versions_analyzed', 'versions_analyzed'],
+  ['versions_with_claims', 'versions_with_claims'],
+  ['versions_without_ontology', 'versions_without_ontology'],
+  ['claims_total', 'claims_total'],
+  ['distinct_claims', 'distinct_claims'],
+  ['bound_claims', 'bound_claims'],
+  ['unbound_claims', 'unbound_claims'],
+];
+
+function renderDeFactoStatusBadge(status: DeFactoTermDetails['status']): string {
+  const tone = status === 'promoted' ? 'published' : status === 'rejected' ? 'revoked' : 'pending';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderDeFactoCodeList(values: string[]): string {
+  if (values.length === 0) return '<span class="muted">—</span>';
+  return values
+    .map((value) => `<div><code>${escapeHtml(value)}</code> ${copyButton(value)}</div>`)
+    .join('');
+}
+
+export function renderDeFactoTerms(input: {
+  terms?: DeFactoTermDetails[];
+  analysis?: DeFactoVocabularyAnalysis;
+  error?: string;
+  values?: { status?: string; ontologyVersion?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const selectedStatus = (DE_FACTO_TERM_STATUSES as readonly string[]).includes(
+    values.status ?? '',
+  )
+    ? (values.status ?? '')
+    : '';
+  const statusOptions: Array<[string, string]> = [
+    ['', 'All statuses'],
+    ...DE_FACTO_TERM_STATUSES.map((status): [string, string] => [status, status]),
+  ];
+  const filterForm = `
+    <section class="panel">
+      <h2>Inspect de facto vocabulary</h2>
+      <p class="hero-sub">Read-only de facto term records and advisory corpus analysis over the anonymous de-facto vocabulary GET routes.</p>
+      <p class="muted">Nothing on this page records candidates, reviews or promotes terms, mutates ontologies, or writes state; no term-review controls are exposed.</p>
+      <form method="get" action="/de-facto-terms">
+        <label for="de-facto-status">Term status (optional)</label>
+        <select id="de-facto-status" name="status">
+          ${renderSelectOptions(statusOptions, selectedStatus)}
+        </select>
+        <label for="de-facto-ontology-version">Ontology version filter (optional, up to 200 characters)</label>
+        <input id="de-facto-ontology-version" name="ontology_version" type="text" maxlength="200" value="${escapeHtml(
+          values.ontologyVersion ?? '',
+        )}" placeholder="skill-area/v1" />
+        <button type="submit">Inspect</button>
+      </form>
+    </section>`;
+
+  const terms =
+    input.terms === undefined
+      ? undefined
+      : [...input.terms].sort((a, b) => a.term.localeCompare(b.term));
+  const termsSection =
+    terms === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>De facto terms</h2>
+          <p class="muted">${escapeHtml(String(terms.length))} de facto term${
+            terms.length === 1 ? '' : 's'
+          } returned${
+            selectedStatus ? ` for status <code>${escapeHtml(selectedStatus)}</code>` : ''
+          }. Rows are sorted by term; review and promotion actions stay on the ontology page.</p>
+          ${
+            terms.length === 0
+              ? '<div class="empty"><p>No de facto terms recorded.</p></div>'
+              : renderTable(
+                  [
+                    'Term',
+                    'Status',
+                    'Seen',
+                    'First seen',
+                    'Last seen',
+                    'Reviewed',
+                    'Promoted into',
+                    'Example publication URNs',
+                  ],
+                  terms.map((term) => [
+                    `<code>${escapeHtml(term.term)}</code> ${copyButton(
+                      term.term,
+                    )}<div class="muted"><code>${escapeHtml(term.urn)}</code></div>`,
+                    renderDeFactoStatusBadge(term.status),
+                    `<code>${escapeHtml(String(term.seen_count))}</code>`,
+                    escapeHtml(term.first_seen_at),
+                    escapeHtml(term.last_seen_at),
+                    term.reviewed_by || term.reviewed_at
+                      ? `${escapeHtml(term.reviewed_by ?? '—')} · ${escapeHtml(term.reviewed_at ?? '—')}`
+                      : '<span class="muted">—</span>',
+                    term.promoted_into_ontology_version
+                      ? `<a href="/packages?ontology_version=${escapeHtml(
+                          encodeQueryComponent(term.promoted_into_ontology_version),
+                        )}"><code>${escapeHtml(term.promoted_into_ontology_version)}</code></a>`
+                      : '<span class="muted">—</span>',
+                    renderDeFactoCodeList(term.example_publication_urns),
+                  ]),
+                  '',
+                  'de-facto-terms-table',
+                )
+          }
+        </section>`;
+
+  const analysis = input.analysis;
+  let analysisSection = '';
+  if (analysis !== undefined) {
+    const totalsGrid = `<div class="kv">${DE_FACTO_TOTAL_ROWS.map(([key, label]) =>
+      kvRow(label, `<code>${escapeHtml(String(analysis.totals[key]))}</code>`),
+    ).join('')}</div>`;
+    const candidateSection =
+      analysis.candidates.length === 0
+        ? '<div class="empty"><p>No candidate terms recorded for this analysis.</p></div>'
+        : renderTable(
+            ['Term', 'Occurrences', 'Bound in', 'Unbound in', 'Example version URNs'],
+            analysis.candidates.map((candidate) => [
+              `<code>${escapeHtml(candidate.term)}</code> ${copyButton(candidate.term)}`,
+              `<code>${escapeHtml(String(candidate.occurrences))}</code>`,
+              renderDeFactoCodeList(candidate.bound_in),
+              renderDeFactoCodeList(candidate.unbound_in),
+              renderDeFactoCodeList(candidate.example_version_urns),
+            ]),
+            '',
+            'de-facto-candidates-table',
+          );
+    const ontologyAnalysisSection =
+      analysis.ontology_versions.length === 0
+        ? '<div class="empty"><p>No ontology versions analyzed.</p></div>'
+        : renderTable(
+            [
+              'Ontology version',
+              'Versions analyzed',
+              'Claims total',
+              'Distinct claims',
+              'Unbound claims',
+              'Unbound terms',
+            ],
+            analysis.ontology_versions.map((entry) => [
+              `<a href="/packages?ontology_version=${escapeHtml(
+                encodeQueryComponent(entry.ontology_version),
+              )}"><code>${escapeHtml(entry.ontology_version)}</code></a>`,
+              `<code>${escapeHtml(String(entry.versions_analyzed))}</code>`,
+              `<code>${escapeHtml(String(entry.claims_total))}</code>`,
+              `<code>${escapeHtml(String(entry.distinct_claims))}</code>`,
+              `<code>${escapeHtml(String(entry.unbound_claims))}</code>`,
+              renderDeFactoCodeList(entry.unbound_terms),
+            ]),
+            '',
+            'de-facto-ontology-analysis-table',
+          );
+    const filterNote = values.ontologyVersion
+      ? ` Filtered to ontology version <code>${escapeHtml(values.ontologyVersion)}</code>.`
+      : '';
+    analysisSection = `<section class="panel">
+      <h2>Advisory corpus analysis</h2>
+      <p class="muted">Advisory corpus mining results from read-only capability-claim analysis.${filterNote} Nothing here records candidates, reviews or promotes terms, mutates ontologies, or writes state.</p>
+      <h3>Totals</h3>
+      ${totalsGrid}
+      <h3>Candidate terms</h3>
+      ${candidateSection}
+      <h3>Per-ontology analysis</h3>
+      ${ontologyAnalysisSection}
+    </section>`;
+  }
+
+  return renderPage(
+    'De facto terms',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / De facto terms</p>
+      ${renderError(input.error)}
+      ${filterForm}
+      ${termsSection}
+      ${analysisSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4979,6 +5167,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/trust-roots')) return 'trust-roots';
   if (path.startsWith('/public-keys')) return 'public-keys';
   if (path.startsWith('/packages')) return 'packages';
+  if (path.startsWith('/de-facto-terms')) return 'de-facto-terms';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -5032,6 +5221,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}
+          ${navItem('/de-facto-terms', 'De facto', active, 'de-facto-terms')}
           ${navItem('/fuseki-queries', 'Fuseki', active, 'fuseki')}
         </nav>
         <div class="app-header-right">

@@ -272,6 +272,19 @@ function makeRegistryApiClient(): RegistryApiClient {
       would_certify: true,
     }),
     listDeFactoTerms: async () => ({ terms: [] }),
+    getDeFactoTermsAnalysis: async () => ({
+      totals: {
+        versions_analyzed: 0,
+        versions_with_claims: 0,
+        versions_without_ontology: 0,
+        claims_total: 0,
+        distinct_claims: 0,
+        bound_claims: 0,
+        unbound_claims: 0,
+      },
+      candidates: [],
+      ontology_versions: [],
+    }),
     reviewDeFactoTerm: async (term, input) => ({
       urn: `urn:sg:de-facto-term:${term}`,
       term,

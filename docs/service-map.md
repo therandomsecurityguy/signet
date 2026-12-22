@@ -327,6 +327,16 @@ Current responsibilities:
   successful selection; no package registration, mutation, gate execution,
   currency inference, or recertification controls; ontology page package
   versions link to `/packages?ontology_version=...`
+- anonymous read-only de facto vocabulary page at `/de-facto-terms` over
+  `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`: sorted term
+  records with optional exact `status` filter and advisory corpus analysis
+  with optional exact `ontology_version` filter (up to 200 characters)
+  validated locally with 400 and no API call on invalid input; renders status/
+  review/promotion metadata and example publications plus analysis totals,
+  candidate bound/unbound versions/example version URNs, and per-ontology
+  stats linked to `/packages`; section failures fail soft while retaining any
+  successful section; no candidate recording, review/promotion, ontology
+  mutation, or write controls; ontology page links to `/de-facto-terms`
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),
