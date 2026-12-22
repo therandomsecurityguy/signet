@@ -135,7 +135,9 @@ Publication and lifecycle:
   binding, API-only audited writes, and read-only inspection surfaces over the
   same core: MCP tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.get_tuf_target_content`, `registry.verify_tuf_target`), TS/Python SDK reads,
-  `registry-operator tuf status|metadata|target-content|verify-target`, offline
+  `registry-operator tuf status|metadata|target-content|verify-target`, the
+  anonymous read-only webapp page `/tuf` (local validation, fail-closed
+  `Content-Digest` verification for raw reads), offline
   `registry-operator verify tuf-root|tuf-targets` metadata verification, and
   TypeScript/Python SDK offline TUF verifier helpers
   (`verifyTufRootMetadata`/`verifyTufTargetsMetadata` and
@@ -365,6 +367,17 @@ Canonicalization and signatures:
   time, actor, publication/logical/task URNs, event digest/artifact URN, and
   optional policy/ontology/envelope evidence; all values escaped; no writes
   and no SSE stream controls
+- read-only webapp TUF inspection page (`GET /tuf` in
+  `service/webapp/knowledge-manager`): anonymous view over TUF status, raw
+  metadata (role/version), target-content, and target-verification GETs with
+  local validation for `repository_id` (3–63 lowercase letters/digits/dashes),
+  optional `role`, optional `version` (1–2147483647; requires role), and
+  optional safe single-segment `target_path` returning status 400 and no API
+  calls on invalid input; raw metadata/target reads verify required
+  `Content-Digest` headers locally and parse JSON objects fail-closed (502 on
+  mismatch or invalid JSON); renders validity posture, accepted metadata
+  table, digest-verified documents, and verification verdict with artifact
+  digest checks; no TUF bootstrap/rotation/publication or write controls
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator

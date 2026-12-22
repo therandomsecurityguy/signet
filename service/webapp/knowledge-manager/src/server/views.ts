@@ -44,6 +44,11 @@ import type {
   TransparencyWitnessCoverage,
   TrustRootPosture,
   TrustScore,
+  TufMetadataDetails,
+  TufMetadataFetch,
+  TufRepositoryStatus,
+  TufTargetContentFetch,
+  TufTargetVerification,
   UsageFeedbackSummary,
   WebhookDelivery,
   WebhookSubscription,
@@ -3368,6 +3373,223 @@ export function renderEvents(input: {
   );
 }
 
+function renderTufValidityBadge(valid: boolean): string {
+  return valid
+    ? '<span class="state-badge published">valid</span>'
+    : '<span class="state-badge revoked">invalid</span>';
+}
+
+function renderTufDigestBadge(verified: boolean): string {
+  return verified
+    ? '<span class="state-badge published">verified</span>'
+    : '<span class="state-badge revoked">unverified</span>';
+}
+
+function renderTufOptionalCode(value: number | undefined): string {
+  return value === undefined ? '<span class="muted">—</span>' : `<code>${escapeHtml(String(value))}</code>`;
+}
+
+function renderTufStatusPanel(status: TufRepositoryStatus): string {
+  const roles = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+  const details = roles
+    .map((role) => status[role])
+    .filter((entry): entry is TufMetadataDetails => entry !== undefined);
+  const detailsTable =
+    details.length === 0
+      ? '<div class="empty"><p>No TUF metadata accepted for this repository.</p></div>'
+      : renderTable(
+          [
+            'Role',
+            'Version',
+            'Document SHA-256',
+            'Signed SHA-256',
+            'Length',
+            'Expires',
+            'Accepted at',
+            'Actor',
+            'Signatures',
+            'Root version',
+            'Root SHA-256',
+          ],
+          details.map((entry) => [
+            `<span class="chip">${escapeHtml(entry.role)}</span>`,
+            `<code>${escapeHtml(String(entry.version))}</code>`,
+            renderDigestValue(entry.document_sha256),
+            renderDigestValue(entry.signed_sha256),
+            `<code>${escapeHtml(String(entry.length))}</code>`,
+            escapeHtml(entry.expires),
+            escapeHtml(entry.accepted_at),
+            escapeHtml(entry.actor),
+            `<code>${escapeHtml(String(entry.valid_signature_count))}/${escapeHtml(String(entry.threshold))}</code>`,
+            renderTufOptionalCode(entry.root_version),
+            renderDigestValue(entry.root_sha256),
+          ]),
+          '',
+          'tuf-metadata-status-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>TUF repository status</h2>
+      <span class="chip">profile ${escapeHtml(status.profile)}</span>
+    </div>
+    <p class="detail-urn">Repository <code>${escapeHtml(status.repository_id)}</code></p>
+    <div class="kv">
+      ${kvRow('root_valid', renderTufValidityBadge(status.root_valid))}
+      ${kvRow('targets_valid', renderTufValidityBadge(status.targets_valid))}
+      ${kvRow('snapshot_valid', renderTufValidityBadge(status.snapshot_valid))}
+      ${kvRow('timestamp_valid', renderTufValidityBadge(status.timestamp_valid))}
+    </div>
+    <h3>Accepted metadata</h3>
+    ${detailsTable}
+  </section>`;
+}
+
+function renderTufMetadataPanel(metadata: TufMetadataFetch): string {
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Metadata document <code>${escapeHtml(metadata.role)}</code></h2>
+      ${renderTufDigestBadge(metadata.digest_verified)}
+    </div>
+    <div class="kv">
+      ${kvRow('Repository', `<code>${escapeHtml(metadata.repository_id)}</code>`)}
+      ${kvRow('Role', `<code>${escapeHtml(metadata.role)}</code>`)}
+      ${kvRow('SHA-256', renderDigestValue(metadata.sha256))}
+      ${kvRow('Content-Digest', `<code>${escapeHtml(metadata.content_digest)}</code>`)}
+      ${kvRow('Digest verified', renderTufDigestBadge(metadata.digest_verified))}
+    </div>
+    <h3>Signed metadata JSON</h3>
+    <pre class="code-block">${escapeHtml(JSON.stringify(metadata.document, null, 2))}</pre>
+  </section>`;
+}
+
+function renderTufTargetContentPanel(targetContent: TufTargetContentFetch): string {
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Target content <code>${escapeHtml(targetContent.target_path)}</code></h2>
+      ${renderTufDigestBadge(targetContent.digest_verified)}
+    </div>
+    <div class="kv">
+      ${kvRow('Repository', `<code>${escapeHtml(targetContent.repository_id)}</code>`)}
+      ${kvRow('Target path', `<code>${escapeHtml(targetContent.target_path)}</code>`)}
+      ${kvRow('SHA-256', renderDigestValue(targetContent.sha256))}
+      ${kvRow('Content-Digest', `<code>${escapeHtml(targetContent.content_digest)}</code>`)}
+      ${kvRow('Digest verified', renderTufDigestBadge(targetContent.digest_verified))}
+    </div>
+    <h3>Signed target JSON</h3>
+    <pre class="code-block">${escapeHtml(JSON.stringify(targetContent.document, null, 2))}</pre>
+  </section>`;
+}
+
+function renderTufVerificationPanel(verification: TufTargetVerification): string {
+  const checks = verification.artifact_digest_checks ?? [];
+  const checksSection =
+    checks.length === 0
+      ? '<p class="muted">No artifact digest checks recorded.</p>'
+      : renderTable(
+          ['Artifact SHA-256', 'Valid'],
+          checks.map((check) => [
+            renderDigestValue(check.sha256),
+            renderTufValidityBadge(check.valid),
+          ]),
+          '',
+          'tuf-artifact-digest-checks-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Target verification <code>${escapeHtml(verification.target_path)}</code></h2>
+      ${renderTufValidityBadge(verification.valid)}
+    </div>
+    <div class="kv">
+      ${kvRow('Repository', `<code>${escapeHtml(verification.repository_id)}</code>`)}
+      ${kvRow('Target path', `<code>${escapeHtml(verification.target_path)}</code>`)}
+      ${kvRow('Valid', renderTufValidityBadge(verification.valid))}
+      ${kvRow('Reason', escapeHtml(verification.reason))}
+      ${kvRow('Root version', renderTufOptionalCode(verification.root_version))}
+      ${kvRow('Targets version', renderTufOptionalCode(verification.targets_version))}
+      ${kvRow('Target SHA-256', renderDigestValue(verification.target_sha256))}
+      ${kvRow('Publication URN', renderNullableText(verification.publication_urn))}
+      ${kvRow('Publication verification', renderNullableText(verification.publication_verification_status))}
+    </div>
+    <h3>Artifact digest checks</h3>
+    ${checksSection}
+  </section>`;
+}
+
+export function renderTuf(input: {
+  status?: TufRepositoryStatus;
+  metadata?: TufMetadataFetch;
+  targetContent?: TufTargetContentFetch;
+  verification?: TufTargetVerification;
+  error?: string;
+  values?: {
+    repositoryId?: string;
+    role?: string;
+    version?: string;
+    targetPath?: string;
+  };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const selectedRole =
+    values.role && ['root', 'targets', 'snapshot', 'timestamp'].includes(values.role)
+      ? values.role
+      : '';
+  const form = `
+    <section class="panel">
+      <h2>Read-only TUF inspection</h2>
+      <p class="hero-sub">Inspect TUF repository status, raw metadata documents, signed target content, and target verification verdicts through the anonymous TUF GET routes.</p>
+      <p class="muted">Read-only: no bootstrap, root rotation, or targets/snapshot/timestamp publication controls are exposed; TUF writes remain API-only. Raw metadata and target reads are verified locally against required Content-Digest headers and fail closed on mismatch or invalid JSON.</p>
+      <form method="get" action="/tuf">
+        <label for="tuf-repository-id">Repository ID (3-63 lowercase letters, digits, or dashes, starting with a letter)</label>
+        <input id="tuf-repository-id" name="repository_id" type="text" maxlength="63" value="${escapeHtml(
+          values.repositoryId ?? '',
+        )}" placeholder="signet" required />
+        <label for="tuf-role">Metadata role (optional; status only when omitted)</label>
+        <select id="tuf-role" name="role">
+          ${renderSelectOptions(
+            [
+              ['', 'Status only'],
+              ['root', 'root'],
+              ['targets', 'targets'],
+              ['snapshot', 'snapshot'],
+              ['timestamp', 'timestamp'],
+            ],
+            selectedRole,
+          )}
+        </select>
+        <label for="tuf-version">Metadata version (optional, 1-2147483647; requires a role)</label>
+        <input id="tuf-version" name="version" type="number" min="1" max="2147483647" step="1" value="${escapeHtml(
+          values.version ?? '',
+        )}" placeholder="latest" />
+        <label for="tuf-target-path">Target path (optional; safe single-segment relative path)</label>
+        <input id="tuf-target-path" name="target_path" type="text" maxlength="200" value="${escapeHtml(
+          values.targetPath ?? '',
+        )}" placeholder="skill-demo" />
+        <div class="button-row">
+          <button type="submit">Inspect TUF repository</button>
+          <a role="button" class="secondary" href="/tuf">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const resultSections =
+    input.status !== undefined
+      ? `${renderTufStatusPanel(input.status)}
+         ${input.metadata !== undefined ? renderTufMetadataPanel(input.metadata) : ''}
+         ${input.targetContent !== undefined ? renderTufTargetContentPanel(input.targetContent) : ''}
+         ${input.verification !== undefined ? renderTufVerificationPanel(input.verification) : ''}`
+      : '';
+  return renderPage(
+    'TUF inspection',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / TUF inspection</p>
+      ${renderError(input.error)}
+      ${form}
+      ${resultSections}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4179,6 +4401,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/trust-roots')) return 'trust-roots';
   if (path.startsWith('/transparency')) return 'transparency';
+  if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
@@ -4218,6 +4441,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/transparency', 'Transparency', active, 'transparency')}
+          ${navItem('/tuf', 'TUF', active, 'tuf')}
           ${navItem('/advisories', 'Advisories', active, 'advisories')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}

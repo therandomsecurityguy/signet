@@ -51,6 +51,11 @@ import {
   type TransparencyLogVerification,
   type TransparencyWitnessCoverage,
   type TrustRootPosture,
+  type TufMetadataFetch,
+  type TufRepositoryStatus,
+  type TufRole,
+  type TufTargetContentFetch,
+  type TufTargetVerification,
   type UsageFeedbackSummary,
   type WebhookDelivery,
   type WebhookSubscription,
@@ -83,6 +88,7 @@ import {
   renderAttention,
   renderTransparency,
   renderTrustRoots,
+  renderTuf,
   renderWebhooks,
   renderSkillDetails,
   renderSkills,
@@ -91,6 +97,17 @@ import {
 } from './views.js';
 
 const require = createRequire(import.meta.url);
+const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
+const TUF_TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const TUF_WINDOWS_RESERVED_TARGET_NAMES = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
+  ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
+]);
 const DEFAULT_GRAPH_ROOT_URN = 'urn:sg:agent:cursor:registry-agent';
 const DEFAULT_GRAPH_DEPTH = 3;
 
@@ -701,6 +718,119 @@ codeVerifier,
       }
     }
     return render(shared);
+  });
+
+  app.get('/tuf', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      repositoryId: (c.req.query('repository_id') ?? '').trim(),
+      role: (c.req.query('role') ?? '').trim(),
+      version: (c.req.query('version') ?? '').trim(),
+      targetPath: (c.req.query('target_path') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        status?: TufRepositoryStatus;
+        metadata?: TufMetadataFetch;
+        targetContent?: TufTargetContentFetch;
+        verification?: TufTargetVerification;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderTuf({
+          values,
+          ...(extra.status !== undefined ? { status: extra.status } : {}),
+          ...(extra.metadata !== undefined ? { metadata: extra.metadata } : {}),
+          ...(extra.targetContent !== undefined ? { targetContent: extra.targetContent } : {}),
+          ...(extra.verification !== undefined ? { verification: extra.verification } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const hasInputs = Boolean(
+      values.repositoryId || values.role || values.version || values.targetPath,
+    );
+    if (!hasInputs) {
+      return render({});
+    }
+    const errors: string[] = [];
+    if (!values.repositoryId) {
+      errors.push('Repository id is required.');
+    } else if (!TUF_REPOSITORY_ID_PATTERN.test(values.repositoryId)) {
+      errors.push(
+        'Repository id must be 3-63 lowercase letters, digits, or dashes and start with a letter.',
+      );
+    }
+    let role: TufRole | undefined;
+    if (values.role) {
+      if (!(TUF_ROLES as readonly string[]).includes(values.role)) {
+        errors.push('Role must be one of: root, targets, snapshot, timestamp.');
+      } else {
+        role = values.role as TufRole;
+      }
+    }
+    let version: number | undefined;
+    if (values.version) {
+      const parsed = /^\d+$/.test(values.version) ? Number(values.version) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 2_147_483_647) {
+        errors.push('Version must be an integer between 1 and 2147483647.');
+      } else {
+        version = parsed;
+      }
+    }
+    if (version !== undefined && !values.role) {
+      errors.push('Role is required when version is specified.');
+    }
+    let targetPath: string | undefined;
+    if (values.targetPath) {
+      const stem = values.targetPath.split('.')[0]?.toUpperCase() ?? '';
+      if (
+        !TUF_TARGET_PATH_PATTERN.test(values.targetPath) ||
+        values.targetPath.includes('..') ||
+        values.targetPath.endsWith('.') ||
+        TUF_WINDOWS_RESERVED_TARGET_NAMES.has(stem)
+      ) {
+        errors.push('Target path must be one safe single-segment relative path.');
+      } else {
+        targetPath = values.targetPath;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+
+    const repositoryId = values.repositoryId;
+    try {
+      const status = await deps.registryApi.getTufStatus(repositoryId);
+      const [metadata, targetContent, verification] = await Promise.all([
+        role
+          ? deps.registryApi.fetchTufMetadata(repositoryId, {
+              role,
+              ...(version !== undefined ? { version } : {}),
+            })
+          : Promise.resolve(undefined),
+        targetPath
+          ? deps.registryApi.fetchTufTargetContent(repositoryId, targetPath)
+          : Promise.resolve(undefined),
+        targetPath
+          ? deps.registryApi.verifyTufTarget(repositoryId, targetPath)
+          : Promise.resolve(undefined),
+      ]);
+      return render({
+        status,
+        ...(metadata !== undefined ? { metadata } : {}),
+        ...(targetContent !== undefined ? { targetContent } : {}),
+        ...(verification !== undefined ? { verification } : {}),
+      });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
   });
 
   app.get('/events', async (c) => {

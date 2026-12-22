@@ -244,7 +244,9 @@ signed allowlisting of exact frozen publication envelopes. Read-only MCP
 inspection tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
 `registry.get_tuf_target_content`, `registry.verify_tuf_target`), read-only TS/Python SDK methods, and
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
-CLI reads are delivered over the same core (metadata role input accepts
+CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
+fail-closed `Content-Digest` verification on raw reads) are delivered over the
+same core (metadata role input accepts
 `root`, `targets`, `snapshot`, or `timestamp`), plus offline
 `registry-operator verify tuf-root|tuf-targets` metadata verification and
 TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/

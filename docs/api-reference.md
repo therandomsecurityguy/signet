@@ -239,11 +239,15 @@ through
 the TS/Python SDKs (`getTufStatus`/`get_tuf_status`,
 `getTufMetadata`/`get_tuf_metadata`, `fetchTufMetadata`/`fetch_tuf_metadata`,
 `fetchTufTargetContent`/`fetch_tuf_target_content`,
-`verifyTufTarget`/`verify_tuf_target`), and through the anonymous CLI commands
+`verifyTufTarget`/`verify_tuf_target`), through the anonymous CLI commands
 `registry-operator tuf status|metadata|target-content|verify-target` (local
 argument validation, JSON output, and local `Content-Digest` verification for
-raw reads; metadata accepts `root`, `targets`, `snapshot`, or `timestamp`). TUF
-writes stay API-only and are never exposed through MCP, SDK, or CLI.
+raw reads; metadata accepts `root`, `targets`, `snapshot`, or `timestamp`),
+and through the anonymous read-only webapp page `/tuf` (local
+repository/role/version/target-path validation with 400 and no API call on
+invalid input; local fail-closed `Content-Digest` + JSON validation for raw
+reads). TUF writes stay API-only and are never exposed through MCP, SDK, CLI,
+or the webapp.
 
 Writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type TrustScore = {
   score: number;
   lifecycle_status: string;
@@ -751,6 +753,69 @@ export type GovernanceEventPage = {
   latest_position: number | null;
 };
 
+export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
+
+export type TufMetadataDetails = {
+  repository_id: string;
+  role: TufRole;
+  version: number;
+  document_sha256: string;
+  signed_sha256: string;
+  length: number;
+  expires: string;
+  accepted_at: string;
+  actor: string;
+  request_id: string;
+  valid_signature_count: number;
+  threshold: number;
+  root_version?: number;
+  root_sha256?: string;
+};
+
+export type TufRepositoryStatus = {
+  repository_id: string;
+  profile: 'signet-root-targets-v1';
+  root?: TufMetadataDetails;
+  targets?: TufMetadataDetails;
+  snapshot?: TufMetadataDetails;
+  timestamp?: TufMetadataDetails;
+  root_valid: boolean;
+  targets_valid: boolean;
+  snapshot_valid: boolean;
+  timestamp_valid: boolean;
+};
+
+export type TufTargetVerification = {
+  repository_id: string;
+  target_path: string;
+  valid: boolean;
+  reason: string;
+  root_version?: number;
+  targets_version?: number;
+  target_sha256?: string;
+  publication_urn?: string;
+  publication_verification_status?: string;
+  artifact_digest_checks?: Array<{ sha256: string; valid: boolean }>;
+};
+
+export type TufMetadataFetch = {
+  repository_id: string;
+  role: TufRole;
+  document: Record<string, unknown>;
+  sha256: string;
+  content_digest: string;
+  digest_verified: boolean;
+};
+
+export type TufTargetContentFetch = {
+  repository_id: string;
+  target_path: string;
+  document: Record<string, unknown>;
+  sha256: string;
+  content_digest: string;
+  digest_verified: boolean;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1225,6 +1290,16 @@ export interface RegistryApiClient {
     afterPosition?: number;
     limit?: number;
   }): Promise<GovernanceEventPage>;
+  getTufStatus(repositoryId: string): Promise<TufRepositoryStatus>;
+  fetchTufMetadata(
+    repositoryId: string,
+    input: { role: TufRole; version?: number },
+  ): Promise<TufMetadataFetch>;
+  fetchTufTargetContent(
+    repositoryId: string,
+    targetPath: string,
+  ): Promise<TufTargetContentFetch>;
+  verifyTufTarget(repositoryId: string, targetPath: string): Promise<TufTargetVerification>;
   listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1586,6 +1661,118 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(`/v1/events${suffix}`);
   }
 
+  async getTufStatus(repositoryId: string): Promise<TufRepositoryStatus> {
+    return await this.fetchJson(
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/status`,
+    );
+  }
+
+  async fetchTufMetadata(
+    repositoryId: string,
+    input: { role: TufRole; version?: number },
+  ): Promise<TufMetadataFetch> {
+    const versionPath = input.version !== undefined ? `/${input.version}` : '';
+    const raw = await this.fetchVerifiedTufJsonObject(
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/${input.role}${versionPath}`,
+      'TUF metadata',
+    );
+    return {
+      repository_id: repositoryId,
+      role: input.role,
+      document: raw.document,
+      sha256: raw.sha256,
+      content_digest: raw.contentDigest,
+      digest_verified: true,
+    };
+  }
+
+  async fetchTufTargetContent(
+    repositoryId: string,
+    targetPath: string,
+  ): Promise<TufTargetContentFetch> {
+    const raw = await this.fetchVerifiedTufJsonObject(
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/target-content/${encodeURIComponent(targetPath)}`,
+      'TUF target',
+    );
+    return {
+      repository_id: repositoryId,
+      target_path: targetPath,
+      document: raw.document,
+      sha256: raw.sha256,
+      content_digest: raw.contentDigest,
+      digest_verified: true,
+    };
+  }
+
+  async verifyTufTarget(
+    repositoryId: string,
+    targetPath: string,
+  ): Promise<TufTargetVerification> {
+    return await this.fetchJson(
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/verify/${encodeURIComponent(targetPath)}`,
+    );
+  }
+
+  private async fetchVerifiedTufJsonObject(
+    path: string,
+    label: string,
+  ): Promise<{
+    document: Record<string, unknown>;
+    sha256: string;
+    contentDigest: string;
+  }> {
+    const headers = new Headers({ accept: 'application/json' });
+    for (const [key, value] of Object.entries(this.deps.accessServiceHeaders ?? {})) {
+      headers.set(key, value);
+    }
+    const res = await (this.deps.fetchFn ?? fetch)(new URL(path, this.deps.apiOrigin), {
+      headers,
+    });
+    if (!res.ok) {
+      const errorBody = (await res.json().catch(() => undefined)) as
+        | { error?: { code?: string; message?: string } }
+        | undefined;
+      throw new RegistryApiError(
+        errorBody?.error?.message ?? `Registry API request failed (${res.status})`,
+        res.status,
+        errorBody?.error?.code,
+      );
+    }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const contentDigest = res.headers.get('content-digest');
+    if (!contentDigest || !contentDigestMatches(contentDigest, sha256)) {
+      throw new RegistryApiError(
+        `${label} response failed Content-Digest verification.`,
+        502,
+        'TUF_DIGEST_MISMATCH',
+      );
+    }
+    let parsed: unknown;
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      parsed = JSON.parse(text);
+    } catch {
+      throw new RegistryApiError(
+        `${label} response is not a valid JSON object.`,
+        502,
+        'TUF_DOCUMENT_INVALID',
+      );
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new RegistryApiError(
+        `${label} response is not a valid JSON object.`,
+        502,
+        'TUF_DOCUMENT_INVALID',
+      );
+    }
+    return {
+      document: parsed as Record<string, unknown>,
+      sha256,
+      contentDigest,
+    };
+  }
+
   async listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1945,6 +2132,14 @@ export class HttpRegistryApiClient implements RegistryApiClient {
       apiToken,
     );
   }
+}
+
+function contentDigestMatches(header: string, sha256HexValue: string): boolean {
+  const match = /sha-256=:([^:]+):/.exec(header);
+  return (
+    match !== null &&
+    match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64')
+  );
 }
 
 function listQuery(opts?: { limit?: number; offset?: number; sort?: 'default' | 'trust'; tag?: string }): string {
