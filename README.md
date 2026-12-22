@@ -333,6 +333,16 @@ Canonicalization and signatures:
   `expiring_within_days` (1–365) validated locally with status 400 and no API
   call on invalid input; no key registration, rotation, revocation, or write
   controls; attention items in the `trust_roots` category link to `/trust-roots`
+  and key references in the keys table link to `/public-keys?key_ref=...`
+- read-only webapp trusted public-key records page (`GET /public-keys` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with bounded
+  paginated summaries and optional exact-reference detail showing public-key
+  properties and linked artifact references; optional `key_ref` (up to 500
+  characters) and list `limit` (1–500, default 100) / `offset` (>=0, default
+  0) are validated locally with status 400 and no API call on invalid input;
+  missing selected keys map to 404 while retaining the fetched key list; no
+  key registration, rotation, revocation, or write controls
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -559,8 +569,9 @@ Transparency and provenance:
 - trusted public-key record reads: `GET /v1/public-keys?limit=...&offset=...`
   and `GET /v1/public-keys/{keyRef}` with read-only parity through MCP
   `registry.list_public_keys`/`registry.get_public_key`, TS/Python SDK
-  `listPublicKeys`/`list_public_keys` and `getPublicKey`/`get_public_key`, and
-  `registry-operator trust-root keys|key` (missing keys fail with
+  `listPublicKeys`/`list_public_keys` and `getPublicKey`/`get_public_key`,
+  `registry-operator trust-root keys|key`, and the anonymous read-only webapp
+  page `/public-keys` (local query validation; missing keys fail with
   `PUBLIC_KEY_NOT_FOUND`; no writes or key mutations)
 - bounded read-only graph subgraph projection:
   `GET /v1/graph/subgraph?root_urn=...&depth=1..5` (default 3) returns

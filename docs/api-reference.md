@@ -191,8 +191,10 @@ linked artifact references with optional `sha256`; missing keys return 404
 `registry.list_public_keys` and `registry.get_public_key`, TS/Python SDK
 `listPublicKeys`/`list_public_keys` and `getPublicKey`/`get_public_key`, and
 anonymous CLI `registry-operator trust-root keys [--limit 1..500] [--offset >=0]`
-/ `trust-root key --key-ref <ref>`; none of these read surfaces writes,
-rotates, or revokes keys.
+/ `trust-root key --key-ref <ref>`, and the anonymous read-only webapp page
+`/public-keys` (GET-only; local `key_ref`/`limit`/`offset` validation with 400
+and no API call on invalid input; no writes or key-management controls);
+none of these read surfaces writes, rotates, or revokes keys.
 
 ### TUF-style root/targets metadata
 

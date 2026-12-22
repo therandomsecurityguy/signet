@@ -2643,6 +2643,14 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       recomputed_root_hash: null,
       consistent: true,
     }),
+    listPublicKeys: async () => ({ public_keys: [] }),
+    getPublicKey: async (keyRef) => ({
+      public_key: {
+        urn: `urn:sg:public-key:${keyRef}`,
+        properties: { key_ref: keyRef, trust_status: 'trusted' },
+      },
+      artifacts: [],
+    }),
     listAdvisories: async () => ({ advisories: [] }),
     getAdvisory: async (advisoryId) => ({
       advisory: {

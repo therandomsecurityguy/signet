@@ -308,7 +308,14 @@ Current responsibilities:
   chain/evidence and the expiring/expired/revoked/superseded attention list;
   optional `expiring_within_days` (1–365) validated locally with 400 and no
   API call on invalid input; no key registration, rotation, revocation, or
-  write controls
+  write controls; key references link to `/public-keys?key_ref=...`
+- anonymous read-only trusted public-key records page at `/public-keys` over
+  `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}`: bounded paginated
+  key summaries and optional exact-reference detail with public-key properties
+  and linked artifact references; `key_ref` (≤500), `limit` (1–500, default
+  100), and `offset` (≥0, default 0) validated locally with 400 and no API
+  call on invalid input; missing selected keys preserve the fetched list; no
+  registration, rotation, revocation, or key-management controls
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),

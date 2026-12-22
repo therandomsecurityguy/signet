@@ -25,6 +25,16 @@ It is intentionally thin:
   `expiring_within_days` GET query (1–365) is validated locally and invalid
   input returns status 400 without calling the API; all values are escaped
   and no key registration, rotation, revocation, or write controls are
+  exposed; key references in the keys table link to `/public-keys?key_ref=...`
+- an anonymous read-only trusted public-key records page (`/public-keys`)
+  over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}`: paginated
+  summaries (`limit` 1–500, default 100; `offset` >=0, default 0) and an
+  optional exact `key_ref` selection (up to 500 characters) showing the
+  public-key properties and linked artifact references. Inputs are trimmed and
+  validated locally; invalid input returns status 400 with joined errors and
+  makes no API calls. List failures render an error without the table, while a
+  missing selected key preserves the fetched list; all values are escaped and
+  no registration, rotation, revocation, or key-management controls are
   exposed
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
@@ -248,7 +258,8 @@ Current lightweight graph UI:
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
 - `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`, transparency items to `/transparency`, and advisory items to `/advisories`)
-- `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
+- `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls; key references link to `/public-keys?key_ref=...`)
+- `GET /public-keys` (anonymous read-only trusted public-key record list/detail over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with linked artifact references; GET query parameters `key_ref` (≤500), `limit` (1–500, default 100), and `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no key-management controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

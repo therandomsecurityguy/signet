@@ -848,6 +848,27 @@ export type GovernanceLogReplay = {
   consistent: boolean;
 };
 
+export type TrustedPublicKeySummary = {
+  key_urn: string;
+  key_ref: string;
+  algorithm: string;
+  trust_status?: string;
+  owner?: string;
+};
+
+export type TrustedPublicKeyArtifactRef = {
+  artifact_urn: string;
+  sha256?: string;
+};
+
+export type TrustedPublicKeyDetails = {
+  public_key: {
+    urn: string;
+    properties: Record<string, unknown>;
+  };
+  artifacts: TrustedPublicKeyArtifactRef[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1335,6 +1356,11 @@ export interface RegistryApiClient {
   getGovernanceLog(): Promise<GovernanceLogState>;
   getGovernanceLogProof(leafIndex: number): Promise<GovernanceLogProof>;
   replayGovernanceLog(): Promise<GovernanceLogReplay>;
+  listPublicKeys(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ public_keys: TrustedPublicKeySummary[] }>;
+  getPublicKey(keyRef: string): Promise<TrustedPublicKeyDetails>;
   listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1758,6 +1784,17 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async replayGovernanceLog(): Promise<GovernanceLogReplay> {
     return await this.fetchJson('/v1/governance-log/replay');
+  }
+
+  async listPublicKeys(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ public_keys: TrustedPublicKeySummary[] }> {
+    return await this.fetchJson(`/v1/public-keys${listQuery(opts)}`);
+  }
+
+  async getPublicKey(keyRef: string): Promise<TrustedPublicKeyDetails> {
+    return await this.fetchJson(`/v1/public-keys/${encodeURIComponent(keyRef)}`);
   }
 
   private async fetchVerifiedTufJsonObject(
