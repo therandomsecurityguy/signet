@@ -186,6 +186,16 @@ describe('knowledge-manager app', () => {
               detail: 'Lifecycle published, review status pending.',
               href: '/v1/reviews/pending',
             },
+            {
+              item_id: 'transparency:log_unverified:sg-main-log',
+              category: 'transparency',
+              severity: 'warning',
+              reason: 'transparency_verification_unverified',
+              subject: 'sg-main-log',
+              title: 'Transparency log verdict unverified: sg-main-log',
+              detail: 'Checkpoint verification is not verified.',
+              href: '/v1/transparency-logs/sg-main-log/verification',
+            },
           ],
           categories: [
             { category: 'trust_roots', status: 'ok', critical: 1, warning: 0, info: 0, total: 1 },
@@ -193,9 +203,9 @@ describe('knowledge-manager app', () => {
             { category: 'ontology', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
             { category: 'reviews', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
             { category: 'advisories', status: 'unavailable', critical: 0, warning: 0, info: 0, total: 0, error: 'advisory store offline' },
-            { category: 'transparency', status: 'ok', critical: 0, warning: 0, info: 0, total: 0 },
+            { category: 'transparency', status: 'ok', critical: 0, warning: 1, info: 0, total: 1 },
           ],
-          totals: { critical: 1, warning: 2, info: 0, total: 3, unavailable_categories: 1 },
+          totals: { critical: 1, warning: 3, info: 0, total: 4, unavailable_categories: 1 },
         }),
       }),
       semanticTurkey: {
@@ -217,6 +227,7 @@ describe('knowledge-manager app', () => {
     // Canonical API surface links + operator-page links.
     expect(html).toContain('href="/v1/public-keys/trust-root-posture"');
     expect(html).toContain('<a role="button" href="/trust-roots">Open operator page</a>');
+    expect(html).toContain('<a role="button" href="/transparency">Open operator page</a>');
     expect(html).toContain('href="/skills/skill%3Ainbox"');
     expect(html).toContain('href="/ontology-governance"');
     // Unavailable category is surfaced, not hidden.
@@ -229,7 +240,7 @@ describe('knowledge-manager app', () => {
     const homeHtml = await home.text();
     expect(homeHtml).toContain('href="/attention"');
     expect(homeHtml).toContain('Attention inbox');
-    expect(homeHtml).toContain('1 critical, 2 warning');
+    expect(homeHtml).toContain('1 critical, 3 warning');
     expect(homeHtml).toContain('metric-attention');
   });
 
@@ -2534,6 +2545,36 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       keys: [],
       attention: [],
     }),
+    listTransparencyLogs: async () => ({ transparency_logs: [] }),
+    getTransparencyLog: async (logId) => ({
+      transparency_log: {
+        urn: `urn:sg:transparency-log:${logId}`,
+        properties: { log_id: logId },
+      },
+      checkpoints: [],
+      witnesses: [],
+    }),
+    getTransparencyLogVerification: async (logId) => ({
+      transparency_log: {
+        transparency_log: {
+          urn: `urn:sg:transparency-log:${logId}`,
+          properties: { log_id: logId },
+        },
+        witnesses: [],
+      },
+      checkpoint_signature_valid: false,
+      checkpoint_consistency_verified: false,
+      trusted_checkpoint_key_resolved: false,
+      witness_quorum_required: 0,
+      witness_quorum_met: false,
+      witness_checks: [],
+      checkpoint_history: [],
+      observations: [],
+      disagreements: [],
+      gossip_events: [],
+      verification_status: 'missing_checkpoint',
+    }),
+    getTransparencyLogTimeline: async () => ({ events: [] }),
     getUsageSignal: async () => null,
     getUsageFeedback: async (input) => ({
       publication_urn: input.publicationUrn,

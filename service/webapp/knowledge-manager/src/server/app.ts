@@ -42,6 +42,10 @@ import {
   type SkillSummary,
   type SkillVersionDetails,
   type SkillVersionOperationInput,
+  type TransparencyLogDetails,
+  type TransparencyLogSummary,
+  type TransparencyLogTimeline,
+  type TransparencyLogVerification,
   type TrustRootPosture,
   type UsageFeedbackSummary,
   type WebhookDelivery,
@@ -71,6 +75,7 @@ import {
   renderRecertificationQueue,
   renderReviews,
   renderAttention,
+  renderTransparency,
   renderTrustRoots,
   renderWebhooks,
   renderSkillDetails,
@@ -536,6 +541,100 @@ codeVerifier,
     } catch (err) {
       const mapped = mapRegistryApiError(err);
       return render({ error: mapped.message }, mapped.status);
+    }
+  });
+
+  app.get('/transparency', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      logId: (c.req.query('log_id') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+      offset: (c.req.query('offset') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        transparencyLogs?: TransparencyLogSummary[];
+        selectedLog?: TransparencyLogDetails;
+        verification?: TransparencyLogVerification;
+        timeline?: TransparencyLogTimeline;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderTransparency({
+          values,
+          ...(extra.transparencyLogs !== undefined
+            ? { transparencyLogs: extra.transparencyLogs }
+            : {}),
+          ...(extra.selectedLog !== undefined ? { selectedLog: extra.selectedLog } : {}),
+          ...(extra.verification !== undefined ? { verification: extra.verification } : {}),
+          ...(extra.timeline !== undefined ? { timeline: extra.timeline } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const logId = values.logId || undefined;
+    const errors: string[] = [];
+    if (logId && logId.length > 500) {
+      errors.push('Log id must be at most 500 characters.');
+    }
+    let limit: number | undefined;
+    if (values.limit) {
+      const parsed = /^\d+$/.test(values.limit) ? Number(values.limit) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
+        errors.push('Limit must be an integer between 1 and 500.');
+      } else {
+        limit = parsed;
+      }
+    }
+    let offset: number | undefined;
+    if (values.offset) {
+      const parsed = /^\d+$/.test(values.offset) ? Number(values.offset) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        errors.push('Offset must be an integer of 0 or greater.');
+      } else {
+        offset = parsed;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+
+    let transparencyLogs: TransparencyLogSummary[] | undefined;
+    try {
+      transparencyLogs = (
+        await deps.registryApi.listTransparencyLogs({
+          limit: limit ?? 100,
+          offset: offset ?? 0,
+        })
+      ).transparency_logs;
+      if (logId) {
+        const [selectedLog, verification, timeline] = await Promise.all([
+          deps.registryApi.getTransparencyLog(logId),
+          deps.registryApi.getTransparencyLogVerification(logId),
+          deps.registryApi.getTransparencyLogTimeline(logId),
+        ]);
+        return render({
+          transparencyLogs,
+          selectedLog,
+          verification,
+          timeline,
+        });
+      }
+      return render({ transparencyLogs });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render(
+        {
+          ...(transparencyLogs !== undefined ? { transparencyLogs } : {}),
+          error: mapped.message,
+        },
+        mapped.status,
+      );
     }
   });
 

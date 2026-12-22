@@ -26,6 +26,16 @@ It is intentionally thin:
   input returns status 400 without calling the API; all values are escaped
   and no key registration, rotation, revocation, or write controls are
   exposed
+- an anonymous read-only transparency log inspection page (`/transparency`)
+  over the transparency log GET routes: bounded log listing with optional
+  `log_id` selection, selected log properties/checkpoint key/current
+  checkpoint/witnesses, recomputed verification verdict (flags, witness
+  checks, checkpoint history, disagreements, observation/gossip counts), and
+  chronological timeline. Optional `log_id` (up to 500 characters) and log-list
+  pagination `limit` (1–500, default 100) / `offset` (>=0, default 0) are
+  validated locally and invalid input returns status 400 without calling the
+  API; all values are escaped and no log, witness, checkpoint, reconcile, or
+  write controls are exposed
 - an authenticated read-only webhook inspection page (`/webhooks`) over
   `GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscription_id}`, and
@@ -195,8 +205,9 @@ Current lightweight graph UI:
 - `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
-- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`)
+- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots` and transparency items to `/transparency`)
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
+- `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0) validated locally and no write controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)

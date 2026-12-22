@@ -527,6 +527,107 @@ export type TrustRootPosture = {
   attention: TrustRootPostureAttentionItem[];
 };
 
+export type TransparencyLogSummary = {
+  log_urn: string;
+  log_id: string;
+  origin: string;
+  checkpoint_key_ref: string;
+  trust_status?: string;
+};
+
+export type TransparencyLogCheckpoint = {
+  checkpoint_artifact_urn: string;
+  sha256?: string;
+  tree_size: number;
+  root_hash: string;
+  checkpoint_body: string;
+  checkpoint_signature: string;
+  checkpoint_signature_valid: boolean;
+  append_only_verified?: boolean;
+  witness_quorum_satisfied?: boolean;
+};
+
+export type TransparencyLogWitness = {
+  witness_urn: string;
+  witness_id: string;
+  key_ref: string;
+  trust_status?: string;
+};
+
+export type TransparencyLogDetails = {
+  transparency_log: {
+    urn: string;
+    properties: Record<string, unknown>;
+  };
+  checkpoint_key?: {
+    key_urn: string;
+    key_ref: string;
+  };
+  current_checkpoint?: TransparencyLogCheckpoint;
+  checkpoints: TransparencyLogCheckpoint[];
+  witnesses: TransparencyLogWitness[];
+};
+
+export type TransparencyWitnessCheck = {
+  witness_id: string;
+  trusted_witness_resolved: boolean;
+  trusted_key_resolved: boolean;
+  signature_valid: boolean;
+  note_cosignature_verified?: boolean;
+  verification_status: 'verified' | 'missing_witness' | 'missing_key' | 'cryptographic_failure';
+};
+
+export type TransparencyDisagreement = {
+  disagreement_id: string;
+  log_id: string;
+  kind:
+    | 'same_size_different_root'
+    | 'inconsistent_chain'
+    | 'witness_disagreement'
+    | 'witness_equivocation'
+    | 'checkpoint_regression'
+    | 'quorum_drift';
+  left_checkpoint_artifact_urn: string;
+  right_checkpoint_artifact_urn: string;
+  reason: string;
+  occurred_at?: string;
+  tree_size?: number;
+  source_ids?: string[];
+};
+
+export type TransparencyLogVerification = {
+  transparency_log: Omit<TransparencyLogDetails, 'checkpoints'>;
+  checkpoint_signature_valid: boolean;
+  checkpoint_consistency_verified: boolean;
+  trusted_checkpoint_key_resolved: boolean;
+  witness_quorum_required: number;
+  witness_quorum_met: boolean;
+  witness_checks: TransparencyWitnessCheck[];
+  checkpoint_history: TransparencyLogCheckpoint[];
+  observations: Array<Record<string, unknown>>;
+  disagreements: TransparencyDisagreement[];
+  gossip_events: Array<Record<string, unknown>>;
+  verification_status:
+    | 'verified'
+    | 'missing_checkpoint'
+    | 'missing_checkpoint_key'
+    | 'checkpoint_signature_invalid'
+    | 'consistency_failure'
+    | 'witness_quorum_unmet';
+};
+
+export type TransparencyTimelineEvent = {
+  event_id: string;
+  kind: 'checkpoint' | 'observation' | 'witness_attestation' | 'gossip' | 'disagreement';
+  occurred_at: string;
+  summary: string;
+  related_urns: string[];
+};
+
+export type TransparencyLogTimeline = {
+  events: TransparencyTimelineEvent[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -981,6 +1082,13 @@ export interface RegistryApiClient {
     expiringWithinDays?: number;
   }): Promise<AttentionInbox>;
   getTrustRootPosture(opts?: { expiringWithinDays?: number }): Promise<TrustRootPosture>;
+  listTransparencyLogs(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ transparency_logs: TransparencyLogSummary[] }>;
+  getTransparencyLog(logId: string): Promise<TransparencyLogDetails>;
+  getTransparencyLogVerification(logId: string): Promise<TransparencyLogVerification>;
+  getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline>;
   listWebhookSubscriptions(
     opts: { limit?: number; offset?: number } | undefined,
     apiToken: string,
@@ -1276,6 +1384,27 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     }
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/public-keys/trust-root-posture${suffix}`);
+  }
+
+  async listTransparencyLogs(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ transparency_logs: TransparencyLogSummary[] }> {
+    return await this.fetchJson(`/v1/transparency-logs${listQuery(opts)}`);
+  }
+
+  async getTransparencyLog(logId: string): Promise<TransparencyLogDetails> {
+    return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}`);
+  }
+
+  async getTransparencyLogVerification(logId: string): Promise<TransparencyLogVerification> {
+    return await this.fetchJson(
+      `/v1/transparency-logs/${encodeURIComponent(logId)}/verification`,
+    );
+  }
+
+  async getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline> {
+    return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/timeline`);
   }
 
   async listWebhookSubscriptions(
