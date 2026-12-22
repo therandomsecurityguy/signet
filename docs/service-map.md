@@ -309,13 +309,17 @@ Current responsibilities:
   optional `expiring_within_days` (1–365) validated locally with 400 and no
   API call on invalid input; no key registration, rotation, revocation, or
   write controls
-- anonymous read-only transparency log inspection page at `/transparency` over
-  the transparency log list/detail/verification/timeline GET routes: optional
-  `log_id` (up to 500 characters) and log-list `limit` (1–500, default 100) /
-  `offset` (>=0, default 0) validated locally with 400 and no API calls on
-  invalid input; renders log details, current checkpoint, witness checks,
-  verification verdict, checkpoint history, disagreements, observation/gossip
-  counts, and timeline; no log/witness/checkpoint/reconcile or write controls
+- anonymous read-only transparency page at `/transparency` over the
+  transparency log list/detail/verification/timeline, governance comparison,
+  and witness coverage GET routes: optional `log_id` (up to 500 characters),
+  log-list `limit` (1–500, default 100) / `offset` (>=0, default 0), and
+  `include_scoring` (`true`/`false`) validated locally with 400 and no API
+  calls on invalid input; renders log details, current checkpoint, witness
+  checks, verification verdict, checkpoint history, disagreements,
+  observation/gossip counts, timeline, comparison anchors/mismatches, and
+  witness coverage with optional advisory scoring components/weights/evidence;
+  coverage/comparison failures render inline while logs stay visible; no
+  log/witness/checkpoint/reconcile or write controls
 - anonymous read-only threat-intel advisories page at `/advisories` over
   `GET /v1/advisories` and `/v1/advisories/{advisoryId}`: optional
   `advisory_id` (up to 200 characters) and `limit` (1–200, default 100) /

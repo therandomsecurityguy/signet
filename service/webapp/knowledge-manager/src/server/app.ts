@@ -20,6 +20,7 @@ import {
   type CreateSkillInput,
   type DeFactoTermDetails,
   type GovernanceArtifactRef,
+  type GovernanceTransparencyComparison,
   type OntologyCurrent,
   type OntologyDriftReport,
   type OntologyImpactEntityType,
@@ -47,6 +48,7 @@ import {
   type TransparencyLogSummary,
   type TransparencyLogTimeline,
   type TransparencyLogVerification,
+  type TransparencyWitnessCoverage,
   type TrustRootPosture,
   type UsageFeedbackSummary,
   type WebhookDelivery,
@@ -552,6 +554,7 @@ codeVerifier,
       logId: (c.req.query('log_id') ?? '').trim(),
       limit: (c.req.query('limit') ?? '').trim(),
       offset: (c.req.query('offset') ?? '').trim(),
+      includeScoring: (c.req.query('include_scoring') ?? '').trim(),
     };
     const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
     const render = (
@@ -560,6 +563,10 @@ codeVerifier,
         selectedLog?: TransparencyLogDetails;
         verification?: TransparencyLogVerification;
         timeline?: TransparencyLogTimeline;
+        witnessCoverage?: TransparencyWitnessCoverage;
+        witnessCoverageError?: string;
+        comparison?: GovernanceTransparencyComparison;
+        comparisonError?: string;
         error?: string;
       },
       status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
@@ -573,6 +580,16 @@ codeVerifier,
           ...(extra.selectedLog !== undefined ? { selectedLog: extra.selectedLog } : {}),
           ...(extra.verification !== undefined ? { verification: extra.verification } : {}),
           ...(extra.timeline !== undefined ? { timeline: extra.timeline } : {}),
+          ...(extra.witnessCoverage !== undefined
+            ? { witnessCoverage: extra.witnessCoverage }
+            : {}),
+          ...(extra.witnessCoverageError !== undefined
+            ? { witnessCoverageError: extra.witnessCoverageError }
+            : {}),
+          ...(extra.comparison !== undefined ? { comparison: extra.comparison } : {}),
+          ...(extra.comparisonError !== undefined
+            ? { comparisonError: extra.comparisonError }
+            : {}),
           ...(extra.error !== undefined ? { error: extra.error } : {}),
           page,
         }),
@@ -602,11 +619,19 @@ codeVerifier,
         offset = parsed;
       }
     }
+    let includeScoring: boolean | undefined;
+    if (values.includeScoring) {
+      if (values.includeScoring !== 'true' && values.includeScoring !== 'false') {
+        errors.push('include_scoring must be true or false.');
+      } else {
+        includeScoring = values.includeScoring === 'true';
+      }
+    }
     if (errors.length > 0) {
       return render({ error: errors.join(' ') }, 400);
     }
 
-    let transparencyLogs: TransparencyLogSummary[] | undefined;
+    let transparencyLogs: TransparencyLogSummary[];
     try {
       transparencyLogs = (
         await deps.registryApi.listTransparencyLogs({
@@ -614,30 +639,66 @@ codeVerifier,
           offset: offset ?? 0,
         })
       ).transparency_logs;
-      if (logId) {
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
+
+    const [coverageResult, comparisonResult] = await Promise.allSettled([
+      deps.registryApi.getWitnessCoverage(
+        includeScoring !== undefined ? { includeScoring } : undefined,
+      ),
+      deps.registryApi.getGovernanceTransparencyComparison(),
+    ]);
+    const witnessCoverage =
+      coverageResult.status === 'fulfilled' ? coverageResult.value : undefined;
+    const witnessCoverageError =
+      coverageResult.status === 'rejected'
+        ? coverageResult.reason instanceof Error
+          ? coverageResult.reason.message
+          : 'Failed to load witness coverage.'
+        : undefined;
+    const comparison =
+      comparisonResult.status === 'fulfilled' ? comparisonResult.value : undefined;
+    const comparisonError =
+      comparisonResult.status === 'rejected'
+        ? comparisonResult.reason instanceof Error
+          ? comparisonResult.reason.message
+          : 'Failed to load the governance transparency comparison.'
+        : undefined;
+    const shared = {
+      transparencyLogs,
+      ...(witnessCoverage !== undefined ? { witnessCoverage } : {}),
+      ...(witnessCoverageError !== undefined ? { witnessCoverageError } : {}),
+      ...(comparison !== undefined ? { comparison } : {}),
+      ...(comparisonError !== undefined ? { comparisonError } : {}),
+    };
+
+    if (logId) {
+      try {
         const [selectedLog, verification, timeline] = await Promise.all([
           deps.registryApi.getTransparencyLog(logId),
           deps.registryApi.getTransparencyLogVerification(logId),
           deps.registryApi.getTransparencyLogTimeline(logId),
         ]);
         return render({
-          transparencyLogs,
+          ...shared,
           selectedLog,
           verification,
           timeline,
         });
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        return render(
+          {
+            ...shared,
+            error: mapped.message,
+          },
+          mapped.status,
+        );
       }
-      return render({ transparencyLogs });
-    } catch (err) {
-      const mapped = mapRegistryApiError(err);
-      return render(
-        {
-          ...(transparencyLogs !== undefined ? { transparencyLogs } : {}),
-          error: mapped.message,
-        },
-        mapped.status,
-      );
     }
+    return render(shared);
   });
 
   app.get('/advisories', async (c) => {

@@ -659,6 +659,77 @@ export type AdvisoryRecord = {
   matches: AdvisoryMatch[];
 };
 
+export type TransparencyWitnessLogCoverage = {
+  log_id: string;
+  checkpoints_witnessed: number;
+  last_witnessed_at?: string;
+};
+
+export type TransparencyWitnessScoring = {
+  score: number;
+  components: {
+    breadth: number;
+    participation: number;
+    recency: number;
+  };
+  weights: {
+    breadth: number;
+    participation: number;
+    recency: number;
+  };
+  evidence: {
+    logs_attached: number;
+    logs_total: number;
+    logs_witnessed: number;
+    checkpoints_witnessed: number;
+    checkpoints_available: number;
+    last_witnessed_at?: string;
+    newest_checkpoint_at?: string;
+  };
+};
+
+export type TransparencyWitnessCoverageEntry = {
+  witness_id: string;
+  logs: TransparencyWitnessLogCoverage[];
+  logs_witnessed: number;
+  checkpoints_witnessed: number;
+  last_witnessed_at?: string;
+  scoring?: TransparencyWitnessScoring;
+};
+
+export type TransparencyWitnessCoverage = {
+  totals: {
+    logs: number;
+    witnesses: number;
+    cross_log_witnesses: number;
+  };
+  witnesses: TransparencyWitnessCoverageEntry[];
+};
+
+export type GovernanceTransparencyMissingAnchor = {
+  leaf_index: number;
+  event_artifact_urn: string;
+};
+
+export type GovernanceTransparencyRecordMismatch = {
+  companion_leaf_index: number;
+  companion_leaf_hash: string;
+  derived_leaf_hash: string;
+};
+
+export type GovernanceTransparencyComparison = {
+  log_id: string;
+  internal_tree_size: number;
+  companion_tree_size: number;
+  internal_events_anchored: number;
+  missing_anchors: GovernanceTransparencyMissingAnchor[];
+  missing_anchor_count: number;
+  companion_records_verified: number;
+  companion_record_mismatches: GovernanceTransparencyRecordMismatch[];
+  status: 'consistent' | 'companion_empty' | 'divergent';
+  compared_at: string;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1120,6 +1191,10 @@ export interface RegistryApiClient {
   getTransparencyLog(logId: string): Promise<TransparencyLogDetails>;
   getTransparencyLogVerification(logId: string): Promise<TransparencyLogVerification>;
   getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline>;
+  getWitnessCoverage(opts?: {
+    includeScoring?: boolean;
+  }): Promise<TransparencyWitnessCoverage>;
+  getGovernanceTransparencyComparison(): Promise<GovernanceTransparencyComparison>;
   listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1441,6 +1516,21 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/timeline`);
+  }
+
+  async getWitnessCoverage(opts?: {
+    includeScoring?: boolean;
+  }): Promise<TransparencyWitnessCoverage> {
+    const query = new URLSearchParams();
+    if (typeof opts?.includeScoring === 'boolean') {
+      query.set('include_scoring', String(opts.includeScoring));
+    }
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/transparency-logs/witness/coverage${suffix}`);
+  }
+
+  async getGovernanceTransparencyComparison(): Promise<GovernanceTransparencyComparison> {
+    return await this.fetchJson('/v1/governance-log/transparency-comparison');
   }
 
   async listAdvisories(opts?: {
