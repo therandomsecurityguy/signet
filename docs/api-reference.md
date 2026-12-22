@@ -1032,11 +1032,13 @@ deliveries routes accept optional `limit` 1..200 / `offset` >=0, while the
 single-subscription route has no pagination) are exposed through TS/Python SDK
 (`listWebhookSubscriptions`/`list_webhook_subscriptions`,
 `getWebhookSubscription`/`get_webhook_subscription`,
-`listWebhookDeliveries`/`list_webhook_deliveries`) and CLI
-`registry-operator webhooks list|get|deliveries --api-token <token>`; missing
-subscriptions return 404 `WEBHOOK_SUBSCRIPTION_NOT_FOUND`. These surfaces
-never return the signing secret, expose no mutation commands, and MCP remains
-read-only with no webhook tools. Delivery pulls the
+`listWebhookDeliveries`/`list_webhook_deliveries`), CLI
+`registry-operator webhooks list|get|deliveries --api-token <token>`, and the
+read-only authenticated webapp page `/webhooks` (operator session bearer
+token; local query validation; anonymous visitors see a sign-in notice with
+no API call); missing subscriptions return 404 `WEBHOOK_SUBSCRIPTION_NOT_FOUND`.
+These surfaces never return the signing secret, expose no mutation or replay
+commands, and MCP remains read-only with no webhook tools. Delivery pulls the
 same governance events exposed by `/v1/events`, including `revoke` and
 threat-intel-generated revocations. Each outbox row is deterministic per
 (subscription, event position, event digest, generation); retries preserve the

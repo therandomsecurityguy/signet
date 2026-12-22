@@ -18,6 +18,20 @@ It is intentionally thin:
   | `transparency`), `severity` (`critical` | `warning` | `info`), and
   `expiring_within_days` (integer 1–365) to the API; invalid input is rejected
   locally with status 400 and never calls the API
+- an authenticated read-only webhook inspection page (`/webhooks`) over
+  `GET /v1/webhook-subscriptions`,
+  `GET /v1/webhook-subscriptions/{subscription_id}`, and
+  `GET /v1/webhook-subscriptions/{subscription_id}/deliveries` using the
+  operator session bearer token: lists subscriptions (bounded to 200), the
+  selected subscription's configuration/cursor, and durable delivery
+  generations/attempts (status, attempt counts, event, HTTP status, error
+  code, timestamps), with all values escaped. Anonymous visitors see a
+  sign-in notice and no API call is made; optional `subscription_id` (1–64
+  characters) and delivery `limit` (1–200, default 50) / `offset` (>=0,
+  default 0) are validated locally and rejected with status 400 without
+  calling the API. The HMAC signing secret is never returned or rendered, and
+  no create/update/disable/drain/replay controls are exposed (MCP has no
+  webhook tools)
 - browse registry `agents` and `skills` through `service/api`
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`
@@ -174,6 +188,7 @@ Current lightweight graph UI:
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
 - `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`)
+- `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
 - `POST /ontology-projects/terms/:term/review` (de facto promotion)

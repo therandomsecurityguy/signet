@@ -301,6 +301,12 @@ Current responsibilities:
   with GET query filters (`category`/`severity`/`expiring_within_days`)
   validated locally and forwarded to the API, including ontology governance
   items mapped to `/ontology-governance`
+- authenticated read-only webhook inspection page at `/webhooks` over the
+  webhook subscription/cursor and delivery-history GET routes using the
+  operator session bearer token (anonymous visitors see a sign-in notice with
+  no API call; `subscription_id`, `limit`, and `offset` validated locally with
+  400 and no API calls on invalid input; no signing secret or
+  mutation/replay controls)
 - companion integration path for knowledge-authoring tooling
 
 Important boundaries:
