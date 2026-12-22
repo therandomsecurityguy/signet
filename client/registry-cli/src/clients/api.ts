@@ -218,6 +218,19 @@ export type RegistryOperatorApiClient = {
   ): Promise<Record<string, unknown>>;
   listGcJobs(): Promise<Record<string, unknown>>;
   getArtifactRetention(sha256: string): Promise<Record<string, unknown>>;
+  listWebhookSubscriptions(
+    options?: { limit?: number; offset?: number },
+    apiToken?: string,
+  ): Promise<Record<string, unknown>>;
+  getWebhookSubscription(
+    subscriptionId: string,
+    apiToken?: string,
+  ): Promise<Record<string, unknown>>;
+  listWebhookDeliveries(
+    subscriptionId: string,
+    options?: { limit?: number; offset?: number },
+    apiToken?: string,
+  ): Promise<Record<string, unknown>>;
   listEvents(options?: {
     eventType?: string;
     publicationUrn?: string;
@@ -962,6 +975,50 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getArtifactRetention(sha256: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(`/v1/artifacts/${encodeURIComponent(sha256)}/retention`);
+  }
+
+  async listWebhookSubscriptions(
+    options: { limit?: number; offset?: number } = {},
+    apiToken?: string,
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(
+      `/v1/webhook-subscriptions${search ? `?${search}` : ''}`,
+      undefined,
+      apiToken,
+    );
+  }
+
+  async getWebhookSubscription(
+    subscriptionId: string,
+    apiToken?: string,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/webhook-subscriptions/${encodeURIComponent(subscriptionId)}`,
+      undefined,
+      apiToken,
+    );
+  }
+
+  async listWebhookDeliveries(
+    subscriptionId: string,
+    options: { limit?: number; offset?: number } = {},
+    apiToken?: string,
+  ): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.offset !== undefined) query.set('offset', String(options.offset));
+    const search = query.toString();
+    return await this.fetchJson(
+      `/v1/webhook-subscriptions/${encodeURIComponent(subscriptionId)}/deliveries${
+        search ? `?${search}` : ''
+      }`,
+      undefined,
+      apiToken,
+    );
   }
 
   async listEvents(

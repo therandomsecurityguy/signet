@@ -340,6 +340,55 @@ class RegistryClient:
         """Read one recorded advisory by exact advisory_id."""
         return self._get_json(f"/v1/advisories/{_segment(advisory_id)}")
 
+    # ---- Signed webhook delivery inspection (authenticated, read-only) ----
+
+    def list_webhook_subscriptions(
+        self,
+        *,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """List webhook subscriptions (requires an authenticated principal)."""
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 200
+        ):
+            raise RegistryClientError("limit must be an integer between 1 and 200.", 400)
+        if offset is not None and (
+            isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+        ):
+            raise RegistryClientError("offset must be a non-negative integer.", 400)
+        return self._get_json(
+            "/v1/webhook-subscriptions",
+            _without_none({"limit": limit, "offset": offset}),
+        )
+
+    def get_webhook_subscription(self, subscription_id: str) -> dict[str, Any]:
+        """Read one webhook subscription by exact subscription_id."""
+        return self._get_json(
+            f"/v1/webhook-subscriptions/{_webhook_subscription_segment(subscription_id)}"
+        )
+
+    def list_webhook_deliveries(
+        self,
+        subscription_id: str,
+        *,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """List durable delivery attempts for one webhook subscription."""
+        if limit is not None and (
+            isinstance(limit, bool) or not isinstance(limit, int) or limit < 1 or limit > 200
+        ):
+            raise RegistryClientError("limit must be an integer between 1 and 200.", 400)
+        if offset is not None and (
+            isinstance(offset, bool) or not isinstance(offset, int) or offset < 0
+        ):
+            raise RegistryClientError("offset must be a non-negative integer.", 400)
+        return self._get_json(
+            f"/v1/webhook-subscriptions/{_webhook_subscription_segment(subscription_id)}/deliveries",
+            _without_none({"limit": limit, "offset": offset}),
+        )
+
     def list_events(
         self,
         *,
@@ -991,6 +1040,18 @@ class RegistryClient:
 def _segment(value: str) -> str:
     """Percent-encode one path segment, including reserved characters."""
     return urllib.parse.quote(value, safe="")
+
+
+def _webhook_subscription_segment(subscription_id: str) -> str:
+    if (
+        not isinstance(subscription_id, str)
+        or len(subscription_id) < 1
+        or len(subscription_id) > 64
+    ):
+        raise RegistryClientError(
+            "subscription_id must be a string between 1 and 64 characters.", 400
+        )
+    return _segment(subscription_id)
 
 
 def _without_none(values: Mapping[str, Any]) -> dict[str, Any]:

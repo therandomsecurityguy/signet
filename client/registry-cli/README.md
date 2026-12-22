@@ -170,6 +170,14 @@ Its first job is local-first bootstrap:
 - `registry-operator events list [--event-type <type>] [--publication-urn <urn>] [--logical-key <key>] [--since <iso>] [--until <iso>] [--after-position >=0] [--limit 1..200]`
   — read-only governance event feed (`GET /v1/events`; newest-first, or
   ascending with `--after-position`; no writes and no SSE stream)
+- `registry-operator webhooks list [--limit 1..200] [--offset >=0] --api-token <token>`
+  / `registry-operator webhooks get --subscription-id <id> --api-token <token>`
+  / `registry-operator webhooks deliveries --subscription-id <id> [--limit 1..200] [--offset >=0] --api-token <token>`
+  — authenticated, GET-only webhook subscription/cursor and durable delivery
+  history inspection (`GET /v1/webhook-subscriptions`,
+  `/v1/webhook-subscriptions/{subscription_id}`,
+  `/v1/webhook-subscriptions/{subscription_id}/deliveries`; no secrets or
+  mutations)
 - `registry-operator tasks list [--operation <name>] [--skill-key <key>] [--agent-key <key>] [--limit 1..200] [--offset >=0]`
   — read-only lifecycle task list (`GET /v1/tasks`)
 - `registry-operator tasks get --task-urn <urn>`
@@ -575,6 +583,28 @@ API-only.
 registry-operator events list --event-type publish --limit 10
 
 registry-operator events list --after-position 42 --limit 50
+```
+
+### Webhook delivery inspection
+
+`registry-operator webhooks list|get|deliveries` wrap the authenticated
+GET-only webhook inspection routes
+(`GET /v1/webhook-subscriptions`, `/v1/webhook-subscriptions/{subscription_id}`,
+and `/v1/webhook-subscriptions/{subscription_id}/deliveries`; Cloudflare Access
+headers applied when configured, JSON stdout, no mutations). `--api-token` is
+required (the routes are operator-sensitive and require an authenticated
+principal), `--subscription-id` is validated locally as 1–64 characters, and
+`--limit`/`--offset` are validated locally (1–200 and >=0). Returns
+subscription configuration/cursors and durable delivery generations/attempt
+status, never the HMAC signing secret; missing subscriptions fail with
+`WEBHOOK_SUBSCRIPTION_NOT_FOUND`. MCP exposes no webhook tools.
+
+```bash
+registry-operator webhooks list --limit 25 --api-token "$API_TOKEN"
+
+registry-operator webhooks get --subscription-id revocations --api-token "$API_TOKEN"
+
+registry-operator webhooks deliveries --subscription-id revocations --limit 50 --offset 0 --api-token "$API_TOKEN"
 ```
 
 ### Task lineage reads

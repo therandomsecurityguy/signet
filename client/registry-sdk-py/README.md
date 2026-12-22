@@ -194,6 +194,13 @@ What you get:
   advisory consumer reliability summary (404 `USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`
   for missing versions; privacy-suppressed environment buckets; no actor
   identities, writes, or trust-ranking effect).
+- `list_webhook_subscriptions(limit=..., offset=...)`,
+  `get_webhook_subscription(subscription_id)`, and
+  `list_webhook_deliveries(subscription_id, limit=..., offset=...)` —
+  authenticated read-only webhook subscription/cursor and durable delivery
+  history inspection (GET-only; client-side bounds validation; no signing
+  secret returned; 404 `WEBHOOK_SUBSCRIPTION_NOT_FOUND` for missing
+  subscriptions; no MCP exposure or mutations).
 - `list_events(event_type=..., publication_urn=..., logical_key=..., since=..., until=..., after_position=..., limit=...)`
   — read-only governance lifecycle event feed (newest-first, or ascending with
   `after_position`; exact filters, inclusive `since`/`until` on newest-first

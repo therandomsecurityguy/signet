@@ -624,6 +624,103 @@ def test_events_reads_and_validation():
         assert invalid_exc.value.status == 400
 
 
+def test_webhook_reads_auth_and_validation():
+    base = "https://registry.test"
+    routes = {
+        f"{base}/v1/webhook-subscriptions": {"subscriptions": []},
+        f"{base}/v1/webhook-subscriptions?limit=10&offset=2": {"subscriptions": []},
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations": {
+            "subscription_id": "team/revocations"
+        },
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations/deliveries": {
+            "deliveries": []
+        },
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations/deliveries?limit=5&offset=0": {
+            "deliveries": []
+        },
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(
+        base,
+        api_token="agk_test",
+        headers={"CF-Access-Client-Id": "cf-id"},
+        opener=opener,
+    )
+    assert client.list_webhook_subscriptions() == {"subscriptions": []}
+    assert client.list_webhook_subscriptions(limit=10, offset=2) == {"subscriptions": []}
+    assert client.get_webhook_subscription("team/revocations") == {
+        "subscription_id": "team/revocations"
+    }
+    assert client.list_webhook_deliveries("team/revocations") == {"deliveries": []}
+    assert client.list_webhook_deliveries(
+        "team/revocations", limit=5, offset=0
+    ) == {"deliveries": []}
+    assert [request.full_url for request in opener.requests] == [
+        f"{base}/v1/webhook-subscriptions",
+        f"{base}/v1/webhook-subscriptions?limit=10&offset=2",
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations",
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations/deliveries",
+        f"{base}/v1/webhook-subscriptions/team%2Frevocations/deliveries?limit=5&offset=0",
+    ]
+    for request in opener.requests:
+        assert request.get_method() == "GET"
+        assert request.get_header("Authorization") == "Bearer agk_test"
+        assert request.get_header("Accept") == "application/json"
+        assert request.get_header("Cf-access-client-id") == "cf-id"
+
+    requests_before_invalid = len(opener.requests)
+    for call in (
+        lambda: client.list_webhook_subscriptions(limit=0),
+        lambda: client.list_webhook_subscriptions(limit=201),
+        lambda: client.list_webhook_subscriptions(limit=True),
+        lambda: client.list_webhook_subscriptions(offset=-1),
+        lambda: client.list_webhook_subscriptions(offset=True),
+        lambda: client.list_webhook_subscriptions(offset=1.5),
+        lambda: client.get_webhook_subscription(""),
+        lambda: client.get_webhook_subscription("x" * 65),
+        lambda: client.get_webhook_subscription(123),  # type: ignore[arg-type]
+        lambda: client.list_webhook_deliveries(""),
+        lambda: client.list_webhook_deliveries(123),  # type: ignore[arg-type]
+        lambda: client.list_webhook_deliveries("team/revocations", limit=0),
+        lambda: client.list_webhook_deliveries("team/revocations", limit=201),
+        lambda: client.list_webhook_deliveries("team/revocations", offset=-1),
+        lambda: client.list_webhook_deliveries("team/revocations", offset=True),
+        lambda: client.list_webhook_deliveries("team/revocations", offset=1.5),
+    ):
+        with pytest.raises(RegistryClientError) as invalid_exc:
+            call()
+        assert invalid_exc.value.status == 400
+    assert len(opener.requests) == requests_before_invalid
+
+    def missing_opener(request):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(
+                json.dumps(
+                    {
+                        "error": {
+                            "code": "WEBHOOK_SUBSCRIPTION_NOT_FOUND",
+                            "message": "Webhook subscription not found.",
+                        }
+                    }
+                ).encode()
+            ),
+        )
+
+    missing = RegistryClient(base, api_token="agk_test", opener=missing_opener)
+    for call in (
+        lambda: missing.get_webhook_subscription("missing"),
+        lambda: missing.list_webhook_deliveries("missing"),
+    ):
+        with pytest.raises(RegistryClientError) as missing_exc:
+            call()
+        assert missing_exc.value.status == 404
+        assert missing_exc.value.code == "WEBHOOK_SUBSCRIPTION_NOT_FOUND"
+
+
 def test_package_reads_and_missing_404s():
     base = "https://registry.test"
     routes = {
