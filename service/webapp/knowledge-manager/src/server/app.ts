@@ -20,6 +20,7 @@ import {
   type CreateSkillInput,
   type DeFactoTermDetails,
   type GovernanceArtifactRef,
+  type GovernanceEventPage,
   type GovernanceTransparencyComparison,
   type OntologyCurrent,
   type OntologyDriftReport,
@@ -67,6 +68,7 @@ import {
   renderAdvisories,
   renderAgentDetails,
   renderAgents,
+  renderEvents,
   renderGraphPage,
   renderHome,
   renderFusekiQueries,
@@ -699,6 +701,87 @@ codeVerifier,
       }
     }
     return render(shared);
+  });
+
+  app.get('/events', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      eventType: (c.req.query('event_type') ?? '').trim(),
+      publicationUrn: (c.req.query('publication_urn') ?? '').trim(),
+      logicalKey: (c.req.query('logical_key') ?? '').trim(),
+      since: (c.req.query('since') ?? '').trim(),
+      until: (c.req.query('until') ?? '').trim(),
+      afterPosition: (c.req.query('after_position') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: { result?: GovernanceEventPage; error?: string },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderEvents({
+          values,
+          ...(extra.result !== undefined ? { result: extra.result } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const errors: string[] = [];
+    if (values.eventType.length > 100) {
+      errors.push('Event type must be at most 100 characters.');
+    }
+    if (values.publicationUrn.length > 500) {
+      errors.push('Publication URN must be at most 500 characters.');
+    }
+    if (values.logicalKey.length > 500) {
+      errors.push('Logical key must be at most 500 characters.');
+    }
+    if (values.since.length > 100) {
+      errors.push('Since must be at most 100 characters.');
+    }
+    if (values.until.length > 100) {
+      errors.push('Until must be at most 100 characters.');
+    }
+    let afterPosition: number | undefined;
+    if (values.afterPosition) {
+      const parsed = /^\d+$/.test(values.afterPosition) ? Number(values.afterPosition) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        errors.push('After position must be an integer of 0 or greater.');
+      } else {
+        afterPosition = parsed;
+      }
+    }
+    let limit: number | undefined;
+    if (values.limit) {
+      const parsed = /^\d+$/.test(values.limit) ? Number(values.limit) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+        errors.push('Limit must be an integer between 1 and 200.');
+      } else {
+        limit = parsed;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+
+    try {
+      const result = await deps.registryApi.listEvents({
+        ...(values.eventType ? { eventType: values.eventType } : {}),
+        ...(values.publicationUrn ? { publicationUrn: values.publicationUrn } : {}),
+        ...(values.logicalKey ? { logicalKey: values.logicalKey } : {}),
+        ...(values.since ? { since: values.since } : {}),
+        ...(values.until ? { until: values.until } : {}),
+        ...(afterPosition !== undefined ? { afterPosition } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+      });
+      return render({ result });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
   });
 
   app.get('/advisories', async (c) => {

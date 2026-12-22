@@ -7,6 +7,8 @@ import type {
   AttentionInbox,
   AttentionSeverity,
   Freshness,
+  GovernanceEvent,
+  GovernanceEventPage,
   GovernanceTransparencyComparison,
   GraphSubgraph,
   OntologyCurrent,
@@ -3220,6 +3222,152 @@ export function renderAdvisories(input: {
   );
 }
 
+function renderGovernanceEventRow(event: GovernanceEvent): string[] {
+  return [
+    `<code>${escapeHtml(String(event.position))}</code>`,
+    `<span class="chip">${escapeHtml(event.event_type)}</span><div class="muted">${escapeHtml(
+      event.entity_type,
+    )}</div>`,
+    `<code>${escapeHtml(event.occurred_at)}</code>`,
+    escapeHtml(event.actor),
+    `<div><code>${escapeHtml(event.publication_urn)}</code>${
+      event.publication_urn ? ` ${copyButton(event.publication_urn)}` : ''
+    }</div><div class="muted"><code>${escapeHtml(event.logical_urn)}</code></div>`,
+    `<code>${escapeHtml(event.task_urn)}</code>${
+      event.task_urn ? ` ${copyButton(event.task_urn)}` : ''
+    }`,
+    `<div><span class="muted">digest</span> ${renderDigestValue(event.event_sha256)}</div>
+     <div class="muted"><code>${escapeHtml(event.event_artifact_urn)}</code>${
+       event.event_artifact_urn ? ` ${copyButton(event.event_artifact_urn)}` : ''
+     }</div>
+     ${event.policy_version ? `<div class="muted">policy <code>${escapeHtml(event.policy_version)}</code></div>` : ''}
+     ${event.ontology_version ? `<div class="muted">ontology <code>${escapeHtml(event.ontology_version)}</code></div>` : ''}
+     ${event.envelope_sha256 ? `<div class="muted">envelope ${renderDigestValue(event.envelope_sha256)}</div>` : ''}`,
+  ];
+}
+
+export function renderEvents(input: {
+  result?: GovernanceEventPage;
+  error?: string;
+  values?: {
+    eventType?: string;
+    publicationUrn?: string;
+    logicalKey?: string;
+    since?: string;
+    until?: string;
+    afterPosition?: string;
+    limit?: string;
+  };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const filterForm = `
+    <section class="panel">
+      <h2>Read-only governance event feed</h2>
+      <p class="hero-sub">Inspect lifecycle governance events through <code>GET /v1/events</code> with their Merkle log positions, event digests, publication lineage, and task references.</p>
+      <p class="muted">Read-only: newest-first by default, or ascending with <code>after_position</code>. <code>since</code>/<code>until</code> are inclusive bounds on newest-first reads and are ignored when <code>after_position</code> is set. No events are written and the SSE stream remains API-only.</p>
+      <form method="get" action="/events">
+        <label for="event-type">Event type (optional, up to 100 characters)</label>
+        <input id="event-type" name="event_type" type="text" maxlength="100" value="${escapeHtml(
+          values.eventType ?? '',
+        )}" placeholder="publish" />
+        <label for="event-publication-urn">Publication URN (optional, up to 500 characters)</label>
+        <input id="event-publication-urn" name="publication_urn" type="text" maxlength="500" value="${escapeHtml(
+          values.publicationUrn ?? '',
+        )}" placeholder="urn:sg:skill-version:skill:demo@v1" />
+        <label for="event-logical-key">Logical key (optional, up to 500 characters)</label>
+        <input id="event-logical-key" name="logical_key" type="text" maxlength="500" value="${escapeHtml(
+          values.logicalKey ?? '',
+        )}" placeholder="skill:demo" />
+        <label for="event-since">Since (optional ISO timestamp, newest-first reads only)</label>
+        <input id="event-since" name="since" type="text" maxlength="100" value="${escapeHtml(
+          values.since ?? '',
+        )}" placeholder="2026-12-01T00:00:00.000Z" />
+        <label for="event-until">Until (optional ISO timestamp, newest-first reads only)</label>
+        <input id="event-until" name="until" type="text" maxlength="100" value="${escapeHtml(
+          values.until ?? '',
+        )}" placeholder="2026-12-31T23:59:59.999Z" />
+        <label for="event-after-position">After position (optional ascending cursor, ≥0)</label>
+        <input id="event-after-position" name="after_position" type="number" min="0" step="1" value="${escapeHtml(
+          values.afterPosition ?? '',
+        )}" placeholder="0" />
+        <label for="event-limit">Limit (1–200, API default 50)</label>
+        <input id="event-limit" name="limit" type="number" min="1" max="200" step="1" value="${escapeHtml(
+          values.limit ?? '',
+        )}" placeholder="50" />
+        <div class="button-row">
+          <button type="submit">Apply filters</button>
+          <a role="button" class="secondary" href="/events">Reset filters</a>
+        </div>
+      </form>
+    </section>`;
+  const result = input.result;
+  const ascending = Boolean(values.afterPosition);
+  const summary = result
+    ? `<div class="graph-meta">
+        <span class="chip">Events returned: ${escapeHtml(String(result.events.length))}</span>
+        <span class="chip">Latest position: ${
+          result.latest_position === null ? 'none' : escapeHtml(String(result.latest_position))
+        }</span>
+        <span class="chip">${
+          ascending
+            ? `Ascending after position ${escapeHtml(values.afterPosition ?? '')}`
+            : 'Newest first'
+        }</span>
+      </div>`
+    : '';
+  const eventsSection =
+    result === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Governance events</h2>
+          <p class="muted">${escapeHtml(String(result.events.length))} event${
+            result.events.length === 1 ? '' : 's'
+          } returned${
+            result.latest_position !== null
+              ? ` (latest log position ${escapeHtml(String(result.latest_position))})`
+              : ''
+          }. ${
+            ascending
+              ? 'Ascending after the supplied position; since/until are not applied with after_position.'
+              : 'Newest-first order.'
+          }</p>
+          ${
+            result.events.length === 0
+              ? `<div class="empty"><p>${
+                  result.latest_position === null
+                    ? 'No governance events recorded yet.'
+                    : 'No governance events matched these filters.'
+                }</p></div>`
+              : renderTable(
+                  [
+                    'Position',
+                    'Event',
+                    'Occurred',
+                    'Actor',
+                    'Publication / logical',
+                    'Task',
+                    'Evidence',
+                  ],
+                  result.events.map(renderGovernanceEventRow),
+                  '',
+                  'governance-events-table',
+                )
+          }
+        </section>`;
+  return renderPage(
+    'Governance events',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Governance events</p>
+      ${renderError(input.error)}
+      ${filterForm}
+      ${summary}
+      ${eventsSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4034,6 +4182,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/advisories')) return 'advisories';
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
+  if (path.startsWith('/events')) return 'events';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
   if (path.startsWith('/graph')) return 'graph';
   if (path.startsWith('/ontology')) return 'ontology';
@@ -4072,6 +4221,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/advisories', 'Advisories', active, 'advisories')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
+          ${navItem('/events', 'Events', active, 'events')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}

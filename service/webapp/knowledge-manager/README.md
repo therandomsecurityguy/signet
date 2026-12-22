@@ -49,6 +49,17 @@ It is intentionally thin:
   references, and matched publications with outcomes. Invalid input returns
   status 400 without calling the API; all values are escaped and no
   ingest/enforce/revoke/write controls are exposed
+- an anonymous read-only governance event feed page (`/events`) over
+  `GET /v1/events`: optional exact filters `event_type` (up to 100 chars),
+  `publication_urn` (up to 500), `logical_key` (up to 500), inclusive
+  `since`/`until` bounds (up to 100, newest-first reads only), ascending
+  `after_position` (>=0), and `limit` (1–200, API default 50), all validated
+  locally with status 400 and no API call on invalid input. Renders ordering
+  (newest-first or ascending after position), latest log position, and
+  per-event position, type, occurrence time, actor, publication/logical URNs,
+  task URN, event digest, artifact URN, and optional policy/ontology/envelope
+  evidence; all values are escaped and no writes or SSE stream control are
+  exposed
 - an authenticated read-only webhook inspection page (`/webhooks`) over
   `GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscription_id}`, and
@@ -222,6 +233,7 @@ Current lightweight graph UI:
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
+- `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)

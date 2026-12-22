@@ -1004,10 +1004,13 @@ ingests or enforces advisories.
 
 The read-only governance event feed (`GET /v1/events`) is also exposed through
 MCP `registry.list_events`, the TS/Python SDKs (`listEvents`/`list_events`),
-and anonymous CLI `registry-operator events list [--event-type <type>]
+anonymous CLI `registry-operator events list [--event-type <type>]
 [--publication-urn <urn>] [--logical-key <key>] [--since <iso>]
-[--until <iso>] [--after-position >=0] [--limit 1..200]`. It returns governance
-events newest-first (ascending when `after_position` is set) with exact
+[--until <iso>] [--after-position >=0] [--limit 1..200]`, and the anonymous
+read-only webapp page `/events` (GET-only; local filter-length and
+`after_position`/`limit` validation with 400 and no API call on invalid
+input). It returns governance events newest-first (ascending when
+`after_position` is set) with exact
 `event_type`/`publication_urn`/`logical_key` filters, inclusive
 `since`/`until` bounds on newest-first reads (not applied with
 `after_position`), `limit` 1..200, and `latest_position`. None of these read
