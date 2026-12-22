@@ -45,6 +45,8 @@ import type {
   TransparencyLogVerification,
   TransparencyWitnessCheck,
   TransparencyWitnessCoverage,
+  TrustedPublicKeyDetails,
+  TrustedPublicKeySummary,
   TrustRootPosture,
   TrustScore,
   TufMetadataDetails,
@@ -2532,8 +2534,9 @@ export function renderTrustRoots(input: {
                               )} · ${escapeHtml(artifact.rotated_at)}</div>`,
                           )
                           .join('');
+                  const keyHref = `/public-keys?key_ref=${encodeQueryComponent(key.key_ref)}`;
                   return [
-                    `<code>${escapeHtml(key.key_ref)}</code> ${copyButton(
+                    `<a href="${escapeHtml(keyHref)}"><code>${escapeHtml(key.key_ref)}</code></a> ${copyButton(
                       key.key_ref,
                     )}<div class="muted"><code>${escapeHtml(key.key_urn)}</code></div>`,
                     `<code>${escapeHtml(key.algorithm)}</code>`,
@@ -3736,6 +3739,130 @@ export function renderGovernanceLog(input: {
   );
 }
 
+function renderPublicKeyDetail(
+  selectedKey: TrustedPublicKeyDetails,
+  fallbackKeyRef: string,
+): string {
+  const properties = selectedKey.public_key.properties;
+  const rawKeyRef = properties['key_ref'];
+  const keyRef =
+    fallbackKeyRef ||
+    (typeof rawKeyRef === 'string' && rawKeyRef.length > 0
+      ? rawKeyRef
+      : selectedKey.public_key.urn);
+  const rawTrustStatus = properties['trust_status'];
+  const trustStatus =
+    typeof rawTrustStatus === 'string' && rawTrustStatus.length > 0
+      ? rawTrustStatus
+      : undefined;
+  const artifacts =
+    selectedKey.artifacts.length === 0
+      ? '<div class="empty"><p>No linked artifacts recorded.</p></div>'
+      : renderTable(
+          ['Artifact URN', 'SHA-256'],
+          selectedKey.artifacts.map((artifact) => [
+            `<code>${escapeHtml(artifact.artifact_urn)}</code> ${copyButton(
+              artifact.artifact_urn,
+            )}`,
+            renderDigestValue(artifact.sha256),
+          ]),
+          '',
+          'public-key-artifacts-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Selected public key <code>${escapeHtml(keyRef)}</code></h2>
+      ${trustStatus ? renderTrustStatusBadge(trustStatus) : ''}
+    </div>
+    <p class="detail-urn">Public key URN <code>${escapeHtml(selectedKey.public_key.urn)}</code> ${copyButton(
+      selectedKey.public_key.urn,
+    )}</p>
+    <h3>Public key properties</h3>
+    ${renderPropertiesTable(properties)}
+    <h3>Linked artifacts</h3>
+    ${artifacts}
+    <p class="button-row">
+      <a role="button" class="secondary" href="/public-keys">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+export function renderPublicKeys(input: {
+  publicKeys?: TrustedPublicKeySummary[];
+  selectedKey?: TrustedPublicKeyDetails;
+  error?: string;
+  values?: { keyRef?: string; limit?: string; offset?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only trusted public key records</h2>
+      <p class="hero-sub">Inspect paginated trusted public-key summaries and exact-reference records with linked artifact references through the anonymous public-key GET routes.</p>
+      <p class="muted">Nothing on this page registers, rotates, or revokes keys; no key-management controls are exposed.</p>
+      <form method="get" action="/public-keys">
+        <label for="public-key-ref">Key reference (optional, up to 500 characters)</label>
+        <input id="public-key-ref" name="key_ref" type="text" maxlength="500" value="${escapeHtml(
+          values.keyRef ?? '',
+        )}" placeholder="kms://registry/key" />
+        <label for="public-key-limit">Key list limit (1–500, default 100)</label>
+        <input id="public-key-limit" name="limit" type="number" min="1" max="500" step="1" value="${escapeHtml(
+          values.limit ?? '',
+        )}" placeholder="100" />
+        <label for="public-key-offset">Key list offset (≥0, default 0)</label>
+        <input id="public-key-offset" name="offset" type="number" min="0" step="1" value="${escapeHtml(
+          values.offset ?? '',
+        )}" placeholder="0" />
+        <button type="submit">Inspect</button>
+      </form>
+    </section>`;
+  const keys = input.publicKeys;
+  const listSection =
+    keys === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Trusted public keys</h2>
+          <p class="muted">${escapeHtml(String(keys.length))} public key record${
+            keys.length === 1 ? '' : 's'
+          } returned (limit up to 500, default 100). Select a key reference to inspect its exact record and linked artifacts.</p>
+          ${
+            keys.length === 0
+              ? '<div class="empty"><p>No trusted public keys are registered.</p></div>'
+              : renderTable(
+                  ['Key', 'Algorithm', 'Trust status', 'Owner'],
+                  keys.map((key) => {
+                    const href = `/public-keys?key_ref=${encodeQueryComponent(key.key_ref)}`;
+                    return [
+                      `<a href="${escapeHtml(href)}"><code>${escapeHtml(key.key_ref)}</code></a><div class="muted"><code>${escapeHtml(key.key_urn)}</code></div>`,
+                      `<code>${escapeHtml(key.algorithm)}</code>`,
+                      key.trust_status
+                        ? renderTrustStatusBadge(key.trust_status)
+                        : '<span class="muted">—</span>',
+                      renderNullableText(key.owner),
+                    ];
+                  }),
+                  '',
+                  'public-keys-table',
+                )
+          }
+        </section>`;
+  const selectedSection =
+    input.selectedKey !== undefined
+      ? renderPublicKeyDetail(input.selectedKey, values.keyRef ?? '')
+      : '';
+  return renderPage(
+    'Public keys',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Public keys</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${listSection}
+      ${selectedSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4546,6 +4673,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/recertification')) return 'recertification';
   if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/trust-roots')) return 'trust-roots';
+  if (path.startsWith('/public-keys')) return 'public-keys';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -4587,6 +4715,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
+          ${navItem('/public-keys', 'Public keys', active, 'public-keys')}
           ${navItem('/transparency', 'Transparency', active, 'transparency')}
           ${navItem('/tuf', 'TUF', active, 'tuf')}
           ${navItem('/advisories', 'Advisories', active, 'advisories')}
@@ -5234,4 +5363,14 @@ function escapeHtml(value: string) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function encodeQueryComponent(value: string) {
+  const wellFormed = Array.from(value)
+    .map((char) => {
+      const codePoint = char.codePointAt(0) ?? 0;
+      return codePoint >= 0xd800 && codePoint <= 0xdfff ? '\uFFFD' : char;
+    })
+    .join('');
+  return encodeURIComponent(wellFormed);
 }

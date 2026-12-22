@@ -53,6 +53,8 @@ import {
   type TransparencyLogTimeline,
   type TransparencyLogVerification,
   type TransparencyWitnessCoverage,
+  type TrustedPublicKeyDetails,
+  type TrustedPublicKeySummary,
   type TrustRootPosture,
   type TufMetadataFetch,
   type TufRepositoryStatus,
@@ -87,6 +89,7 @@ import {
   renderOntologyGovernance,
   renderOntologyProjects,
   renderPolicyPlayground,
+  renderPublicKeys,
   renderRecertificationQueue,
   renderReviews,
   renderAttention,
@@ -568,6 +571,85 @@ codeVerifier,
     } catch (err) {
       const mapped = mapRegistryApiError(err);
       return render({ error: mapped.message }, mapped.status);
+    }
+  });
+
+  app.get('/public-keys', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      keyRef: (c.req.query('key_ref') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+      offset: (c.req.query('offset') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        publicKeys?: TrustedPublicKeySummary[];
+        selectedKey?: TrustedPublicKeyDetails;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderPublicKeys({
+          values,
+          ...(extra.publicKeys !== undefined ? { publicKeys: extra.publicKeys } : {}),
+          ...(extra.selectedKey !== undefined ? { selectedKey: extra.selectedKey } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const keyRef = values.keyRef || undefined;
+    const errors: string[] = [];
+    if (keyRef && keyRef.length > 500) {
+      errors.push('Key reference must be at most 500 characters.');
+    }
+    let limit: number | undefined;
+    if (values.limit) {
+      const parsed = /^\d+$/.test(values.limit) ? Number(values.limit) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
+        errors.push('Limit must be an integer between 1 and 500.');
+      } else {
+        limit = parsed;
+      }
+    }
+    let offset: number | undefined;
+    if (values.offset) {
+      const parsed = /^\d+$/.test(values.offset) ? Number(values.offset) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        errors.push('Offset must be an integer of 0 or greater.');
+      } else {
+        offset = parsed;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+
+    let publicKeys: TrustedPublicKeySummary[] | undefined;
+    try {
+      publicKeys = (
+        await deps.registryApi.listPublicKeys({
+          limit: limit ?? 100,
+          offset: offset ?? 0,
+        })
+      ).public_keys;
+      if (keyRef) {
+        const selectedKey = await deps.registryApi.getPublicKey(keyRef);
+        return render({ publicKeys, selectedKey });
+      }
+      return render({ publicKeys });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render(
+        {
+          ...(publicKeys !== undefined ? { publicKeys } : {}),
+          error: mapped.message,
+        },
+        mapped.status,
+      );
     }
   });
 

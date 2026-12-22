@@ -257,6 +257,7 @@ describe('GET /trust-roots', () => {
     ]) {
       expect(html).toContain(value);
     }
+    expect(html).toContain('/public-keys?key_ref=kms%3A%2F%2Ftrust%2Fcurrent');
     expect(html).toContain('<span class="state-badge published">trusted</span>');
     expect(html).toContain('<span class="state-badge revoked">revoked</span>');
     expect(html).toContain('<span class="state-badge draft">superseded</span>');
