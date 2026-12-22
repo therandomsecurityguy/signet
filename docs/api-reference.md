@@ -1449,9 +1449,14 @@ reads accept optional `valid_at`/`transaction_as_of` ISO-like temporal filters;
 missing entities return `COMMIT_NOT_FOUND`, `REF_NOT_FOUND`, `TAG_NOT_FOUND`,
 `WORKSPACE_NOT_FOUND`, or `RETENTION_ROOT_NOT_FOUND`; MCP mirrors the API
 `TIME_AWARE_*` graph/CAS configuration and exposes no writes, job execution,
-or draft creation), TS/Python SDK time-aware read methods, and anonymous CLI
-`registry-operator time-aware ...` subcommands. Creation and execution routes
-(`POST /v1/time-aware/*`) remain API-only.
+or draft creation), TS/Python SDK time-aware read methods, anonymous CLI
+`registry-operator time-aware ...` subcommands, and the anonymous read-only
+webapp page `/time-aware` (GET-only commits/refs/tags/workspaces lists and
+exact detail records; local validation for `valid_at`/`transaction_as_of`
+ISO-like ≤100 and `commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/
+`tag_name`/`workspace_id` ≤500 with 400 and no API call on invalid input;
+fail-soft sections; no create, execute, or draft controls). Creation and
+execution routes (`POST /v1/time-aware/*`) remain API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):

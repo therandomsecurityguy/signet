@@ -49,6 +49,11 @@ import type {
   TransparencyLogVerification,
   TransparencyWitnessCheck,
   TransparencyWitnessCoverage,
+  TimeAwareCommitDetails,
+  TimeAwareRefDetails,
+  TimeAwareSummary,
+  TimeAwareTagDetails,
+  TimeAwareWorkspaceDetails,
   TrustedPublicKeyDetails,
   TrustedPublicKeySummary,
   TrustRootPosture,
@@ -4355,6 +4360,438 @@ export function renderDeFactoTerms(input: {
   );
 }
 
+type TimeAwareFormValues = {
+  validAt?: string;
+  transactionAsOf?: string;
+  commitUrn?: string;
+  baseCommitUrn?: string;
+  commitId?: string;
+  refName?: string;
+  tagName?: string;
+  workspaceId?: string;
+};
+
+const TIME_AWARE_FIELDS: Array<{
+  key: keyof TimeAwareFormValues;
+  name: string;
+  label: string;
+  placeholder: string;
+  maxLength: number;
+}> = [
+  {
+    key: 'validAt',
+    name: 'valid_at',
+    label: 'Valid at (ISO-like datetime, optional)',
+    placeholder: '2026-03-03T00:00:00Z',
+    maxLength: 100,
+  },
+  {
+    key: 'transactionAsOf',
+    name: 'transaction_as_of',
+    label: 'Transaction as of (ISO-like datetime, optional)',
+    placeholder: '2026-03-10T00:00:00Z',
+    maxLength: 100,
+  },
+  {
+    key: 'commitUrn',
+    name: 'commit_urn',
+    label: 'Commit URN filter for refs/tags (optional)',
+    placeholder: 'urn:sg:commit:c1',
+    maxLength: 500,
+  },
+  {
+    key: 'baseCommitUrn',
+    name: 'base_commit_urn',
+    label: 'Base commit URN filter for workspaces (optional)',
+    placeholder: 'urn:sg:commit:c1',
+    maxLength: 500,
+  },
+  {
+    key: 'commitId',
+    name: 'commit_id',
+    label: 'Commit id (optional exact detail)',
+    placeholder: 'c1',
+    maxLength: 500,
+  },
+  {
+    key: 'refName',
+    name: 'ref_name',
+    label: 'Ref name (optional exact detail)',
+    placeholder: 'main',
+    maxLength: 500,
+  },
+  {
+    key: 'tagName',
+    name: 'tag_name',
+    label: 'Tag name (optional exact detail)',
+    placeholder: 'v1',
+    maxLength: 500,
+  },
+  {
+    key: 'workspaceId',
+    name: 'workspace_id',
+    label: 'Workspace id (optional exact detail)',
+    placeholder: 'ws-1',
+    maxLength: 500,
+  },
+];
+
+function buildTimeAwareHref(
+  values: TimeAwareFormValues,
+  overrides: Partial<TimeAwareFormValues> = {},
+): string {
+  const merged: TimeAwareFormValues = { ...values, ...overrides };
+  const params: string[] = [];
+  for (const field of TIME_AWARE_FIELDS) {
+    const value = merged[field.key];
+    if (value) params.push(`${field.name}=${encodeQueryComponent(value)}`);
+  }
+  return params.length > 0 ? `/time-aware?${params.join('&')}` : '/time-aware';
+}
+
+function timeAwareEntityId(
+  summary: TimeAwareSummary,
+  propertyKey: string,
+  urnPrefix: string,
+): string {
+  const raw = summary.properties[propertyKey];
+  if (typeof raw === 'string' && raw.length > 0) return raw;
+  return summary.urn.startsWith(urnPrefix) ? summary.urn.slice(urnPrefix.length) : summary.urn;
+}
+
+function renderTimeAwareProperties(properties: Record<string, unknown>): string {
+  const entries = Object.entries(properties);
+  if (entries.length === 0) return '<span class="muted">—</span>';
+  return entries
+    .map(
+      ([key, value]) =>
+        `<div><span class="muted">${escapeHtml(key)}:</span> <code>${escapeHtml(
+          stringifyValue(value),
+        )}</code></div>`,
+    )
+    .join('');
+}
+
+function renderTimeAwareSummaryTable(
+  title: string,
+  items: TimeAwareSummary[],
+  tableId: string,
+  emptyLabel: string,
+): string {
+  if (items.length === 0) {
+    return `<h3>${escapeHtml(title)}</h3><p class="muted">${escapeHtml(emptyLabel)}</p>`;
+  }
+  return `<h3>${escapeHtml(title)}</h3>${renderTable(
+    ['URN', 'Properties'],
+    items.map((item) => [
+      `<code>${escapeHtml(item.urn)}</code> ${copyButton(item.urn)}`,
+      renderTimeAwareProperties(item.properties),
+    ]),
+    '',
+    tableId,
+  )}`;
+}
+
+function renderTimeAwareSummaryCard(
+  title: string,
+  summary: TimeAwareSummary | null,
+  emptyLabel: string,
+): string {
+  if (!summary) {
+    return `<h3>${escapeHtml(title)}</h3><p class="muted">${escapeHtml(emptyLabel)}</p>`;
+  }
+  return `<h3>${escapeHtml(title)}</h3>
+    <p class="detail-urn">URN <code>${escapeHtml(summary.urn)}</code> ${copyButton(summary.urn)}</p>
+    ${renderPropertiesTable(summary.properties)}`;
+}
+
+function renderTimeAwareListPanel(input: {
+  title: string;
+  description: string;
+  items?: TimeAwareSummary[];
+  tableId: string;
+  emptyLabel: string;
+  idOf: (summary: TimeAwareSummary) => string;
+  hrefFor: (id: string) => string;
+}): string {
+  const items = input.items;
+  if (items === undefined) return '';
+  const rows = items.map((summary) => {
+    const id = input.idOf(summary);
+    return [
+      `<code>${escapeHtml(summary.urn)}</code> ${copyButton(summary.urn)}`,
+      renderTimeAwareProperties(summary.properties),
+      `<a href="${escapeHtml(input.hrefFor(id))}">Inspect</a>`,
+    ];
+  });
+  return `<section class="panel">
+    <h2>${escapeHtml(input.title)}</h2>
+    <p class="muted">${escapeHtml(input.description)} ${escapeHtml(String(items.length))} record${
+      items.length === 1 ? '' : 's'
+    } returned.</p>
+    ${
+      items.length === 0
+        ? `<div class="empty"><p>${escapeHtml(input.emptyLabel)}</p></div>`
+        : renderTable(['URN', 'Properties', 'Inspect'], rows, '', input.tableId)
+    }
+  </section>`;
+}
+
+function renderTimeAwareCommitDetail(
+  details: TimeAwareCommitDetails,
+  requestedId: string,
+  clearHref: string,
+): string {
+  const commitId =
+    timeAwareEntityId(details.commit, 'commit_id', 'urn:sg:commit:') || requestedId;
+  return `<section class="panel">
+    <h2>Selected commit <code>${escapeHtml(commitId)}</code></h2>
+    <p class="detail-urn">URN <code>${escapeHtml(details.commit.urn)}</code> ${copyButton(
+      details.commit.urn,
+    )}</p>
+    ${renderPropertiesTable(details.commit.properties)}
+    ${renderTimeAwareSummaryTable(
+      'Parent commits',
+      details.parent_commits,
+      'time-aware-commit-parents',
+      'No parent commits recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Child commits',
+      details.child_commits,
+      'time-aware-commit-children',
+      'No child commits recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Included manifests',
+      details.manifests,
+      'time-aware-commit-manifests',
+      'No manifests included.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Resolved blobs',
+      details.blobs,
+      'time-aware-commit-blobs',
+      'No blobs resolved.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Pointing refs',
+      details.refs,
+      'time-aware-commit-refs',
+      'No refs point to this commit.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Pointing tags',
+      details.tags,
+      'time-aware-commit-tags',
+      'No tags point to this commit.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Based-on workspaces',
+      details.workspaces,
+      'time-aware-commit-workspaces',
+      'No workspaces are based on this commit.',
+    )}
+    <p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+function renderTimeAwarePointerDetail(input: {
+  kindLabel: string;
+  headingId: string;
+  summary: TimeAwareSummary;
+  targetLabel: string;
+  target: TimeAwareSummary | null;
+  targetEmpty: string;
+  parentsTitle: string;
+  parents: TimeAwareSummary[];
+  parentsTableId: string;
+  parentsEmpty: string;
+  clearHref: string;
+}): string {
+  return `<section class="panel">
+    <h2>Selected ${escapeHtml(input.kindLabel)} <code>${escapeHtml(input.headingId)}</code></h2>
+    <p class="detail-urn">URN <code>${escapeHtml(input.summary.urn)}</code> ${copyButton(
+      input.summary.urn,
+    )}</p>
+    ${renderPropertiesTable(input.summary.properties)}
+    ${renderTimeAwareSummaryCard(input.targetLabel, input.target, input.targetEmpty)}
+    ${renderTimeAwareSummaryTable(
+      input.parentsTitle,
+      input.parents,
+      input.parentsTableId,
+      input.parentsEmpty,
+    )}
+    <p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(input.clearHref)}">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+export function renderTimeAware(input: {
+  commits?: TimeAwareSummary[];
+  refs?: TimeAwareSummary[];
+  tags?: TimeAwareSummary[];
+  workspaces?: TimeAwareSummary[];
+  selectedCommit?: TimeAwareCommitDetails;
+  selectedRef?: TimeAwareRefDetails;
+  selectedTag?: TimeAwareTagDetails;
+  selectedWorkspace?: TimeAwareWorkspaceDetails;
+  error?: string;
+  values?: TimeAwareFormValues;
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const formInputs = TIME_AWARE_FIELDS.map((field) => {
+    const id = `time-aware-${field.name.replaceAll('_', '-')}`;
+    return `
+      <label for="${id}">${escapeHtml(field.label)}</label>
+      <input id="${id}" name="${field.name}" type="text" maxlength="${field.maxLength}" value="${escapeHtml(
+        values[field.key] ?? '',
+      )}" placeholder="${escapeHtml(field.placeholder)}" />`;
+  }).join('');
+  const intro = `
+    <section class="panel">
+      <h2>Read-only time-aware navigation</h2>
+      <p class="hero-sub">Browse commits, refs, tags, and workspaces with optional valid-at/transaction-as-of temporal filters and inspect exact detail records through the anonymous time-aware GET routes.</p>
+      <p class="muted">Nothing on this page creates commits, refs, tags, workspaces, GC jobs, or drafts, and no GC execution controls are exposed.</p>
+      <form method="get" action="/time-aware">
+        ${formInputs}
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/time-aware">Reset</a>
+        </div>
+      </form>
+    </section>`;
+
+  const commitSection = renderTimeAwareListPanel({
+    title: 'Commits',
+    description:
+      'Commits returned by the time-aware commit list; optional temporal filters apply.',
+    ...(input.commits !== undefined ? { items: input.commits } : {}),
+    tableId: 'time-aware-commits-table',
+    emptyLabel: 'No commits recorded.',
+    idOf: (summary) => timeAwareEntityId(summary, 'commit_id', 'urn:sg:commit:'),
+    hrefFor: (id) => buildTimeAwareHref(values, { commitId: id }),
+  });
+  const refSection = renderTimeAwareListPanel({
+    title: 'Refs',
+    description:
+      'Refs returned by the time-aware ref list; optional commit URN and temporal filters apply.',
+    ...(input.refs !== undefined ? { items: input.refs } : {}),
+    tableId: 'time-aware-refs-table',
+    emptyLabel: 'No refs recorded.',
+    idOf: (summary) => timeAwareEntityId(summary, 'ref_name', 'urn:sg:ref:'),
+    hrefFor: (id) => buildTimeAwareHref(values, { refName: id }),
+  });
+  const tagSection = renderTimeAwareListPanel({
+    title: 'Tags',
+    description:
+      'Tags returned by the time-aware tag list; optional commit URN and temporal filters apply.',
+    ...(input.tags !== undefined ? { items: input.tags } : {}),
+    tableId: 'time-aware-tags-table',
+    emptyLabel: 'No tags recorded.',
+    idOf: (summary) => timeAwareEntityId(summary, 'tag_name', 'urn:sg:tag:'),
+    hrefFor: (id) => buildTimeAwareHref(values, { tagName: id }),
+  });
+  const workspaceSection = renderTimeAwareListPanel({
+    title: 'Workspaces',
+    description:
+      'Workspaces returned by the time-aware workspace list; optional base commit URN and temporal filters apply.',
+    ...(input.workspaces !== undefined ? { items: input.workspaces } : {}),
+    tableId: 'time-aware-workspaces-table',
+    emptyLabel: 'No workspaces recorded.',
+    idOf: (summary) => timeAwareEntityId(summary, 'workspace_id', 'urn:sg:workspace:'),
+    hrefFor: (id) => buildTimeAwareHref(values, { workspaceId: id }),
+  });
+
+  const selectedCommitSection = input.selectedCommit
+    ? renderTimeAwareCommitDetail(
+        input.selectedCommit,
+        values.commitId ?? '',
+        buildTimeAwareHref(values, { commitId: '' }),
+      )
+    : '';
+  const selectedRefSection = input.selectedRef
+    ? renderTimeAwarePointerDetail({
+        kindLabel: 'ref',
+        headingId:
+          timeAwareEntityId(input.selectedRef.ref, 'ref_name', 'urn:sg:ref:') ||
+          values.refName ||
+          input.selectedRef.ref.urn,
+        summary: input.selectedRef.ref,
+        targetLabel: 'Target commit',
+        target: input.selectedRef.target_commit,
+        targetEmpty: 'No target commit recorded.',
+        parentsTitle: 'Target commit parents',
+        parents: input.selectedRef.target_commit_parents,
+        parentsTableId: 'time-aware-ref-target-parents',
+        parentsEmpty: 'No target commit parents recorded.',
+        clearHref: buildTimeAwareHref(values, { refName: '' }),
+      })
+    : '';
+  const selectedTagSection = input.selectedTag
+    ? renderTimeAwarePointerDetail({
+        kindLabel: 'tag',
+        headingId:
+          timeAwareEntityId(input.selectedTag.tag, 'tag_name', 'urn:sg:tag:') ||
+          values.tagName ||
+          input.selectedTag.tag.urn,
+        summary: input.selectedTag.tag,
+        targetLabel: 'Target commit',
+        target: input.selectedTag.target_commit,
+        targetEmpty: 'No target commit recorded.',
+        parentsTitle: 'Target commit parents',
+        parents: input.selectedTag.target_commit_parents,
+        parentsTableId: 'time-aware-tag-target-parents',
+        parentsEmpty: 'No target commit parents recorded.',
+        clearHref: buildTimeAwareHref(values, { tagName: '' }),
+      })
+    : '';
+  const selectedWorkspaceSection = input.selectedWorkspace
+    ? renderTimeAwarePointerDetail({
+        kindLabel: 'workspace',
+        headingId:
+          timeAwareEntityId(
+            input.selectedWorkspace.workspace,
+            'workspace_id',
+            'urn:sg:workspace:',
+          ) ||
+          values.workspaceId ||
+          input.selectedWorkspace.workspace.urn,
+        summary: input.selectedWorkspace.workspace,
+        targetLabel: 'Base commit',
+        target: input.selectedWorkspace.base_commit,
+        targetEmpty: 'No base commit recorded.',
+        parentsTitle: 'Base commit parents',
+        parents: input.selectedWorkspace.base_commit_parents,
+        parentsTableId: 'time-aware-workspace-base-parents',
+        parentsEmpty: 'No base commit parents recorded.',
+        clearHref: buildTimeAwareHref(values, { workspaceId: '' }),
+      })
+    : '';
+
+  return renderPage(
+    'Time-aware',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Time-aware</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${commitSection}
+      ${selectedCommitSection}
+      ${refSection}
+      ${selectedRefSection}
+      ${tagSection}
+      ${selectedTagSection}
+      ${workspaceSection}
+      ${selectedWorkspaceSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -5168,6 +5605,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/public-keys')) return 'public-keys';
   if (path.startsWith('/packages')) return 'packages';
   if (path.startsWith('/de-facto-terms')) return 'de-facto-terms';
+  if (path.startsWith('/time-aware')) return 'time-aware';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -5218,6 +5656,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/events', 'Events', active, 'events')}
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
+          ${navItem('/time-aware', 'Time-aware', active, 'time-aware')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}
