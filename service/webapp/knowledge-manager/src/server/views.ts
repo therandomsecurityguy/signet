@@ -9,6 +9,9 @@ import type {
   Freshness,
   GovernanceEvent,
   GovernanceEventPage,
+  GovernanceLogProof,
+  GovernanceLogReplay,
+  GovernanceLogState,
   GovernanceTransparencyComparison,
   GraphSubgraph,
   OntologyCurrent,
@@ -3590,6 +3593,149 @@ export function renderTuf(input: {
   );
 }
 
+function renderGovernanceLogConsistencyBadge(consistent: boolean): string {
+  return consistent
+    ? '<span class="state-badge published">consistent</span>'
+    : '<span class="state-badge revoked">inconsistent</span>';
+}
+
+function renderGovernanceLogStatePanel(state: GovernanceLogState): string {
+  const leaves =
+    state.leaves.length === 0
+      ? '<div class="empty"><p>No leaves recorded in the governance log.</p></div>'
+      : renderTable(
+          ['Leaf index', 'Leaf hash', 'Event artifact URN'],
+          state.leaves.map((leaf) => [
+            `<code>${escapeHtml(String(leaf.leaf_index))}</code>`,
+            renderDigestValue(leaf.leaf_hash),
+            leaf.event_artifact_urn
+              ? `<code>${escapeHtml(leaf.event_artifact_urn)}</code> ${copyButton(leaf.event_artifact_urn)}`
+              : '<span class="muted">—</span>',
+          ]),
+          '',
+          'governance-log-leaves-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Governance log state</h2>
+      <span class="chip">log ${escapeHtml(state.log_id)}</span>
+    </div>
+    <div class="kv">
+      ${kvRow('Log ID', `<code>${escapeHtml(state.log_id)}</code>`)}
+      ${kvRow('Tree size', `<code>${escapeHtml(String(state.tree_size))}</code>`)}
+      ${kvRow('Root hash', renderDigestValue(state.root_hash))}
+      ${state.updated_at !== undefined ? kvRow('Updated at', escapeHtml(state.updated_at)) : ''}
+    </div>
+    <h3>Leaves</h3>
+    ${leaves}
+  </section>`;
+}
+
+function renderGovernanceLogReplayPanel(replay: GovernanceLogReplay): string {
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Replay consistency</h2>
+      ${renderGovernanceLogConsistencyBadge(replay.consistent)}
+    </div>
+    <p class="muted">Root recomputed from the stored leaf hashes during this read; recorded and recomputed roots must match.</p>
+    <div class="kv">
+      ${kvRow('Log ID', `<code>${escapeHtml(replay.log_id)}</code>`)}
+      ${kvRow('Tree size', `<code>${escapeHtml(String(replay.tree_size))}</code>`)}
+      ${kvRow('Recorded root hash', renderDigestValue(replay.recorded_root_hash))}
+      ${kvRow('Recomputed root hash', renderDigestValue(replay.recomputed_root_hash))}
+      ${kvRow('Consistent', renderGovernanceLogConsistencyBadge(replay.consistent))}
+    </div>
+  </section>`;
+}
+
+function renderGovernanceLogProofPanel(proof: GovernanceLogProof): string {
+  const hashes =
+    proof.proof_hashes.length === 0
+      ? '<p class="muted">No sibling hashes (the leaf covers the log tree).</p>'
+      : renderTable(
+          ['Step', 'Sibling hash'],
+          proof.proof_hashes.map((hash, index) => [
+            `<code>${escapeHtml(String(index))}</code>`,
+            `<code>${escapeHtml(hash)}</code> ${copyButton(hash)}`,
+          ]),
+          '',
+          'governance-log-proof-hashes-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Inclusion proof for leaf <code>${escapeHtml(String(proof.leaf_index))}</code></h2>
+      <span class="chip">RFC 6962</span>
+    </div>
+    <div class="kv">
+      ${kvRow('Log ID', `<code>${escapeHtml(proof.log_id)}</code>`)}
+      ${kvRow('Leaf index', `<code>${escapeHtml(String(proof.leaf_index))}</code>`)}
+      ${kvRow('Tree size', `<code>${escapeHtml(String(proof.tree_size))}</code>`)}
+      ${kvRow('Leaf hash', `<code>${escapeHtml(proof.leaf_hash)}</code> ${copyButton(proof.leaf_hash)}`)}
+      ${kvRow('Root hash', renderDigestValue(proof.root_hash))}
+      ${kvRow(
+        'Event artifact URN',
+        proof.event_artifact_urn
+          ? `<code>${escapeHtml(proof.event_artifact_urn)}</code> ${copyButton(proof.event_artifact_urn)}`
+          : '<span class="muted">—</span>',
+      )}
+    </div>
+    <h3>Proof hashes</h3>
+    ${hashes}
+  </section>`;
+}
+
+export function renderGovernanceLog(input: {
+  state?: GovernanceLogState;
+  replay?: GovernanceLogReplay;
+  proof?: GovernanceLogProof;
+  error?: string;
+  values?: { leafIndex?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const form = `
+    <section class="panel">
+      <h2>Read-only governance Merkle log</h2>
+      <p class="hero-sub">Inspect the internal append-only governance Merkle log state, per-leaf RFC 6962 inclusion proof, and root replay consistency through the anonymous governance-log GET routes.</p>
+      <p class="muted">Read-only: no leaves are appended and no log state is written; governance events are appended by lifecycle operations. Only an optional leaf index is accepted to request one inclusion proof.</p>
+      <form method="get" action="/governance-log">
+        <label for="governance-log-leaf-index">Leaf index for inclusion proof (optional, integer ≥0)</label>
+        <input id="governance-log-leaf-index" name="leaf_index" type="number" min="0" step="1" value="${escapeHtml(
+          values.leafIndex ?? '',
+        )}" placeholder="0" />
+        <div class="button-row">
+          <button type="submit">Inspect log</button>
+          <a role="button" class="secondary" href="/governance-log">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const summary = input.state
+    ? `<div class="graph-meta">
+        <span class="chip">Log: ${escapeHtml(input.state.log_id)}</span>
+        <span class="chip">Tree size: ${escapeHtml(String(input.state.tree_size))}</span>
+        <span class="chip">Leaves returned: ${escapeHtml(String(input.state.leaves.length))}</span>
+        ${
+          input.state.updated_at !== undefined
+            ? `<span class="chip">Updated: ${escapeHtml(input.state.updated_at)}</span>`
+            : ''
+        }
+      </div>`
+    : '';
+  return renderPage(
+    'Governance log',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Governance log</p>
+      ${renderError(input.error)}
+      ${form}
+      ${summary}
+      ${input.state !== undefined ? renderGovernanceLogStatePanel(input.state) : ''}
+      ${input.replay !== undefined ? renderGovernanceLogReplayPanel(input.replay) : ''}
+      ${input.proof !== undefined ? renderGovernanceLogProofPanel(input.proof) : ''}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4406,6 +4552,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/events')) return 'events';
+  if (path.startsWith('/governance-log')) return 'governance-log';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
   if (path.startsWith('/graph')) return 'graph';
   if (path.startsWith('/ontology')) return 'ontology';
@@ -4446,6 +4593,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/events', 'Events', active, 'events')}
+          ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}

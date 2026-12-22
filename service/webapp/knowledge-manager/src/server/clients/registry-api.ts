@@ -816,6 +816,38 @@ export type TufTargetContentFetch = {
   digest_verified: boolean;
 };
 
+export type GovernanceLogLeaf = {
+  leaf_index: number;
+  leaf_hash: string;
+  event_artifact_urn?: string;
+};
+
+export type GovernanceLogState = {
+  log_id: string;
+  tree_size: number;
+  root_hash: string | null;
+  updated_at?: string;
+  leaves: GovernanceLogLeaf[];
+};
+
+export type GovernanceLogProof = {
+  log_id: string;
+  leaf_index: number;
+  tree_size: number;
+  leaf_hash: string;
+  proof_hashes: string[];
+  root_hash: string;
+  event_artifact_urn?: string;
+};
+
+export type GovernanceLogReplay = {
+  log_id: string;
+  tree_size: number;
+  recorded_root_hash: string | null;
+  recomputed_root_hash: string | null;
+  consistent: boolean;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1300,6 +1332,9 @@ export interface RegistryApiClient {
     targetPath: string,
   ): Promise<TufTargetContentFetch>;
   verifyTufTarget(repositoryId: string, targetPath: string): Promise<TufTargetVerification>;
+  getGovernanceLog(): Promise<GovernanceLogState>;
+  getGovernanceLogProof(leafIndex: number): Promise<GovernanceLogProof>;
+  replayGovernanceLog(): Promise<GovernanceLogReplay>;
   listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1711,6 +1746,18 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(
       `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/verify/${encodeURIComponent(targetPath)}`,
     );
+  }
+
+  async getGovernanceLog(): Promise<GovernanceLogState> {
+    return await this.fetchJson('/v1/governance-log');
+  }
+
+  async getGovernanceLogProof(leafIndex: number): Promise<GovernanceLogProof> {
+    return await this.fetchJson(`/v1/governance-log/proofs/${leafIndex}`);
+  }
+
+  async replayGovernanceLog(): Promise<GovernanceLogReplay> {
+    return await this.fetchJson('/v1/governance-log/replay');
   }
 
   private async fetchVerifiedTufJsonObject(

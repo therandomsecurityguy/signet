@@ -377,10 +377,12 @@ The read-only internal governance log reads (`GET /v1/governance-log`,
 `registry.get_governance_log`, `registry.get_governance_log_proof`, and
 `registry.get_governance_log_replay`, the TS/Python SDKs
 (`getGovernanceLogProof`/`get_governance_log_proof`,
-`replayGovernanceLog`/`replay_governance_log`), and anonymous CLI
-`registry-operator governance-log state|proof --leaf-index <n>|replay`.
-Missing leaves fail explicitly (`GOVERNANCE_LOG_LEAF_NOT_FOUND`); none of these
-surfaces writes log state. State responses expose bare 64-hex
+`replayGovernanceLog`/`replay_governance_log`), anonymous CLI
+`registry-operator governance-log state|proof --leaf-index <n>|replay`, and
+the anonymous read-only webapp page `/governance-log` (GET-only; optional
+`leaf_index` integer ≥0 validated locally with 400 and no API call on invalid
+input). Missing leaves fail explicitly (`GOVERNANCE_LOG_LEAF_NOT_FOUND`); none
+of these surfaces writes log state. State responses expose bare 64-hex
 `root_hash`/`leaves[].leaf_hash` values, while inclusion proofs use
 `hex:`-prefixed `leaf_hash`, `proof_hashes`, and `root_hash` values.
 
