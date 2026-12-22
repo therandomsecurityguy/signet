@@ -43,6 +43,8 @@ import {
   type SkillVersionDetails,
   type SkillVersionOperationInput,
   type UsageFeedbackSummary,
+  type WebhookDelivery,
+  type WebhookSubscription,
 } from './clients/registry-api.js';
 import type { SemanticTurkeyClient } from './clients/semantic-turkey.js';
 import { logger } from './logging/pino.js';
@@ -68,6 +70,7 @@ import {
   renderRecertificationQueue,
   renderReviews,
   renderAttention,
+  renderWebhooks,
   renderSkillDetails,
   renderSkills,
   renderTaskDetail,
@@ -485,6 +488,101 @@ codeVerifier,
           filters,
           page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
         }),
+        mapped.status,
+      );
+    }
+  });
+
+  app.get('/webhooks', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      subscriptionId: (c.req.query('subscription_id') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+      offset: (c.req.query('offset') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        subscriptions?: WebhookSubscription[];
+        selectedSubscription?: WebhookSubscription;
+        deliveries?: WebhookDelivery[];
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 = 200,
+    ) =>
+      c.html(
+        renderWebhooks({
+          values,
+          canInspect: Boolean(session),
+          ...(extra.subscriptions !== undefined ? { subscriptions: extra.subscriptions } : {}),
+          ...(extra.selectedSubscription !== undefined
+            ? { selectedSubscription: extra.selectedSubscription }
+            : {}),
+          ...(extra.deliveries !== undefined ? { deliveries: extra.deliveries } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const subscriptionId = values.subscriptionId || undefined;
+    const errors: string[] = [];
+    if (subscriptionId && subscriptionId.length > 64) {
+      errors.push('Subscription id must be at most 64 characters.');
+    }
+    let limit: number | undefined;
+    if (values.limit) {
+      const parsed = /^\d+$/.test(values.limit) ? Number(values.limit) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+        errors.push('Limit must be an integer between 1 and 200.');
+      } else {
+        limit = parsed;
+      }
+    }
+    let offset: number | undefined;
+    if (values.offset) {
+      const parsed = /^\d+$/.test(values.offset) ? Number(values.offset) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        errors.push('Offset must be an integer of 0 or greater.');
+      } else {
+        offset = parsed;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+    if (!session) {
+      return render({});
+    }
+
+    let subscriptions: WebhookSubscription[] | undefined;
+    try {
+      subscriptions = (
+        await deps.registryApi.listWebhookSubscriptions({ limit: 200 }, session.apiToken)
+      ).subscriptions;
+      if (subscriptionId) {
+        const [selectedSubscription, deliveryResult] = await Promise.all([
+          deps.registryApi.getWebhookSubscription(subscriptionId, session.apiToken),
+          deps.registryApi.listWebhookDeliveries(
+            subscriptionId,
+            { limit: limit ?? 50, offset: offset ?? 0 },
+            session.apiToken,
+          ),
+        ]);
+        return render({
+          subscriptions,
+          selectedSubscription,
+          deliveries: deliveryResult.deliveries,
+        });
+      }
+      return render({ subscriptions });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render(
+        {
+          ...(subscriptions !== undefined ? { subscriptions } : {}),
+          error: mapped.message,
+        },
         mapped.status,
       );
     }

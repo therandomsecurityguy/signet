@@ -445,6 +445,55 @@ export type AttentionInbox = {
   };
 };
 
+export type WebhookSubscription = {
+  subscription_id: string;
+  subscription_urn: string;
+  endpoint_url: string;
+  event_types: string[];
+  publication_urns: string[];
+  logical_keys: string[];
+  enabled: boolean;
+  cursor_position: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string;
+};
+
+export type WebhookGovernanceEvent = {
+  position: number;
+  event_artifact_urn: string;
+  event_sha256: string;
+  event_type: string;
+  occurred_at: string;
+  actor: string;
+  logical_urn: string;
+  entity_type: string;
+  publication_urn: string;
+  task_urn: string;
+  policy_version?: string;
+  ontology_version?: string;
+  envelope_sha256?: string;
+};
+
+export type WebhookDelivery = {
+  delivery_id: string;
+  delivery_urn: string;
+  subscription_id: string;
+  subscription_urn: string;
+  generation: number;
+  replay_of_delivery_urn?: string;
+  event: WebhookGovernanceEvent;
+  status: 'pending' | 'retrying' | 'succeeded' | 'dead';
+  attempt_count: number;
+  max_attempts: number;
+  next_attempt_at: string;
+  created_at: string;
+  last_attempt_at?: string;
+  delivered_at?: string;
+  last_http_status?: number;
+  last_error_code?: string;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -898,6 +947,16 @@ export interface RegistryApiClient {
     severity?: AttentionSeverity;
     expiringWithinDays?: number;
   }): Promise<AttentionInbox>;
+  listWebhookSubscriptions(
+    opts: { limit?: number; offset?: number } | undefined,
+    apiToken: string,
+  ): Promise<{ subscriptions: WebhookSubscription[] }>;
+  getWebhookSubscription(subscriptionId: string, apiToken: string): Promise<WebhookSubscription>;
+  listWebhookDeliveries(
+    subscriptionId: string,
+    opts: { limit?: number; offset?: number } | undefined,
+    apiToken: string,
+  ): Promise<{ deliveries: WebhookDelivery[] }>;
   getUsageSignal(input: {
     publicationUrn?: string;
     artifactSha256?: string;
@@ -1174,6 +1233,41 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     }
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/attention${suffix}`);
+  }
+
+  async listWebhookSubscriptions(
+    opts: { limit?: number; offset?: number } | undefined,
+    apiToken: string,
+  ): Promise<{ subscriptions: WebhookSubscription[] }> {
+    const query = new URLSearchParams();
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    if (opts?.offset !== undefined) query.set('offset', String(opts.offset));
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/webhook-subscriptions${suffix}`, undefined, apiToken);
+  }
+
+  async getWebhookSubscription(subscriptionId: string, apiToken: string): Promise<WebhookSubscription> {
+    return await this.fetchJson(
+      `/v1/webhook-subscriptions/${encodeURIComponent(subscriptionId)}`,
+      undefined,
+      apiToken,
+    );
+  }
+
+  async listWebhookDeliveries(
+    subscriptionId: string,
+    opts: { limit?: number; offset?: number } | undefined,
+    apiToken: string,
+  ): Promise<{ deliveries: WebhookDelivery[] }> {
+    const query = new URLSearchParams();
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    if (opts?.offset !== undefined) query.set('offset', String(opts.offset));
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(
+      `/v1/webhook-subscriptions/${encodeURIComponent(subscriptionId)}/deliveries${suffix}`,
+      undefined,
+      apiToken,
+    );
   }
 
   async getUsageSignal(input: {

@@ -32,6 +32,8 @@ import type {
   SkillVersionDetails,
   TrustScore,
   UsageFeedbackSummary,
+  WebhookDelivery,
+  WebhookSubscription,
 } from './clients/registry-api.js';
 import type { SemanticTurkeyProjectsView } from './clients/semantic-turkey.js';
 // Inline page scripts. Rendered as <script>${CONSTANT}</script> so the
@@ -2192,6 +2194,199 @@ export function renderPolicyPlayground(input: {
   );
 }
 
+function renderWebhookValueList(values: string[], emptyLabel: string): string {
+  if (values.length === 0) {
+    return `<span class="muted">${escapeHtml(emptyLabel)}</span>`;
+  }
+  return values
+    .map((value) => `<span class="chip"><code>${escapeHtml(value)}</code></span>`)
+    .join(' ');
+}
+
+function renderWebhookEnabledBadge(enabled: boolean): string {
+  return `<span class="state-badge ${enabled ? 'published' : 'revoked'}">${enabled ? 'enabled' : 'disabled'}</span>`;
+}
+
+function renderWebhookDeliveryStatus(status: WebhookDelivery['status']): string {
+  const tone = status === 'succeeded' ? 'published' : status === 'dead' ? 'revoked' : 'pending';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderWebhookSubscriptionDetail(subscription: WebhookSubscription): string {
+  return `
+    <section class="panel">
+      <div class="version-head">
+        <h2>Selected subscription <code>${escapeHtml(subscription.subscription_id)}</code></h2>
+        ${renderWebhookEnabledBadge(subscription.enabled)}
+      </div>
+      <div class="kv">
+        ${kvRow('Subscription ID', `<code>${escapeHtml(subscription.subscription_id)}</code> ${copyButton(subscription.subscription_id)}`)}
+        ${kvRow('Subscription URN', `<code>${escapeHtml(subscription.subscription_urn)}</code> ${copyButton(subscription.subscription_urn)}`)}
+        ${kvRow('Endpoint URL', escapeHtml(subscription.endpoint_url))}
+        ${kvRow('Event types', renderWebhookValueList(subscription.event_types, '—'))}
+        ${kvRow('Publication URN filters', renderWebhookValueList(subscription.publication_urns, 'all'))}
+        ${kvRow('Logical key filters', renderWebhookValueList(subscription.logical_keys, 'all'))}
+        ${kvRow('Enabled', escapeHtml(String(subscription.enabled)))}
+        ${kvRow('Cursor position', `<code>${escapeHtml(String(subscription.cursor_position))}</code>`)}
+        ${kvRow('Created', `${escapeHtml(subscription.created_at)} · ${escapeHtml(subscription.created_by)}`)}
+        ${kvRow('Updated', escapeHtml(subscription.updated_at))}
+      </div>
+      <p class="button-row">
+        <a role="button" class="secondary" href="/webhooks">Clear selection</a>
+      </p>
+    </section>`;
+}
+
+export function renderWebhooks(input: {
+  subscriptions?: WebhookSubscription[];
+  selectedSubscription?: WebhookSubscription;
+  deliveries?: WebhookDelivery[];
+  error?: string;
+  values?: { subscriptionId?: string; limit?: string; offset?: string };
+  canInspect?: boolean;
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only webhook delivery inspection</h2>
+      <p class="hero-sub">Inspect signed-webhook subscriptions, resume cursors, and durable delivery generations through the authenticated management-plane GET routes.</p>
+      <p class="muted">The HMAC signing secret is never returned or rendered. Creating, updating, disabling, draining, and replaying remain API-only; no write or replay controls are exposed here.</p>
+      ${
+        input.canInspect
+          ? `<form method="get" action="/webhooks">
+              <label for="webhook-subscription-id">Subscription ID (optional, 1–64 characters)</label>
+              <input id="webhook-subscription-id" name="subscription_id" type="text" maxlength="64" value="${escapeHtml(
+                values.subscriptionId ?? '',
+              )}" placeholder="revocations" />
+              <label for="webhook-limit">Delivery limit (1–200)</label>
+              <input id="webhook-limit" name="limit" type="number" min="1" max="200" step="1" value="${escapeHtml(
+                values.limit ?? '',
+              )}" placeholder="50" />
+              <label for="webhook-offset">Delivery offset</label>
+              <input id="webhook-offset" name="offset" type="number" min="0" step="1" value="${escapeHtml(
+                values.offset ?? '',
+              )}" placeholder="0" />
+              <button type="submit">Inspect</button>
+            </form>`
+          : '<p class="muted">Sign in with an API bearer token to inspect webhook subscriptions and deliveries.</p>'
+      }
+    </section>`;
+
+  const subscriptions = input.subscriptions;
+  const subscriptionsRows = (subscriptions ?? []).map((subscription) => {
+    const href = `/webhooks?subscription_id=${encodeURIComponent(subscription.subscription_id)}`;
+    const filters = [
+      subscription.publication_urns.length > 0
+        ? `<div><span class="muted">publications:</span> ${subscription.publication_urns
+            .map((value) => `<code>${escapeHtml(value)}</code>`)
+            .join(', ')}</div>`
+        : '',
+      subscription.logical_keys.length > 0
+        ? `<div><span class="muted">logical keys:</span> ${subscription.logical_keys
+            .map((value) => `<code>${escapeHtml(value)}</code>`)
+            .join(', ')}</div>`
+        : '',
+    ].join('');
+    return [
+      `<a href="${escapeHtml(href)}"><code>${escapeHtml(subscription.subscription_id)}</code></a><div class="muted"><code>${escapeHtml(subscription.subscription_urn)}</code></div>`,
+      escapeHtml(subscription.endpoint_url),
+      renderWebhookValueList(subscription.event_types, '—'),
+      filters || '<span class="muted">all</span>',
+      renderWebhookEnabledBadge(subscription.enabled),
+      `<code>${escapeHtml(String(subscription.cursor_position))}</code>`,
+      escapeHtml(subscription.updated_at),
+    ];
+  });
+  const subscriptionsSection =
+    subscriptions === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Subscriptions</h2>
+          <p class="muted">${escapeHtml(String(subscriptions.length))} subscription${
+            subscriptions.length === 1 ? '' : 's'
+          } returned (bounded to 200). Select a subscription ID to inspect its cursor and delivery history.</p>
+          ${
+            subscriptions.length === 0
+              ? '<div class="empty"><p>No webhook subscriptions are configured.</p></div>'
+              : renderTable(
+                  ['Subscription', 'Endpoint', 'Event types', 'Filters', 'Enabled', 'Cursor', 'Updated'],
+                  subscriptionsRows,
+                  '',
+                  'webhook-subscriptions-table',
+                )
+          }
+        </section>`;
+
+  const selected = input.selectedSubscription;
+  const subscriptionDetail = selected ? renderWebhookSubscriptionDetail(selected) : '';
+  const deliveries = input.deliveries;
+  const deliveryRows = (deliveries ?? []).map((delivery) => {
+    const event = delivery.event;
+    const timestamp = (label: string, value: string | undefined) =>
+      value ? `<div>${escapeHtml(label)} <code>${escapeHtml(value)}</code></div>` : '';
+    const deliveryCell = `<code>${escapeHtml(delivery.delivery_id)}</code> ${copyButton(
+      delivery.delivery_id,
+    )}<div class="muted">generation ${escapeHtml(String(delivery.generation))}${
+      delivery.replay_of_delivery_urn
+        ? ` · replay of <code>${escapeHtml(delivery.replay_of_delivery_urn)}</code>`
+        : ''
+    }</div>`;
+    return [
+      deliveryCell,
+      renderWebhookDeliveryStatus(delivery.status),
+      `<code>${escapeHtml(String(delivery.attempt_count))}/${escapeHtml(String(delivery.max_attempts))}</code>`,
+      `<span class="chip">${escapeHtml(event.event_type)}</span> <span class="muted">#${escapeHtml(
+        String(event.position),
+      )}</span><div class="muted"><code>${escapeHtml(event.publication_urn)}</code></div><div class="muted">${escapeHtml(
+        event.occurred_at,
+      )}</div>`,
+      delivery.last_http_status !== undefined
+        ? `<code>${escapeHtml(String(delivery.last_http_status))}</code>`
+        : '<span class="muted">—</span>',
+      delivery.last_error_code
+        ? `<code>${escapeHtml(delivery.last_error_code)}</code>`
+        : '<span class="muted">—</span>',
+      `<div>created <code>${escapeHtml(delivery.created_at)}</code></div>${timestamp(
+        'last attempt',
+        delivery.last_attempt_at,
+      )}${timestamp('delivered', delivery.delivered_at)}<div>next attempt <code>${escapeHtml(
+        delivery.next_attempt_at,
+      )}</code></div>`,
+    ];
+  });
+  const deliveriesSection =
+    selected && deliveries !== undefined
+      ? `<section class="panel">
+          <h2>Deliveries for <code>${escapeHtml(selected.subscription_id)}</code></h2>
+          <p class="muted">Durable delivery generations and attempt state (limit up to 200, default 50; offset). Read-only: no drain, retry, or replay controls are exposed here.</p>
+          ${
+            deliveries.length === 0
+              ? '<div class="empty"><p>No delivery attempts recorded for this subscription.</p></div>'
+              : renderTable(
+                  ['Delivery', 'Status', 'Attempts', 'Event', 'HTTP', 'Error', 'Timestamps'],
+                  deliveryRows,
+                  '',
+                  'webhook-deliveries-table',
+                )
+          }
+        </section>`
+      : '';
+
+  return renderPage(
+    'Webhooks',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Webhooks</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${subscriptionsSection}
+      ${subscriptionDetail}
+      ${deliveriesSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -2998,6 +3193,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/reviews')) return 'reviews';
   if (path.startsWith('/recertification')) return 'recertification';
   if (path.startsWith('/attention')) return 'attention';
+  if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
   if (path.startsWith('/graph')) return 'graph';
@@ -3032,6 +3228,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/reviews', 'Reviews', active, 'reviews')}
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
           ${navItem('/attention', 'Attention', active, 'attention')}
+          ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}

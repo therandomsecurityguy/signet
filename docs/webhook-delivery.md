@@ -100,14 +100,23 @@ available without widening the AI-facing plane:
   [--offset >=0] --api-token <token>`, `webhooks get --subscription-id <id>
   --api-token <token>`, and `webhooks deliveries --subscription-id <id>
   [--limit 1..200] [--offset >=0] --api-token <token>`.
+- Webapp: `GET /webhooks` in `service/webapp/knowledge-manager` renders
+  subscriptions (bounded to 200), the selected subscription and cursor, and
+  delivery generations/attempt state using the operator session's stored API
+  bearer token. Anonymous visitors see a sign-in notice and no API call.
+  Optional `subscription_id` (1–64 characters) and delivery `limit` (1..200,
+  default 50) / `offset` (>=0, default 0) are validated locally and invalid
+  input returns 400 without calling the API.
 
-All three are GET-only and require an authenticated principal (API key bearer
-token for the SDK/CLI; Cloudflare Access headers apply on the CLI tunnel and
-are supported by either SDK's custom headers configuration).
+All of these surfaces are GET-only and require an authenticated principal
+(an API key bearer token for the SDK/CLI, the webapp operator session's
+stored bearer token — API key or Okta access token — and Cloudflare Access
+headers on the CLI tunnel or either SDK's custom headers configuration).
 They return subscription configuration/cursors and durable delivery
 generations/attempt status — never the signing secret — and fail with 404
 `WEBHOOK_SUBSCRIPTION_NOT_FOUND` for unknown subscriptions. MCP exposes no
-webhook tools, and no CLI/SDK mutation or replay commands are added here.
+webhook tools, and no CLI/SDK/webapp mutation or replay commands are added
+here.
 
 ## Delivery lifecycle
 

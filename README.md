@@ -323,6 +323,15 @@ Canonicalization and signatures:
   drift, certified/deprecated impact queue, published validation-report
   impact); advisory only, no writes, gates, or automatic
   recertification/certification/validation
+- read-only webapp webhook inspection page (`GET /webhooks` in
+  `service/webapp/knowledge-manager`): authenticated GET-only view over the
+  webhook subscription/cursor and delivery-history routes using the operator
+  session bearer token (anonymous visitors see a sign-in notice with no API
+  call; optional `subscription_id` 1–64 and delivery `limit` 1–200 / `offset`
+  >=0 validated locally with status 400 without API calls; subscriptions
+  bounded to 200, deliveries default to limit 50/offset 0; never renders the
+  HMAC signing secret; no create/update/disable/drain/replay controls; MCP
+  remains without webhook tools)
 - dual signatures: detached signatures over operational (JSON) or
   semantic (RDF) canonical bytes with cross-verification
 
@@ -513,10 +522,11 @@ Transparency and provenance:
   no secrets returned, exposed through TS/Python SDK
   (`listWebhookSubscriptions`/`list_webhook_subscriptions`,
   `getWebhookSubscription`/`get_webhook_subscription`,
-  `listWebhookDeliveries`/`list_webhook_deliveries`) and CLI
-  `registry-operator webhooks list|get|deliveries --api-token <token>`
-  (authenticated reads only; missing subscriptions fail explicitly; MCP remains
-  read-only with no webhook tools and no mutation surface is added)
+  `listWebhookDeliveries`/`list_webhook_deliveries`), CLI
+  `registry-operator webhooks list|get|deliveries --api-token <token>`, and the
+  read-only authenticated webapp page `/webhooks` (authenticated reads only;
+  missing subscriptions fail explicitly; MCP remains read-only with no webhook
+  tools and no mutation surface is added)
 - cross-log witness coverage from cryptographic evidence only (per-witness
   per-log/total checkpoints witnessed, last-witnessed recency, cross-log
   totals; optional advisory deterministic trust scoring via
