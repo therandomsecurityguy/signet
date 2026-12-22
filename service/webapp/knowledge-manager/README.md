@@ -70,6 +70,14 @@ It is intentionally thin:
   `Content-Digest` headers and parse JSON objects fail-closed locally; all
   values are escaped and no TUF bootstrap/rotation/publication/write controls
   are exposed
+- an anonymous read-only governance Merkle log page (`/governance-log`) over
+  `GET /v1/governance-log`, `/v1/governance-log/proofs/{leafIndex}`, and
+  `/v1/governance-log/replay`: optional `leaf_index` (integer >=0) validated
+  locally with status 400 and no API call on invalid input; renders log state
+  (tree size, root hash, leaves/digests/artifact URNs), replay consistency
+  (recorded vs recomputed roots), and a requested RFC 6962 inclusion proof
+  with proof hashes. All values escaped; read-only with no append/write
+  controls
 - an authenticated read-only webhook inspection page (`/webhooks`) over
   `GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscription_id}`, and
@@ -245,6 +253,7 @@ Current lightweight graph UI:
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)
 - `GET /tuf` (anonymous read-only TUF repository status, metadata document, target content, and target verification inspection; GET query parameters `repository_id`, `role`, `version`, `target_path` validated locally with 400 and no API call on invalid input; raw reads verify `Content-Digest` locally and fail closed; no TUF writes)
+- `GET /governance-log` (anonymous read-only governance Merkle log state, replay consistency, and optional per-leaf inclusion proof inspection; GET query parameter `leaf_index` (integer ≥0) validated locally with 400 and no API call on invalid input; no append/write controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)

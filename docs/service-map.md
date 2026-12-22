@@ -345,6 +345,11 @@ Current responsibilities:
   fail-closed; renders accepted metadata posture/table, digest-verified
   documents, and target verification with artifact digest checks; no TUF
   write/bootstrap/rotation controls
+- anonymous read-only governance Merkle log page at `/governance-log` over
+  `GET /v1/governance-log`, `/proofs/{leafIndex}`, and `/replay`: optional
+  `leaf_index` (integer ≥0) validated locally with 400 and no API calls on
+  invalid input; renders tree size/root/leaves, replay consistency, and
+  requested RFC 6962 inclusion proof hashes; no append/write controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with

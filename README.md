@@ -378,6 +378,15 @@ Canonicalization and signatures:
   mismatch or invalid JSON); renders validity posture, accepted metadata
   table, digest-verified documents, and verification verdict with artifact
   digest checks; no TUF bootstrap/rotation/publication or write controls
+- read-only webapp governance Merkle log page (`GET /governance-log` in
+  `service/webapp/knowledge-manager`): anonymous view over `GET
+  /v1/governance-log`, `/v1/governance-log/proofs/{leafIndex}`, and
+  `/v1/governance-log/replay` with optional `leaf_index` (integer ≥0)
+  validated locally with status 400 and no API call on invalid input; renders
+  log tree size/root/leaves, replay consistency (recorded vs recomputed
+  roots), and a requested RFC 6962 inclusion proof with proof hashes; missing
+  proof leaves map to 404 while retaining state/replay panels; no append or
+  write controls
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator
@@ -661,9 +670,10 @@ Transparency and provenance:
 - internal governance Merkle log state/proof/replay inspection (typed OpenAPI
   reads, MCP `registry.get_governance_log`/`registry.get_governance_log_proof`/`registry.get_governance_log_replay`,
   TS/Python SDK `getGovernanceLogProof`/`get_governance_log_proof` and
-  `replayGovernanceLog`/`replay_governance_log`, and
-  `registry-operator governance-log state|proof --leaf-index <n>|replay`;
-  missing leaves fail explicitly; no writes)
+  `replayGovernanceLog`/`replay_governance_log`,
+  `registry-operator governance-log state|proof --leaf-index <n>|replay`, and
+  the anonymous read-only webapp page `/governance-log`; missing leaves fail
+  explicitly; no writes)
 - internal-governance-log ⇄ companion-log anchoring comparison, with
   read-only parity through MCP `registry.get_governance_transparency_comparison`,
   TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`,

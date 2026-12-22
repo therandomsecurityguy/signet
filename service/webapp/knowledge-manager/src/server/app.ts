@@ -21,6 +21,9 @@ import {
   type DeFactoTermDetails,
   type GovernanceArtifactRef,
   type GovernanceEventPage,
+  type GovernanceLogProof,
+  type GovernanceLogReplay,
+  type GovernanceLogState,
   type GovernanceTransparencyComparison,
   type OntologyCurrent,
   type OntologyDriftReport,
@@ -74,6 +77,7 @@ import {
   renderAgentDetails,
   renderAgents,
   renderEvents,
+  renderGovernanceLog,
   renderGraphPage,
   renderHome,
   renderFusekiQueries,
@@ -718,6 +722,64 @@ codeVerifier,
       }
     }
     return render(shared);
+  });
+
+  app.get('/governance-log', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const leafIndexRaw = (c.req.query('leaf_index') ?? '').trim();
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        state?: GovernanceLogState;
+        replay?: GovernanceLogReplay;
+        proof?: GovernanceLogProof;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderGovernanceLog({
+          values: { leafIndex: leafIndexRaw },
+          ...(extra.state !== undefined ? { state: extra.state } : {}),
+          ...(extra.replay !== undefined ? { replay: extra.replay } : {}),
+          ...(extra.proof !== undefined ? { proof: extra.proof } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    let leafIndex: number | undefined;
+    if (leafIndexRaw) {
+      const parsed = /^\d+$/.test(leafIndexRaw) ? Number(leafIndexRaw) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        return render({ error: 'Leaf index must be an integer of 0 or greater.' }, 400);
+      }
+      leafIndex = parsed;
+    }
+
+    let state: GovernanceLogState;
+    let replay: GovernanceLogReplay;
+    try {
+      [state, replay] = await Promise.all([
+        deps.registryApi.getGovernanceLog(),
+        deps.registryApi.replayGovernanceLog(),
+      ]);
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
+
+    if (leafIndex !== undefined) {
+      try {
+        const proof = await deps.registryApi.getGovernanceLogProof(leafIndex);
+        return render({ state, replay, proof });
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        return render({ state, replay, error: mapped.message }, mapped.status);
+      }
+    }
+    return render({ state, replay });
   });
 
   app.get('/tuf', async (c) => {

@@ -497,6 +497,27 @@ function makeRegistryApiClient(): RegistryApiClient {
       valid: false,
       reason: 'not bootstrapped',
     }),
+    getGovernanceLog: async () => ({
+      log_id: 'signet-governance-log',
+      tree_size: 0,
+      root_hash: null,
+      leaves: [],
+    }),
+    getGovernanceLogProof: async (leafIndex) => ({
+      log_id: 'signet-governance-log',
+      leaf_index: leafIndex,
+      tree_size: 1,
+      leaf_hash: `hex:${'a'.repeat(64)}`,
+      proof_hashes: [],
+      root_hash: `hex:${'a'.repeat(64)}`,
+    }),
+    replayGovernanceLog: async () => ({
+      log_id: 'signet-governance-log',
+      tree_size: 0,
+      recorded_root_hash: null,
+      recomputed_root_hash: null,
+      consistent: true,
+    }),
     listAdvisories: async () => ({ advisories: [] }),
     getAdvisory: async (advisoryId) => ({
       advisory: {
