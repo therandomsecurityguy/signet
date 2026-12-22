@@ -211,6 +211,18 @@ paths locally, print JSON to stdout, and verify `Content-Digest` for metadata
 and target-content reads. `verify-target` prints the verdict and exits non-zero
 when `valid` is false. No CLI TUF command performs a write.
 
+### Webapp read-only inspection
+
+The webapp page `/tuf` in `service/webapp/knowledge-manager` wraps the same
+anonymous GETs in a server-rendered read-only view: repository status and
+accepted metadata posture, raw metadata documents (role and optional version),
+target content, and target verification verdicts. It validates repository
+IDs, role, version, and safe single-segment target paths locally (400 with no
+API call on invalid input); raw metadata and target reads verify the required
+`Content-Digest` header against a local SHA-256 re-hash and parse JSON objects
+fail-closed (502 on mismatch or invalid JSON). No TUF bootstrap, root
+rotation, or targets/snapshot/timestamp publication controls are exposed.
+
 ### Offline verification (SDK and CLI)
 
 Both SDKs export offline helpers with the same bounded parser and crypto

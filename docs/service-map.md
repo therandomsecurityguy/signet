@@ -335,6 +335,16 @@ Current responsibilities:
   positions, types, timestamps, actors, publication/logical/task URNs,
   digests/artifact URNs, and policy/ontology/envelope evidence; no writes or
   SSE stream controls
+- anonymous read-only TUF inspection page at `/tuf` over the TUF
+  status/metadata/target-content/verify GET routes: local validation for
+  `repository_id` (3–63 lowercase/digits/dashes), optional `role`
+  (`root`/`targets`/`snapshot`/`timestamp`), optional `version`
+  (1–2147483647; requires role), and optional safe single-segment
+  `target_path` with 400 and no API calls on invalid input; raw metadata and
+  target reads verify required `Content-Digest` headers and JSON objects
+  fail-closed; renders accepted metadata posture/table, digest-verified
+  documents, and target verification with artifact digest checks; no TUF
+  write/bootstrap/rotation controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with

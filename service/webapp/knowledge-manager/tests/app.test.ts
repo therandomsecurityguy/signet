@@ -2592,6 +2592,36 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       compared_at: '2026-12-15T00:00:00.000Z',
     }),
     listEvents: async () => ({ events: [], latest_position: null }),
+    getTufStatus: async (repositoryId) => ({
+      repository_id: repositoryId,
+      profile: 'signet-root-targets-v1',
+      root_valid: false,
+      targets_valid: false,
+      snapshot_valid: false,
+      timestamp_valid: false,
+    }),
+    fetchTufMetadata: async (repositoryId, input) => ({
+      repository_id: repositoryId,
+      role: input.role,
+      document: {},
+      sha256: 'a'.repeat(64),
+      content_digest: 'sha-256=:AAAA:',
+      digest_verified: true,
+    }),
+    fetchTufTargetContent: async (repositoryId, targetPath) => ({
+      repository_id: repositoryId,
+      target_path: targetPath,
+      document: {},
+      sha256: 'a'.repeat(64),
+      content_digest: 'sha-256=:AAAA:',
+      digest_verified: true,
+    }),
+    verifyTufTarget: async (repositoryId, targetPath) => ({
+      repository_id: repositoryId,
+      target_path: targetPath,
+      valid: false,
+      reason: 'not bootstrapped',
+    }),
     listAdvisories: async () => ({ advisories: [] }),
     getAdvisory: async (advisoryId) => ({
       advisory: {
