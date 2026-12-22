@@ -127,8 +127,10 @@ Publication and lifecycle:
   `registry.preview_gc_plan`/`registry.list_gc_jobs` (MCP mirrors the API
   `TIME_AWARE_*` graph/CAS configuration), TS/Python SDK time-aware read
   methods, CLI `time-aware ...` subcommands, and the anonymous read-only
-  webapp page `/time-aware` for commits/refs/tags/workspaces lists and exact
-  details (no create, execute, or draft writes)
+  webapp pages `/time-aware` (commits/refs/tags/workspaces lists and exact
+  details) and `/retention` (manifests, retention roots, root reachability
+  analysis, GC plan preview, and GC job summaries) (no create, execute,
+  delete, or draft writes)
 - opt-in Signet TUF-style root/targets metadata with threshold roles,
   optional paired snapshot/timestamp roles (full root→targets→snapshot→timestamp
   chain required for target reads/verification when configured),
@@ -379,8 +381,18 @@ Canonicalization and signatures:
   input; renders list tables with inspect links plus commit/ref/tag/workspace
   detail sections, with fail-soft sections retaining successful reads and
   clear links preserving other selections; no create, execute, or draft
-  controls (manifest/retention-root/GC planning reads remain API/MCP/SDK/CLI
-  surfaces)
+  controls (manifest/retention-root/GC planning reads are on `/retention`)
+- read-only webapp retention and GC planning page (`GET /retention` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/time-aware/manifests`, `/retention-roots`,
+  `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
+  and `/gc-jobs`; lists manifests, retention roots with inspect-plan links, and
+  GC jobs; optional `valid_at`/`transaction_as_of` (ISO-like, up to 100
+  characters) and `root_id` (up to 500 characters) are validated locally with
+  status 400 and no API call on invalid input; renders root reachability
+  analysis and GC plan preview (protected/candidate items, reasons, blockers)
+  with empty states and clear links preserving temporal filters; fail-soft
+  sections; no GC job creation/execution, deletion, or draft controls
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -629,10 +641,12 @@ Transparency and provenance:
   `list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/
   `list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`,
   TS/Python SDK time-aware read methods,
-  `registry-operator time-aware ...`, and the anonymous read-only webapp page
-  `/time-aware` for commits/refs/tags/workspaces lists and exact detail records
-  with local validation and fail-soft sections (missing entities fail
-  explicitly; no creates, job execution, or draft writes)
+  `registry-operator time-aware ...`, and the anonymous read-only webapp pages
+  `/time-aware` (commits/refs/tags/workspaces lists and exact detail records)
+  and `/retention` (manifests, retention roots, root reachability analysis, GC
+  plan preview, and GC job summaries) with local validation and fail-soft
+  sections (missing entities fail explicitly; no creates, job execution,
+  deletion, or draft writes)
 - authenticated read-only webhook delivery inspection (`GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscriptionId}`,
   `GET /v1/webhook-subscriptions/{subscriptionId}/deliveries`): subscription

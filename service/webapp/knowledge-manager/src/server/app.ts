@@ -58,7 +58,9 @@ import {
   type TrustedPublicKeySummary,
   type TrustRootPosture,
   type TimeAwareCommitDetails,
+  type TimeAwareGcPlanPreview,
   type TimeAwareRefDetails,
+  type TimeAwareRetentionRootAnalysis,
   type TimeAwareSummary,
   type TimeAwareTagDetails,
   type TimeAwareWorkspaceDetails,
@@ -99,6 +101,7 @@ import {
   renderPolicyPlayground,
   renderPublicKeys,
   renderRecertificationQueue,
+  renderRetentionPlanning,
   renderReviews,
   renderAttention,
   renderTransparency,
@@ -965,6 +968,103 @@ codeVerifier,
         ...(selectedTag !== undefined ? { selectedTag } : {}),
         ...(selectedWorkspace !== undefined ? { selectedWorkspace } : {}),
         ...(readErrors.length > 0 ? { error: readErrors.join(' ') } : {}),
+      },
+      readStatus,
+    );
+  });
+
+  app.get('/retention', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      validAt: (c.req.query('valid_at') ?? '').trim(),
+      transactionAsOf: (c.req.query('transaction_as_of') ?? '').trim(),
+      rootId: (c.req.query('root_id') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        manifests?: TimeAwareSummary[];
+        retentionRoots?: TimeAwareSummary[];
+        gcJobs?: TimeAwareSummary[];
+        retentionAnalysis?: TimeAwareRetentionRootAnalysis;
+        gcPlanPreview?: TimeAwareGcPlanPreview;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderRetentionPlanning({
+          values,
+          ...(extra.manifests !== undefined ? { manifests: extra.manifests } : {}),
+          ...(extra.retentionRoots !== undefined ? { retentionRoots: extra.retentionRoots } : {}),
+          ...(extra.gcJobs !== undefined ? { gcJobs: extra.gcJobs } : {}),
+          ...(extra.retentionAnalysis !== undefined
+            ? { retentionAnalysis: extra.retentionAnalysis }
+            : {}),
+          ...(extra.gcPlanPreview !== undefined ? { gcPlanPreview: extra.gcPlanPreview } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    for (const [label, value] of [
+      ['valid_at', values.validAt],
+      ['transaction_as_of', values.transactionAsOf],
+    ] as const) {
+      if (!value) continue;
+      if (value.length > 100) {
+        validationErrors.push(`${label} must be at most 100 characters.`);
+      } else if (Number.isNaN(Date.parse(value))) {
+        validationErrors.push(`${label} must be an ISO-like datetime.`);
+      }
+    }
+    if (values.rootId.length > 500) {
+      validationErrors.push('Retention root id must be at most 500 characters.');
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+
+    const temporal = {
+      ...(values.validAt ? { validAt: values.validAt } : {}),
+      ...(values.transactionAsOf ? { transactionAsOf: values.transactionAsOf } : {}),
+    };
+    const readErrors: string[] = [];
+    let readStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        if (readStatus === 200 || (readStatus < 500 && mapped.status >= 500)) {
+          readStatus = mapped.status;
+        }
+        readErrors.push(mapped.message);
+        return undefined;
+      }
+    };
+
+    const manifestList = await attempt(() => deps.registryApi.listArtifactManifests());
+    const rootList = await attempt(() => deps.registryApi.listRetentionRoots());
+    const gcJobList = await attempt(() => deps.registryApi.listGcJobs());
+    const retentionAnalysis = values.rootId
+      ? await attempt(() => deps.registryApi.analyzeRetentionRoot(values.rootId, temporal))
+      : undefined;
+    const gcPlanPreview = values.rootId
+      ? await attempt(() => deps.registryApi.previewGcPlan(values.rootId, temporal))
+      : undefined;
+
+    const uniqueErrors = [...new Set(readErrors)];
+    return render(
+      {
+        ...(manifestList !== undefined ? { manifests: manifestList.manifests } : {}),
+        ...(rootList !== undefined ? { retentionRoots: rootList.retention_roots } : {}),
+        ...(gcJobList !== undefined ? { gcJobs: gcJobList.gc_jobs } : {}),
+        ...(retentionAnalysis !== undefined ? { retentionAnalysis } : {}),
+        ...(gcPlanPreview !== undefined ? { gcPlanPreview } : {}),
+        ...(uniqueErrors.length > 0 ? { error: uniqueErrors.join(' ') } : {}),
       },
       readStatus,
     );

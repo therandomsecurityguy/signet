@@ -1455,8 +1455,13 @@ webapp page `/time-aware` (GET-only commits/refs/tags/workspaces lists and
 exact detail records; local validation for `valid_at`/`transaction_as_of`
 ISO-like ≤100 and `commit_urn`/`base_commit_urn`/`commit_id`/`ref_name`/
 `tag_name`/`workspace_id` ≤500 with 400 and no API call on invalid input;
-fail-soft sections; no create, execute, or draft controls). Creation and
-execution routes (`POST /v1/time-aware/*`) remain API-only.
+fail-soft sections; no create, execute, or draft controls), and the
+anonymous read-only webapp page `/retention` (GET-only manifests, retention
+roots, root reachability analysis/GC plan preview, and GC jobs; optional
+`valid_at`/`transaction_as_of` ISO-like ≤100 and `root_id` ≤500 validated
+locally with 400 and no API call on invalid input; fail-soft sections; no
+create, execute, delete, or draft controls). Creation and execution routes
+(`POST /v1/time-aware/*`) remain API-only.
 
 The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
