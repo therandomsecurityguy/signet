@@ -298,10 +298,12 @@ The read-only transparency log inspection endpoints (`GET /v1/transparency-logs`
 `GET /v1/transparency-logs/{logId}`, `/verification`, and `/timeline`) are
 also exposed through MCP `registry.list_transparency_logs`,
 `registry.get_transparency_log`, `registry.get_transparency_log_verification`,
-and `registry.get_transparency_log_timeline`, the TS/Python SDKs, and anonymous
-CLI `registry-operator transparency logs|log|log-verification|log-timeline`.
-Missing logs fail explicitly (`TRANSPARENCY_LOG_NOT_FOUND`); none of these
-surfaces writes transparency state.
+and `registry.get_transparency_log_timeline`, the TS/Python SDKs, anonymous
+CLI `registry-operator transparency logs|log|log-verification|log-timeline`,
+and the anonymous read-only webapp page `/transparency` (GET-only; local
+`log_id`/`limit`/`offset` validation with 400 and no API call on invalid
+input). Missing logs fail explicitly (`TRANSPARENCY_LOG_NOT_FOUND`); none of
+these surfaces writes transparency state.
 
 **Gossip provenance is fail-closed.** Gossip requires both witnesses to be
 attached to the log (`TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the source

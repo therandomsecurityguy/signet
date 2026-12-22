@@ -300,14 +300,21 @@ Current responsibilities:
 - read-only operator attention inbox at `/attention` over `GET /v1/attention`,
   with GET query filters (`category`/`severity`/`expiring_within_days`)
   validated locally and forwarded to the API, including trust-root items
-  mapped to `/trust-roots` and ontology governance items mapped to
-  `/ontology-governance`
+  mapped to `/trust-roots`, transparency items mapped to `/transparency`, and
+  ontology governance items mapped to `/ontology-governance`
 - anonymous read-only trust-root posture page at `/trust-roots` over
   `GET /v1/public-keys/trust-root-posture`: key status/windows/rotation
   chain/evidence and the expiring/expired/revoked/superseded attention list;
   optional `expiring_within_days` (1–365) validated locally with 400 and no
   API call on invalid input; no key registration, rotation, revocation, or
   write controls
+- anonymous read-only transparency log inspection page at `/transparency` over
+  the transparency log list/detail/verification/timeline GET routes: optional
+  `log_id` (up to 500 characters) and log-list `limit` (1–500, default 100) /
+  `offset` (>=0, default 0) validated locally with 400 and no API calls on
+  invalid input; renders log details, current checkpoint, witness checks,
+  verification verdict, checkpoint history, disagreements, observation/gossip
+  counts, and timeline; no log/witness/checkpoint/reconcile or write controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with

@@ -30,6 +30,12 @@ import type {
   SkillLifecycleOperationResult,
   SkillSummary,
   SkillVersionDetails,
+  TransparencyLogCheckpoint,
+  TransparencyLogDetails,
+  TransparencyLogSummary,
+  TransparencyLogTimeline,
+  TransparencyLogVerification,
+  TransparencyWitnessCheck,
   TrustRootPosture,
   TrustScore,
   UsageFeedbackSummary,
@@ -2388,7 +2394,7 @@ export function renderWebhooks(input: {
   );
 }
 
-function renderTrustRootStatusBadge(status: string): string {
+function renderTrustStatusBadge(status: string): string {
   const tone = status === 'trusted' ? 'published' : status === 'revoked' ? 'revoked' : 'draft';
   return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
 }
@@ -2517,7 +2523,7 @@ export function renderTrustRoots(input: {
                       key.key_ref,
                     )}<div class="muted"><code>${escapeHtml(key.key_urn)}</code></div>`,
                     `<code>${escapeHtml(key.algorithm)}</code>`,
-                    `${renderTrustRootStatusBadge(key.trust_status)}${statusDetail}`,
+                    `${renderTrustStatusBadge(key.trust_status)}${statusDetail}`,
                     renderNullableText(key.owner),
                     validity,
                     key.days_until_expiry === null
@@ -2542,6 +2548,310 @@ export function renderTrustRoots(input: {
       ${summaryChips}
       ${attentionSection}
       ${keysSection}
+    `,
+    input.page,
+  );
+}
+
+function renderTransparencyOptionalBoolean(value: boolean | undefined): string {
+  return value === undefined
+    ? '<span class="muted">—</span>'
+    : `<code>${escapeHtml(String(value))}</code>`;
+}
+
+function renderTransparencyVerificationStatus(
+  status: TransparencyLogVerification['verification_status'],
+): string {
+  const tone =
+    status === 'verified'
+      ? 'published'
+      : status === 'missing_checkpoint' || status === 'missing_checkpoint_key'
+        ? 'pending'
+        : 'revoked';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderTransparencyWitnessStatus(
+  status: TransparencyWitnessCheck['verification_status'],
+): string {
+  const tone =
+    status === 'verified'
+      ? 'published'
+      : status === 'cryptographic_failure'
+        ? 'revoked'
+        : 'pending';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderTransparencyCheckpointSummary(checkpoint: TransparencyLogCheckpoint): string {
+  return `<div class="kv">
+    ${kvRow('Tree size', `<code>${escapeHtml(String(checkpoint.tree_size))}</code>`)}
+    ${kvRow('Root hash', `<code>${escapeHtml(checkpoint.root_hash)}</code> ${copyButton(checkpoint.root_hash)}`)}
+    ${kvRow('Checkpoint artifact', `<code>${escapeHtml(checkpoint.checkpoint_artifact_urn)}</code> ${copyButton(checkpoint.checkpoint_artifact_urn)}`)}
+    ${kvRow('SHA-256', renderDigestValue(checkpoint.sha256))}
+    ${kvRow('Checkpoint signature valid', renderTransparencyOptionalBoolean(checkpoint.checkpoint_signature_valid))}
+    ${kvRow('Append-only verified', renderTransparencyOptionalBoolean(checkpoint.append_only_verified))}
+    ${kvRow('Witness quorum satisfied', renderTransparencyOptionalBoolean(checkpoint.witness_quorum_satisfied))}
+  </div>`;
+}
+
+function renderTransparencyLogPanel(input: {
+  selectedLog: TransparencyLogDetails;
+  fallbackLogId: string;
+}): string {
+  const details = input.selectedLog;
+  const properties = details.transparency_log.properties;
+  const rawLogId = properties['log_id'];
+  const logId =
+    typeof rawLogId === 'string' && rawLogId.length > 0
+      ? rawLogId
+      : input.fallbackLogId || details.transparency_log.urn;
+  const rawTrustStatus = properties['trust_status'];
+  const trustStatus =
+    typeof rawTrustStatus === 'string' && rawTrustStatus.length > 0
+      ? rawTrustStatus
+      : undefined;
+  const checkpointKey = details.checkpoint_key
+    ? `<div class="kv">
+        ${kvRow('Checkpoint key ref', `<code>${escapeHtml(details.checkpoint_key.key_ref)}</code> ${copyButton(details.checkpoint_key.key_ref)}`)}
+        ${kvRow('Checkpoint key URN', `<code>${escapeHtml(details.checkpoint_key.key_urn)}</code> ${copyButton(details.checkpoint_key.key_urn)}`)}
+      </div>`
+    : '<p class="muted">No checkpoint key linked.</p>';
+  const currentCheckpoint = details.current_checkpoint
+    ? renderTransparencyCheckpointSummary(details.current_checkpoint)
+    : '<p class="muted">No current checkpoint recorded.</p>';
+  const witnesses =
+    details.witnesses.length === 0
+      ? '<div class="empty"><p>No witnesses attached.</p></div>'
+      : renderTable(
+          ['Witness', 'Key ref', 'Trust status', 'Witness URN'],
+          details.witnesses.map((witness) => [
+            `<code>${escapeHtml(witness.witness_id)}</code>`,
+            `<code>${escapeHtml(witness.key_ref)}</code>`,
+            witness.trust_status
+              ? renderTrustStatusBadge(witness.trust_status)
+              : '<span class="muted">—</span>',
+            `<code>${escapeHtml(witness.witness_urn)}</code> ${copyButton(witness.witness_urn)}`,
+          ]),
+          '',
+          'transparency-witnesses-table',
+        );
+  return `
+    <section class="panel">
+      <div class="version-head">
+        <h2>Selected transparency log <code>${escapeHtml(logId)}</code></h2>
+        ${trustStatus ? renderTrustStatusBadge(trustStatus) : ''}
+      </div>
+      <p class="detail-urn">Log URN <code>${escapeHtml(details.transparency_log.urn)}</code> ${copyButton(details.transparency_log.urn)}</p>
+      <h3>Checkpoint key</h3>
+      ${checkpointKey}
+      <h3>Log properties</h3>
+      ${renderPropertiesTable(properties)}
+      <h3>Current checkpoint</h3>
+      ${currentCheckpoint}
+      <h3>Witnesses</h3>
+      ${witnesses}
+      <p class="button-row">
+        <a role="button" class="secondary" href="/transparency">Clear selection</a>
+      </p>
+    </section>`;
+}
+
+function renderTransparencyVerificationPanel(verification: TransparencyLogVerification): string {
+  const witnessChecks =
+    verification.witness_checks.length === 0
+      ? '<div class="empty"><p>No witness checks recorded.</p></div>'
+      : renderTable(
+          [
+            'Witness',
+            'Status',
+            'Trusted witness',
+            'Trusted key',
+            'Signature valid',
+            'Note cosignature',
+          ],
+          verification.witness_checks.map((check) => [
+            `<code>${escapeHtml(check.witness_id)}</code>`,
+            renderTransparencyWitnessStatus(check.verification_status),
+            renderTransparencyOptionalBoolean(check.trusted_witness_resolved),
+            renderTransparencyOptionalBoolean(check.trusted_key_resolved),
+            renderTransparencyOptionalBoolean(check.signature_valid),
+            renderTransparencyOptionalBoolean(check.note_cosignature_verified),
+          ]),
+          '',
+          'transparency-witness-checks-table',
+        );
+  const checkpointHistory =
+    verification.checkpoint_history.length === 0
+      ? '<div class="empty"><p>No checkpoint history recorded.</p></div>'
+      : renderTable(
+          [
+            'Tree size',
+            'Root hash',
+            'Checkpoint artifact',
+            'Signature valid',
+            'Append-only',
+            'Witness quorum',
+          ],
+          verification.checkpoint_history.map((checkpoint) => [
+            `<code>${escapeHtml(String(checkpoint.tree_size))}</code>`,
+            renderDigestValue(checkpoint.root_hash),
+            `<code>${escapeHtml(checkpoint.checkpoint_artifact_urn)}</code> ${copyButton(checkpoint.checkpoint_artifact_urn)}`,
+            renderTransparencyOptionalBoolean(checkpoint.checkpoint_signature_valid),
+            renderTransparencyOptionalBoolean(checkpoint.append_only_verified),
+            renderTransparencyOptionalBoolean(checkpoint.witness_quorum_satisfied),
+          ]),
+          '',
+          'transparency-checkpoint-history-table',
+        );
+  const disagreements =
+    verification.disagreements.length === 0
+      ? '<p class="muted">No disagreements recorded.</p>'
+      : renderTable(
+          ['Kind', 'Reason', 'Occurred', 'Tree size', 'Left checkpoint', 'Right checkpoint'],
+          verification.disagreements.map((disagreement) => [
+            `<span class="chip">${escapeHtml(disagreement.kind)}</span>`,
+            escapeHtml(disagreement.reason),
+            renderNullableText(disagreement.occurred_at),
+            disagreement.tree_size === undefined
+              ? '<span class="muted">—</span>'
+              : `<code>${escapeHtml(String(disagreement.tree_size))}</code>`,
+            `<code>${escapeHtml(disagreement.left_checkpoint_artifact_urn)}</code>`,
+            `<code>${escapeHtml(disagreement.right_checkpoint_artifact_urn)}</code>`,
+          ]),
+          '',
+          'transparency-disagreements-table',
+        );
+  return `
+    <section class="panel">
+      <div class="version-head">
+        <h2>Verification verdict</h2>
+        ${renderTransparencyVerificationStatus(verification.verification_status)}
+      </div>
+      <p class="muted">Verdict computed on read from <code>GET /v1/transparency-logs/{logId}/verification</code>; read-only display, nothing is recorded or changed.</p>
+      <div class="kv">
+        ${kvRow('checkpoint_signature_valid', renderTransparencyOptionalBoolean(verification.checkpoint_signature_valid))}
+        ${kvRow('checkpoint_consistency_verified', renderTransparencyOptionalBoolean(verification.checkpoint_consistency_verified))}
+        ${kvRow('trusted_checkpoint_key_resolved', renderTransparencyOptionalBoolean(verification.trusted_checkpoint_key_resolved))}
+        ${kvRow('witness_quorum_required', `<code>${escapeHtml(String(verification.witness_quorum_required))}</code>`)}
+        ${kvRow('witness_quorum_met', renderTransparencyOptionalBoolean(verification.witness_quorum_met))}
+        ${kvRow('Observations recorded', `<code>${escapeHtml(String(verification.observations.length))}</code>`)}
+        ${kvRow('Gossip events recorded', `<code>${escapeHtml(String(verification.gossip_events.length))}</code>`)}
+      </div>
+      <h3>Witness checks</h3>
+      ${witnessChecks}
+      <h3>Checkpoint history</h3>
+      ${checkpointHistory}
+      <h3>Disagreements</h3>
+      ${disagreements}
+    </section>`;
+}
+
+function renderTransparencyTimelinePanel(timeline: TransparencyLogTimeline): string {
+  const events =
+    timeline.events.length === 0
+      ? '<div class="empty"><p>No transparency events recorded.</p></div>'
+      : renderTable(
+          ['Occurred', 'Kind', 'Summary', 'Related URNs'],
+          timeline.events.map((event) => [
+            `<code>${escapeHtml(event.occurred_at)}</code>`,
+            `<span class="chip">${escapeHtml(event.kind)}</span><div class="muted"><code>${escapeHtml(event.event_id)}</code></div>`,
+            escapeHtml(event.summary),
+            event.related_urns.length === 0
+              ? '<span class="muted">—</span>'
+              : event.related_urns
+                  .map((urn) => `<div><code>${escapeHtml(urn)}</code> ${copyButton(urn)}</div>`)
+                  .join(''),
+          ]),
+          '',
+          'transparency-timeline-table',
+        );
+  return `
+    <section class="panel">
+      <h2>Timeline</h2>
+      <p class="muted">Chronological transparency events from <code>GET /v1/transparency-logs/{logId}/timeline</code>.</p>
+      ${events}
+    </section>`;
+}
+
+export function renderTransparency(input: {
+  transparencyLogs?: TransparencyLogSummary[];
+  selectedLog?: TransparencyLogDetails;
+  verification?: TransparencyLogVerification;
+  timeline?: TransparencyLogTimeline;
+  error?: string;
+  values?: { logId?: string; limit?: string; offset?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only transparency log inspection</h2>
+      <p class="hero-sub">Inspect transparency logs, current checkpoints, witness checks, verification verdicts, and timelines through the anonymous transparency GET routes.</p>
+      <p class="muted">Nothing on this page creates logs, registers witnesses or checkpoints, reconciles publications, or writes state; no write controls are exposed.</p>
+      <form method="get" action="/transparency">
+        <label for="transparency-log-id">Log ID (optional, up to 500 characters)</label>
+        <input id="transparency-log-id" name="log_id" type="text" maxlength="500" value="${escapeHtml(
+          values.logId ?? '',
+        )}" placeholder="sg-main-log" />
+        <label for="transparency-limit">Log list limit (1–500, default 100)</label>
+        <input id="transparency-limit" name="limit" type="number" min="1" max="500" step="1" value="${escapeHtml(
+          values.limit ?? '',
+        )}" placeholder="100" />
+        <label for="transparency-offset">Log list offset (≥0, default 0)</label>
+        <input id="transparency-offset" name="offset" type="number" min="0" step="1" value="${escapeHtml(
+          values.offset ?? '',
+        )}" placeholder="0" />
+        <button type="submit">Inspect</button>
+      </form>
+    </section>`;
+  const logs = input.transparencyLogs;
+  const logsSection =
+    logs === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Transparency logs</h2>
+          <p class="muted">${escapeHtml(String(logs.length))} transparency log${
+            logs.length === 1 ? '' : 's'
+          } returned (limit up to 500, default 100). Select a log ID to inspect its checkpoints, verification verdict, and timeline.</p>
+          ${
+            logs.length === 0
+              ? '<div class="empty"><p>No transparency logs are configured.</p></div>'
+              : renderTable(
+                  ['Log', 'Origin', 'Checkpoint key', 'Trust status'],
+                  logs.map((log) => {
+                    const href = `/transparency?log_id=${encodeURIComponent(log.log_id)}`;
+                    return [
+                      `<a href="${escapeHtml(href)}"><code>${escapeHtml(log.log_id)}</code></a><div class="muted"><code>${escapeHtml(log.log_urn)}</code></div>`,
+                      escapeHtml(log.origin),
+                      `<code>${escapeHtml(log.checkpoint_key_ref)}</code>`,
+                      log.trust_status
+                        ? renderTrustStatusBadge(log.trust_status)
+                        : '<span class="muted">—</span>',
+                    ];
+                  }),
+                  '',
+                  'transparency-logs-table',
+                )
+          }
+        </section>`;
+  const selectedSections =
+    input.selectedLog && input.verification && input.timeline
+      ? `${renderTransparencyLogPanel({
+          selectedLog: input.selectedLog,
+          fallbackLogId: values.logId ?? '',
+        })}
+         ${renderTransparencyVerificationPanel(input.verification)}
+         ${renderTransparencyTimelinePanel(input.timeline)}`
+      : '';
+  return renderPage(
+    'Transparency',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Transparency</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${logsSection}
+      ${selectedSections}
     `,
     input.page,
   );
@@ -2609,6 +2919,7 @@ function attentionActionHref(item: AttentionInbox['items'][number]): string | nu
     return `/agents/${encodeURIComponent(key)}`;
   }
   if (item.category === 'trust_roots') return '/trust-roots';
+  if (item.category === 'transparency') return '/transparency';
   if (item.category === 'recertification') return '/recertification';
   if (item.category === 'ontology') return '/ontology-governance';
   if (item.category === 'reviews') return '/reviews';
@@ -3355,6 +3666,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/recertification')) return 'recertification';
   if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/trust-roots')) return 'trust-roots';
+  if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
@@ -3391,6 +3703,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
+          ${navItem('/transparency', 'Transparency', active, 'transparency')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}

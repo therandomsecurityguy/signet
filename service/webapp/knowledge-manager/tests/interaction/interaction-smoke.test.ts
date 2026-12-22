@@ -420,6 +420,36 @@ function makeRegistryApiClient(): RegistryApiClient {
       keys: [],
       attention: [],
     }),
+    listTransparencyLogs: async () => ({ transparency_logs: [] }),
+    getTransparencyLog: async (logId) => ({
+      transparency_log: {
+        urn: `urn:sg:transparency-log:${logId}`,
+        properties: { log_id: logId },
+      },
+      checkpoints: [],
+      witnesses: [],
+    }),
+    getTransparencyLogVerification: async (logId) => ({
+      transparency_log: {
+        transparency_log: {
+          urn: `urn:sg:transparency-log:${logId}`,
+          properties: { log_id: logId },
+        },
+        witnesses: [],
+      },
+      checkpoint_signature_valid: false,
+      checkpoint_consistency_verified: false,
+      trusted_checkpoint_key_resolved: false,
+      witness_quorum_required: 0,
+      witness_quorum_met: false,
+      witness_checks: [],
+      checkpoint_history: [],
+      observations: [],
+      disagreements: [],
+      gossip_events: [],
+      verification_status: 'missing_checkpoint',
+    }),
+    getTransparencyLogTimeline: async () => ({ events: [] }),
     getUsageSignal: async () => null,
     getUsageFeedback: async (input) => ({
       publication_urn: input.publicationUrn,

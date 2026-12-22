@@ -331,6 +331,17 @@ Canonicalization and signatures:
   `expiring_within_days` (1–365) validated locally with status 400 and no API
   call on invalid input; no key registration, rotation, revocation, or write
   controls; attention items in the `trust_roots` category link to `/trust-roots`
+- read-only webapp transparency log inspection page (`GET /transparency` in
+  `service/webapp/knowledge-manager`): anonymous view over the transparency log
+  list/detail/verification/timeline GETs with optional `log_id` (up to 500
+  characters) and log-list `limit` (1–500, default 100) / `offset` (>=0,
+  default 0) validated locally with status 400 and no API call on invalid
+  input; renders log properties, checkpoint key/current checkpoint, witness
+  list, recomputed verification verdict, witness checks, checkpoint history,
+  disagreements, observation/gossip counts, and timeline; missing selected logs
+  map to 404 while retaining the fetched list; no log/witness/checkpoint/
+  reconcile or write controls; attention items in the `transparency` category
+  link to `/transparency`
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator
@@ -461,7 +472,8 @@ Validation (five layers):
   and surfaced in the webapp Attention tile and filterable `/attention` page
   (GET-only filter form for `category`/`severity`/`expiring_within_days`,
   validated locally and forwarded to the API; trust-root items link to
-  `/trust-roots` and ontology items link to `/ontology-governance`)
+  `/trust-roots`, transparency items link to `/transparency`, and ontology
+  items link to `/ontology-governance`)
 
 Authored Turtle policies are registered with `POST /v1/policy-packages`
 (`shapes_format: "shacl-turtle"`). A minimal policy — require a description
