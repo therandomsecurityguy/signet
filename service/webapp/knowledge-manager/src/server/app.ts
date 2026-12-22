@@ -57,6 +57,11 @@ import {
   type TrustedPublicKeyDetails,
   type TrustedPublicKeySummary,
   type TrustRootPosture,
+  type TimeAwareCommitDetails,
+  type TimeAwareRefDetails,
+  type TimeAwareSummary,
+  type TimeAwareTagDetails,
+  type TimeAwareWorkspaceDetails,
   type TufMetadataFetch,
   type TufRepositoryStatus,
   type TufRole,
@@ -103,6 +108,7 @@ import {
   renderSkillDetails,
   renderSkills,
   renderTaskDetail,
+  renderTimeAware,
   renderActivity,
 } from './views.js';
 
@@ -823,6 +829,141 @@ codeVerifier,
       {
         ...(terms !== undefined ? { terms } : {}),
         ...(analysis !== undefined ? { analysis } : {}),
+        ...(readErrors.length > 0 ? { error: readErrors.join(' ') } : {}),
+      },
+      readStatus,
+    );
+  });
+
+  app.get('/time-aware', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      validAt: (c.req.query('valid_at') ?? '').trim(),
+      transactionAsOf: (c.req.query('transaction_as_of') ?? '').trim(),
+      commitUrn: (c.req.query('commit_urn') ?? '').trim(),
+      baseCommitUrn: (c.req.query('base_commit_urn') ?? '').trim(),
+      commitId: (c.req.query('commit_id') ?? '').trim(),
+      refName: (c.req.query('ref_name') ?? '').trim(),
+      tagName: (c.req.query('tag_name') ?? '').trim(),
+      workspaceId: (c.req.query('workspace_id') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        commits?: TimeAwareSummary[];
+        refs?: TimeAwareSummary[];
+        tags?: TimeAwareSummary[];
+        workspaces?: TimeAwareSummary[];
+        selectedCommit?: TimeAwareCommitDetails;
+        selectedRef?: TimeAwareRefDetails;
+        selectedTag?: TimeAwareTagDetails;
+        selectedWorkspace?: TimeAwareWorkspaceDetails;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderTimeAware({
+          values,
+          ...(extra.commits !== undefined ? { commits: extra.commits } : {}),
+          ...(extra.refs !== undefined ? { refs: extra.refs } : {}),
+          ...(extra.tags !== undefined ? { tags: extra.tags } : {}),
+          ...(extra.workspaces !== undefined ? { workspaces: extra.workspaces } : {}),
+          ...(extra.selectedCommit !== undefined ? { selectedCommit: extra.selectedCommit } : {}),
+          ...(extra.selectedRef !== undefined ? { selectedRef: extra.selectedRef } : {}),
+          ...(extra.selectedTag !== undefined ? { selectedTag: extra.selectedTag } : {}),
+          ...(extra.selectedWorkspace !== undefined
+            ? { selectedWorkspace: extra.selectedWorkspace }
+            : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    for (const [label, value] of [
+      ['valid_at', values.validAt],
+      ['transaction_as_of', values.transactionAsOf],
+    ] as const) {
+      if (!value) continue;
+      if (value.length > 100) {
+        validationErrors.push(`${label} must be at most 100 characters.`);
+      } else if (Number.isNaN(Date.parse(value))) {
+        validationErrors.push(`${label} must be an ISO-like datetime.`);
+      }
+    }
+    for (const [label, value] of [
+      ['Commit URN', values.commitUrn],
+      ['Base commit URN', values.baseCommitUrn],
+      ['Commit id', values.commitId],
+      ['Ref name', values.refName],
+      ['Tag name', values.tagName],
+      ['Workspace id', values.workspaceId],
+    ] as const) {
+      if (value.length > 500) {
+        validationErrors.push(`${label} must be at most 500 characters.`);
+      }
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+
+    const temporal = {
+      ...(values.validAt ? { validAt: values.validAt } : {}),
+      ...(values.transactionAsOf ? { transactionAsOf: values.transactionAsOf } : {}),
+    };
+    const refFilter = {
+      ...(values.commitUrn ? { commitUrn: values.commitUrn } : {}),
+      ...temporal,
+    };
+    const workspaceFilter = {
+      ...(values.baseCommitUrn ? { baseCommitUrn: values.baseCommitUrn } : {}),
+      ...temporal,
+    };
+
+    const readErrors: string[] = [];
+    let readStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        if (readStatus === 200 || (readStatus < 500 && mapped.status >= 500)) {
+          readStatus = mapped.status;
+        }
+        readErrors.push(mapped.message);
+        return undefined;
+      }
+    };
+
+    const commitList = await attempt(() => deps.registryApi.listCommits(temporal));
+    const refList = await attempt(() => deps.registryApi.listRefs(refFilter));
+    const tagList = await attempt(() => deps.registryApi.listTags(refFilter));
+    const workspaceList = await attempt(() => deps.registryApi.listWorkspaces(workspaceFilter));
+    const selectedCommit = values.commitId
+      ? await attempt(() => deps.registryApi.getCommit(values.commitId, temporal))
+      : undefined;
+    const selectedRef = values.refName
+      ? await attempt(() => deps.registryApi.getRef(values.refName))
+      : undefined;
+    const selectedTag = values.tagName
+      ? await attempt(() => deps.registryApi.getTag(values.tagName))
+      : undefined;
+    const selectedWorkspace = values.workspaceId
+      ? await attempt(() => deps.registryApi.getWorkspace(values.workspaceId))
+      : undefined;
+
+    return render(
+      {
+        ...(commitList !== undefined ? { commits: commitList.commits } : {}),
+        ...(refList !== undefined ? { refs: refList.refs } : {}),
+        ...(tagList !== undefined ? { tags: tagList.tags } : {}),
+        ...(workspaceList !== undefined ? { workspaces: workspaceList.workspaces } : {}),
+        ...(selectedCommit !== undefined ? { selectedCommit } : {}),
+        ...(selectedRef !== undefined ? { selectedRef } : {}),
+        ...(selectedTag !== undefined ? { selectedTag } : {}),
+        ...(selectedWorkspace !== undefined ? { selectedWorkspace } : {}),
         ...(readErrors.length > 0 ? { error: readErrors.join(' ') } : {}),
       },
       readStatus,

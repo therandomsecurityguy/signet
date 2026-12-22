@@ -337,6 +337,18 @@ Current responsibilities:
   stats linked to `/packages`; section failures fail soft while retaining any
   successful section; no candidate recording, review/promotion, ontology
   mutation, or write controls; ontology page links to `/de-facto-terms`
+- anonymous read-only time-aware navigation page at `/time-aware` over
+  `GET /v1/time-aware/commits`, `/commits/{commitId}`, `/refs`,
+  `/refs/{refName}`, `/tags`, `/tags/{tagName}`, `/workspaces`, and
+  `/workspaces/{workspaceId}`: optional `valid_at`/`transaction_as_of`
+  temporal filters (ISO-like ≤100) and `commit_urn`/`base_commit_urn` list
+  filters, plus optional exact detail selections `commit_id`/`ref_name`/
+  `tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call
+  on invalid input; renders list summaries with inspect links and commit/ref/
+  tag/workspace detail sections; failures fail soft per section; missing
+  selections retain lists and successful selections; clear links preserve
+  other selections; no create, execute, or draft controls; manifest/retention
+  root/GC planning reads remain API/MCP/SDK/CLI surfaces (not on this page)
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),

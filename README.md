@@ -126,8 +126,9 @@ Publication and lifecycle:
   `registry.list_retention_roots`/`registry.analyze_retention_root`/
   `registry.preview_gc_plan`/`registry.list_gc_jobs` (MCP mirrors the API
   `TIME_AWARE_*` graph/CAS configuration), TS/Python SDK time-aware read
-  methods, and CLI `time-aware ...` subcommands (no create, execute, or draft
-  writes)
+  methods, CLI `time-aware ...` subcommands, and the anonymous read-only
+  webapp page `/time-aware` for commits/refs/tags/workspaces lists and exact
+  details (no create, execute, or draft writes)
 - opt-in Signet TUF-style root/targets metadata with threshold roles,
   optional paired snapshot/timestamp roles (full root→targets→snapshot→timestamp
   chain required for target reads/verification when configured),
@@ -366,6 +367,20 @@ Canonicalization and signatures:
   linked to `/packages`; list/analysis failures fail soft per section while
   retaining successful sections; no candidate recording, review/promotion,
   ontology mutation, or write controls
+- read-only webapp time-aware navigation page (`GET /time-aware` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/time-aware/commits`, `/commits/{commitId}`, `/refs`,
+  `/refs/{refName}`, `/tags`, `/tags/{tagName}`, `/workspaces`, and
+  `/workspaces/{workspaceId}` with optional temporal filters (`valid_at`,
+  `transaction_as_of`; ISO-like, up to 100 characters), list filters
+  (`commit_urn`, `base_commit_urn`; up to 500), and exact detail selections
+  (`commit_id`, `ref_name`, `tag_name`, `workspace_id`; up to 500); local
+  validation returns status 400 with joined errors and no API call on invalid
+  input; renders list tables with inspect links plus commit/ref/tag/workspace
+  detail sections, with fail-soft sections retaining successful reads and
+  clear links preserving other selections; no create, execute, or draft
+  controls (manifest/retention-root/GC planning reads remain API/MCP/SDK/CLI
+  surfaces)
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -613,9 +628,11 @@ Transparency and provenance:
   parity through MCP `registry.list_commits`/`get_commit`/`list_refs`/`get_ref`/
   `list_tags`/`get_tag`/`list_workspaces`/`get_workspace`/`list_artifact_manifests`/
   `list_retention_roots`/`analyze_retention_root`/`preview_gc_plan`/`list_gc_jobs`,
-  TS/Python SDK time-aware read methods, and
-  `registry-operator time-aware ...` (missing entities fail explicitly; no
-  creates, job execution, or draft writes)
+  TS/Python SDK time-aware read methods,
+  `registry-operator time-aware ...`, and the anonymous read-only webapp page
+  `/time-aware` for commits/refs/tags/workspaces lists and exact detail records
+  with local validation and fail-soft sections (missing entities fail
+  explicitly; no creates, job execution, or draft writes)
 - authenticated read-only webhook delivery inspection (`GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscriptionId}`,
   `GET /v1/webhook-subscriptions/{subscriptionId}/deliveries`): subscription

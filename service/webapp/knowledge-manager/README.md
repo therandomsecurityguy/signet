@@ -60,6 +60,24 @@ It is intentionally thin:
   inspection; read failures render fail-soft per section while retaining any
   successful section; all values are escaped and no candidate recording,
   review/promotion, ontology mutation, or write controls are exposed
+- an anonymous read-only time-aware navigation page (`/time-aware`) over
+  `GET /v1/time-aware/commits`, `/commits/{commitId}`, `/refs`,
+  `/refs/{refName}`, `/tags`, `/tags/{tagName}`, `/workspaces`, and
+  `/workspaces/{workspaceId}`: optional `valid_at`/`transaction_as_of`
+  temporal filters (ISO-like datetime, up to 100 characters), optional
+  `commit_urn`/`base_commit_urn` list filters, and optional exact detail
+  selections (`commit_id`, `ref_name`, `tag_name`, `workspace_id`; each up to
+  500 characters), all trimmed and validated locally with joined status 400
+  errors and no API calls on invalid input. Renders commits/refs/tags/
+  workspaces lists with properties and inspect links, plus selected commit
+  details (parent/child commits, manifests, blobs, pointing refs/tags, based-on
+  workspaces), ref/tag details (target commit and parents), and workspace
+  details (base commit and parents); section failures fail soft while
+  retaining successful lists/details; missing selected entities retain lists
+  and any other successful selections; clear links preserve other selections;
+  all values are escaped and no create, execute, or draft controls are
+  exposed (manifest/retention-root/GC planning reads remain API/MCP/SDK/CLI
+  surfaces)
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
@@ -286,6 +304,7 @@ Current lightweight graph UI:
 - `GET /public-keys` (anonymous read-only trusted public-key record list/detail over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with linked artifact references; GET query parameters `key_ref` (≤500), `limit` (1–500, default 100), and `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no key-management controls)
 - `GET /packages` (anonymous read-only policy and ontology package list/detail over `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and `GET /v1/ontology-packages/{ontologyVersion}`; GET query parameters `policy_version` and `ontology_version` (each ≤200) validated locally with 400 and no API call on invalid input; renders gates, shapes/ontology documents, digests, and lineage; no package writes, gate execution, or management controls)
 - `GET /de-facto-terms` (anonymous read-only de facto vocabulary terms and advisory corpus analysis over `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`; GET query parameters `status` (`candidate`/`promoted`/`rejected`) and `ontology_version` (≤200) validated locally with 400 and no API call on invalid input; fail-soft per section; no recording, review/promotion, ontology mutation, or write controls)
+- `GET /time-aware` (anonymous read-only time-aware navigation for commits/refs/tags/workspaces over the corresponding `/v1/time-aware/*` GET routes; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100), `commit_urn`/`base_commit_urn` (≤500), and `commit_id`/`ref_name`/`tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/draft controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

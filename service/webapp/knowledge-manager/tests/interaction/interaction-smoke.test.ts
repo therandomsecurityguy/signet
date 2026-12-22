@@ -537,6 +537,22 @@ function makeRegistryApiClient(): RegistryApiClient {
       recomputed_root_hash: null,
       consistent: true,
     }),
+    listCommits: async () => ({ commits: [] }),
+    getCommit: async (commitId) => {
+      throw new Error(`getCommit(${commitId}) not stubbed`);
+    },
+    listRefs: async () => ({ refs: [] }),
+    getRef: async (refName) => {
+      throw new Error(`getRef(${refName}) not stubbed`);
+    },
+    listTags: async () => ({ tags: [] }),
+    getTag: async (tagName) => {
+      throw new Error(`getTag(${tagName}) not stubbed`);
+    },
+    listWorkspaces: async () => ({ workspaces: [] }),
+    getWorkspace: async (workspaceId) => {
+      throw new Error(`getWorkspace(${workspaceId}) not stubbed`);
+    },
     listPublicKeys: async () => ({ public_keys: [] }),
     getPublicKey: async (keyRef) => ({
       public_key: {

@@ -869,6 +869,40 @@ export type TrustedPublicKeyDetails = {
   artifacts: TrustedPublicKeyArtifactRef[];
 };
 
+export type TimeAwareSummary = {
+  urn: string;
+  properties: Record<string, unknown>;
+};
+
+export type TimeAwareCommitDetails = {
+  commit: TimeAwareSummary;
+  parent_commits: TimeAwareSummary[];
+  child_commits: TimeAwareSummary[];
+  manifests: TimeAwareSummary[];
+  blobs: TimeAwareSummary[];
+  refs: TimeAwareSummary[];
+  tags: TimeAwareSummary[];
+  workspaces: TimeAwareSummary[];
+};
+
+export type TimeAwareRefDetails = {
+  ref: TimeAwareSummary;
+  target_commit: TimeAwareSummary | null;
+  target_commit_parents: TimeAwareSummary[];
+};
+
+export type TimeAwareTagDetails = {
+  tag: TimeAwareSummary;
+  target_commit: TimeAwareSummary | null;
+  target_commit_parents: TimeAwareSummary[];
+};
+
+export type TimeAwareWorkspaceDetails = {
+  workspace: TimeAwareSummary;
+  base_commit: TimeAwareSummary | null;
+  base_commit_parents: TimeAwareSummary[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1407,6 +1441,32 @@ export interface RegistryApiClient {
   getGovernanceLog(): Promise<GovernanceLogState>;
   getGovernanceLogProof(leafIndex: number): Promise<GovernanceLogProof>;
   replayGovernanceLog(): Promise<GovernanceLogReplay>;
+  listCommits(opts?: {
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ commits: TimeAwareSummary[] }>;
+  getCommit(
+    commitId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareCommitDetails>;
+  listRefs(opts?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ refs: TimeAwareSummary[] }>;
+  getRef(refName: string): Promise<TimeAwareRefDetails>;
+  listTags(opts?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ tags: TimeAwareSummary[] }>;
+  getTag(tagName: string): Promise<TimeAwareTagDetails>;
+  listWorkspaces(opts?: {
+    baseCommitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ workspaces: TimeAwareSummary[] }>;
+  getWorkspace(workspaceId: string): Promise<TimeAwareWorkspaceDetails>;
   listPublicKeys(opts?: {
     limit?: number;
     offset?: number;
@@ -1840,6 +1900,58 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async replayGovernanceLog(): Promise<GovernanceLogReplay> {
     return await this.fetchJson('/v1/governance-log/replay');
+  }
+
+  async listCommits(opts?: {
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ commits: TimeAwareSummary[] }> {
+    return await this.fetchJson(`/v1/time-aware/commits${timeAwareQuery(opts ?? {})}`);
+  }
+
+  async getCommit(
+    commitId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareCommitDetails> {
+    return await this.fetchJson(
+      `/v1/time-aware/commits/${encodeURIComponent(commitId)}${timeAwareQuery(opts ?? {})}`,
+    );
+  }
+
+  async listRefs(opts?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ refs: TimeAwareSummary[] }> {
+    return await this.fetchJson(`/v1/time-aware/refs${timeAwareQuery(opts ?? {})}`);
+  }
+
+  async getRef(refName: string): Promise<TimeAwareRefDetails> {
+    return await this.fetchJson(`/v1/time-aware/refs/${encodeURIComponent(refName)}`);
+  }
+
+  async listTags(opts?: {
+    commitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ tags: TimeAwareSummary[] }> {
+    return await this.fetchJson(`/v1/time-aware/tags${timeAwareQuery(opts ?? {})}`);
+  }
+
+  async getTag(tagName: string): Promise<TimeAwareTagDetails> {
+    return await this.fetchJson(`/v1/time-aware/tags/${encodeURIComponent(tagName)}`);
+  }
+
+  async listWorkspaces(opts?: {
+    baseCommitUrn?: string;
+    validAt?: string;
+    transactionAsOf?: string;
+  }): Promise<{ workspaces: TimeAwareSummary[] }> {
+    return await this.fetchJson(`/v1/time-aware/workspaces${timeAwareQuery(opts ?? {})}`);
+  }
+
+  async getWorkspace(workspaceId: string): Promise<TimeAwareWorkspaceDetails> {
+    return await this.fetchJson(`/v1/time-aware/workspaces/${encodeURIComponent(workspaceId)}`);
   }
 
   async listPublicKeys(opts?: {
@@ -2297,6 +2409,21 @@ function contentDigestMatches(header: string, sha256HexValue: string): boolean {
     match !== null &&
     match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64')
   );
+}
+
+function timeAwareQuery(params: {
+  commitUrn?: string;
+  baseCommitUrn?: string;
+  validAt?: string;
+  transactionAsOf?: string;
+}): string {
+  const query = new URLSearchParams();
+  if (params.commitUrn) query.set('commit_urn', params.commitUrn);
+  if (params.baseCommitUrn) query.set('base_commit_urn', params.baseCommitUrn);
+  if (params.validAt) query.set('valid_at', params.validAt);
+  if (params.transactionAsOf) query.set('transaction_as_of', params.transactionAsOf);
+  const suffix = query.toString();
+  return suffix ? `?${suffix}` : '';
 }
 
 function listQuery(opts?: { limit?: number; offset?: number; sort?: 'default' | 'trust'; tag?: string }): string {
