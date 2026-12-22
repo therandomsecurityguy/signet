@@ -628,6 +628,37 @@ export type TransparencyLogTimeline = {
   events: TransparencyTimelineEvent[];
 };
 
+export type AdvisorySeverity = 'low' | 'moderate' | 'high' | 'critical';
+
+export type AdvisoryMatch = {
+  publication_urn: string;
+  entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
+  logical_key: string;
+  version: number;
+  matched_by: 'artifact_sha256' | 'identifier';
+  status: string;
+  outcome: 'revoked' | 'already_revoked' | 'not_revocable' | 'reported';
+};
+
+export type AdvisoryRecord = {
+  advisory_urn: string;
+  advisory_sha256: string;
+  advisory_id: string;
+  source: string;
+  severity: AdvisorySeverity;
+  summary: string;
+  published_at?: string;
+  references: string[];
+  signer: string;
+  key_ref: string;
+  algorithm: string;
+  signature: string;
+  signature_valid: boolean;
+  mode: 'report' | 'enforce';
+  ingested_at: string;
+  matches: AdvisoryMatch[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1089,6 +1120,11 @@ export interface RegistryApiClient {
   getTransparencyLog(logId: string): Promise<TransparencyLogDetails>;
   getTransparencyLogVerification(logId: string): Promise<TransparencyLogVerification>;
   getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline>;
+  listAdvisories(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ advisories: AdvisoryRecord[] }>;
+  getAdvisory(advisoryId: string): Promise<{ advisory: AdvisoryRecord }>;
   listWebhookSubscriptions(
     opts: { limit?: number; offset?: number } | undefined,
     apiToken: string,
@@ -1405,6 +1441,17 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getTransparencyLogTimeline(logId: string): Promise<TransparencyLogTimeline> {
     return await this.fetchJson(`/v1/transparency-logs/${encodeURIComponent(logId)}/timeline`);
+  }
+
+  async listAdvisories(opts?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<{ advisories: AdvisoryRecord[] }> {
+    return await this.fetchJson(`/v1/advisories${listQuery(opts)}`);
+  }
+
+  async getAdvisory(advisoryId: string): Promise<{ advisory: AdvisoryRecord }> {
+    return await this.fetchJson(`/v1/advisories/${encodeURIComponent(advisoryId)}`);
   }
 
   async listWebhookSubscriptions(

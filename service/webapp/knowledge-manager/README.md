@@ -36,6 +36,14 @@ It is intentionally thin:
   validated locally and invalid input returns status 400 without calling the
   API; all values are escaped and no log, witness, checkpoint, reconcile, or
   write controls are exposed
+- an anonymous read-only threat-intel advisories page (`/advisories`) over
+  `GET /v1/advisories` and `GET /v1/advisories/{advisoryId}`: bounded list
+  with optional `advisory_id` selection (up to 200 characters) and pagination
+  (`limit` 1–200, default 100; `offset` >=0, default 0), plus selected
+  advisory signature verification state, signer/key/algorithm, summary,
+  references, and matched publications with outcomes. Invalid input returns
+  status 400 without calling the API; all values are escaped and no
+  ingest/enforce/revoke/write controls are exposed
 - an authenticated read-only webhook inspection page (`/webhooks`) over
   `GET /v1/webhook-subscriptions`,
   `GET /v1/webhook-subscriptions/{subscription_id}`, and
@@ -205,9 +213,10 @@ Current lightweight graph UI:
 - `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
 - `GET /recertification` (due/approaching queue)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
-- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots` and transparency items to `/transparency`)
+- `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`, transparency items to `/transparency`, and advisory items to `/advisories`)
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0) validated locally and no write controls)
+- `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)

@@ -300,8 +300,9 @@ Current responsibilities:
 - read-only operator attention inbox at `/attention` over `GET /v1/attention`,
   with GET query filters (`category`/`severity`/`expiring_within_days`)
   validated locally and forwarded to the API, including trust-root items
-  mapped to `/trust-roots`, transparency items mapped to `/transparency`, and
-  ontology governance items mapped to `/ontology-governance`
+  mapped to `/trust-roots`, transparency items mapped to `/transparency`,
+  advisory items mapped to `/advisories`, and ontology governance items mapped
+  to `/ontology-governance`
 - anonymous read-only trust-root posture page at `/trust-roots` over
   `GET /v1/public-keys/trust-root-posture`: key status/windows/rotation
   chain/evidence and the expiring/expired/revoked/superseded attention list;
@@ -315,6 +316,13 @@ Current responsibilities:
   invalid input; renders log details, current checkpoint, witness checks,
   verification verdict, checkpoint history, disagreements, observation/gossip
   counts, and timeline; no log/witness/checkpoint/reconcile or write controls
+- anonymous read-only threat-intel advisories page at `/advisories` over
+  `GET /v1/advisories` and `/v1/advisories/{advisoryId}`: optional
+  `advisory_id` (up to 200 characters) and `limit` (1–200, default 100) /
+  `offset` (>=0, default 0) validated locally with 400 and no API calls on
+  invalid input; renders advisory signature verification state, signer/key/
+  algorithm, summary, references, and matched publications/outcomes; no
+  ingest/enforce/revoke or write controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with

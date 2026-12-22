@@ -978,11 +978,13 @@ verification payload (`attestations`,
 The read-only advisory reads (`GET /v1/advisories`, `GET /v1/advisories/{advisoryId}`)
 are also exposed through MCP `registry.list_advisories` and
 `registry.get_advisory`, the TS/Python SDKs (`listAdvisories`/`list_advisories`,
-`getAdvisory`/`get_advisory`), and anonymous CLI
+`getAdvisory`/`get_advisory`), anonymous CLI
 `registry-operator advisories list [--limit <n>] [--offset >=0]` and
-`registry-operator advisories get --advisory-id <id>`. Missing advisories fail
-explicitly (`ADVISORY_NOT_FOUND`); none of these read surfaces ingests or
-enforces advisories.
+`registry-operator advisories get --advisory-id <id>`, and the anonymous
+read-only webapp page `/advisories` (GET-only; local `advisory_id`/`limit`/
+`offset` validation with 400 and no API call on invalid input). Missing
+advisories fail explicitly (`ADVISORY_NOT_FOUND`); none of these read surfaces
+ingests or enforces advisories.
 
 ### Events / audit / usage
 | Method | Path | Description |

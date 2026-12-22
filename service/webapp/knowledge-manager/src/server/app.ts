@@ -11,6 +11,7 @@ import { AccessJwtVerifier } from './auth/access-jwt-verifier.js';
 import type { Env } from './config/env.js';
 import {
   RegistryApiError,
+  type AdvisoryRecord,
   type AgentSummary,
   type AttentionCategory,
   type AttentionSeverity,
@@ -61,6 +62,7 @@ import {
   type ReviewEvidenceArtifact,
   type ReviewQueueItem,
   SHARED_PAGE_SCRIPT,
+  renderAdvisories,
   renderAgentDetails,
   renderAgents,
   renderGraphPage,
@@ -631,6 +633,87 @@ codeVerifier,
       return render(
         {
           ...(transparencyLogs !== undefined ? { transparencyLogs } : {}),
+          error: mapped.message,
+        },
+        mapped.status,
+      );
+    }
+  });
+
+  app.get('/advisories', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      advisoryId: (c.req.query('advisory_id') ?? '').trim(),
+      limit: (c.req.query('limit') ?? '').trim(),
+      offset: (c.req.query('offset') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        advisories?: AdvisoryRecord[];
+        selectedAdvisory?: AdvisoryRecord;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderAdvisories({
+          values,
+          ...(extra.advisories !== undefined ? { advisories: extra.advisories } : {}),
+          ...(extra.selectedAdvisory !== undefined
+            ? { selectedAdvisory: extra.selectedAdvisory }
+            : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const advisoryId = values.advisoryId || undefined;
+    const errors: string[] = [];
+    if (advisoryId && advisoryId.length > 200) {
+      errors.push('Advisory id must be at most 200 characters.');
+    }
+    let limit: number | undefined;
+    if (values.limit) {
+      const parsed = /^\d+$/.test(values.limit) ? Number(values.limit) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+        errors.push('Limit must be an integer between 1 and 200.');
+      } else {
+        limit = parsed;
+      }
+    }
+    let offset: number | undefined;
+    if (values.offset) {
+      const parsed = /^\d+$/.test(values.offset) ? Number(values.offset) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 0) {
+        errors.push('Offset must be an integer of 0 or greater.');
+      } else {
+        offset = parsed;
+      }
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+
+    let advisories: AdvisoryRecord[] | undefined;
+    try {
+      advisories = (
+        await deps.registryApi.listAdvisories({
+          limit: limit ?? 100,
+          offset: offset ?? 0,
+        })
+      ).advisories;
+      if (advisoryId) {
+        const { advisory } = await deps.registryApi.getAdvisory(advisoryId);
+        return render({ advisories, selectedAdvisory: advisory });
+      }
+      return render({ advisories });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render(
+        {
+          ...(advisories !== undefined ? { advisories } : {}),
           error: mapped.message,
         },
         mapped.status,

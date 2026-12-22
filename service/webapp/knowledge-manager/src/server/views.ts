@@ -1,4 +1,6 @@
 import type {
+  AdvisoryMatch,
+  AdvisoryRecord,
   AgentDetails,
   AgentSummary,
   AttentionCategory,
@@ -2857,6 +2859,174 @@ export function renderTransparency(input: {
   );
 }
 
+function renderAdvisorySeverityBadge(severity: AdvisoryRecord['severity']): string {
+  const tone =
+    severity === 'critical' || severity === 'high'
+      ? 'revoked'
+      : severity === 'moderate'
+        ? 'pending'
+        : 'draft';
+  return `<span class="state-badge ${tone}">${escapeHtml(severity)}</span>`;
+}
+
+function renderAdvisoryModeChip(mode: AdvisoryRecord['mode']): string {
+  return `<span class="chip">${escapeHtml(mode)}</span>`;
+}
+
+function renderAdvisorySignatureBadge(valid: boolean): string {
+  return valid
+    ? '<span class="state-badge published">valid</span>'
+    : '<span class="state-badge revoked">invalid</span>';
+}
+
+function renderAdvisoryOutcomeChip(outcome: AdvisoryMatch['outcome']): string {
+  const tone =
+    outcome === 'reported' ? ' chip-warn' : outcome === 'not_revocable' ? ' chip-attention' : '';
+  return `<span class="chip${tone}">${escapeHtml(outcome)}</span>`;
+}
+
+function renderAdvisoryReferences(references: string[]): string {
+  if (references.length === 0) {
+    return '<span class="muted">—</span>';
+  }
+  return references
+    .map((reference) => `<div><code>${escapeHtml(reference)}</code> ${copyButton(reference)}</div>`)
+    .join('');
+}
+
+function renderAdvisoryDetail(advisory: AdvisoryRecord): string {
+  const matches =
+    advisory.matches.length === 0
+      ? '<div class="empty"><p>No matched publications recorded.</p></div>'
+      : renderTable(
+          [
+            'Publication URN',
+            'Logical key',
+            'Version',
+            'Entity',
+            'Matched by',
+            'Status',
+            'Outcome',
+          ],
+          advisory.matches.map((match) => [
+            `<code>${escapeHtml(match.publication_urn)}</code> ${copyButton(match.publication_urn)}`,
+            `<code>${escapeHtml(match.logical_key)}</code>`,
+            `<code>${escapeHtml(String(match.version))}</code>`,
+            escapeHtml(match.entity_type),
+            escapeHtml(match.matched_by),
+            escapeHtml(match.status),
+            renderAdvisoryOutcomeChip(match.outcome),
+          ]),
+          '',
+          'advisory-matches-table',
+        );
+  return `
+    <section class="panel">
+      <div class="version-head">
+        <h2>Selected advisory <code>${escapeHtml(advisory.advisory_id)}</code></h2>
+        ${renderAdvisorySeverityBadge(advisory.severity)}
+        ${renderAdvisoryModeChip(advisory.mode)}
+      </div>
+      <div class="kv">
+        ${kvRow('Advisory ID', `<code>${escapeHtml(advisory.advisory_id)}</code> ${copyButton(advisory.advisory_id)}`)}
+        ${kvRow('Advisory URN', `<code>${escapeHtml(advisory.advisory_urn)}</code> ${copyButton(advisory.advisory_urn)}`)}
+        ${kvRow('Advisory SHA-256', renderDigestValue(advisory.advisory_sha256))}
+        ${kvRow('Source', escapeHtml(advisory.source))}
+        ${kvRow('Severity', renderAdvisorySeverityBadge(advisory.severity))}
+        ${kvRow('Mode', renderAdvisoryModeChip(advisory.mode))}
+        ${kvRow('Signature valid', renderAdvisorySignatureBadge(advisory.signature_valid))}
+        ${kvRow('Signer', `<code>${escapeHtml(advisory.signer)}</code>`)}
+        ${kvRow('Key ref', `<code>${escapeHtml(advisory.key_ref)}</code>`)}
+        ${kvRow('Algorithm', `<code>${escapeHtml(advisory.algorithm)}</code>`)}
+        ${kvRow('Published at', renderNullableText(advisory.published_at))}
+        ${kvRow('Ingested at', escapeHtml(advisory.ingested_at))}
+        ${kvRow('Summary', escapeHtml(advisory.summary))}
+        ${kvRow('References', renderAdvisoryReferences(advisory.references))}
+      </div>
+      <h3>Matched publications</h3>
+      ${matches}
+      <p class="button-row">
+        <a role="button" class="secondary" href="/advisories">Clear selection</a>
+      </p>
+    </section>`;
+}
+
+export function renderAdvisories(input: {
+  advisories?: AdvisoryRecord[];
+  selectedAdvisory?: AdvisoryRecord;
+  error?: string;
+  values?: { advisoryId?: string; limit?: string; offset?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only threat-intel advisories</h2>
+      <p class="hero-sub">Inspect recorded signed threat-intel advisories, signature verification state, and matched publication outcomes through the anonymous advisory GET routes.</p>
+      <p class="muted">Nothing on this page ingests, signs, enforces, revokes, or otherwise writes advisories; no ingest or enforcement controls are exposed. Reported outcomes await an operator decision; enforce-mode outcomes are recorded evidence.</p>
+      <form method="get" action="/advisories">
+        <label for="advisory-id">Advisory ID (optional, up to 200 characters)</label>
+        <input id="advisory-id" name="advisory_id" type="text" maxlength="200" value="${escapeHtml(
+          values.advisoryId ?? '',
+        )}" placeholder="GHSA-xxxx-xxxx-xxxx" />
+        <label for="advisory-limit">Advisory list limit (1–200, default 100)</label>
+        <input id="advisory-limit" name="limit" type="number" min="1" max="200" step="1" value="${escapeHtml(
+          values.limit ?? '',
+        )}" placeholder="100" />
+        <label for="advisory-offset">Advisory list offset (≥0, default 0)</label>
+        <input id="advisory-offset" name="offset" type="number" min="0" step="1" value="${escapeHtml(
+          values.offset ?? '',
+        )}" placeholder="0" />
+        <button type="submit">Inspect</button>
+      </form>
+    </section>`;
+  const advisories = input.advisories;
+  const listSection =
+    advisories === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Advisory records</h2>
+          <p class="muted">${escapeHtml(String(advisories.length))} advisory record${
+            advisories.length === 1 ? '' : 's'
+          } returned (limit up to 200, default 100). Select an advisory ID to inspect its signature state and matched publications.</p>
+          ${
+            advisories.length === 0
+              ? '<div class="empty"><p>No advisories are recorded.</p></div>'
+              : renderTable(
+                  ['Advisory', 'Severity', 'Source', 'Mode', 'Signature', 'Matches', 'Ingested'],
+                  advisories.map((advisory) => {
+                    const href = `/advisories?advisory_id=${encodeURIComponent(advisory.advisory_id)}`;
+                    return [
+                      `<a href="${escapeHtml(href)}"><code>${escapeHtml(advisory.advisory_id)}</code></a><div class="muted"><code>${escapeHtml(advisory.advisory_urn)}</code></div>`,
+                      renderAdvisorySeverityBadge(advisory.severity),
+                      escapeHtml(advisory.source),
+                      renderAdvisoryModeChip(advisory.mode),
+                      renderAdvisorySignatureBadge(advisory.signature_valid),
+                      `<code>${escapeHtml(String(advisory.matches.length))}</code>`,
+                      escapeHtml(advisory.ingested_at),
+                    ];
+                  }),
+                  '',
+                  'advisories-table',
+                )
+          }
+        </section>`;
+  const selectedSection = input.selectedAdvisory
+    ? renderAdvisoryDetail(input.selectedAdvisory)
+    : '';
+  return renderPage(
+    'Advisories',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Advisories</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${listSection}
+      ${selectedSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -2920,6 +3090,7 @@ function attentionActionHref(item: AttentionInbox['items'][number]): string | nu
   }
   if (item.category === 'trust_roots') return '/trust-roots';
   if (item.category === 'transparency') return '/transparency';
+  if (item.category === 'advisories') return '/advisories';
   if (item.category === 'recertification') return '/recertification';
   if (item.category === 'ontology') return '/ontology-governance';
   if (item.category === 'reviews') return '/reviews';
@@ -3667,6 +3838,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/trust-roots')) return 'trust-roots';
   if (path.startsWith('/transparency')) return 'transparency';
+  if (path.startsWith('/advisories')) return 'advisories';
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
@@ -3704,6 +3876,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/transparency', 'Transparency', active, 'transparency')}
+          ${navItem('/advisories', 'Advisories', active, 'advisories')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
