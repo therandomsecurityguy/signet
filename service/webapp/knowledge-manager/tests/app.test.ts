@@ -1008,7 +1008,11 @@ describe('knowledge-manager app', () => {
               artifact_urn: 'urn:sg:artifact:sha256:abc',
               sha256: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
               ontology_version: 'registry-shape/v1',
+              superseded_by_ontology_versions: [],
               ontology_kind: 'registry_shape',
+              ontology_format: 'legacy-json-v1',
+              canonical_rdf_sha256: 'b'.repeat(64),
+              canonical_rdf_artifact_urn: 'urn:sg:artifact:sha256:rdf',
               created_by: 'signet-ci',
               created_at: '2026-11-12T00:00:00.000Z',
               description: 'Registry shape ontology',
@@ -1051,6 +1055,7 @@ describe('knowledge-manager app', () => {
     const page = await app.request('/ontology-projects');
     expect(page.status).toBe(200);
     const text = await page.text();
+    expect(text).toContain('/packages?ontology_version=registry-shape%2Fv1');
     expect(text).toContain('registry-shape/v1');
     expect(text).toContain('otel');
     expect(text).toContain('vocabulary');
@@ -2052,6 +2057,17 @@ describe('knowledge-manager app', () => {
               created_at: '2026-01-01T00:00:00Z',
               description: 'Demo policy',
               shapes_format: 'shacl-turtle',
+              shapes: 'example:Shape a sh:NodeShape .',
+              gates: {
+                require_human_review: false,
+                require_validation: true,
+                require_signature: true,
+                require_trusted_publisher: false,
+                require_build_provenance: false,
+                require_sbom: false,
+                require_pqc_signature: false,
+                required_ontology_version: null,
+              },
             },
           ],
         }),
@@ -2430,6 +2446,9 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
     deprecateSkillVersion: async () => defaultLifecycleResult('deprecate'),
     certifySkillVersion: async () => defaultLifecycleResult('certify'),
     listOntologyPackages: async () => ({ ontology_packages: [] }),
+    getOntologyPackage: async (ontologyVersion) => {
+      throw new Error(`getOntologyPackage(${ontologyVersion}) not stubbed`);
+    },
     getOntologyCurrent: async () => ({ ontology_current: [] }),
     getOntologyDrift: async () => {
       throw new Error('getOntologyDrift not stubbed');
@@ -2441,6 +2460,9 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       throw new Error('getPublishedOntologyImpact not stubbed');
     },
     listPolicyPackages: async () => ({ policy_packages: [] }),
+    getPolicyPackage: async (policyVersion) => {
+      throw new Error(`getPolicyPackage(${policyVersion}) not stubbed`);
+    },
     simulatePolicyPackage: async (policyVersion, input) => ({
       policy_version: policyVersion,
       policy_package_sha256: null,

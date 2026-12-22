@@ -44,6 +44,7 @@ Current operator value:
 - work the human-review and recertification queues from the browser
 - inspect trust-root rotation posture read-only at `/trust-roots` (anonymous GET, expiry-window filter validated locally, no key registration/rotation/revocation controls)
 - inspect trusted public-key records read-only at `/public-keys` (anonymous GET, bounded list plus exact-reference detail with linked artifact references, local query validation, no key registration/rotation/revocation controls)
+- inspect registered policy and ontology packages read-only at `/packages` (anonymous GET, sorted lists plus exact-version detail with gates, shapes/ontology documents, digests, and lineage, local query validation, no package mutation or gate execution controls)
 - inspect transparency logs, verification verdicts, timelines, witness coverage, and governance-log comparison read-only at `/transparency` (anonymous GET, local query validation incl. optional advisory scoring select, no log/witness/checkpoint/reconcile controls)
 - inspect threat-intel advisories, signature state, and matched publication outcomes read-only at `/advisories` (anonymous GET, local query validation, no ingest/enforce/revoke controls)
 - inspect the governance event feed with exact filters, positions, digests, and lineage read-only at `/events` (anonymous GET, local query validation, no writes or SSE stream controls)

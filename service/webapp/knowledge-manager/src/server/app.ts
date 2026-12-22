@@ -88,6 +88,7 @@ import {
   renderNewSkillForm,
   renderOntologyGovernance,
   renderOntologyProjects,
+  renderPackages,
   renderPolicyPlayground,
   renderPublicKeys,
   renderRecertificationQueue,
@@ -651,6 +652,97 @@ codeVerifier,
         mapped.status,
       );
     }
+  });
+
+  app.get('/packages', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      policyVersion: (c.req.query('policy_version') ?? '').trim(),
+      ontologyVersion: (c.req.query('ontology_version') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        policies?: PolicyPackageDetails[];
+        ontologyPackages?: OntologyPackageDetails[];
+        selectedPolicy?: PolicyPackageDetails;
+        selectedOntology?: OntologyPackageDetails;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderPackages({
+          values,
+          ...(extra.policies !== undefined ? { policies: extra.policies } : {}),
+          ...(extra.ontologyPackages !== undefined ? { ontologyPackages: extra.ontologyPackages } : {}),
+          ...(extra.selectedPolicy !== undefined ? { selectedPolicy: extra.selectedPolicy } : {}),
+          ...(extra.selectedOntology !== undefined ? { selectedOntology: extra.selectedOntology } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    if (values.policyVersion.length > 200) {
+      validationErrors.push('Policy version must be at most 200 characters.');
+    }
+    if (values.ontologyVersion.length > 200) {
+      validationErrors.push('Ontology version must be at most 200 characters.');
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+
+    let policies: PolicyPackageDetails[];
+    let ontologyPackages: OntologyPackageDetails[];
+    try {
+      const [policyList, ontologyList] = await Promise.all([
+        deps.registryApi.listPolicyPackages(),
+        deps.registryApi.listOntologyPackages(),
+      ]);
+      policies = policyList.policy_packages;
+      ontologyPackages = ontologyList.ontology_packages;
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
+
+    let selectedPolicy: PolicyPackageDetails | undefined;
+    let selectedOntology: OntologyPackageDetails | undefined;
+    const selectedErrors: string[] = [];
+    let selectedStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    if (values.policyVersion) {
+      try {
+        selectedPolicy = await deps.registryApi.getPolicyPackage(values.policyVersion);
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        selectedStatus = mapped.status;
+        selectedErrors.push(mapped.message);
+      }
+    }
+    if (values.ontologyVersion) {
+      try {
+        selectedOntology = await deps.registryApi.getOntologyPackage(values.ontologyVersion);
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        if (selectedStatus === 200 || (selectedStatus < 500 && mapped.status >= 500)) {
+          selectedStatus = mapped.status;
+        }
+        selectedErrors.push(mapped.message);
+      }
+    }
+    return render(
+      {
+        policies,
+        ontologyPackages,
+        ...(selectedPolicy !== undefined ? { selectedPolicy } : {}),
+        ...(selectedOntology !== undefined ? { selectedOntology } : {}),
+        ...(selectedErrors.length > 0 ? { error: selectedErrors.join(' ') } : {}),
+      },
+      selectedStatus,
+    );
   });
 
   app.get('/transparency', async (c) => {

@@ -20,10 +20,12 @@ import type {
   OntologyDriftChanges,
   OntologyDriftPackage,
   OntologyDriftReport,
+  OntologyPackageDetails,
   OntologyRecertificationImpact,
   OntologyRecertificationImpactDriftReport,
   OntologyRecertificationImpactItem,
   PolicyPackageDetails,
+  PolicyPackageGates,
   PolicySimulationResult,
   ProvenanceRecord,
   PublicationGateHints,
@@ -1237,7 +1239,9 @@ export function renderOntologyProjects(input: {
     ? renderTable(
         ['Version', 'Kind', 'Registered', 'By', 'Digest', 'Description'],
         input.ontologyPackages.map((pkg) => [
-          escapeHtml(pkg.ontology_version),
+          `<a href="/packages?ontology_version=${escapeHtml(
+            encodeQueryComponent(pkg.ontology_version),
+          )}"><code>${escapeHtml(pkg.ontology_version)}</code></a>`,
           escapeHtml(pkg.ontology_kind),
           escapeHtml(pkg.created_at.slice(0, 10)),
           escapeHtml(pkg.created_by),
@@ -3863,6 +3867,306 @@ export function renderPublicKeys(input: {
   );
 }
 
+const POLICY_GATE_BOOLEAN_FIELDS = [
+  'require_human_review',
+  'require_validation',
+  'require_signature',
+  'require_trusted_publisher',
+  'require_build_provenance',
+  'require_sbom',
+  'require_pqc_signature',
+] as const;
+
+function formatPackageDocument(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const serialized = JSON.stringify(value, null, 2);
+  return serialized ?? '';
+}
+
+function renderPackageDocument(title: string, value: unknown, emptyLabel: string): string {
+  const empty = value === undefined || value === null || value === '';
+  return `<h3>${escapeHtml(title)}</h3>${
+    empty
+      ? `<p class="muted">${escapeHtml(emptyLabel)}</p>`
+      : `<pre class="code-block">${escapeHtml(formatPackageDocument(value))}</pre>`
+  }`;
+}
+
+function renderPolicyGateSummary(gates: PolicyPackageGates | null): string {
+  if (gates === null) {
+    return '<span class="muted" title="Lifecycle gates could not be normalized from this package">unavailable</span>';
+  }
+  const chips = POLICY_GATE_BOOLEAN_FIELDS.filter((field) => gates[field]).map(
+    (field) => `<code>${escapeHtml(field)}</code>`,
+  );
+  if (gates.required_ontology_version) {
+    chips.push(`ontology <code>${escapeHtml(gates.required_ontology_version)}</code>`);
+  }
+  return chips.length > 0 ? chips.join(' ') : '<span class="muted">none</span>';
+}
+
+function renderPolicyPackageDetail(
+  selectedPolicy: PolicyPackageDetails,
+  requestedVersion: string,
+  clearHref: string,
+): string {
+  const version = selectedPolicy.policy_version || requestedVersion;
+  const gates = selectedPolicy.gates;
+  const gatesSection =
+    gates === null
+      ? '<p class="muted">Lifecycle gates could not be normalized from this package.</p>'
+      : `<div class="kv">
+          ${POLICY_GATE_BOOLEAN_FIELDS.map((field) =>
+            kvRow(field, `<code>${escapeHtml(String(gates[field]))}</code>`),
+          ).join('')}
+          ${kvRow(
+            'required_ontology_version',
+            gates.required_ontology_version
+              ? `<code>${escapeHtml(gates.required_ontology_version)}</code> ${copyButton(
+                  gates.required_ontology_version,
+                )}`
+              : '<span class="muted">—</span>',
+          )}
+        </div>`;
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Selected policy package <code>${escapeHtml(version)}</code></h2>
+      <code>${escapeHtml(selectedPolicy.shapes_format)}</code>
+    </div>
+    <div class="kv">
+      ${kvRow(
+        'Policy version',
+        `<code>${escapeHtml(selectedPolicy.policy_version)}</code> ${copyButton(
+          selectedPolicy.policy_version,
+        )}`,
+      )}
+      ${kvRow(
+        'Artifact URN',
+        `<code>${escapeHtml(selectedPolicy.artifact_urn)}</code> ${copyButton(
+          selectedPolicy.artifact_urn,
+        )}`,
+      )}
+      ${kvRow('Package SHA-256', renderDigestValue(selectedPolicy.sha256))}
+      ${kvRow('Shapes format', `<code>${escapeHtml(selectedPolicy.shapes_format)}</code>`)}
+      ${kvRow(
+        'Created',
+        `${escapeHtml(selectedPolicy.created_at)} · ${escapeHtml(selectedPolicy.created_by)}`,
+      )}
+      ${kvRow('Description', renderNullableText(selectedPolicy.description))}
+    </div>
+    <h3>Lifecycle gates</h3>
+    ${gatesSection}
+    ${renderPackageDocument('Shapes document', selectedPolicy.shapes, 'No shapes document recorded.')}
+    <p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+function renderOntologyPackageDetail(
+  selectedOntology: OntologyPackageDetails,
+  requestedVersion: string,
+  clearHref: string,
+): string {
+  const version = selectedOntology.ontology_version || requestedVersion;
+  const supersedes = selectedOntology.supersedes_ontology_version
+    ? `<a href="/packages?ontology_version=${escapeHtml(
+        encodeQueryComponent(selectedOntology.supersedes_ontology_version),
+      )}"><code>${escapeHtml(selectedOntology.supersedes_ontology_version)}</code></a>`
+    : '<span class="muted">—</span>';
+  const supersededBy =
+    selectedOntology.superseded_by_ontology_versions.length === 0
+      ? '<span class="muted">—</span>'
+      : selectedOntology.superseded_by_ontology_versions
+          .map(
+            (superseder) =>
+              `<div><a href="/packages?ontology_version=${escapeHtml(
+                encodeQueryComponent(superseder),
+              )}"><code>${escapeHtml(superseder)}</code></a></div>`,
+          )
+          .join('');
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Selected ontology package <code>${escapeHtml(version)}</code></h2>
+      <code>${escapeHtml(selectedOntology.ontology_kind)}</code>
+    </div>
+    <div class="kv">
+      ${kvRow(
+        'Ontology version',
+        `<code>${escapeHtml(selectedOntology.ontology_version)}</code> ${copyButton(
+          selectedOntology.ontology_version,
+        )}`,
+      )}
+      ${kvRow('Ontology kind', `<code>${escapeHtml(selectedOntology.ontology_kind)}</code>`)}
+      ${kvRow('Ontology format', `<code>${escapeHtml(selectedOntology.ontology_format)}</code>`)}
+      ${kvRow(
+        'Artifact URN',
+        `<code>${escapeHtml(selectedOntology.artifact_urn)}</code> ${copyButton(
+          selectedOntology.artifact_urn,
+        )}`,
+      )}
+      ${kvRow('Package SHA-256', renderDigestValue(selectedOntology.sha256))}
+      ${kvRow('Canonical RDF SHA-256', renderDigestValue(selectedOntology.canonical_rdf_sha256))}
+      ${kvRow(
+        'Canonical RDF artifact URN',
+        `<code>${escapeHtml(selectedOntology.canonical_rdf_artifact_urn)}</code> ${copyButton(
+          selectedOntology.canonical_rdf_artifact_urn,
+        )}`,
+      )}
+      ${kvRow('Supersedes', supersedes)}
+      ${kvRow('Superseded by', supersededBy)}
+      ${kvRow(
+        'Created',
+        `${escapeHtml(selectedOntology.created_at)} · ${escapeHtml(selectedOntology.created_by)}`,
+      )}
+      ${kvRow('Description', renderNullableText(selectedOntology.description))}
+    </div>
+    ${renderPackageDocument('Ontology document', selectedOntology.ontology, 'No ontology document recorded.')}
+    <p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+export function renderPackages(input: {
+  policies?: PolicyPackageDetails[];
+  ontologyPackages?: OntologyPackageDetails[];
+  selectedPolicy?: PolicyPackageDetails;
+  selectedOntology?: OntologyPackageDetails;
+  error?: string;
+  values?: { policyVersion?: string; ontologyVersion?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only policy and ontology packages</h2>
+      <p class="hero-sub">Inspect registered policy and ontology packages, exact-version records, lifecycle gates, shapes/ontology documents, digests, and lineage through the anonymous package GET routes.</p>
+      <p class="muted">Nothing on this page registers, mutates, or executes packages; no package-management controls are exposed.</p>
+      <form method="get" action="/packages">
+        <label for="package-policy-version">Policy version (optional, up to 200 characters)</label>
+        <input id="package-policy-version" name="policy_version" type="text" maxlength="200" value="${escapeHtml(
+          values.policyVersion ?? '',
+        )}" placeholder="policy-v1.0.0" />
+        <label for="package-ontology-version">Ontology version (optional, up to 200 characters)</label>
+        <input id="package-ontology-version" name="ontology_version" type="text" maxlength="200" value="${escapeHtml(
+          values.ontologyVersion ?? '',
+        )}" placeholder="skill-area-v1.0.0" />
+        <button type="submit">Inspect</button>
+      </form>
+    </section>`;
+
+  const policies =
+    input.policies === undefined
+      ? undefined
+      : [...input.policies].sort((a, b) => a.policy_version.localeCompare(b.policy_version));
+  const policyListSection =
+    policies === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Policy packages</h2>
+          <p class="muted">${escapeHtml(String(policies.length))} policy package${
+            policies.length === 1 ? '' : 's'
+          } returned. Select a policy version to inspect its exact record, lifecycle gates, and shapes document.</p>
+          ${
+            policies.length === 0
+              ? '<div class="empty"><p>No policy packages are registered.</p></div>'
+              : renderTable(
+                  ['Policy version', 'Shapes format', 'Gates', 'Registered', 'By', 'Digest'],
+                  policies.map((policy) => [
+                    `<a href="/packages?policy_version=${escapeHtml(
+                      encodeQueryComponent(policy.policy_version),
+                    )}"><code>${escapeHtml(policy.policy_version)}</code></a>`,
+                    `<code>${escapeHtml(policy.shapes_format)}</code>`,
+                    renderPolicyGateSummary(policy.gates),
+                    escapeHtml(policy.created_at),
+                    escapeHtml(policy.created_by),
+                    renderDigestValue(policy.sha256),
+                  ]),
+                  '',
+                  'policy-packages-table',
+                )
+          }
+        </section>`;
+
+  const ontologyPackages =
+    input.ontologyPackages === undefined
+      ? undefined
+      : [...input.ontologyPackages].sort((a, b) =>
+          a.ontology_version.localeCompare(b.ontology_version),
+        );
+  const ontologyListSection =
+    ontologyPackages === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Ontology packages</h2>
+          <p class="muted">${escapeHtml(String(ontologyPackages.length))} ontology package${
+            ontologyPackages.length === 1 ? '' : 's'
+          } returned. Select an ontology version to inspect its exact record, lineage, canonical RDF digests, and ontology document.</p>
+          ${
+            ontologyPackages.length === 0
+              ? '<div class="empty"><p>No ontology packages are registered.</p></div>'
+              : renderTable(
+                  ['Ontology version', 'Kind', 'Format', 'Supersedes', 'Registered', 'By', 'Digest'],
+                  ontologyPackages.map((pkg) => [
+                    `<a href="/packages?ontology_version=${escapeHtml(
+                      encodeQueryComponent(pkg.ontology_version),
+                    )}"><code>${escapeHtml(pkg.ontology_version)}</code></a>`,
+                    `<code>${escapeHtml(pkg.ontology_kind)}</code>`,
+                    `<code>${escapeHtml(pkg.ontology_format)}</code>`,
+                    pkg.supersedes_ontology_version
+                      ? `<a href="/packages?ontology_version=${escapeHtml(
+                          encodeQueryComponent(pkg.supersedes_ontology_version),
+                        )}"><code>${escapeHtml(pkg.supersedes_ontology_version)}</code></a>`
+                      : '<span class="muted">—</span>',
+                    escapeHtml(pkg.created_at),
+                    escapeHtml(pkg.created_by),
+                    renderDigestValue(pkg.sha256),
+                  ]),
+                  '',
+                  'ontology-packages-table',
+                )
+          }
+        </section>`;
+
+  const clearPolicyHref = values.ontologyVersion
+    ? `/packages?ontology_version=${encodeQueryComponent(values.ontologyVersion)}`
+    : '/packages';
+  const clearOntologyHref = values.policyVersion
+    ? `/packages?policy_version=${encodeQueryComponent(values.policyVersion)}`
+    : '/packages';
+  const selectedPolicySection =
+    input.selectedPolicy !== undefined
+      ? renderPolicyPackageDetail(
+          input.selectedPolicy,
+          values.policyVersion ?? '',
+          clearPolicyHref,
+        )
+      : '';
+  const selectedOntologySection =
+    input.selectedOntology !== undefined
+      ? renderOntologyPackageDetail(
+          input.selectedOntology,
+          values.ontologyVersion ?? '',
+          clearOntologyHref,
+        )
+      : '';
+
+  return renderPage(
+    'Packages',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Packages</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${policyListSection}
+      ${selectedPolicySection}
+      ${ontologyListSection}
+      ${selectedOntologySection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -4674,6 +4978,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/attention')) return 'attention';
   if (path.startsWith('/trust-roots')) return 'trust-roots';
   if (path.startsWith('/public-keys')) return 'public-keys';
+  if (path.startsWith('/packages')) return 'packages';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -4716,6 +5021,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/public-keys', 'Public keys', active, 'public-keys')}
+          ${navItem('/packages', 'Packages', active, 'packages')}
           ${navItem('/transparency', 'Transparency', active, 'transparency')}
           ${navItem('/tuf', 'TUF', active, 'tuf')}
           ${navItem('/advisories', 'Advisories', active, 'advisories')}

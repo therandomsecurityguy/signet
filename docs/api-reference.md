@@ -616,11 +616,15 @@ TS/Python SDKs (`listPolicyPackages`/`list_policy_packages`,
 `getPolicyPackage`/`get_policy_package`, `listOntologyPackages`/
 `list_ontology_packages`, `getOntologyPackage`/`get_ontology_package`), and
 anonymous CLI `registry-operator policy-packages list|get --policy-version
-<version>` and `ontology-packages list|get --ontology-version <version>`.
-Missing packages fail explicitly (`POLICY_PACKAGE_NOT_FOUND` /
-`ONTOLOGY_PACKAGE_NOT_FOUND`); package creation remains API-only, and none of
-these read surfaces executes gates, infers current ontology, or triggers
-recertification. Policy dry-run simulation is exposed separately through MCP
+<version>` and `ontology-packages list|get --ontology-version <version>`, and
+the anonymous read-only webapp page `/packages` (GET-only; local
+`policy_version`/`ontology_version` validation with 400 and no API call on
+invalid input; no package writes, gate execution, currency inference, or
+recertification controls). Missing packages fail explicitly
+(`POLICY_PACKAGE_NOT_FOUND` / `ONTOLOGY_PACKAGE_NOT_FOUND`); package creation
+remains API-only, and none of these read surfaces executes gates, infers
+current ontology, or triggers recertification. Policy dry-run simulation is
+exposed separately through MCP
 `registry.simulate_policy_package`, TS/Python SDK
 (`simulatePolicyPackage`/`simulate_policy_package`), and CLI
 `registry-operator policy-packages simulate` (see policy dry-run above).
