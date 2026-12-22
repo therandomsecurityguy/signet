@@ -342,6 +342,15 @@ Canonicalization and signatures:
   map to 404 while retaining the fetched list; no log/witness/checkpoint/
   reconcile or write controls; attention items in the `transparency` category
   link to `/transparency`
+- read-only webapp threat-intel advisories page (`GET /advisories` in
+  `service/webapp/knowledge-manager`): anonymous view over `GET /v1/advisories`
+  and `/v1/advisories/{advisoryId}` with optional `advisory_id` (up to 200
+  characters) and list `limit` (1–200, default 100) / `offset` (>=0, default 0)
+  validated locally with status 400 and no API call on invalid input; renders
+  signature verification state, signer/key/algorithm, summary, references, and
+  matched publications/outcomes; missing selected advisories map to 404 while
+  retaining the fetched list; no ingest/enforce/revoke or write controls;
+  attention items in the `advisories` category link to `/advisories`
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator
@@ -472,8 +481,8 @@ Validation (five layers):
   and surfaced in the webapp Attention tile and filterable `/attention` page
   (GET-only filter form for `category`/`severity`/`expiring_within_days`,
   validated locally and forwarded to the API; trust-root items link to
-  `/trust-roots`, transparency items link to `/transparency`, and ontology
-  items link to `/ontology-governance`)
+  `/trust-roots`, transparency items link to `/transparency`, advisory items
+  link to `/advisories`, and ontology items link to `/ontology-governance`)
 
 Authored Turtle policies are registered with `POST /v1/policy-packages`
 (`shapes_format: "shacl-turtle"`). A minimal policy — require a description
