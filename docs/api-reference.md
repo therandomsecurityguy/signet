@@ -301,9 +301,11 @@ also exposed through MCP `registry.list_transparency_logs`,
 and `registry.get_transparency_log_timeline`, the TS/Python SDKs, anonymous
 CLI `registry-operator transparency logs|log|log-verification|log-timeline`,
 and the anonymous read-only webapp page `/transparency` (GET-only; local
-`log_id`/`limit`/`offset` validation with 400 and no API call on invalid
-input). Missing logs fail explicitly (`TRANSPARENCY_LOG_NOT_FOUND`); none of
-these surfaces writes transparency state.
+`log_id`/`limit`/`offset`/`include_scoring` validation with 400 and no API
+call on invalid input; also renders witness coverage and governance-log
+comparison from their read-only GETs). Missing logs fail explicitly
+(`TRANSPARENCY_LOG_NOT_FOUND`); none of these surfaces writes transparency
+state.
 
 **Gossip provenance is fail-closed.** Gossip requires both witnesses to be
 attached to the log (`TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the source
@@ -356,8 +358,10 @@ checkpoint in the network, never wall clock), documented weights
 (0.4/0.4/0.2), and the raw evidence — nothing in validation, quorum, or
 gating reads it. The same read-only coverage is exposed through MCP
 `registry.get_witness_coverage` (optional boolean `include_scoring`),
-TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, and anonymous CLI
-`registry-operator transparency coverage [--include-scoring]`.
+TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, anonymous CLI
+`registry-operator transparency coverage [--include-scoring]`, and the
+anonymous read-only webapp page `/transparency` (optional advisory scoring
+select with local `include_scoring` validation and inline error fallback).
 | GET | `/v1/governance-log` | Internal governance Merkle log |
 | GET | `/v1/governance-log/proofs/{leafIndex}` | Inclusion proof |
 | GET | `/v1/governance-log/replay` | Verifier replay |
@@ -389,10 +393,11 @@ reported (`companion_record_mismatches`) rather than trusted. Verdicts:
 log is not configured. The same read-only comparison is exposed through MCP
 `registry.get_governance_transparency_comparison`, TS/Python SDK
 `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`,
-and anonymous CLI `registry-operator transparency comparison` (the MCP tool
-maps a missing companion configuration to an explicit
-`TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED` tool error matching this route's
-409; no writes).
+anonymous CLI `registry-operator transparency comparison`, and the anonymous
+read-only webapp page `/transparency` (verdict/anchors/mismatches with inline
+unavailable/not-configured display). The MCP tool maps a missing companion
+configuration to an explicit `TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED`
+tool error matching this route's 409; no writes.
 | GET | `/v1/governance-log/transparency-comparison` | Cross-log anchoring comparison against the companion transparency log |
 
 Publication verification responses include frozen-envelope fields:

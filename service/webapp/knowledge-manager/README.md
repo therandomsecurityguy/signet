@@ -26,16 +26,21 @@ It is intentionally thin:
   input returns status 400 without calling the API; all values are escaped
   and no key registration, rotation, revocation, or write controls are
   exposed
-- an anonymous read-only transparency log inspection page (`/transparency`)
-  over the transparency log GET routes: bounded log listing with optional
-  `log_id` selection, selected log properties/checkpoint key/current
-  checkpoint/witnesses, recomputed verification verdict (flags, witness
-  checks, checkpoint history, disagreements, observation/gossip counts), and
-  chronological timeline. Optional `log_id` (up to 500 characters) and log-list
-  pagination `limit` (1–500, default 100) / `offset` (>=0, default 0) are
-  validated locally and invalid input returns status 400 without calling the
-  API; all values are escaped and no log, witness, checkpoint, reconcile, or
-  write controls are exposed
+- an anonymous read-only transparency page (`/transparency`) over the
+  transparency log, witness coverage, and governance comparison GET routes:
+  bounded log listing with optional `log_id` selection, selected log
+  properties/checkpoint key/current checkpoint/witnesses, verification
+  verdict (flags, witness checks, checkpoint history, disagreements,
+  observation/gossip counts), and chronological timeline, plus governance-log
+  comparison verdict/anchors/mismatches and cross-log witness coverage with
+  optional advisory scoring (`include_scoring=true|false` select; scoring
+  components/weights/evidence clearly advisory). Optional `log_id` (up to 500
+  characters), log-list `limit` (1–500, default 100) / `offset` (>=0, default
+  0), and `include_scoring` (`true`/`false`) are validated locally and invalid
+  input returns status 400 without calling the API. Coverage and comparison
+  failures render inline errors while keeping the logs view (including an
+  explicit not-configured comparison message); all values are escaped and no
+  log, witness, checkpoint, reconcile, or write controls are exposed
 - an anonymous read-only threat-intel advisories page (`/advisories`) over
   `GET /v1/advisories` and `GET /v1/advisories/{advisoryId}`: bounded list
   with optional `advisory_id` selection (up to 200 characters) and pagination
@@ -215,7 +220,7 @@ Current lightweight graph UI:
 - `POST /recertification/:entityType/:key/versions/:version/:action`
 - `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`, transparency items to `/transparency`, and advisory items to `/advisories`)
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls)
-- `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0) validated locally and no write controls)
+- `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`

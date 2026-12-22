@@ -2575,6 +2575,22 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       verification_status: 'missing_checkpoint',
     }),
     getTransparencyLogTimeline: async () => ({ events: [] }),
+    getWitnessCoverage: async () => ({
+      totals: { logs: 0, witnesses: 0, cross_log_witnesses: 0 },
+      witnesses: [],
+    }),
+    getGovernanceTransparencyComparison: async () => ({
+      log_id: 'sg-main-log',
+      internal_tree_size: 0,
+      companion_tree_size: 0,
+      internal_events_anchored: 0,
+      missing_anchors: [],
+      missing_anchor_count: 0,
+      companion_records_verified: 0,
+      companion_record_mismatches: [],
+      status: 'companion_empty',
+      compared_at: '2026-12-15T00:00:00.000Z',
+    }),
     listAdvisories: async () => ({ advisories: [] }),
     getAdvisory: async (advisoryId) => ({
       advisory: {

@@ -7,6 +7,7 @@ import type {
   AttentionInbox,
   AttentionSeverity,
   Freshness,
+  GovernanceTransparencyComparison,
   GraphSubgraph,
   OntologyCurrent,
   OntologyCurrentStatus,
@@ -38,6 +39,7 @@ import type {
   TransparencyLogTimeline,
   TransparencyLogVerification,
   TransparencyWitnessCheck,
+  TransparencyWitnessCoverage,
   TrustRootPosture,
   TrustScore,
   UsageFeedbackSummary,
@@ -2776,20 +2778,182 @@ function renderTransparencyTimelinePanel(timeline: TransparencyLogTimeline): str
     </section>`;
 }
 
+function renderGovernanceComparisonStatus(
+  status: GovernanceTransparencyComparison['status'],
+): string {
+  const tone =
+    status === 'consistent' ? 'published' : status === 'companion_empty' ? 'pending' : 'revoked';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderGovernanceComparisonPanel(input: {
+  comparison?: GovernanceTransparencyComparison;
+  error?: string;
+}): string {
+  if (input.error !== undefined) {
+    return `<section class="panel">
+      <h2>Governance transparency comparison</h2>
+      <div class="empty"><p>${escapeHtml(input.error)}</p></div>
+    </section>`;
+  }
+  const comparison = input.comparison;
+  if (!comparison) return '';
+  const missingAnchors =
+    comparison.missing_anchors.length === 0
+      ? '<p class="muted">No missing anchors.</p>'
+      : renderTable(
+          ['Leaf index', 'Event artifact URN'],
+          comparison.missing_anchors.map((anchor) => [
+            `<code>${escapeHtml(String(anchor.leaf_index))}</code>`,
+            `<code>${escapeHtml(anchor.event_artifact_urn)}</code> ${copyButton(
+              anchor.event_artifact_urn,
+            )}`,
+          ]),
+          '',
+          'transparency-missing-anchors-table',
+        );
+  const mismatches =
+    comparison.companion_record_mismatches.length === 0
+      ? '<p class="muted">No companion record mismatches.</p>'
+      : renderTable(
+          ['Companion leaf index', 'Companion leaf hash', 'Derived leaf hash'],
+          comparison.companion_record_mismatches.map((mismatch) => [
+            `<code>${escapeHtml(String(mismatch.companion_leaf_index))}</code>`,
+            renderDigestValue(mismatch.companion_leaf_hash),
+            renderDigestValue(mismatch.derived_leaf_hash),
+          ]),
+          '',
+          'transparency-record-mismatches-table',
+        );
+  return `<section class="panel">
+    <div class="version-head">
+      <h2>Governance transparency comparison</h2>
+      ${renderGovernanceComparisonStatus(comparison.status)}
+    </div>
+    <p class="muted">Read-only comparison of the internal governance Merkle log against the companion transparency log from <code>GET /v1/governance-log/transparency-comparison</code>.</p>
+    <div class="kv">
+      ${kvRow('Log ID', `<code>${escapeHtml(comparison.log_id)}</code>`)}
+      ${kvRow('Internal tree size', `<code>${escapeHtml(String(comparison.internal_tree_size))}</code>`)}
+      ${kvRow('Companion tree size', `<code>${escapeHtml(String(comparison.companion_tree_size))}</code>`)}
+      ${kvRow('Internal events anchored', `<code>${escapeHtml(String(comparison.internal_events_anchored))}</code>`)}
+      ${kvRow('Missing anchor count', `<code>${escapeHtml(String(comparison.missing_anchor_count))}</code>`)}
+      ${kvRow('Companion records verified', `<code>${escapeHtml(String(comparison.companion_records_verified))}</code>`)}
+      ${kvRow('Companion record mismatches', `<code>${escapeHtml(String(comparison.companion_record_mismatches.length))}</code>`)}
+      ${kvRow('Compared at', escapeHtml(comparison.compared_at))}
+    </div>
+    <h3>Missing anchors</h3>
+    ${missingAnchors}
+    <h3>Companion record mismatches</h3>
+    ${mismatches}
+  </section>`;
+}
+
+function renderWitnessCoveragePanel(input: {
+  coverage?: TransparencyWitnessCoverage;
+  error?: string;
+}): string {
+  if (input.error !== undefined) {
+    return `<section class="panel">
+      <h2>Witness coverage</h2>
+      <div class="empty"><p>${escapeHtml(input.error)}</p></div>
+    </section>`;
+  }
+  const coverage = input.coverage;
+  if (!coverage) return '';
+  const totals = `<div class="graph-meta">
+    <span class="chip">Logs: ${escapeHtml(String(coverage.totals.logs))}</span>
+    <span class="chip">Witnesses: ${escapeHtml(String(coverage.totals.witnesses))}</span>
+    <span class="chip">Cross-log witnesses: ${escapeHtml(String(coverage.totals.cross_log_witnesses))}</span>
+  </div>`;
+  const rows = coverage.witnesses.map((witness) => {
+    const perLog =
+      witness.logs.length === 0
+        ? '<span class="muted">—</span>'
+        : witness.logs
+            .map(
+              (log) =>
+                `<div><code>${escapeHtml(log.log_id)}</code>: <code>${escapeHtml(
+                  String(log.checkpoints_witnessed),
+                )}</code> checkpoint(s)${
+                  log.last_witnessed_at
+                    ? ` <span class="muted">last ${escapeHtml(log.last_witnessed_at)}</span>`
+                    : ''
+                }</div>`,
+            )
+            .join('');
+    const scoring = witness.scoring
+      ? `<div><span class="chip">score ${escapeHtml(String(witness.scoring.score))}</span></div>
+         <div class="muted">breadth ${escapeHtml(String(witness.scoring.components.breadth))} × ${escapeHtml(String(witness.scoring.weights.breadth))} · participation ${escapeHtml(String(witness.scoring.components.participation))} × ${escapeHtml(String(witness.scoring.weights.participation))} · recency ${escapeHtml(String(witness.scoring.components.recency))} × ${escapeHtml(String(witness.scoring.weights.recency))}</div>
+         <div class="muted">evidence: logs ${escapeHtml(String(witness.scoring.evidence.logs_attached))}/${escapeHtml(String(witness.scoring.evidence.logs_total))} attached (witnessed ${escapeHtml(String(witness.scoring.evidence.logs_witnessed))}), checkpoints ${escapeHtml(String(witness.scoring.evidence.checkpoints_witnessed))}/${escapeHtml(String(witness.scoring.evidence.checkpoints_available))}${
+           witness.scoring.evidence.last_witnessed_at
+             ? `, last ${escapeHtml(witness.scoring.evidence.last_witnessed_at)}`
+             : ''
+         }${
+           witness.scoring.evidence.newest_checkpoint_at
+             ? `, newest checkpoint ${escapeHtml(witness.scoring.evidence.newest_checkpoint_at)}`
+             : ''
+         }</div>`
+      : '<span class="muted">—</span>';
+    return [
+      `<code>${escapeHtml(witness.witness_id)}</code>`,
+      `<code>${escapeHtml(String(witness.logs_witnessed))}</code>`,
+      `<code>${escapeHtml(String(witness.checkpoints_witnessed))}</code>`,
+      renderNullableText(witness.last_witnessed_at),
+      perLog,
+      scoring,
+    ];
+  });
+  return `<section class="panel">
+    <h2>Witness coverage</h2>
+    <p class="muted">Read-only cross-log witness coverage from cryptographic evidence (<code>GET /v1/transparency-logs/witness/coverage</code>). Advisory deterministic scoring is opt-in, derived only from this evidence, and never read by gates.</p>
+    ${totals}
+    ${
+      coverage.witnesses.length === 0
+        ? '<div class="empty"><p>No witnesses attached to transparency logs.</p></div>'
+        : renderTable(
+            [
+              'Witness',
+              'Logs witnessed',
+              'Checkpoints witnessed',
+              'Last witnessed',
+              'Per-log coverage',
+              'Scoring',
+            ],
+            rows,
+            '',
+            'transparency-witness-coverage-table',
+          )
+    }
+  </section>`;
+}
+
 export function renderTransparency(input: {
   transparencyLogs?: TransparencyLogSummary[];
   selectedLog?: TransparencyLogDetails;
   verification?: TransparencyLogVerification;
   timeline?: TransparencyLogTimeline;
+  witnessCoverage?: TransparencyWitnessCoverage;
+  witnessCoverageError?: string;
+  comparison?: GovernanceTransparencyComparison;
+  comparisonError?: string;
   error?: string;
-  values?: { logId?: string; limit?: string; offset?: string };
+  values?: {
+    logId?: string;
+    limit?: string;
+    offset?: string;
+    includeScoring?: string;
+  };
   page?: PageChromeInput;
 }) {
   const values = input.values ?? {};
+  const selectedIncludeScoring =
+    values.includeScoring === 'true' || values.includeScoring === 'false'
+      ? values.includeScoring
+      : '';
   const intro = `
     <section class="panel">
       <h2>Read-only transparency log inspection</h2>
-      <p class="hero-sub">Inspect transparency logs, current checkpoints, witness checks, verification verdicts, and timelines through the anonymous transparency GET routes.</p>
+      <p class="hero-sub">Inspect transparency logs, current checkpoints, witness checks, verification verdicts, timelines, cross-log witness coverage, and governance-log anchoring comparisons through the anonymous transparency GET routes.</p>
       <p class="muted">Nothing on this page creates logs, registers witnesses or checkpoints, reconciles publications, or writes state; no write controls are exposed.</p>
       <form method="get" action="/transparency">
         <label for="transparency-log-id">Log ID (optional, up to 500 characters)</label>
@@ -2804,6 +2968,17 @@ export function renderTransparency(input: {
         <input id="transparency-offset" name="offset" type="number" min="0" step="1" value="${escapeHtml(
           values.offset ?? '',
         )}" placeholder="0" />
+        <label for="transparency-include-scoring">Witness coverage scoring</label>
+        <select id="transparency-include-scoring" name="include_scoring">
+          ${renderSelectOptions(
+            [
+              ['', 'Omitted (no scoring)'],
+              ['true', 'Include advisory scoring'],
+              ['false', 'Exclude advisory scoring'],
+            ],
+            selectedIncludeScoring,
+          )}
+        </select>
         <button type="submit">Inspect</button>
       </form>
     </section>`;
@@ -2837,6 +3012,22 @@ export function renderTransparency(input: {
                 )
           }
         </section>`;
+  const comparisonPanel =
+    input.comparison !== undefined || input.comparisonError !== undefined
+      ? renderGovernanceComparisonPanel({
+          ...(input.comparison !== undefined ? { comparison: input.comparison } : {}),
+          ...(input.comparisonError !== undefined ? { error: input.comparisonError } : {}),
+        })
+      : '';
+  const witnessCoveragePanel =
+    input.witnessCoverage !== undefined || input.witnessCoverageError !== undefined
+      ? renderWitnessCoveragePanel({
+          ...(input.witnessCoverage !== undefined ? { coverage: input.witnessCoverage } : {}),
+          ...(input.witnessCoverageError !== undefined
+            ? { error: input.witnessCoverageError }
+            : {}),
+        })
+      : '';
   const selectedSections =
     input.selectedLog && input.verification && input.timeline
       ? `${renderTransparencyLogPanel({
@@ -2852,6 +3043,8 @@ export function renderTransparency(input: {
       <p class="breadcrumb"><a href="/">Home</a> / Transparency</p>
       ${renderError(input.error)}
       ${intro}
+      ${comparisonPanel}
+      ${witnessCoveragePanel}
       ${logsSection}
       ${selectedSections}
     `,

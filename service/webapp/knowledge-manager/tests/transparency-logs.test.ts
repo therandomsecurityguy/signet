@@ -5,12 +5,14 @@ import type { Env } from '../src/server/config/env.js';
 import {
   HttpRegistryApiClient,
   RegistryApiError,
+  type GovernanceTransparencyComparison,
   type RegistryApiClient,
   type TransparencyLogCheckpoint,
   type TransparencyLogDetails,
   type TransparencyLogSummary,
   type TransparencyLogTimeline,
   type TransparencyLogVerification,
+  type TransparencyWitnessCoverage,
 } from '../src/server/clients/registry-api.js';
 import type { SemanticTurkeyClient } from '../src/server/clients/semantic-turkey.js';
 import { InMemoryOperatorSessionStore } from '../src/server/session-store.js';
@@ -146,7 +148,78 @@ const timelineFixture: TransparencyLogTimeline = {
   ],
 };
 
+const witnessCoverageFixture: TransparencyWitnessCoverage = {
+  totals: { logs: 2, witnesses: 2, cross_log_witnesses: 1 },
+  witnesses: [
+    {
+      witness_id: 'witness-alpha',
+      logs: [
+        {
+          log_id: 'sg-main-log',
+          checkpoints_witnessed: 2,
+          last_witnessed_at: '2026-12-20T00:00:00.000Z',
+        },
+        {
+          log_id: 'sg-report-log',
+          checkpoints_witnessed: 1,
+          last_witnessed_at: '2026-12-19T00:00:00.000Z',
+        },
+      ],
+      logs_witnessed: 2,
+      checkpoints_witnessed: 3,
+      last_witnessed_at: '2026-12-20T00:00:00.000Z',
+      scoring: {
+        score: 82.5,
+        components: { breadth: 1, participation: 0.75, recency: 0.9 },
+        weights: { breadth: 0.4, participation: 0.35, recency: 0.25 },
+        evidence: {
+          logs_attached: 2,
+          logs_total: 2,
+          logs_witnessed: 2,
+          checkpoints_witnessed: 3,
+          checkpoints_available: 4,
+          last_witnessed_at: '2026-12-20T00:00:00.000Z',
+          newest_checkpoint_at: '2026-12-20T00:00:00.000Z',
+        },
+      },
+    },
+    {
+      witness_id: 'witness-beta',
+      logs: [{ log_id: 'sg-main-log', checkpoints_witnessed: 1 }],
+      logs_witnessed: 1,
+      checkpoints_witnessed: 1,
+    },
+  ],
+};
+
+const witnessCoverageWithoutScoring: TransparencyWitnessCoverage = {
+  totals: witnessCoverageFixture.totals,
+  witnesses: witnessCoverageFixture.witnesses.map((witness) => ({
+    witness_id: witness.witness_id,
+    logs: witness.logs,
+    logs_witnessed: witness.logs_witnessed,
+    checkpoints_witnessed: witness.checkpoints_witnessed,
+    ...(witness.last_witnessed_at !== undefined
+      ? { last_witnessed_at: witness.last_witnessed_at }
+      : {}),
+  })),
+};
+
+const comparisonFixture: GovernanceTransparencyComparison = {
+  log_id: 'sg-main-log',
+  internal_tree_size: 5,
+  companion_tree_size: 5,
+  internal_events_anchored: 5,
+  missing_anchors: [],
+  missing_anchor_count: 0,
+  companion_records_verified: 5,
+  companion_record_mismatches: [],
+  status: 'consistent',
+  compared_at: '2026-12-21T02:00:00.000Z',
+};
+
 type ListOptions = { limit?: number; offset?: number };
+type CoverageOptions = { includeScoring?: boolean };
 
 function makeTransparencyApp(
   options: {
@@ -156,6 +229,8 @@ function makeTransparencyApp(
     getLog?: (logId: string) => Promise<TransparencyLogDetails>;
     getVerification?: (logId: string) => Promise<TransparencyLogVerification>;
     getTimeline?: (logId: string) => Promise<TransparencyLogTimeline>;
+    getCoverage?: (opts?: CoverageOptions) => Promise<TransparencyWitnessCoverage>;
+    getComparison?: () => Promise<GovernanceTransparencyComparison>;
   } = {},
 ) {
   const calls = {
@@ -163,6 +238,8 @@ function makeTransparencyApp(
     getLog: [] as Array<{ logId: string }>,
     getVerification: [] as Array<{ logId: string }>,
     getTimeline: [] as Array<{ logId: string }>,
+    coverage: [] as Array<{ opts: CoverageOptions | undefined }>,
+    comparison: 0,
   };
   const registryApi = {
     listTransparencyLogs: async (opts?: ListOptions) => {
@@ -184,6 +261,16 @@ function makeTransparencyApp(
       calls.getTimeline.push({ logId });
       if (options.getTimeline) return await options.getTimeline(logId);
       return timelineFixture;
+    },
+    getWitnessCoverage: async (opts?: CoverageOptions) => {
+      calls.coverage.push({ opts });
+      if (options.getCoverage) return await options.getCoverage(opts);
+      return opts?.includeScoring === true ? witnessCoverageFixture : witnessCoverageWithoutScoring;
+    },
+    getGovernanceTransparencyComparison: async () => {
+      calls.comparison += 1;
+      if (options.getComparison) return await options.getComparison();
+      return comparisonFixture;
     },
   } as unknown as RegistryApiClient;
   const app = buildApp({
@@ -290,6 +377,58 @@ describe('HttpRegistryApiClient transparency log reads', () => {
       });
     }
   });
+
+  it('GETs witness coverage with optional scoring and the governance transparency comparison', async () => {
+    const seen: Array<{ url: string; method: string; headers: Headers }> = [];
+    const client = new HttpRegistryApiClient({
+      apiOrigin,
+      accessServiceHeaders: {
+        'CF-Access-Client-Id': 'st-id.access',
+        'CF-Access-Client-Secret': 'st-secret',
+      },
+      fetchFn: (async (input: URL | string, init?: RequestInit) => {
+        const url = String(input);
+        seen.push({
+          url,
+          method: init?.method ?? 'GET',
+          headers: new Headers(init?.headers),
+        });
+        const pathname = new URL(url).pathname;
+        if (pathname === '/v1/transparency-logs/witness/coverage') {
+          return new Response(JSON.stringify(witnessCoverageFixture), { status: 200 });
+        }
+        if (pathname === '/v1/governance-log/transparency-comparison') {
+          return new Response(JSON.stringify(comparisonFixture), { status: 200 });
+        }
+        return new Response(JSON.stringify({}), { status: 404 });
+      }) as unknown as typeof fetch,
+    });
+
+    await expect(client.getWitnessCoverage()).resolves.toEqual(witnessCoverageFixture);
+    await expect(client.getWitnessCoverage({ includeScoring: true })).resolves.toEqual(
+      witnessCoverageFixture,
+    );
+    await expect(client.getWitnessCoverage({ includeScoring: false })).resolves.toEqual(
+      witnessCoverageFixture,
+    );
+    await expect(client.getGovernanceTransparencyComparison()).resolves.toEqual(
+      comparisonFixture,
+    );
+
+    expect(seen.map((entry) => entry.url)).toEqual([
+      `${apiOrigin}/v1/transparency-logs/witness/coverage`,
+      `${apiOrigin}/v1/transparency-logs/witness/coverage?include_scoring=true`,
+      `${apiOrigin}/v1/transparency-logs/witness/coverage?include_scoring=false`,
+      `${apiOrigin}/v1/governance-log/transparency-comparison`,
+    ]);
+    for (const entry of seen) {
+      expect(entry.method).toBe('GET');
+      expect(entry.headers.get('accept')).toBe('application/json');
+      expect(entry.headers.get('authorization')).toBeNull();
+      expect(entry.headers.get('cf-access-client-id')).toBe('st-id.access');
+      expect(entry.headers.get('cf-access-client-secret')).toBe('st-secret');
+    }
+  });
 });
 
 describe('GET /transparency', () => {
@@ -304,6 +443,8 @@ describe('GET /transparency', () => {
     expect(calls.getLog).toEqual([]);
     expect(calls.getVerification).toEqual([]);
     expect(calls.getTimeline).toEqual([]);
+    expect(calls.coverage).toEqual([{ opts: undefined }]);
+    expect(calls.comparison).toBe(1);
     expect(html).toContain(
       '<a class="nav-link" href="/transparency" aria-current="page">Transparency</a>',
     );
@@ -312,9 +453,23 @@ describe('GET /transparency', () => {
     expect(html).toContain('type="text" maxlength="500"');
     expect(html).toContain('name="limit"');
     expect(html).toContain('name="offset"');
+    expect(html).toContain('name="include_scoring"');
+    expect(html).toContain('<option value="" selected>Omitted (no scoring)</option>');
     expect(html).toContain('min="1" max="500" step="1"');
     expect(html).toContain('placeholder="100"');
     expect(html).toContain('Nothing on this page creates logs, registers witnesses or checkpoints');
+    expect(html).toContain('Governance transparency comparison');
+    expect(html).toContain('<span class="state-badge published">consistent</span>');
+    expect(html).toContain('No missing anchors.');
+    expect(html).toContain('No companion record mismatches.');
+    expect(html).toContain('Witness coverage');
+    expect(html).toContain('Logs: 2');
+    expect(html).toContain('Witnesses: 2');
+    expect(html).toContain('Cross-log witnesses: 1');
+    expect(html).toContain('id="transparency-witness-coverage-table"');
+    expect(html).toContain('witness-alpha');
+    expect(html).toContain('<th>Scoring</th>');
+    expect(html).not.toContain('score 82.5');
     expect(html).toContain('id="transparency-logs-table"');
     expect(html).toContain('sg-main-log');
     expect(html).toContain('urn:sg:transparency-log:sg-main-log');
@@ -693,6 +848,8 @@ describe('GET /transparency', () => {
       expect(calls.getLog).toEqual([]);
       expect(calls.getVerification).toEqual([]);
       expect(calls.getTimeline).toEqual([]);
+      expect(calls.coverage).toEqual([]);
+      expect(calls.comparison).toBe(0);
       expect(html).toContain('Limit must be an integer between 1 and 500.');
       expect(html).toContain(`value="${raw}"`);
       expect(html).toContain('value="sg-main-log"');
@@ -714,6 +871,8 @@ describe('GET /transparency', () => {
       expect(calls.getLog).toEqual([]);
       expect(calls.getVerification).toEqual([]);
       expect(calls.getTimeline).toEqual([]);
+      expect(calls.coverage).toEqual([]);
+      expect(calls.comparison).toBe(0);
       expect(html).toContain('Offset must be an integer of 0 or greater.');
       expect(html).toContain(`value="${raw}"`);
     },
@@ -760,6 +919,8 @@ describe('GET /transparency', () => {
 
     expect(calls.list).toHaveLength(1);
     expect(calls.getLog).toEqual([]);
+    expect(calls.coverage).toEqual([]);
+    expect(calls.comparison).toBe(0);
     expect(html).toContain('Transparency log store unavailable.');
     expect(html).toContain('value="25"');
     expect(html).not.toContain('id="transparency-logs-table"');
@@ -787,6 +948,8 @@ describe('GET /transparency', () => {
     expect(calls.getTimeline).toEqual([{ logId: 'missing' }]);
     expect(html).toContain('Transparency log not found.');
     expect(html).toContain('id="transparency-logs-table"');
+    expect(html).toContain('Governance transparency comparison');
+    expect(html).toContain('id="transparency-witness-coverage-table"');
     expect(html).not.toContain('Selected transparency log');
     expect(html).not.toContain('Verification verdict');
     expect(html).not.toContain('id="transparency-timeline-table"');
@@ -813,8 +976,260 @@ describe('GET /transparency', () => {
     expect(calls.getTimeline).toHaveLength(1);
     expect(html).toContain('Verification unavailable.');
     expect(html).toContain('id="transparency-logs-table"');
+    expect(html).toContain('Governance transparency comparison');
+    expect(html).toContain('id="transparency-witness-coverage-table"');
     expect(html).not.toContain('Selected transparency log');
     expect(html).not.toContain('Verification verdict');
     expect(html).not.toContain('id="transparency-timeline-table"');
+  });
+
+  it('forwards include_scoring true/false and renders advisory scoring components and evidence', async () => {
+    const { app, calls } = makeTransparencyApp();
+
+    const withScoring = await app.request('/transparency?include_scoring=true');
+    expect(withScoring.status).toBe(200);
+    const withHtml = await withScoring.text();
+
+    expect(calls.coverage).toEqual([{ opts: { includeScoring: true } }]);
+    expect(calls.comparison).toBe(1);
+    expect(withHtml).toContain(
+      '<option value="true" selected>Include advisory scoring</option>',
+    );
+    expect(withHtml).toContain('score 82.5');
+    expect(withHtml).toContain(
+      'breadth 1 × 0.4 · participation 0.75 × 0.35 · recency 0.9 × 0.25',
+    );
+    expect(withHtml).toContain(
+      'evidence: logs 2/2 attached (witnessed 2), checkpoints 3/4, last 2026-12-20T00:00:00.000Z, newest checkpoint 2026-12-20T00:00:00.000Z',
+    );
+    expect(withHtml).toContain('sg-report-log');
+    expect(withHtml).toContain('sg-report-log</code>: <code>1</code> checkpoint(s)');
+
+    const without = await app.request('/transparency?include_scoring=false');
+    expect(without.status).toBe(200);
+    const withoutHtml = await without.text();
+
+    expect(calls.coverage).toEqual([
+      { opts: { includeScoring: true } },
+      { opts: { includeScoring: false } },
+    ]);
+    expect(calls.comparison).toBe(2);
+    expect(withoutHtml).toContain(
+      '<option value="false" selected>Exclude advisory scoring</option>',
+    );
+    expect(withoutHtml).not.toContain('score 82.5');
+  });
+
+  it('rejects invalid include_scoring locally with status 400 and no API calls', async () => {
+    const { app, calls } = makeTransparencyApp();
+
+    for (const raw of ['bogus', 'TRUE', '1', '<x>']) {
+      const res = await app.request(
+        `/transparency?log_id=sg-main-log&limit=25&include_scoring=${encodeURIComponent(raw)}`,
+      );
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(html).toContain('include_scoring must be true or false.');
+      expect(html).toContain('value="sg-main-log"');
+      expect(html).toContain('value="25"');
+      expect(html).toContain('<option value="" selected>Omitted (no scoring)</option>');
+    }
+    expect(calls.list).toEqual([]);
+    expect(calls.coverage).toEqual([]);
+    expect(calls.comparison).toBe(0);
+  });
+
+  it('renders divergent comparison anchors/mismatches and coverage scoring details', async () => {
+    const divergentComparison: GovernanceTransparencyComparison = {
+      ...comparisonFixture,
+      internal_tree_size: 4,
+      companion_tree_size: 3,
+      internal_events_anchored: 2,
+      missing_anchors: [
+        { leaf_index: 2, event_artifact_urn: `urn:sg:artifact:sha256:${'1'.repeat(64)}` },
+        { leaf_index: 3, event_artifact_urn: `urn:sg:artifact:sha256:${'2'.repeat(64)}` },
+      ],
+      missing_anchor_count: 2,
+      companion_records_verified: 1,
+      companion_record_mismatches: [
+        {
+          companion_leaf_index: 1,
+          companion_leaf_hash: '3'.repeat(64),
+          derived_leaf_hash: '4'.repeat(64),
+        },
+      ],
+      status: 'divergent',
+      compared_at: '2026-12-21T03:00:00.000Z',
+    };
+    const { app } = makeTransparencyApp({
+      getComparison: async () => divergentComparison,
+      getCoverage: async () => witnessCoverageFixture,
+    });
+
+    const res = await app.request('/transparency?include_scoring=true');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain('<span class="state-badge revoked">divergent</span>');
+    expect(html).toContain('id="transparency-missing-anchors-table"');
+    expect(html).toContain(`urn:sg:artifact:sha256:${'1'.repeat(64)}`);
+    expect(html).toContain(`urn:sg:artifact:sha256:${'2'.repeat(64)}`);
+    expect(html).toContain('id="transparency-record-mismatches-table"');
+    expect(html).toContain('333333333333…');
+    expect(html).toContain('444444444444…');
+    expect(html).toContain('2026-12-21T03:00:00.000Z');
+    expect(html).toContain('score 82.5');
+    expect(html).toContain(
+      'breadth 1 × 0.4 · participation 0.75 × 0.35 · recency 0.9 × 0.25',
+    );
+    expect(html).toContain('sg-report-log');
+  });
+
+  it('renders inline coverage and comparison errors while still rendering logs', async () => {
+    const { app, calls } = makeTransparencyApp({
+      getCoverage: async () => {
+        throw new RegistryApiError(
+          'Witness coverage unavailable.',
+          503,
+          'WITNESS_COVERAGE_UNAVAILABLE',
+        );
+      },
+      getComparison: async () => {
+        throw new RegistryApiError(
+          'Companion transparency log is not configured.',
+          409,
+          'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+        );
+      },
+    });
+
+    const res = await app.request('/transparency');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(calls.list).toHaveLength(1);
+    expect(calls.coverage).toHaveLength(1);
+    expect(calls.comparison).toBe(1);
+    expect(html).toContain('Witness coverage unavailable.');
+    expect(html).toContain('Companion transparency log is not configured.');
+    expect(html).toContain('id="transparency-logs-table"');
+    expect(html).not.toContain('id="transparency-witness-coverage-table"');
+    expect(html).not.toContain('transparency-missing-anchors-table');
+  });
+
+  it('keeps coverage and logs visible when only the comparison fails', async () => {
+    const { app, calls } = makeTransparencyApp({
+      getComparison: async () => {
+        throw new RegistryApiError(
+          'Companion transparency log is not configured.',
+          409,
+          'TRANSPARENCY_RECONCILIATION_NOT_CONFIGURED',
+        );
+      },
+    });
+
+    const res = await app.request('/transparency');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(calls.list).toHaveLength(1);
+    expect(calls.coverage).toHaveLength(1);
+    expect(calls.comparison).toBe(1);
+    expect(html).toContain('Companion transparency log is not configured.');
+    expect(html).toContain('id="transparency-witness-coverage-table"');
+    expect(html).toContain('id="transparency-logs-table"');
+    expect(html).not.toContain('transparency-missing-anchors-table');
+  });
+
+  it('renders empty witness coverage and companion_empty comparison states', async () => {
+    const { app } = makeTransparencyApp({
+      getCoverage: async () => ({
+        totals: { logs: 0, witnesses: 0, cross_log_witnesses: 0 },
+        witnesses: [],
+      }),
+      getComparison: async () => ({
+        ...comparisonFixture,
+        internal_tree_size: 4,
+        companion_tree_size: 0,
+        internal_events_anchored: 0,
+        companion_records_verified: 0,
+        status: 'companion_empty',
+      }),
+    });
+
+    const res = await app.request('/transparency');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain('<span class="state-badge pending">companion_empty</span>');
+    expect(html).toContain('Logs: 0');
+    expect(html).toContain('No witnesses attached to transparency logs.');
+    expect(html).toContain('No missing anchors.');
+    expect(html).toContain('No companion record mismatches.');
+    expect(html).not.toContain('id="transparency-witness-coverage-table"');
+  });
+
+  it('escapes hostile coverage and comparison values including attributes', async () => {
+    const hostileComparison: GovernanceTransparencyComparison = {
+      ...comparisonFixture,
+      log_id: '"><script>alert(1)</script>',
+      missing_anchors: [{ leaf_index: 0, event_artifact_urn: '<script>alert(2)</script>' }],
+      missing_anchor_count: 1,
+      companion_record_mismatches: [
+        {
+          companion_leaf_index: 0,
+          companion_leaf_hash: '"><script>alert(3)</script>',
+          derived_leaf_hash: '<script>alert(4)</script>',
+        },
+      ],
+      status: 'divergent',
+      compared_at: '<script>alert(5)</script>',
+    };
+    const hostileCoverage: TransparencyWitnessCoverage = {
+      totals: { logs: 1, witnesses: 1, cross_log_witnesses: 0 },
+      witnesses: [
+        {
+          witness_id: '"><script>alert(6)</script>',
+          logs: [
+            {
+              log_id: '<script>alert(7)</script>',
+              checkpoints_witnessed: 1,
+              last_witnessed_at: '<script>alert(8)</script>',
+            },
+          ],
+          logs_witnessed: 1,
+          checkpoints_witnessed: 1,
+          last_witnessed_at: '<script>alert(9)</script>',
+          scoring: {
+            score: 50,
+            components: { breadth: 1, participation: 1, recency: 1 },
+            weights: { breadth: 1, participation: 1, recency: 1 },
+            evidence: {
+              logs_attached: 1,
+              logs_total: 1,
+              logs_witnessed: 1,
+              checkpoints_witnessed: 1,
+              checkpoints_available: 1,
+              last_witnessed_at: '<script>alert(10)</script>',
+              newest_checkpoint_at: '<script>alert(11)</script>',
+            },
+          },
+        },
+      ],
+    };
+    const { app } = makeTransparencyApp({
+      getCoverage: async () => hostileCoverage,
+      getComparison: async () => hostileComparison,
+    });
+
+    const res = await app.request('/transparency?include_scoring=true');
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).not.toContain('<script>alert(');
+    for (const marker of [1, 2, 4, 5, 6, 7, 8, 9, 10, 11]) {
+      expect(html).toContain(`&lt;script&gt;alert(${marker})&lt;/script&gt;`);
+    }
+    expect(html).toContain('data-copy="&quot;&gt;&lt;script&gt;alert(3)&lt;/script&gt;"');
   });
 });

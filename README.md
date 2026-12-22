@@ -331,17 +331,21 @@ Canonicalization and signatures:
   `expiring_within_days` (1–365) validated locally with status 400 and no API
   call on invalid input; no key registration, rotation, revocation, or write
   controls; attention items in the `trust_roots` category link to `/trust-roots`
-- read-only webapp transparency log inspection page (`GET /transparency` in
+- read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
-  list/detail/verification/timeline GETs with optional `log_id` (up to 500
-  characters) and log-list `limit` (1–500, default 100) / `offset` (>=0,
-  default 0) validated locally with status 400 and no API call on invalid
-  input; renders log properties, checkpoint key/current checkpoint, witness
-  list, recomputed verification verdict, witness checks, checkpoint history,
-  disagreements, observation/gossip counts, and timeline; missing selected logs
-  map to 404 while retaining the fetched list; no log/witness/checkpoint/
-  reconcile or write controls; attention items in the `transparency` category
-  link to `/transparency`
+  list/detail/verification/timeline, witness coverage, and governance-log
+  comparison GETs with optional `log_id` (up to 500 characters), log-list
+  `limit` (1–500, default 100) / `offset` (>=0, default 0), and
+  `include_scoring` (`true`/`false`) validated locally with status 400 and no
+  API call on invalid input; renders log properties, checkpoint key/current
+  checkpoint, witness list, verification verdict, witness checks, checkpoint
+  history, disagreements, observation/gossip counts, timeline, comparison
+  verdict/anchors/mismatches, and witness coverage with optional advisory
+  scoring components/weights/evidence; coverage/comparison failures render
+  inline while logs remain visible; missing selected logs map to 404 while
+  retaining the fetched list; no log/witness/checkpoint/reconcile or write
+  controls; attention items in the `transparency` category link to
+  `/transparency`
 - read-only webapp threat-intel advisories page (`GET /advisories` in
   `service/webapp/knowledge-manager`): anonymous view over `GET /v1/advisories`
   and `/v1/advisories/{advisoryId}` with optional `advisory_id` (up to 200
@@ -563,8 +567,10 @@ Transparency and provenance:
   totals; optional advisory deterministic trust scoring via
   `include_scoring`, never read by gates), with read-only parity through MCP
   `registry.get_witness_coverage`, TS/Python SDK
-  `getWitnessCoverage`/`get_witness_coverage`, and
-  `registry-operator transparency coverage [--include-scoring]`
+  `getWitnessCoverage`/`get_witness_coverage`, CLI
+  `registry-operator transparency coverage [--include-scoring]`, and the
+  anonymous read-only webapp page `/transparency` (optional advisory scoring
+  select with local validation and inline error fallback)
 - policy and ontology package inspection (`GET /v1/policy-packages`,
   `/v1/policy-packages/{policyVersion}`, `/v1/ontology-packages`,
   `/v1/ontology-packages/{ontologyVersion}`) exposed read-only through MCP
@@ -638,8 +644,10 @@ Transparency and provenance:
 - internal-governance-log ⇄ companion-log anchoring comparison, with
   read-only parity through MCP `registry.get_governance_transparency_comparison`,
   TS/Python SDK `getGovernanceTransparencyComparison`/`get_governance_transparency_comparison`,
-  and `registry-operator transparency comparison` (fails explicitly when the
-  companion is not configured)
+  `registry-operator transparency comparison`, and the anonymous read-only
+  webapp page `/transparency` (verdict/anchors/mismatches with inline
+  unavailable/not-configured display; fails explicitly when the companion is
+  not configured)
 - transparency checkpoint registration, checkpoint history, and
   RFC 6962 consistency-proof validation; read-only transparency log
   inspection (list, per-log details, verification verdict, chronological
