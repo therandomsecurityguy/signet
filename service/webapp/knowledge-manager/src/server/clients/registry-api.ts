@@ -913,7 +913,12 @@ export type OntologyPackageDetails = {
   artifact_urn: string;
   sha256: string;
   ontology_version: string;
+  supersedes_ontology_version?: string;
+  superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
+  ontology_format: 'legacy-json-v1' | 'owl-turtle';
+  canonical_rdf_sha256: string;
+  canonical_rdf_artifact_urn: string;
   created_by: string;
   created_at: string;
   description?: string;
@@ -1127,6 +1132,17 @@ export type PublishedOntologyImpact = {
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };
 
+export type PolicyPackageGates = {
+  require_human_review: boolean;
+  require_validation: boolean;
+  require_signature: boolean;
+  require_trusted_publisher: boolean;
+  require_build_provenance: boolean;
+  require_sbom: boolean;
+  require_pqc_signature: boolean;
+  required_ontology_version: string | null;
+};
+
 export type PolicyPackageDetails = {
   artifact_urn: string;
   sha256: string;
@@ -1135,6 +1151,8 @@ export type PolicyPackageDetails = {
   created_at: string;
   description?: string;
   shapes_format: 'legacy-json-v1' | 'shacl-turtle';
+  shapes: unknown;
+  gates: PolicyPackageGates | null;
 };
 
 // Publication gate hints (build plan 3.3c): the read-only mirror of the
@@ -1385,6 +1403,7 @@ export interface RegistryApiClient {
     windowDays?: 30 | 90;
   }): Promise<UsageFeedbackSummary>;
   listOntologyPackages(): Promise<{ ontology_packages: OntologyPackageDetails[] }>;
+  getOntologyPackage(ontologyVersion: string): Promise<OntologyPackageDetails>;
   getOntologyCurrent(): Promise<OntologyCurrent>;
   getOntologyDrift(
     baseOntologyVersion: string,
@@ -1404,6 +1423,7 @@ export interface RegistryApiClient {
     targetOntologyVersion?: string;
   }): Promise<PublishedOntologyImpact>;
   listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }>;
+  getPolicyPackage(policyVersion: string): Promise<PolicyPackageDetails>;
   simulatePolicyPackage(
     policyVersion: string,
     input: { publication_urns: string[] },
@@ -1956,6 +1976,10 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson('/v1/ontology-packages');
   }
 
+  async getOntologyPackage(ontologyVersion: string): Promise<OntologyPackageDetails> {
+    return await this.fetchJson(`/v1/ontology-packages/${encodeURIComponent(ontologyVersion)}`);
+  }
+
   async getOntologyCurrent(): Promise<OntologyCurrent> {
     return await this.fetchJson('/v1/ontology-current');
   }
@@ -2009,6 +2033,10 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }> {
     return await this.fetchJson('/v1/policy-packages');
+  }
+
+  async getPolicyPackage(policyVersion: string): Promise<PolicyPackageDetails> {
+    return await this.fetchJson(`/v1/policy-packages/${encodeURIComponent(policyVersion)}`);
   }
 
   async simulatePolicyPackage(

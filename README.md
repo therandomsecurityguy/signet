@@ -343,6 +343,18 @@ Canonicalization and signatures:
   0) are validated locally with status 400 and no API call on invalid input;
   missing selected keys map to 404 while retaining the fetched key list; no
   key registration, rotation, revocation, or write controls
+- read-only webapp policy and ontology packages page (`GET /packages` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`,
+  `GET /v1/ontology-packages`, and
+  `GET /v1/ontology-packages/{ontologyVersion}` with sorted lists and optional
+  exact-version detail showing normalized policy gates, shapes/ontology
+  documents, package and canonical RDF digests, and ontology lineage; optional
+  `policy_version` and `ontology_version` (up to 200 characters each) are
+  validated locally with status 400 and no API call on invalid input; missing
+  selected packages map to 404 while retaining the fetched lists and any
+  successful selection; no package registration, mutation, gate execution, or
+  write controls
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -622,10 +634,13 @@ Transparency and provenance:
   TS/Python SDK (`listPolicyPackages`/`list_policy_packages`,
   `getPolicyPackage`/`get_policy_package`, `listOntologyPackages`/
   `list_ontology_packages`, `getOntologyPackage`/`get_ontology_package`),
-  and CLI `registry-operator policy-packages list|get --policy-version <v>`
-  and `ontology-packages list|get --ontology-version <v>`; missing packages
-  fail explicitly, package creation stays API-only, and these reads execute
-  no gates, infer no current ontology, and trigger no recertification
+  CLI `registry-operator policy-packages list|get --policy-version <v>`
+  and `ontology-packages list|get --ontology-version <v>`, and the anonymous
+  read-only webapp page `/packages` (GET-only with local query validation,
+  gates, shapes/ontology documents, digests, and lineage; missing selections
+  preserve the fetched lists); missing packages fail explicitly, package
+  creation stays API-only, and these reads execute no gates, infer no current
+  ontology, and trigger no recertification
 - dry-run policy simulation parity (`POST /v1/policy-packages/{policyVersion}/simulate`):
   one exact policy against 1–25 publication URNs with per-target
   `found`/`conforms`/`failures`/SHACL violations and resolved policy layer,

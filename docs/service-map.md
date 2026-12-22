@@ -316,6 +316,17 @@ Current responsibilities:
   100), and `offset` (≥0, default 0) validated locally with 400 and no API
   call on invalid input; missing selected keys preserve the fetched list; no
   registration, rotation, revocation, or key-management controls
+- anonymous read-only policy and ontology packages page at `/packages` over
+  `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`,
+  `GET /v1/ontology-packages`, and `GET /v1/ontology-packages/{ontologyVersion}`:
+  sorted lists plus optional exact `policy_version`/`ontology_version`
+  selection (each ≤200 characters) validated locally with 400 and no API call
+  on invalid input; renders normalized policy gates, shapes/ontology
+  documents, package/canonical RDF digests, and ontology lineage; missing
+  selected packages fail explicitly while retaining the fetched lists and any
+  successful selection; no package registration, mutation, gate execution,
+  currency inference, or recertification controls; ontology page package
+  versions link to `/packages?ontology_version=...`
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),
