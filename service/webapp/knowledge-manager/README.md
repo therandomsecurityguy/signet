@@ -48,6 +48,18 @@ It is intentionally thin:
   selected packages map to 404 while retaining both lists and any successful
   selection; all values are escaped and no package registration, mutation,
   gate execution, or other write controls are exposed
+- an anonymous read-only de facto vocabulary page (`/de-facto-terms`) over
+  `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`: sorted term
+  records with optional exact `status` filter (`candidate`/`promoted`/
+  `rejected`) and advisory corpus analysis with optional exact
+  `ontology_version` filter (up to 200 characters). Inputs are trimmed and
+  validated locally; invalid input returns status 400 with joined errors and
+  makes no API calls. Renders status/review/promotion metadata and example
+  publications, plus analysis totals, candidate bound/unbound ontology
+  versions/example version URNs, and per-ontology stats linked to package
+  inspection; read failures render fail-soft per section while retaining any
+  successful section; all values are escaped and no candidate recording,
+  review/promotion, ontology mutation, or write controls are exposed
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
@@ -273,6 +285,7 @@ Current lightweight graph UI:
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls; key references link to `/public-keys?key_ref=...`)
 - `GET /public-keys` (anonymous read-only trusted public-key record list/detail over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with linked artifact references; GET query parameters `key_ref` (≤500), `limit` (1–500, default 100), and `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no key-management controls)
 - `GET /packages` (anonymous read-only policy and ontology package list/detail over `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and `GET /v1/ontology-packages/{ontologyVersion}`; GET query parameters `policy_version` and `ontology_version` (each ≤200) validated locally with 400 and no API call on invalid input; renders gates, shapes/ontology documents, digests, and lineage; no package writes, gate execution, or management controls)
+- `GET /de-facto-terms` (anonymous read-only de facto vocabulary terms and advisory corpus analysis over `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`; GET query parameters `status` (`candidate`/`promoted`/`rejected`) and `ontology_version` (≤200) validated locally with 400 and no API call on invalid input; fail-soft per section; no recording, review/promotion, ontology mutation, or write controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

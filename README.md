@@ -355,6 +355,17 @@ Canonicalization and signatures:
   selected packages map to 404 while retaining the fetched lists and any
   successful selection; no package registration, mutation, gate execution, or
   write controls
+- read-only webapp de facto vocabulary page (`GET /de-facto-terms` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis` with sorted
+  term records (optional exact `status` filter) and advisory corpus analysis
+  (optional exact `ontology_version` filter up to 200 characters); local
+  validation returns status 400 with joined errors and no API call on invalid
+  input; renders status/review/promotion metadata, example publications,
+  analysis totals, candidate bound/unbound versions, and per-ontology stats
+  linked to `/packages`; list/analysis failures fail soft per section while
+  retaining successful sections; no candidate recording, review/promotion,
+  ontology mutation, or write controls
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -657,8 +668,10 @@ Transparency and provenance:
   `registry.get_de_facto_terms_analysis`, TS/Python SDK
   (`listDeFactoTerms`/`list_de_facto_terms`,
   `getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), and CLI
-  `registry-operator de-facto-terms list|analysis`; these reads never record
-  candidates, review or promote terms, mutate ontologies, or write state
+  `registry-operator de-facto-terms list|analysis`, and the anonymous
+  read-only webapp page `/de-facto-terms` (GET-only with local filter
+  validation and fail-soft sections); these reads never record candidates,
+  review or promote terms, mutate ontologies, or write state
 - usage signal and consumer reliability feedback reads (`GET /v1/usage-signals`
   and `GET /v1/usage-feedback`) exposed read-only through MCP
   `registry.get_usage_signal`/`registry.get_usage_feedback`, TS/Python SDK

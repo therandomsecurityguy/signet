@@ -1255,6 +1255,39 @@ export type DeFactoTermDetails = {
   promoted_into_ontology_version?: string;
 };
 
+export type DeFactoVocabularyTotals = {
+  versions_analyzed: number;
+  versions_with_claims: number;
+  versions_without_ontology: number;
+  claims_total: number;
+  distinct_claims: number;
+  bound_claims: number;
+  unbound_claims: number;
+};
+
+export type DeFactoTermCandidateAnalysis = {
+  term: string;
+  occurrences: number;
+  bound_in: string[];
+  unbound_in: string[];
+  example_version_urns: string[];
+};
+
+export type DeFactoOntologyAnalysis = {
+  ontology_version: string;
+  versions_analyzed: number;
+  claims_total: number;
+  distinct_claims: number;
+  unbound_claims: number;
+  unbound_terms: string[];
+};
+
+export type DeFactoVocabularyAnalysis = {
+  totals: DeFactoVocabularyTotals;
+  candidates: DeFactoTermCandidateAnalysis[];
+  ontology_versions: DeFactoOntologyAnalysis[];
+};
+
 export type ReviewDeFactoTermInput = {
   action: 'promote' | 'reject';
   author: string;
@@ -1432,6 +1465,9 @@ export interface RegistryApiClient {
   getSkillGateHints(skillKey: string, version: number): Promise<PublicationGateHints>;
   getAgentGateHints(agentKey: string, version: number): Promise<PublicationGateHints>;
   listDeFactoTerms(opts?: { status?: DeFactoTermDetails['status'] }): Promise<{ terms: DeFactoTermDetails[] }>;
+  getDeFactoTermsAnalysis(opts?: {
+    ontologyVersion?: string;
+  }): Promise<DeFactoVocabularyAnalysis>;
   reviewDeFactoTerm(
     term: string,
     input: ReviewDeFactoTermInput,
@@ -2064,6 +2100,15 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async listDeFactoTerms(opts?: { status?: DeFactoTermDetails['status'] }): Promise<{ terms: DeFactoTermDetails[] }> {
     return await this.fetchJson(`/v1/de-facto-terms${opts?.status ? `?status=${opts.status}` : ''}`);
+  }
+
+  async getDeFactoTermsAnalysis(opts?: {
+    ontologyVersion?: string;
+  }): Promise<DeFactoVocabularyAnalysis> {
+    const query = new URLSearchParams();
+    if (opts?.ontologyVersion) query.set('ontology_version', opts.ontologyVersion);
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/de-facto-terms/analysis${suffix}`);
   }
 
   async reviewDeFactoTerm(
