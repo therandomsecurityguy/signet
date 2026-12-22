@@ -30,7 +30,7 @@
     "@opentelemetry/exporter-trace-otlp-http": "^0.223.3",
     "@opentelemetry/sdk-trace-base": "^2.8.0",
     "@opentelemetry/sdk-trace-node": "^2.12.0",
-    "hono": "^4.13.23",
+    "hono": "^4.13.28",
     "ioredis": "^6.1.1",
     "kafkajs": "^2.2.4",
     "pg": "^8.23.1",
