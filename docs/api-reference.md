@@ -277,9 +277,11 @@ historically. `GET /v1/public-keys/trust-root-posture?expiring_within_days=N`
 rotation evidence, plus an attention list (`expiring_soon`, `expired`,
 `superseded_without_successor`, `revoked`). The same read-only posture is
 exposed through MCP `registry.get_trust_root_posture`, TS/Python SDK
-`getTrustRootPosture`/`get_trust_root_posture`, and anonymous CLI
-`registry-operator trust-root posture [--expiring-within-days 1..365]`; none
-of these surfaces writes metadata or exposes signing keys.
+`getTrustRootPosture`/`get_trust_root_posture`, anonymous CLI
+`registry-operator trust-root posture [--expiring-within-days 1..365]`, and
+the anonymous read-only webapp page `/trust-roots` (GET-only; local
+`expiring_within_days` validation 1–365 with 400 and no API call on invalid
+input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs` | List transparency logs |
 | GET | `/v1/transparency-logs/witness/coverage` | Cross-log witness coverage from cryptographic evidence |
 | GET | `/v1/transparency-logs/{logId}` | Get transparency log |

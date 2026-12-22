@@ -30,6 +30,7 @@ import type {
   SkillLifecycleOperationResult,
   SkillSummary,
   SkillVersionDetails,
+  TrustRootPosture,
   TrustScore,
   UsageFeedbackSummary,
   WebhookDelivery,
@@ -2387,6 +2388,165 @@ export function renderWebhooks(input: {
   );
 }
 
+function renderTrustRootStatusBadge(status: string): string {
+  const tone = status === 'trusted' ? 'published' : status === 'revoked' ? 'revoked' : 'draft';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderTrustRootAttentionReason(
+  reason: TrustRootPosture['attention'][number]['reason'],
+): string {
+  const critical =
+    reason === 'expired' || reason === 'revoked' || reason === 'superseded_without_successor';
+  return `<span class="chip${critical ? ' chip-attention' : ' chip-warn'}">${escapeHtml(reason)}</span>`;
+}
+
+export function renderTrustRoots(input: {
+  posture?: TrustRootPosture;
+  error?: string;
+  filters?: { expiringWithinDays?: string };
+  page?: PageChromeInput;
+}) {
+  const filters = input.filters ?? {};
+  const posture = input.posture;
+  const filterForm = `
+    <section class="panel">
+      <h2>Trust-root posture</h2>
+      <p class="hero-sub">Read-only view over <code>GET /v1/public-keys/trust-root-posture</code>: every registered public key's trust status, validity window, rotation chain, and rotation evidence, plus the expiring/expired/revoked/superseded attention list.</p>
+      <p class="muted">Nothing on this page registers, rotates, revokes, or writes keys; no write or key-management controls are exposed.</p>
+      <form method="get" action="/trust-roots">
+        <label for="trust-root-expiring-within-days">Expiry window (days, 1–365)</label>
+        <input id="trust-root-expiring-within-days" name="expiring_within_days" type="number" min="1" max="365" step="1" value="${escapeHtml(
+          filters.expiringWithinDays ?? '',
+        )}" placeholder="30" />
+        <div class="button-row">
+          <button type="submit">Apply window</button>
+          <a role="button" class="secondary" href="/trust-roots">Reset window</a>
+        </div>
+      </form>
+    </section>`;
+  const summaryChips = posture
+    ? `<div class="graph-meta">
+        <span class="chip">Evaluated: ${escapeHtml(posture.evaluated_at)}</span>
+        <span class="chip">Window: ${escapeHtml(String(posture.expiring_within_days))} day(s)</span>
+        <span class="chip">Keys: ${escapeHtml(String(posture.keys.length))}</span>
+        <span class="chip${posture.attention.length > 0 ? ' chip-attention' : ''}">Attention: ${escapeHtml(
+          String(posture.attention.length),
+        )}</span>
+      </div>`
+    : '';
+  const attentionSection = posture
+    ? `<section class="panel">
+        <h2>Attention list</h2>
+        <p class="muted">Keys requiring operator attention for the selected expiry window: expiring soon, expired, revoked, or superseded without a live trusted successor.</p>
+        ${
+          posture.attention.length === 0
+            ? '<div class="empty"><p>No trust-root attention items for this window.</p></div>'
+            : renderTable(
+                ['Key', 'Reason', 'Detail'],
+                posture.attention.map((item) => [
+                  `<code>${escapeHtml(item.key_ref)}</code> ${copyButton(item.key_ref)}`,
+                  renderTrustRootAttentionReason(item.reason),
+                  escapeHtml(item.detail),
+                ]),
+                '',
+                'trust-root-attention-table',
+              )
+        }
+      </section>`
+    : '';
+  const keysSection = posture
+    ? `<section class="panel">
+        <h2>Public keys</h2>
+        <p class="muted">${escapeHtml(String(posture.keys.length))} registered public key${
+          posture.keys.length === 1 ? '' : 's'
+        } sorted by <code>key_ref</code>. Days until expiry is negative once the validity window has passed; periods are unbounded when no <code>valid_to</code> is recorded, and days until expiry is shown as — when no expiry can be computed.</p>
+        ${
+          posture.keys.length === 0
+            ? '<div class="empty"><p>No public keys are registered.</p></div>'
+            : renderTable(
+                [
+                  'Key',
+                  'Algorithm',
+                  'Status',
+                  'Owner',
+                  'Validity',
+                  'Days until expiry',
+                  'Rotation chain',
+                  'Rotation evidence',
+                ],
+                posture.keys.map((key) => {
+                  const statusDetail = key.revoked_at
+                    ? `<div class="muted">revoked ${escapeHtml(key.revoked_at)}</div>`
+                    : key.superseded_at
+                      ? `<div class="muted">superseded ${escapeHtml(key.superseded_at)}</div>`
+                      : '';
+                  const validity =
+                    [
+                      key.valid_from
+                        ? `<div>from <code>${escapeHtml(key.valid_from)}</code></div>`
+                        : '',
+                      key.valid_to
+                        ? `<div>to <code>${escapeHtml(key.valid_to)}</code></div>`
+                        : '',
+                    ].join('') || '<span class="muted">unbounded</span>';
+                  const chain =
+                    [
+                      key.supersedes_key_ref
+                        ? `<div>supersedes <code>${escapeHtml(key.supersedes_key_ref)}</code></div>`
+                        : '',
+                      key.superseded_by_key_ref
+                        ? `<div>superseded by <code>${escapeHtml(key.superseded_by_key_ref)}</code></div>`
+                        : '',
+                    ].join('') || '<span class="muted">—</span>';
+                  const evidence =
+                    key.rotation_evidence.length === 0
+                      ? '<span class="muted">—</span>'
+                      : key.rotation_evidence
+                          .map(
+                            (artifact) =>
+                              `<div><code>${escapeHtml(artifact.artifact_urn)}</code> ${copyButton(
+                                artifact.artifact_urn,
+                              )}</div><div class="muted">${renderDigestValue(
+                                artifact.sha256,
+                              )} · ${escapeHtml(artifact.rotated_at)}</div>`,
+                          )
+                          .join('');
+                  return [
+                    `<code>${escapeHtml(key.key_ref)}</code> ${copyButton(
+                      key.key_ref,
+                    )}<div class="muted"><code>${escapeHtml(key.key_urn)}</code></div>`,
+                    `<code>${escapeHtml(key.algorithm)}</code>`,
+                    `${renderTrustRootStatusBadge(key.trust_status)}${statusDetail}`,
+                    renderNullableText(key.owner),
+                    validity,
+                    key.days_until_expiry === null
+                      ? '<span class="muted">—</span>'
+                      : `<code>${escapeHtml(String(key.days_until_expiry))}</code>`,
+                    chain,
+                    evidence,
+                  ];
+                }),
+                '',
+                'trust-root-keys-table',
+              )
+        }
+      </section>`
+    : '';
+  return renderPage(
+    'Trust roots',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Trust roots</p>
+      ${renderError(input.error)}
+      ${filterForm}
+      ${summaryChips}
+      ${attentionSection}
+      ${keysSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -2448,6 +2608,7 @@ function attentionActionHref(item: AttentionInbox['items'][number]): string | nu
     const key = item.subject.slice('urn:sg:agent-version:'.length).replace(/@v\d+$/, '');
     return `/agents/${encodeURIComponent(key)}`;
   }
+  if (item.category === 'trust_roots') return '/trust-roots';
   if (item.category === 'recertification') return '/recertification';
   if (item.category === 'ontology') return '/ontology-governance';
   if (item.category === 'reviews') return '/reviews';
@@ -3193,6 +3354,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/reviews')) return 'reviews';
   if (path.startsWith('/recertification')) return 'recertification';
   if (path.startsWith('/attention')) return 'attention';
+  if (path.startsWith('/trust-roots')) return 'trust-roots';
   if (path.startsWith('/webhooks')) return 'webhooks';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/policy-playground')) return 'policy-playground';
@@ -3228,6 +3390,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/reviews', 'Reviews', active, 'reviews')}
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
           ${navItem('/attention', 'Attention', active, 'attention')}
+          ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}

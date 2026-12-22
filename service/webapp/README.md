@@ -42,6 +42,7 @@ Current operator value:
 - create skill drafts through the management-plane lifecycle API
 - validate, publish, promote, deprecate, certify, revalidate, and recertify skill versions from the browser
 - work the human-review and recertification queues from the browser
+- inspect trust-root rotation posture read-only at `/trust-roots` (anonymous GET, expiry-window filter validated locally, no key registration/rotation/revocation controls)
 - inspect signed-webhook subscriptions, cursors, and delivery attempts read-only at `/webhooks` (authenticated operator session, GET-only, no signing secret or mutation/replay controls)
 - authenticate once to the webapp management session instead of re-pasting a bearer token per action
 - prefer Okta-style browser session acquisition in `okta` or `dual` mode, while keeping API-key mode as the local fallback

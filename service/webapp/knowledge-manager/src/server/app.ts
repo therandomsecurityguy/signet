@@ -42,6 +42,7 @@ import {
   type SkillSummary,
   type SkillVersionDetails,
   type SkillVersionOperationInput,
+  type TrustRootPosture,
   type UsageFeedbackSummary,
   type WebhookDelivery,
   type WebhookSubscription,
@@ -70,6 +71,7 @@ import {
   renderRecertificationQueue,
   renderReviews,
   renderAttention,
+  renderTrustRoots,
   renderWebhooks,
   renderSkillDetails,
   renderSkills,
@@ -490,6 +492,50 @@ codeVerifier,
         }),
         mapped.status,
       );
+    }
+  });
+
+  app.get('/trust-roots', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const expiringRaw = (c.req.query('expiring_within_days') ?? '').trim();
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: { posture?: TrustRootPosture; error?: string },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderTrustRoots({
+          ...(extra.posture !== undefined ? { posture: extra.posture } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          filters: { expiringWithinDays: expiringRaw },
+          page,
+        }),
+        status,
+      );
+
+    let expiringWithinDays: number | undefined;
+    if (expiringRaw) {
+      const parsed = /^\d+$/.test(expiringRaw) ? Number(expiringRaw) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 365) {
+        return render(
+          {
+            error:
+              'Trust-root expiry window (expiring_within_days) must be an integer between 1 and 365.',
+          },
+          400,
+        );
+      }
+      expiringWithinDays = parsed;
+    }
+
+    try {
+      const posture = await deps.registryApi.getTrustRootPosture(
+        expiringWithinDays !== undefined ? { expiringWithinDays } : {},
+      );
+      return render({ posture });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
     }
   });
 

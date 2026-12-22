@@ -323,6 +323,14 @@ Canonicalization and signatures:
   drift, certified/deprecated impact queue, published validation-report
   impact); advisory only, no writes, gates, or automatic
   recertification/certification/validation
+- read-only webapp trust-root posture page (`GET /trust-roots` in
+  `service/webapp/knowledge-manager`): anonymous view over
+  `GET /v1/public-keys/trust-root-posture` showing key status, ownership,
+  validity windows, days until expiry, rotation chain links/evidence, and the
+  expiring/expired/revoked/superseded attention list; optional
+  `expiring_within_days` (1–365) validated locally with status 400 and no API
+  call on invalid input; no key registration, rotation, revocation, or write
+  controls; attention items in the `trust_roots` category link to `/trust-roots`
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator
@@ -452,7 +460,8 @@ Validation (five layers):
   aggregation and filters; no writes, gates, or automatic recertification),
   and surfaced in the webapp Attention tile and filterable `/attention` page
   (GET-only filter form for `category`/`severity`/`expiring_within_days`,
-  validated locally and forwarded to the API)
+  validated locally and forwarded to the API; trust-root items link to
+  `/trust-roots` and ontology items link to `/ontology-governance`)
 
 Authored Turtle policies are registered with `POST /v1/policy-packages`
 (`shapes_format: "shacl-turtle"`). A minimal policy — require a description
@@ -487,8 +496,9 @@ Transparency and provenance:
   `GET /v1/public-keys/trust-root-posture` reports expiring/expired/revoked
   keys needing attention, with read-only parity through MCP
   `registry.get_trust_root_posture`, TS/Python SDK
-  `getTrustRootPosture`/`get_trust_root_posture`, and
-  `registry-operator trust-root posture [--expiring-within-days 1..365]`
+  `getTrustRootPosture`/`get_trust_root_posture`, CLI
+  `registry-operator trust-root posture [--expiring-within-days 1..365]`, and
+  the anonymous read-only webapp page `/trust-roots`
 - trusted public-key record reads: `GET /v1/public-keys?limit=...&offset=...`
   and `GET /v1/public-keys/{keyRef}` with read-only parity through MCP
   `registry.list_public_keys`/`registry.get_public_key`, TS/Python SDK

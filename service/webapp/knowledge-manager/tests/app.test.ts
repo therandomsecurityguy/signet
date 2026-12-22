@@ -216,6 +216,7 @@ describe('knowledge-manager app', () => {
     expect(html).toContain('chip-attention');
     // Canonical API surface links + operator-page links.
     expect(html).toContain('href="/v1/public-keys/trust-root-posture"');
+    expect(html).toContain('<a role="button" href="/trust-roots">Open operator page</a>');
     expect(html).toContain('href="/skills/skill%3Ainbox"');
     expect(html).toContain('href="/ontology-governance"');
     // Unavailable category is surfaced, not hidden.
@@ -2527,6 +2528,12 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       created_by: 'operator',
     }),
     listWebhookDeliveries: async () => ({ deliveries: [] }),
+    getTrustRootPosture: async () => ({
+      evaluated_at: '2026-12-15T00:00:00.000Z',
+      expiring_within_days: 30,
+      keys: [],
+      attention: [],
+    }),
     getUsageSignal: async () => null,
     getUsageFeedback: async (input) => ({
       publication_urn: input.publicationUrn,

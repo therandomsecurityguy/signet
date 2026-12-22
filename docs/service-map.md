@@ -299,8 +299,15 @@ Current responsibilities:
   forms only; no writes or gates)
 - read-only operator attention inbox at `/attention` over `GET /v1/attention`,
   with GET query filters (`category`/`severity`/`expiring_within_days`)
-  validated locally and forwarded to the API, including ontology governance
-  items mapped to `/ontology-governance`
+  validated locally and forwarded to the API, including trust-root items
+  mapped to `/trust-roots` and ontology governance items mapped to
+  `/ontology-governance`
+- anonymous read-only trust-root posture page at `/trust-roots` over
+  `GET /v1/public-keys/trust-root-posture`: key status/windows/rotation
+  chain/evidence and the expiring/expired/revoked/superseded attention list;
+  optional `expiring_within_days` (1–365) validated locally with 400 and no
+  API call on invalid input; no key registration, rotation, revocation, or
+  write controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with
