@@ -327,6 +327,14 @@ Current responsibilities:
   invalid input; renders advisory signature verification state, signer/key/
   algorithm, summary, references, and matched publications/outcomes; no
   ingest/enforce/revoke or write controls
+- anonymous read-only governance event feed page at `/events` over
+  `GET /v1/events`: optional exact filters `event_type` (≤100),
+  `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100, newest-first
+  only), ascending `after_position` (≥0), and `limit` (1–200, API default 50)
+  validated locally with 400 and no API calls on invalid input; renders event
+  positions, types, timestamps, actors, publication/logical/task URNs,
+  digests/artifact URNs, and policy/ontology/envelope evidence; no writes or
+  SSE stream controls
 - authenticated read-only webhook inspection page at `/webhooks` over the
   webhook subscription/cursor and delivery-history GET routes using the
   operator session bearer token (anonymous visitors see a sign-in notice with

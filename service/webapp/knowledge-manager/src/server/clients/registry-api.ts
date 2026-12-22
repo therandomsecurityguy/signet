@@ -730,6 +730,27 @@ export type GovernanceTransparencyComparison = {
   compared_at: string;
 };
 
+export type GovernanceEvent = {
+  position: number;
+  event_artifact_urn: string;
+  event_sha256: string;
+  event_type: string;
+  occurred_at: string;
+  actor: string;
+  logical_urn: string;
+  entity_type: string;
+  publication_urn: string;
+  task_urn: string;
+  policy_version?: string;
+  ontology_version?: string;
+  envelope_sha256?: string;
+};
+
+export type GovernanceEventPage = {
+  events: GovernanceEvent[];
+  latest_position: number | null;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1195,6 +1216,15 @@ export interface RegistryApiClient {
     includeScoring?: boolean;
   }): Promise<TransparencyWitnessCoverage>;
   getGovernanceTransparencyComparison(): Promise<GovernanceTransparencyComparison>;
+  listEvents(opts?: {
+    eventType?: string;
+    publicationUrn?: string;
+    logicalKey?: string;
+    since?: string;
+    until?: string;
+    afterPosition?: number;
+    limit?: number;
+  }): Promise<GovernanceEventPage>;
   listAdvisories(opts?: {
     limit?: number;
     offset?: number;
@@ -1531,6 +1561,29 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getGovernanceTransparencyComparison(): Promise<GovernanceTransparencyComparison> {
     return await this.fetchJson('/v1/governance-log/transparency-comparison');
+  }
+
+  async listEvents(opts?: {
+    eventType?: string;
+    publicationUrn?: string;
+    logicalKey?: string;
+    since?: string;
+    until?: string;
+    afterPosition?: number;
+    limit?: number;
+  }): Promise<GovernanceEventPage> {
+    const query = new URLSearchParams();
+    if (opts?.eventType) query.set('event_type', opts.eventType);
+    if (opts?.publicationUrn) query.set('publication_urn', opts.publicationUrn);
+    if (opts?.logicalKey) query.set('logical_key', opts.logicalKey);
+    if (opts?.since) query.set('since', opts.since);
+    if (opts?.until) query.set('until', opts.until);
+    if (opts?.afterPosition !== undefined) {
+      query.set('after_position', String(opts.afterPosition));
+    }
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    const suffix = query.size > 0 ? `?${query.toString()}` : '';
+    return await this.fetchJson(`/v1/events${suffix}`);
   }
 
   async listAdvisories(opts?: {

@@ -2591,6 +2591,7 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       status: 'companion_empty',
       compared_at: '2026-12-15T00:00:00.000Z',
     }),
+    listEvents: async () => ({ events: [], latest_position: null }),
     listAdvisories: async () => ({ advisories: [] }),
     getAdvisory: async (advisoryId) => ({
       advisory: {

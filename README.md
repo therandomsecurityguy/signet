@@ -355,6 +355,16 @@ Canonicalization and signatures:
   matched publications/outcomes; missing selected advisories map to 404 while
   retaining the fetched list; no ingest/enforce/revoke or write controls;
   attention items in the `advisories` category link to `/advisories`
+- read-only webapp governance event feed page (`GET /events` in
+  `service/webapp/knowledge-manager`): anonymous view over `GET /v1/events`
+  with optional exact filters `event_type` (≤100), `publication_urn` and
+  `logical_key` (≤500), inclusive `since`/`until` bounds (≤100, newest-first
+  only), ascending `after_position` (≥0), and `limit` (1–200, API default 50)
+  validated locally with status 400 and no API call on invalid input; renders
+  ordering, latest log position, and per-event position, type, occurrence
+  time, actor, publication/logical/task URNs, event digest/artifact URN, and
+  optional policy/ontology/envelope evidence; all values escaped; no writes
+  and no SSE stream controls
 - read-only webapp webhook inspection page (`GET /webhooks` in
   `service/webapp/knowledge-manager`): authenticated GET-only view over the
   webhook subscription/cursor and delivery-history routes using the operator
@@ -629,7 +639,7 @@ Transparency and provenance:
   versions whose review status is not approved, sorted by publication URN, and
   reading it never decides reviews, changes lifecycle state, evaluates gates,
   or writes
-- governance event feed reads (typed OpenAPI `GET /v1/events`, MCP
+- governance event feed reads (typed OpenAPI `GET /v1/events`, webapp `/events`, MCP
   `registry.list_events`, TS/Python SDK `listEvents`/`list_events`, and
   `registry-operator events list [...]`; newest-first with exact filters,
   inclusive `since`/`until` on newest-first reads only, ascending

@@ -45,6 +45,7 @@ Current operator value:
 - inspect trust-root rotation posture read-only at `/trust-roots` (anonymous GET, expiry-window filter validated locally, no key registration/rotation/revocation controls)
 - inspect transparency logs, verification verdicts, timelines, witness coverage, and governance-log comparison read-only at `/transparency` (anonymous GET, local query validation incl. optional advisory scoring select, no log/witness/checkpoint/reconcile controls)
 - inspect threat-intel advisories, signature state, and matched publication outcomes read-only at `/advisories` (anonymous GET, local query validation, no ingest/enforce/revoke controls)
+- inspect the governance event feed with exact filters, positions, digests, and lineage read-only at `/events` (anonymous GET, local query validation, no writes or SSE stream controls)
 - inspect signed-webhook subscriptions, cursors, and delivery attempts read-only at `/webhooks` (authenticated operator session, GET-only, no signing secret or mutation/replay controls)
 - authenticate once to the webapp management session instead of re-pasting a bearer token per action
 - prefer Okta-style browser session acquisition in `okta` or `dual` mode, while keeping API-key mode as the local fallback
