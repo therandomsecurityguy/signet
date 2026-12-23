@@ -263,10 +263,12 @@ Current responsibilities:
   - internal governance Merkle log (`/v1/governance-log*`)
   - read-only operator attention inbox (`GET /v1/attention`) aggregating
     trust-root posture, recertification queue, ontology governance
-    (operator-current posture and certified `skill_area`/`registry_shape`
-    impact per declared current, cross-kind-safe and per-kind isolated),
-    pending reviews, advisories, and transparency verification fail-soft per
-    category;
+    (operator-current posture, certified `skill_area`/`registry_shape` impact
+    per declared current cross-kind-safe and per-kind isolated, and — when
+    `skill_area` current is declared — bounded exact scan of strict validation
+    reports linked to lifecycle-published versions without latest-report
+    inference), pending reviews, advisories, and transparency verification
+    fail-soft per category;
     the same aggregation is exposed via the authenticated MCP tool
     `registry.get_attention` (no writes, gates, or automatic recertification)
 - enforce auth on write routes and persist audit/auth state for those writes

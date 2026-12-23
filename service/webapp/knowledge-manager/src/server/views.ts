@@ -5912,7 +5912,7 @@ export function renderAttention(input: {
     `
       <p class="breadcrumb"><a href="/">Home</a> / Attention</p>
       ${renderError(input.error)}
-      <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, ontology governance (operator-current declarations and certified skill_area/registry_shape impact), pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
+      <p class="hero-sub">Read-only aggregate of the registry's attention surfaces: trust-root posture, recertification queue, ontology governance (operator-current declarations, certified skill_area/registry_shape impact, and published validation-report impact), pending human reviews, threat-intel advisories, and transparency verification. Every item links to the canonical surface that produced it; nothing here is a new source of truth.</p>
       ${filterForm}
       ${summaryChips}
       ${

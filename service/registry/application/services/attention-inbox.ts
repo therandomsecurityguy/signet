@@ -1,4 +1,5 @@
 import type {
+  PublishedOntologyImpactItem,
   RegistryOntologyCurrentStatus,
   RegistryService,
 } from '../ports/registry-service.js';
@@ -74,6 +75,15 @@ function isKindMismatchImpactItem(
     item.assessment === 'evidence_mismatch' &&
     item.reasons.includes('ontology_evidence_kind_mismatch')
   );
+}
+
+function publishedValidationImpactHref(item: PublishedOntologyImpactItem): string {
+  const query = new URLSearchParams({
+    ontology_kind: 'skill_area',
+    publication_urn: item.publication_urn,
+    validation_report_artifact_urn: item.validation_evidence_artifact_urn,
+  });
+  return `/v1/recertification/published-ontology-impact?${query.toString()}`;
 }
 
 /**
@@ -374,6 +384,97 @@ export class AttentionInboxService {
             currentReason ? ` (${currentReason})` : ''
           }; impact reads fail closed until a valid current ${kind} ontology declaration is available.`,
           href: impactHref,
+        });
+      }
+    }
+
+    if (declaredKinds.includes('skill_area')) {
+      try {
+        const published = await this.registry.getPublishedOntologyImpactAttention({ limit: 200 });
+        if (published.evaluated) {
+          const currentOntologyVersion = published.current.ontology_package?.ontology_version;
+          const publishedTitles: Record<PublishedOntologyImpactItem['assessment'], string> = {
+            drift_detected: 'Published validation drift detected',
+            ontology_unreadable: 'Published validation ontology unreadable',
+            evidence_mismatch: 'Published validation evidence mismatch',
+          };
+          for (const item of published.items) {
+            const reasonText =
+              item.reasons.length > 0
+                ? item.reasons.join('; ')
+                : item.assessment.replaceAll('_', ' ');
+            const detailParts = [
+              `Published validation report ${item.validation_evidence_artifact_urn}`,
+              `bound ontology ${item.bound_ontology_version}`,
+              ...(currentOntologyVersion ? [`current ontology ${currentOntologyVersion}`] : []),
+              `reasons: ${reasonText}`,
+              ...(item.reason ? [`detail: ${item.reason}`] : []),
+              `validated at ${item.validated_at}`,
+            ];
+            items.push({
+              item_id: `ontology:published_impact:${item.assessment}:${item.publication_urn}:${item.validation_evidence_artifact_urn}`,
+              category: 'ontology',
+              severity: item.assessment === 'evidence_mismatch' ? 'critical' : 'warning',
+              reason: `ontology_published_impact_${item.assessment}`,
+              subject: item.publication_urn,
+              title: `${publishedTitles[item.assessment]}: ${item.logical_key}@v${item.version}`,
+              detail: `${detailParts.join('; ')}.`,
+              href: publishedValidationImpactHref(item),
+              occurred_at: item.validated_at,
+            });
+          }
+          if (published.total > published.items.length) {
+            items.push({
+              item_id: 'ontology:published_impact_truncated:skill_area',
+              category: 'ontology',
+              severity: 'info',
+              reason: 'ontology_published_impact_truncated',
+              subject: 'skill_area',
+              title: 'Published validation-report impact truncated',
+              detail: `${published.total} affected published validation reports; showing first ${published.items.length} (limit ${published.limit}); inspect exact reports through the published validation-report impact endpoint`,
+              href: '/v1/recertification/published-ontology-impact',
+            });
+          }
+        } else {
+          const currentReason = published.current.reason;
+          const extraReason =
+            published.reason && published.reason !== currentReason ? published.reason : undefined;
+          items.push({
+            item_id: 'ontology:published_impact_not_evaluated:skill_area',
+            category: 'ontology',
+            severity: 'warning',
+            reason: 'ontology_published_impact_not_evaluated',
+            subject: 'skill_area',
+            title: 'Published validation-report impact not evaluated',
+            detail:
+              published.current.status === 'declared'
+                ? `Published validation-report impact could not be evaluated against the operator-current skill_area ontology${
+                    extraReason
+                      ? ` (${extraReason})`
+                      : currentReason
+                        ? ` (${currentReason})`
+                        : ''
+                  }; published-report impact reads fail closed until a valid current skill_area ontology declaration is consistent and available.`
+                : `Published validation-report impact was not evaluated because the operator-current skill_area ontology is ${published.current.status}${
+                    currentReason ? ` (${currentReason})` : ''
+                  }${
+                    extraReason ? `; ${extraReason}` : ''
+                  }; published-report impact reads fail closed until a valid current skill_area ontology declaration is available.`,
+            href: '/v1/ontology-current',
+          });
+        }
+      } catch (err) {
+        items.push({
+          item_id: 'ontology:published_impact_unavailable:skill_area',
+          category: 'ontology',
+          severity: 'warning',
+          reason: 'ontology_published_impact_unavailable',
+          subject: 'skill_area',
+          title: 'Published validation-report impact unavailable',
+          detail: `Published validation-report impact could not be read (${
+            err instanceof Error ? err.message : 'source unavailable'
+          }); other ontology items remain available.`,
+          href: '/v1/recertification/published-ontology-impact',
         });
       }
     }

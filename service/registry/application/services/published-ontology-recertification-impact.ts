@@ -8,6 +8,7 @@ import type {
   PublishedValidationReportIdentity,
   RegistryOntologyCurrentStatus,
   RegistryPublishedOntologyImpact,
+  RegistryPublishedOntologyImpactAttention,
   RegistryValidationReportSelection,
   SkillAreaOntologyImpactCurrent,
 } from '../ports/registry-service.js';
@@ -20,6 +21,11 @@ import {
 
 const MAX_VERIFICATION_BYTES = 16_777_216;
 const MAX_DRIFT_REPORT_BYTES = 1_048_576;
+const MAX_ATTENTION_SCANNED_VERSIONS = 500;
+const MAX_ATTENTION_CANDIDATE_REPORTS = 500;
+const MAX_ATTENTION_DISTINCT_ONTOLOGY_VERSIONS = 100;
+const DEFAULT_ATTENTION_LIMIT = 200;
+const MAX_ATTENTION_LIMIT = 200;
 const EVIDENCE_CHANGED_REASON = 'Published validation evidence changed during impact evaluation.';
 
 type ObservedValidationReportIdentity = PublishedValidationReportIdentity & {
@@ -290,12 +296,328 @@ export class PublishedOntologyRecertificationImpact {
       drift_reports: driftReports,
     };
   }
+
+  /**
+   * Bounded attention scan over strict validation reports linked to
+   * lifecycle-published skill/agent versions. Every strict report is evaluated
+   * against verified operator-current skill_area ontology; no single "latest"
+   * report is inferred from link order or timestamps.
+   */
+  async attention(input?: {
+    limit?: number;
+  }): Promise<RegistryPublishedOntologyImpactAttention> {
+    const limit = normalizeAttentionLimit(input?.limit);
+    const current = await this.deps.getCurrent('skill_area');
+    const notEvaluated = (
+      reason: string,
+      invalidCurrent = false,
+      latest: RegistryOntologyCurrentStatus = current,
+      counts: {
+        scanned_versions?: number;
+        scanned_reports?: number;
+        skipped_reports?: number;
+        aligned_reports?: number;
+      } = {},
+    ): RegistryPublishedOntologyImpactAttention => ({
+      advisory: true,
+      read_only: true,
+      automatic_recertification: false,
+      automatic_certification: false,
+      assessment_scope: 'published_validation_report',
+      evidence_kind: 'validation_report',
+      evaluated: false,
+      ontology_kind: 'skill_area',
+      current: invalidCurrent
+        ? {
+            ontology_kind: 'skill_area',
+            status: 'invalid',
+            declaration_sha256: null,
+            ontology_package: null,
+            ...(latest.reason
+              ? { reason: latest.reason }
+              : reason
+                ? { reason }
+                : {}),
+          }
+        : currentPosture(latest),
+      items: [],
+      total: 0,
+      limit,
+      scanned_versions: counts.scanned_versions ?? 0,
+      scanned_reports: counts.scanned_reports ?? 0,
+      skipped_reports: counts.skipped_reports ?? 0,
+      aligned_reports: counts.aligned_reports ?? 0,
+      reason,
+    });
+
+    if (
+      current.status === 'undeclared' ||
+      current.status === 'cleared' ||
+      current.status === 'invalid'
+    ) {
+      return notEvaluated(
+        current.reason ?? `Operator-current skill_area ontology is ${current.status}.`,
+        current.status === 'invalid',
+      );
+    }
+    const declarationSha = current.current_declaration?.declaration_sha256;
+    if (!declarationSha || !current.current_ontology) {
+      return notEvaluated('Current ontology declaration has no verified target.', true);
+    }
+    const currentOntologyVersion = current.current_ontology.ontology_version;
+    let target: OntologyDriftPackageSnapshot;
+    try {
+      target = await this.deps.resolvePackage(currentOntologyVersion);
+      if (
+        target.package.ontology_kind !== 'skill_area' ||
+        canonicalJsonString(target.package) !== canonicalJsonString(current.current_ontology)
+      ) {
+        return notEvaluated('Current ontology target no longer matches the declaration.', true);
+      }
+    } catch {
+      return notEvaluated('Current ontology target is unreadable.', true);
+    }
+
+    const versions: Array<{
+      urn: string;
+      entity_type: PublishedOntologyImpactItem['entity_type'];
+    }> = [];
+    for (const entityType of ['SKILL_VERSION', 'AGENT_VERSION'] as const) {
+      for (const node of await this.deps.graph.listNodesByType(entityType)) {
+        if (node.properties['lifecycle_status'] !== 'published') continue;
+        versions.push({ urn: node.urn, entity_type: entityType });
+      }
+    }
+    versions.sort((left, right) => compareText(left.urn, right.urn));
+    if (versions.length > MAX_ATTENTION_SCANNED_VERSIONS) throwAttentionScanTooLarge();
+
+    const candidates = new Map<
+      string,
+      {
+        publication_urn: string;
+        report_urn: string;
+        entity_type: PublishedOntologyImpactItem['entity_type'];
+      }
+    >();
+    for (const version of versions) {
+      const edges = await this.deps.graph.listEdgesFrom(version.urn, 'sg:validatedBy');
+      for (const edge of edges) {
+        if (!/^urn:sg:artifact:sha256:[0-9a-f]{64}$/.test(edge.to_urn)) continue;
+        const key = `${version.urn}\u0000${edge.to_urn}`;
+        if (candidates.has(key)) continue;
+        if (candidates.size >= MAX_ATTENTION_CANDIDATE_REPORTS) throwAttentionScanTooLarge();
+        candidates.set(key, {
+          publication_urn: version.urn,
+          report_urn: edge.to_urn,
+          entity_type: version.entity_type,
+        });
+      }
+    }
+    const orderedCandidates = [...candidates.values()].sort(
+      (left, right) =>
+        compareText(left.publication_urn, right.publication_urn) ||
+        compareText(left.report_urn, right.report_urn),
+    );
+
+    const cache: PublishedValidationEvidenceReadCache = {
+      policyFormats: new Map(),
+      verification_bytes: 0,
+    };
+    const basePackages = new Map<string, OntologyDriftPackageSnapshot | null>();
+    const seenOntologyVersions = new Set<string>([currentOntologyVersion]);
+    const driftByOntologyVersion = new Map<
+      string,
+      { drift_detected: boolean; changes_sha256: string | null }
+    >();
+    let driftReportBytes = 0;
+    let skippedReports = 0;
+    let alignedReports = 0;
+    const items: PublishedOntologyImpactItem[] = [];
+
+    const resolveBase = async (
+      ontologyVersion: string,
+    ): Promise<OntologyDriftPackageSnapshot | null> => {
+      if (basePackages.has(ontologyVersion)) {
+        return basePackages.get(ontologyVersion) ?? null;
+      }
+      let resolved: OntologyDriftPackageSnapshot | null = null;
+      try {
+        resolved = await this.deps.resolvePackage(ontologyVersion);
+      } catch {
+        resolved = null;
+      }
+      basePackages.set(ontologyVersion, resolved);
+      return resolved;
+    };
+
+    for (const candidate of orderedCandidates) {
+      let evidence: PublishedValidationEvidence | null;
+      try {
+        evidence = await this.deps.loadPublishedValidationEvidence(
+          candidate.publication_urn,
+          candidate.report_urn,
+          cache,
+        );
+      } catch (error) {
+        if (
+          error instanceof RegistryCoreError &&
+          error.code === 'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE'
+        ) {
+          throw error;
+        }
+        evidence = null;
+      }
+      if (!evidence) {
+        skippedReports += 1;
+        continue;
+      }
+      if (cache.verification_bytes > MAX_VERIFICATION_BYTES) throwAttentionScanTooLarge();
+      if (!seenOntologyVersions.has(evidence.ontology_version)) {
+        if (seenOntologyVersions.size >= MAX_ATTENTION_DISTINCT_ONTOLOGY_VERSIONS) {
+          throwAttentionScanTooLarge();
+        }
+        seenOntologyVersions.add(evidence.ontology_version);
+      }
+
+      const selection: RegistryValidationReportSelection = {
+        publication_urn: candidate.publication_urn,
+        validation_report_artifact_urn: candidate.report_urn,
+      };
+      const base =
+        evidence.ontology_version === currentOntologyVersion
+          ? target
+          : await resolveBase(evidence.ontology_version);
+      if (!base) {
+        items.push(
+          impactItem(selection, candidate.entity_type, evidence, {
+            assessment: 'ontology_unreadable',
+            reasons: ['bound_ontology_unreadable'],
+            drift_ref: null,
+            reason: 'Bound ontology package evidence is missing or invalid.',
+          }),
+        );
+        continue;
+      }
+      if (base.package.ontology_kind !== 'skill_area') {
+        items.push(
+          impactItem(selection, candidate.entity_type, evidence, {
+            assessment: 'evidence_mismatch',
+            reasons: ['ontology_evidence_kind_mismatch'],
+            drift_ref: null,
+            reason: 'Validation evidence is bound to an ontology kind outside skill_area impact scope.',
+          }),
+        );
+        continue;
+      }
+      if (
+        evidence.ontology_package_artifact_urn !== base.package.artifact_urn ||
+        evidence.ontology_package_sha256 !== base.package.sha256 ||
+        evidence.ontology_canonical_rdf_sha256 !== base.package.canonical_rdf_sha256
+      ) {
+        items.push(
+          impactItem(selection, candidate.entity_type, evidence, {
+            assessment: 'evidence_mismatch',
+            reasons: ['ontology_evidence_package_mismatch'],
+            drift_ref: null,
+            reason: 'Validation evidence fingerprints do not match the resolved ontology package.',
+          }),
+        );
+        continue;
+      }
+      let drift = driftByOntologyVersion.get(evidence.ontology_version);
+      if (!drift) {
+        const report = buildOntologyDriftReport(base, target, {
+          target_source: 'current',
+          current_declaration_sha256: declarationSha,
+        });
+        const driftDetected = report.drift_detected === true;
+        if (driftDetected) {
+          driftReportBytes += Buffer.byteLength(canonicalJsonString(report), 'utf8');
+          if (driftReportBytes > MAX_DRIFT_REPORT_BYTES) throwAttentionScanTooLarge();
+        }
+        drift = {
+          drift_detected: driftDetected,
+          changes_sha256: driftDetected ? report.changes_sha256 : null,
+        };
+        driftByOntologyVersion.set(evidence.ontology_version, drift);
+      }
+      if (!drift.drift_detected) {
+        alignedReports += 1;
+        continue;
+      }
+      items.push(
+        impactItem(selection, candidate.entity_type, evidence, {
+          assessment: 'drift_detected',
+          reasons: ['operator_current_ontology_differs'],
+          drift_ref: {
+            bound_ontology_version: evidence.ontology_version,
+            changes_sha256: drift.changes_sha256,
+          },
+        }),
+      );
+    }
+
+    const latest = await this.deps.getCurrent('skill_area');
+    if (
+      latest.status !== current.status ||
+      latest.current_declaration?.declaration_sha256 !== declarationSha ||
+      canonicalJsonString(latest.current_ontology) !== canonicalJsonString(current.current_ontology)
+    ) {
+      return notEvaluated(
+        'Current ontology declaration changed during impact evaluation.',
+        false,
+        latest,
+        {
+          scanned_versions: versions.length,
+          scanned_reports: orderedCandidates.length,
+          skipped_reports: skippedReports,
+          aligned_reports: alignedReports,
+        },
+      );
+    }
+
+    items.sort((left, right) => {
+      const leftDate = timestampMillis(left.validated_at);
+      const rightDate = timestampMillis(right.validated_at);
+      return (
+        (leftDate < rightDate ? -1 : leftDate > rightDate ? 1 : 0) ||
+        compareText(left.publication_urn, right.publication_urn) ||
+        compareText(left.validation_evidence_artifact_urn, right.validation_evidence_artifact_urn)
+      );
+    });
+    const total = items.length;
+    return {
+      advisory: true,
+      read_only: true,
+      automatic_recertification: false,
+      automatic_certification: false,
+      assessment_scope: 'published_validation_report',
+      evidence_kind: 'validation_report',
+      evaluated: true,
+      ontology_kind: 'skill_area',
+      current: currentPosture(latest),
+      items: items.slice(0, limit),
+      total,
+      limit,
+      scanned_versions: versions.length,
+      scanned_reports: orderedCandidates.length,
+      skipped_reports: skippedReports,
+      aligned_reports: alignedReports,
+    };
+  }
 }
 
 function throwImpactTooLarge(): never {
   throw new RegistryCoreError(
     'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE',
     'Published ontology impact scope is too large; narrow the selected validation report or ontology target.',
+  );
+}
+
+function throwAttentionScanTooLarge(): never {
+  throw new RegistryCoreError(
+    'PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE',
+    'Published validation-report impact attention scope is too large; reduce published versions, validation report links, bound ontology versions, or verification bytes.',
   );
 }
 
@@ -387,4 +709,19 @@ function sameIdentity(
     left.report_urn === right.report_urn &&
     left.report_sha256 === right.report_sha256 &&
     left.report_artifact_resolves === right.report_artifact_resolves;
+}
+
+function normalizeAttentionLimit(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_ATTENTION_LIMIT;
+  return Math.min(Math.max(Math.trunc(value), 1), MAX_ATTENTION_LIMIT);
+}
+
+function timestampMillis(value: string | null): number {
+  if (!value) return Number.NEGATIVE_INFINITY;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

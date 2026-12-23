@@ -1249,9 +1249,11 @@ form), the typed SDK clients (`RegistryClient.getOntologyImpact` in TypeScript,
 and accepts `registry_shape`), and the read-only MCP tool
 `registry.get_ontology_impact` (same default/optional kind) wrap this GET as
 read-only advisory surfaces; automatic recertification and corpus-wide
-latest-report discovery remain deferred; the attention inbox surfaces
-operator-current posture and certified impact rows for every declared current
-kind, while published validation-report impact attention remains deferred. To
+latest-report inference remain deferred; the attention inbox surfaces
+operator-current posture, certified impact rows for every declared current
+kind, and (when `skill_area` current is declared) every strict validation
+report linked to a lifecycle-published version — evaluated exactly, never as
+a single inferred latest report. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1327,8 +1329,9 @@ Missing/unreadable versions or reports return
 strict check returns `PUBLISHED_VALIDATION_EVIDENCE_INVALID` (422). The single
 report's verified CAS reads are capped at 16 MiB including rejected bytes,
 report output is capped at 1 MiB, and exceeding either returns
-`PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE` (413). No corpus scan, mutable report
-pointer, or new backend primitive is involved.
+`PUBLISHED_ONTOLOGY_IMPACT_TOO_LARGE` (413). The selected-report drill-down
+itself performs no corpus scan, mutable report pointer, or new backend
+primitive; the separate attention scan above is bounded and explicit.
 
 In default operator-current mode, undeclared, cleared, invalid, or unreadable
 current state yields `evaluated: false`, `item: null`, and no drift reports.
@@ -1344,10 +1347,18 @@ The operator CLI (`registry-operator ontology report-impact`), the webapp
 `/ontology-governance` page, the typed SDK clients
 (`RegistryClient.getPublishedOntologyImpact` in TypeScript,
 `RegistryClient.get_published_ontology_impact` in Python), and the read-only
-MCP tool `registry.get_published_ontology_impact` expose this read-only surface;
-corpus-wide current-report discovery, pointer mutation, registry-shape
-published-report impact, deprecated-version published-report impact, and
-attention integration for published validation-report impact remain deferred.
+MCP tool `registry.get_published_ontology_impact` expose this read-only surface.
+The operator attention inbox also evaluates every strict validation report
+linked (`sg:validatedBy`) to a lifecycle-published skill/agent version against
+verified operator-current `skill_area` ontology within bounded scan budgets
+(at most 500 published versions scanned, 500 candidate report links, 100
+distinct bound ontology versions, 16 MiB total verification bytes, and 1 MiB
+deduplicated drift-report bytes)
+and emits `ontology_published_impact_*` items
+without claiming any report is the newest; legacy/advisory/invalid reports are
+skipped. Corpus-wide latest-report inference, mutable report-pointer mutation,
+registry-shape published-report impact, and deprecated-version published-report
+impact remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |
@@ -1392,6 +1403,25 @@ nothing:
   category stays `ok` with the successful items plus a kind-labeled warning
   `ontology_impact_unavailable:<kind>`; if every declared-kind impact read
   fails, the category degrades to `unavailable` as before.
+- when `skill_area` current is declared, strict `shacl-v1` validation reports
+  linked (`sg:validatedBy`) to lifecycle-published skill/agent versions are
+  evaluated against verified operator-current `skill_area` ontology in a
+  bounded deterministic scan (all qualifying linked reports are evaluated
+  exactly; no latest report is inferred from timestamps, link order, or
+  pointers; legacy/advisory/invalid reports are skipped). Each affected report
+  emits `ontology_published_impact_<assessment>` (`evidence_mismatch` is
+  `critical`; `drift_detected` and `ontology_unreadable` are `warning`; `href`
+  is `/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=...&validation_report_artifact_urn=...`;
+  the detail carries the report artifact URN, bound/current ontology versions,
+  reasons, optional detail, and validation timestamp). More affected reports
+  than returned rows adds one `info` `ontology_published_impact_truncated:skill_area`
+  item; `evaluated: false` adds a `warning`
+  `ontology_published_impact_not_evaluated:skill_area` item (`href`
+  `/v1/ontology-current`); a scan failure adds a `warning`
+  `ontology_published_impact_unavailable:skill_area` item while retaining
+  other ontology items. Scan budgets are 500 published versions scanned, 500
+  candidate report links, 100 distinct bound ontology versions, 16 MiB total
+  verification bytes, and 1 MiB deduplicated drift-report bytes.
 
 Each item carries a deterministic `item_id`, severity, reason, subject, and
 an `href` to the canonical API surface that produced it. The response
@@ -1399,8 +1429,7 @@ includes per-category summaries and totals. **Fail-soft**: a failing source
 degrades that category to `status: "unavailable"` (with the error message)
 instead of failing the request, including ontology current/impact read
 failures. Nothing is written and no new trust machinery exists here — the
-inbox only re-presents existing evidence. Published validation-report impact
-attention integration remains deferred. The webapp surfaces it as an
+inbox only re-presents existing evidence. The webapp surfaces it as an
 Attention dashboard tile and `/attention` page, and maps ontology items to
 its `/ontology-governance` page. The webapp `/attention` page also accepts the
 same GET query filters as the API — `category`, `severity`, and

@@ -204,14 +204,15 @@ API-only.
 - `registry.get_attention` — authenticated read-only, fail-soft operator/AI
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability
-  feedback, ontology governance (operator-current posture and certified
-  `skill_area`/`registry_shape` impact per declared current), pending human
-  reviews, advisories, and transparency
+  feedback, ontology governance (operator-current posture, certified
+  `skill_area`/`registry_shape` impact per declared current, and — when
+  `skill_area` current is declared — bounded exact scan of strict validation
+  reports linked to lifecycle-published versions, never inferring a latest
+  report), pending human reviews, advisories, and transparency
   verification/disagreements. Optional `category`, `severity`
   (`critical`/`warning`/`info`), and trust-root `expiring_within_days` (1..365)
   filters; failing categories degrade to `unavailable` instead of failing the
-  call. No writes, gates, or automatic recertification/certification/validation;
-  published validation-report impact attention remains deferred
+  call. No writes, gates, or automatic recertification/certification/validation
 - `registry.list_tasks` — read-only lifecycle tasks newest-first (task URN,
   operation, status, author, occurred_at, optional version/skill/agent/note/
   review/policy/target fields); optional `limit` (1..200), `offset`, and exact
