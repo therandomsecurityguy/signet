@@ -43,6 +43,8 @@ client/registry-cli/tests/fixtures/keyless/
 
 # Local demo runtime state (scripts/demo-local.sh).
 data/demo/
+# Generated local Tessera dev signed-note key pair (`make up-tessera`).
+data/tessera/
 
 # Demo-video recordings and webapp-local runtime state.
 service/webapp/knowledge-manager/data/

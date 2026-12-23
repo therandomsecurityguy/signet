@@ -5,16 +5,44 @@ on:
     branches: [main]
     paths:
       - 'charts/**'
+      - 'infra/docker-compose*.yml'
+      - 'infra/Makefile'
+      - 'infra/.env*'
       - 'infra/terraform/modules/signet-*/**'
       - 'infra/terraform/examples/dev/signet-stack/**'
+      - 'scripts/ensure-local-tessera-key.mjs'
+      - 'scripts/make-tessera-note-key.mjs'
       - 'scripts/validate-deployment-modules.sh'
+      - 'scripts/validate-local-compose.sh'
+      - 'service/api/infra/.env*'
+      - 'service/mcp/infra/.env*'
+      - 'service/tessera-sidecar/package.json'
+      - 'service/tessera-sidecar/src/**'
+      - 'service/tessera-sidecar/infra/**'
+      - 'service/tessera-runtime/main.go'
+      - 'service/tessera-runtime/main_test.go'
+      - 'service/tessera-runtime/infra/**'
       - '.github/workflows/infra.yml'
   pull_request:
     paths:
       - 'charts/**'
+      - 'infra/docker-compose*.yml'
+      - 'infra/Makefile'
+      - 'infra/.env*'
       - 'infra/terraform/modules/signet-*/**'
       - 'infra/terraform/examples/dev/signet-stack/**'
+      - 'scripts/ensure-local-tessera-key.mjs'
+      - 'scripts/make-tessera-note-key.mjs'
       - 'scripts/validate-deployment-modules.sh'
+      - 'scripts/validate-local-compose.sh'
+      - 'service/api/infra/.env*'
+      - 'service/mcp/infra/.env*'
+      - 'service/tessera-sidecar/package.json'
+      - 'service/tessera-sidecar/src/**'
+      - 'service/tessera-sidecar/infra/**'
+      - 'service/tessera-runtime/main.go'
+      - 'service/tessera-runtime/main_test.go'
+      - 'service/tessera-runtime/infra/**'
       - '.github/workflows/infra.yml'
 
 permissions:
@@ -41,6 +69,21 @@ jobs:
 
       - name: Deployment module invariants
         run: bash scripts/validate-deployment-modules.sh
+
+  compose:
+    name: local compose config (tessera + ingest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Validate local compose wiring
+        run: bash scripts/validate-local-compose.sh
 
   terraform:
     name: terraform (fmt, validate)

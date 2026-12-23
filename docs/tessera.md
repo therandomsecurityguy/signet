@@ -114,6 +114,7 @@ Implemented now:
 - the first real registry-to-sidecar append flow for publication envelopes and governance artifacts during publish/certify
 - an optional `tessera-runtime` companion that can accept those append intents and return entry plus checkpoint metadata
 - Aurora MySQL + Secrets Manager Terraform for the Tessera AWS backend state, plus runtime support for resolving DB config indirectly from `TESSERA_DB_SECRET_ARN`
+- a self-contained local compose `tessera` profile (`cd infra && make up-tessera`) using the separate `infra/docker-compose.tessera.yml` overlay (default and AWS env-file wiring untouched): digest-pinned S3-compatible `motoserver/moto` store (in-memory; default host port 5055) with a one-shot bucket bootstrap, MySQL 8.4 with healthcheck, generated gitignored local signed-note key under `data/tessera/` (origin override `TESSERA_LOCAL_ORIGIN`), bearer-auth sidecar with its native companion log enabled, and overlay environment wiring for API/MCP append intents, reconciliation, and governance-log comparison; the runtime shares the generated note signer and its returned checkpoint URL honors `TESSERA_PUBLIC_URL` (or the request host), and `LOCAL_TESSERA_RUNTIME_ADD_URL=http://tessera-runtime:2024/v1/entries` opts the sidecar into submitting to the Go runtime instead of the native log (experimental append/checkpoint path; not mirrored into the native log, so reconciliation/comparison require the native default)
 
 Implemented since:
 - canonical governance event JSON (RFC 8785 JCS) and SHA-256 digests for every lifecycle operation (create_draft, validate, publish, certify, promote/supersede, deprecate, revoke, archive), stored as immutable CAS artifacts
@@ -268,16 +269,28 @@ After the companion path is stable:
 ### Suggested compose shape
 
 Implemented now:
-- add a `tessera` profile under `infra/docker-compose.yml`
-- use `service/tessera-sidecar`
-- expose a host port only for local dev and tests
-- point it at a shared S3 bucket/prefix layout
+- a `tessera` profile under `infra/docker-compose.yml`: `make up-tessera` adds the self-contained local overlay, while `make up-tessera-aws` starts the profile from env-file/Terraform AWS values
+- `service/tessera-sidecar` behind a bearer token
+- a local S3-compatible store (`tessera-s3`, digest-pinned moto) plus one-shot
+  bucket bootstrap (`tessera-s3-init`) so no AWS account/credentials are needed
+- a generated local dev signed-note key (`scripts/ensure-local-tessera-key.mjs`
+  → `data/tessera/`, gitignored) and API/MCP verifier/auth/URL wiring supplied
+  by the make target
+- host ports exposed only for local dev and tests
+- a shared local bucket/prefix layout for append-intent staging, native log
+  state, and tlog-tiles reads
 
 Implemented since:
 - the sidecar runs a native RFC 6962 log (S3-backed tree state, signed-note
   checkpoints, inclusion proofs, tlog-tiles read API), and a real Go Tessera
   runtime companion exists (`service/tessera-runtime`, compose profile +
   Terraform seam)
+- the local profile uses the native sidecar log by default for registry
+  reconciliation/comparison; set
+  `LOCAL_TESSERA_RUNTIME_ADD_URL=http://tessera-runtime:2024/v1/entries` to
+  route append intents through the Go runtime companion instead (experimental
+  append/checkpoint verification only; reconciliation and comparison require the
+  native sidecar log, so leave it unset for those flows)
 - the transparency companion stays separated from the `registry-graph`
   Fuseki container
 

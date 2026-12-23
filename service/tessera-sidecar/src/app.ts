@@ -257,8 +257,8 @@ export function buildApp(env: Env, deps: BuildAppDeps = {}) {
         ...runtimeResult,
         next_step:
           runtimeResult.tessera_submission_status === 'submitted'
-            ? 'The append-intent object was staged in S3 and submitted to the configured Tessera runtime.'
-            : 'The append-intent object was staged in S3. Configure a Tessera runtime to submit it automatically.',
+            ? 'The append-intent object was staged in S3 and submitted to the configured Tessera runtime or native companion log.'
+            : 'The append-intent object was staged in S3. Configure a Tessera runtime or native log signing key to submit it automatically.',
       },
       201,
     );
@@ -475,7 +475,7 @@ async function appendToNativeLog(input: {
   };
 }
 
-function buildS3Client(env: Env) {
+export function buildS3Client(env: Env) {
   return new S3Client({
     region: env.TESSERA_SIDECAR_REGION,
     ...(env.TESSERA_SIDECAR_AWS_ENDPOINT ? { endpoint: env.TESSERA_SIDECAR_AWS_ENDPOINT } : {}),

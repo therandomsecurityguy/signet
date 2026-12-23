@@ -30,11 +30,11 @@ cd signet/infra
 make wire-tessera-aws
 ```
 
-2. start the optional Tessera companion profile:
+2. start the optional Tessera companion profile using the wired env-file/AWS values (no local overlay):
 
 ```bash
 cd signet/infra
-make up-tessera
+make up-tessera-aws
 ```
 
 3. keep `secret_arn` or the `ssm_parameter_names` in remote state if you want other stacks to resolve them indirectly

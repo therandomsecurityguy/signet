@@ -1048,6 +1048,7 @@ Expected:
 Current local metadata defaults:
 - `service/api` in compose defaults to the persistent local `json_file` graph state at `data/registry/graph/registry-state.json`
 - local Fuseki-backed `sparql` remains available as the optional inspection and live-validation backend for operators
+- optional local Tessera profile (`cd infra && make up-tessera`, using the local-only `infra/docker-compose.tessera.yml` overlay): self-contained S3-compatible store, bucket bootstrap, generated local signed-note key, native sidecar companion log, and API/MCP append/reconciliation wiring; `cd infra && make ingest` runs the one-shot registry ingest job (default and AWS env-file wiring untouched)
 
 Current artifact default:
 - filesystem CAS under `data/registry/objects/`
@@ -1274,7 +1275,7 @@ Current implementation status (incremental):
 - `client/registry-sdk` now provides a typed, read-first client SDK (`@signet-registry/sdk`) generated from the OpenAPI spec, with a CI publish workflow on `registry-sdk-v*` tags. Publishes are OIDC-authenticated (no `NPM_TOKEN`), carry `--provenance` attestations, and are **staged by default**: a maintainer's 2FA approval (`npm stage approve`) is what makes a version public — see `docs/runbooks/npm-release.md`.
 - `service/mcp` now exposes a `registry.search` discovery tool so a fresh agent can self-orient by searching skills and agents, plus a read-only `registry.verify_publication` tool that returns envelope digest, signature, and transparency verdicts for a version.
 - `service/mcp` now includes an opt-in cognitive layer that estimates tool-result token cost and summarizes payloads that exceed a configured LLM context budget, with ephemeral summary caching.
-- the repo now includes Terraform for a locked-down shared S3 bucket seam, Aurora/Secrets Manager wiring for the Tessera AWS backend state, and optional `tessera-sidecar` / `tessera-runtime` companions for future transparency-backend experiments.
+- the repo now includes Terraform for a locked-down shared S3 bucket seam, Aurora/Secrets Manager wiring for the Tessera AWS backend state, optional `tessera-sidecar` / `tessera-runtime` companions, a self-contained local compose `tessera` profile (`make up-tessera`), and a one-shot compose ingest job (`make ingest`).
 - publish/certify flows can now stage real publication/governance append intents through the sidecar and preserve the returned S3 references in the trust model when the sidecar is configured.
 - Note: external warehouse connections and Okta validation may run in **MOCK** mode in early phases to stay unblocked (documented in `service/mcp/README.md`).
 

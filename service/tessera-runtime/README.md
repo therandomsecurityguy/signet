@@ -31,12 +31,28 @@ The intended flow is:
 
 ### Local dev
 
-Use the optional compose profile:
+Use the optional self-contained compose profile:
 
 ```bash
 cd signet/infra
 make up-tessera
 ```
+
+That target uses the local-only `infra/docker-compose.tessera.yml` overlay and
+starts a local S3-compatible `motoserver/moto` service with a one-shot bucket
+bootstrap, MySQL 8.4 with a healthcheck, the sidecar (native companion log
+enabled with a generated local note key and bearer auth), and this runtime
+configured with the local S3 endpoint (`http://tessera-s3:5000`), MySQL
+`tessera-db`, the same generated note signer, and
+`TESSERA_PUBLIC_URL=http://tessera-runtime:2024` so returned checkpoint URLs
+are reachable by `service/api`. By default the sidecar uses its native
+companion log; set
+`LOCAL_TESSERA_RUNTIME_ADD_URL=http://tessera-runtime:2024/v1/entries` to route
+sidecar append intents through this Go runtime instead (experimental
+append/checkpoint path; appends are not mirrored into the sidecar native log,
+so registry reconciliation/comparison require the native default). The default
+`make up` stack and Terraform/AWS env-file wiring are unaffected; moto keeps
+local S3 state in memory and loses it on container recreation.
 
 This profile is intended for experiments and integration work. It is not yet a polished production deployment path.
 
@@ -50,6 +66,7 @@ The repo now includes a minimal AWS-oriented productionization path for this run
 The runtime can be configured in one of two ways:
 - local/dev direct env vars: `TESSERA_DB_HOST`, `TESSERA_DB_PORT`, `TESSERA_DB_NAME`, `TESSERA_DB_USER`, `TESSERA_DB_PASSWORD`
 - AWS-style indirection: `TESSERA_AWS_REGION`, `TESSERA_BUCKET`, `TESSERA_DB_SECRET_ARN`
+- optional `TESSERA_PUBLIC_URL` for the checkpoint URL returned by `POST /v1/entries` (falls back to the request host when unset)
 
 The combined Terraform example lives at:
 - `infra/terraform/examples/dev/registry-tessera-aws-backend`
