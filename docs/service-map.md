@@ -378,6 +378,22 @@ Current responsibilities:
   `immutability_enforced`, Object Lock mode/retention/legal hold (or non-WORM
   notice) with mapped 404/503 errors; escaped output; no write/retention
   controls
+- anonymous read-only artifact bytes page at `/artifacts` over
+  `GET /v1/artifacts/{sha256}`: optional `sha256` or `artifact_urn` trimmed
+  and validated locally (blank renders guidance without API calls;
+  invalid/dual-target returns 400 without API calls); the response is
+  streamed while hashing so only the first 64 KiB is retained, then verified
+  locally against the required `Content-Digest` header and the requested
+  SHA-256 before rendering (local/stream failures map to 502; API-reported
+  404/409/503 errors pass through). Renders byte length, media type,
+  `Content-Digest`, ETag, and an escaped text preview capped at 64 KiB
+  (truncation notice) for text-like media types and safe UTF-8 octet-stream
+  content (invalid UTF-8 or control bytes suppress preview), or a no-preview
+  notice for binary content and an empty state; links to `/artifact-retention`;
+  each successful fetch records the API's best-effort aggregate
+  `artifact_fetch` usage signal; no upload/delete or retention controls;
+  `/artifact-retention` and skill/agent artifact tables link to
+  `/artifacts?sha256=...`
 - anonymous read-only revalidation jobs page at `/revalidation` over
   `GET /v1/revalidation-jobs` and `/v1/revalidation-jobs/{jobId}`: lists job
   URNs/properties with inspect links and renders selected job detail; optional

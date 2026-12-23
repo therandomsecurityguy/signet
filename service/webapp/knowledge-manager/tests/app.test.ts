@@ -2717,6 +2717,9 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       object_lock: null,
       immutability_enforced: false,
     }),
+    fetchArtifactBytes: async (sha256) => {
+      throw new Error(`fetchArtifactBytes(${sha256}) not stubbed`);
+    },
     listSkillAttestations: async () => ({ attestations: [] }),
     listAgentAttestations: async () => ({ attestations: [] }),
     listRevalidationJobs: async () => ({ jobs: [] }),

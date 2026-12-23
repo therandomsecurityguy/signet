@@ -953,6 +953,17 @@ export type RegistryArtifactRetention = {
   immutability_enforced: boolean;
 };
 
+export const ARTIFACT_PREVIEW_MAX_BYTES = 64 * 1024;
+
+export type ArtifactBytesFetch = {
+  sha256: string;
+  preview_bytes: Uint8Array;
+  byte_length: number;
+  media_type: string;
+  content_digest: string;
+  etag: string | null;
+};
+
 export type RevalidationJobSummary = {
   urn: string;
   properties: Record<string, unknown>;
@@ -1547,6 +1558,7 @@ export interface RegistryApiClient {
   ): Promise<TimeAwareGcPlanPreview>;
   listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }>;
   getArtifactRetention(sha256: string): Promise<RegistryArtifactRetention>;
+  fetchArtifactBytes(sha256: string): Promise<ArtifactBytesFetch>;
   listSkillAttestations(
     skillKey: string,
     version: number,
@@ -2082,6 +2094,89 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(`/v1/artifacts/${encodeURIComponent(sha256)}/retention`);
   }
 
+  async fetchArtifactBytes(sha256: string): Promise<ArtifactBytesFetch> {
+    const headers = new Headers({ accept: '*/*' });
+    for (const [key, value] of Object.entries(this.deps.accessServiceHeaders ?? {})) {
+      headers.set(key, value);
+    }
+    const res = await (this.deps.fetchFn ?? fetch)(
+      new URL(`/v1/artifacts/${encodeURIComponent(sha256)}`, this.deps.apiOrigin),
+      { headers },
+    );
+    if (!res.ok) {
+      const errorBody = (await res.json().catch(() => undefined)) as
+        | { error?: { code?: string; message?: string } }
+        | undefined;
+      throw new RegistryApiError(
+        errorBody?.error?.message ?? `Registry API request failed (${res.status})`,
+        res.status,
+        errorBody?.error?.code,
+      );
+    }
+    const hasher = createHash('sha256');
+    const previewChunks: Uint8Array[] = [];
+    let previewLength = 0;
+    let totalLength = 0;
+    if (res.body) {
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          hasher.update(value);
+          totalLength += value.byteLength;
+          if (previewLength < ARTIFACT_PREVIEW_MAX_BYTES) {
+            const take = Math.min(ARTIFACT_PREVIEW_MAX_BYTES - previewLength, value.byteLength);
+            const copy = new Uint8Array(take);
+            copy.set(value.subarray(0, take));
+            previewChunks.push(copy);
+            previewLength += take;
+          }
+        }
+      } catch {
+        throw new RegistryApiError(
+          'Artifact response body could not be read.',
+          502,
+          'ARTIFACT_STREAM_FAILED',
+        );
+      } finally {
+        reader.releaseLock();
+      }
+    }
+    const actualSha256 = hasher.digest('hex');
+    const contentDigest = res.headers.get('content-digest');
+    if (!contentDigest || !contentDigestMatches(contentDigest, actualSha256)) {
+      throw new RegistryApiError(
+        'Artifact response failed Content-Digest verification.',
+        502,
+        'ARTIFACT_DIGEST_MISMATCH',
+      );
+    }
+    if (actualSha256 !== sha256) {
+      throw new RegistryApiError(
+        'Artifact bytes did not match the requested SHA-256.',
+        502,
+        'ARTIFACT_DIGEST_MISMATCH',
+      );
+    }
+    const previewBytes = new Uint8Array(previewLength);
+    let offset = 0;
+    for (const chunk of previewChunks) {
+      previewBytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return {
+      sha256: actualSha256,
+      preview_bytes: previewBytes,
+      byte_length: totalLength,
+      media_type:
+        res.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream',
+      content_digest: contentDigest,
+      etag: res.headers.get('etag'),
+    };
+  }
+
   async listSkillAttestations(
     skillKey: string,
     version: number,
@@ -2558,11 +2653,13 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 }
 
 function contentDigestMatches(header: string, sha256HexValue: string): boolean {
-  const match = /sha-256=:([^:]+):/.exec(header);
-  return (
-    match !== null &&
-    match[1] === Buffer.from(sha256HexValue, 'hex').toString('base64')
-  );
+  const expected = Buffer.from(sha256HexValue, 'hex').toString('base64');
+  return header.split(',').some((part) => {
+    const item = part.trim();
+    if (!item.startsWith('sha-256=:')) return false;
+    const match = /^sha-256=:([^:]+):$/.exec(item);
+    return match?.[1] === expected;
+  });
 }
 
 function timeAwareQuery(params: {

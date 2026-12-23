@@ -13,6 +13,7 @@ import {
   RegistryApiError,
   type AdvisoryRecord,
   type AgentSummary,
+  type ArtifactBytesFetch,
   type AttestationRecord,
   type AttentionCategory,
   type AttentionSeverity,
@@ -90,6 +91,7 @@ import {
   renderAgentDetails,
   renderAgents,
   renderArtifactRetention,
+  renderArtifactViewer,
   renderAttestations,
   renderDeFactoTerms,
   renderEvents,
@@ -1130,6 +1132,65 @@ codeVerifier,
     try {
       const retention = await deps.registryApi.getArtifactRetention(resolvedSha256);
       return render({ retention });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
+  });
+
+  app.get('/artifacts', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      sha256: (c.req.query('sha256') ?? '').trim(),
+      artifactUrn: (c.req.query('artifact_urn') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: { artifact?: ArtifactBytesFetch; error?: string },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderArtifactViewer({
+          values,
+          ...(extra.artifact !== undefined ? { artifact: extra.artifact } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    if (values.sha256 && values.artifactUrn) {
+      validationErrors.push('Provide either sha256 or artifact_urn, not both.');
+    }
+    let resolvedSha256: string | undefined;
+    if (values.sha256) {
+      if (!/^[0-9a-f]{64}$/.test(values.sha256)) {
+        validationErrors.push('SHA-256 must be 64 lowercase hex characters.');
+      } else if (!values.artifactUrn) {
+        resolvedSha256 = values.sha256;
+      }
+    }
+    if (values.artifactUrn) {
+      const match = /^urn:sg:artifact:sha256:([0-9a-f]{64})$/.exec(values.artifactUrn);
+      const extracted = match?.[1];
+      if (!extracted) {
+        validationErrors.push(
+          'Artifact URN must be urn:sg:artifact:sha256:<64 lowercase hex characters>.',
+        );
+      } else if (!values.sha256) {
+        resolvedSha256 = extracted;
+      }
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+    if (!resolvedSha256) {
+      return render({});
+    }
+    try {
+      const artifact = await deps.registryApi.fetchArtifactBytes(resolvedSha256);
+      return render({ artifact });
     } catch (err) {
       const mapped = mapRegistryApiError(err);
       return render({ error: mapped.message }, mapped.status);

@@ -121,6 +121,26 @@ It is intentionally thin:
   `immutability_enforced`, Object Lock mode/retention/legal hold when reported
   (or a non-WORM backend notice), with mapped 404/503 errors; all values are
   escaped and no write, retention, or legal-hold controls are exposed
+- an anonymous read-only artifact bytes page (`/artifacts`) over
+  `GET /v1/artifacts/{sha256}`: accepts optional `sha256` (64 lowercase hex
+  characters) or `artifact_urn` (`urn:sg:artifact:sha256:<64 lowercase hex>`),
+  trimmed and validated locally with the same 400/blank/no-API-call behavior
+  as `/artifact-retention`. Streams raw bytes, hashing incrementally over the
+  full response so only the first 64 KiB is retained for preview, and verifies
+  them locally against the required `Content-Digest` header and the requested
+  SHA-256 before rendering; missing/mismatched `Content-Digest`, digest
+  mismatch, or stream-read failures map to 502, while API-reported 404/409/503
+  errors pass through with retained input. Renders byte length, media type,
+  `Content-Digest`, ETag, and an escaped text preview capped at 64 KiB (with
+  truncation notice) for text-like media types and safe UTF-8 octet-stream
+  content (invalid UTF-8 or control bytes suppress the preview), or a
+  no-preview notice for binary content and an empty state for zero-byte
+  artifacts; links to `/artifact-retention?sha256=...`. Each successful fetch
+  records the API's best-effort aggregate `artifact_fetch` usage signal
+  (counts/timestamps only); the artifact and its retention are never modified
+  and no upload, delete, or retention controls are exposed.
+  `/artifact-retention` and skill/agent artifact tables link to
+  `/artifacts?sha256=...`
 - an anonymous read-only revalidation jobs page (`/revalidation`) over
   `GET /v1/revalidation-jobs` and `GET /v1/revalidation-jobs/{jobId}`: lists
   durable job records with properties and inspect links; optional `job_id`
@@ -378,6 +398,7 @@ Current lightweight graph UI:
 - `GET /retention` (anonymous read-only time-aware retention/GC planning over `GET /v1/time-aware/manifests`, `/retention-roots`, `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`, and `/gc-jobs`; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100) and `root_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/delete/draft controls)
 - `GET /usage` (anonymous read-only usage signal and reliability feedback inspection over `GET /v1/usage-signals` and `GET /v1/usage-feedback`; GET query parameters `publication_urn` (≤500), `artifact_sha256` (64 hex), and `window_days` (`30`/`90`) validated locally with 400 and no API call on invalid input; at most one target, blank renders guidance without API calls; fail-soft signal/feedback sections; advisory feedback only, no writes)
 - `GET /artifact-retention` (anonymous read-only artifact WORM immutability report over `GET /v1/artifacts/{sha256}/retention`; GET query parameters `sha256` (64 lowercase hex) or `artifact_urn` (`urn:sg:artifact:sha256:<64 lowercase hex>`) validated locally with 400 and no API call on invalid input; blank renders guidance without API calls; no write/retention controls)
+- `GET /artifacts` (anonymous read-only artifact bytes viewer over `GET /v1/artifacts/{sha256}`; GET query parameters `sha256` or `artifact_urn` validated locally with 400 and no API call on invalid or dual-target input; blank renders guidance without API calls; response streamed with only the first 64 KiB retained and verified locally against required `Content-Digest` and the requested SHA-256 fail-closed, escaped text preview capped at 64 KiB with binary/empty states; each successful fetch records the API's best-effort aggregate `artifact_fetch` usage signal; no upload/delete/retention controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

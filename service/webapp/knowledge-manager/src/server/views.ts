@@ -3,6 +3,7 @@ import type {
   AdvisoryRecord,
   AgentDetails,
   AgentSummary,
+  ArtifactBytesFetch,
   AttestationRecord,
   AttentionCategory,
   AttentionInbox,
@@ -75,6 +76,7 @@ import type {
   WebhookDelivery,
   WebhookSubscription,
 } from './clients/registry-api.js';
+import { ARTIFACT_PREVIEW_MAX_BYTES } from './clients/registry-api.js';
 import type { SemanticTurkeyProjectsView } from './clients/semantic-turkey.js';
 // Inline page scripts. Rendered as <script>${CONSTANT}</script> so the
 // response CSP (see ./app.ts) can pin each one with a sha256 hash; the
@@ -5317,6 +5319,99 @@ export function renderUsagePage(input: {
   );
 }
 
+function isTextualArtifactMediaType(mediaType: string): boolean {
+  const normalized = mediaType.toLowerCase();
+  if (normalized.startsWith('text/')) return true;
+  return (
+    normalized === 'application/json' ||
+    normalized.endsWith('+json') ||
+    normalized === 'application/xml' ||
+    normalized.endsWith('+xml') ||
+    normalized === 'application/yaml' ||
+    normalized === 'application/x-yaml' ||
+    normalized === 'application/toml' ||
+    normalized === 'application/javascript' ||
+    normalized === 'application/sql' ||
+    normalized === 'application/ndjson' ||
+    normalized === 'application/x-ndjson'
+  );
+}
+
+function previewArtifactText(artifact: ArtifactBytesFetch): {
+  text: string | null;
+  truncated: boolean;
+} {
+  const previewBytes = artifact.preview_bytes;
+  const truncated = artifact.byte_length > previewBytes.byteLength;
+  const mediaType = artifact.media_type.toLowerCase();
+  const explicitText = isTextualArtifactMediaType(mediaType);
+  const sniff = mediaType === 'application/octet-stream' || mediaType === '';
+  if (artifact.byte_length === 0 || (!explicitText && !sniff)) {
+    return { text: null, truncated };
+  }
+  const decoded = new TextDecoder('utf-8', { fatal: false }).decode(previewBytes);
+  if (explicitText) return { text: decoded, truncated };
+  // Octet-stream artifacts are sniffed for safe UTF-8 text preview only:
+  // replacement characters (invalid UTF-8, including partial truncation) and
+  // control bytes indicate binary content and suppress the preview.
+  if (
+    decoded.includes('\uFFFD') ||
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(decoded)
+  ) {
+    return { text: null, truncated };
+  }
+  return { text: decoded, truncated };
+}
+
+function renderArtifactBytesPanel(artifact: ArtifactBytesFetch): string {
+  const artifactUrn = `urn:sg:artifact:sha256:${artifact.sha256}`;
+  const { text, truncated } = previewArtifactText(artifact);
+  let preview: string;
+  if (artifact.byte_length === 0) {
+    preview = '<div class="empty"><p>Artifact is empty (0 bytes).</p></div>';
+  } else if (text !== null) {
+    preview = `${
+      truncated
+        ? `<p class="muted">Preview truncated: showing the first ${escapeHtml(
+            String(ARTIFACT_PREVIEW_MAX_BYTES),
+          )} of ${escapeHtml(String(artifact.byte_length))} bytes.</p>`
+        : ''
+    }<pre class="code-block">${escapeHtml(text)}</pre>`;
+  } else {
+    preview = `<p class="muted">No inline preview for media type <code>${escapeHtml(
+      artifact.media_type,
+    )}</code> (binary or non-text content). The bytes were fetched and verified locally; full byte transport remains on the API artifact endpoint (<code>GET /v1/artifacts/{sha256}</code>).</p>`;
+  }
+  return `<section class="panel" id="artifact-bytes-panel">
+    <div class="version-head">
+      <h2>Artifact bytes</h2>
+      <span class="state-badge published">digest verified</span>
+    </div>
+    <div class="kv">
+      ${kvRow('Artifact URN', `<code>${escapeHtml(artifactUrn)}</code> ${copyButton(artifactUrn)}`)}
+      ${kvRow('SHA-256', `<code>${escapeHtml(artifact.sha256)}</code> ${copyButton(artifact.sha256)}`)}
+      ${kvRow('Byte length', `<code>${escapeHtml(String(artifact.byte_length))}</code>`)}
+      ${kvRow('Media type', `<code>${escapeHtml(artifact.media_type)}</code>`)}
+      ${kvRow(
+        'Content-Digest',
+        `<code>${escapeHtml(artifact.content_digest)}</code> ${copyButton(artifact.content_digest)}`,
+      )}
+      ${kvRow(
+        'ETag',
+        artifact.etag
+          ? `<code>${escapeHtml(artifact.etag)}</code>`
+          : '<span class="muted">—</span>',
+      )}
+    </div>
+    <p class="muted">Bytes were streamed from the anonymous artifact endpoint and verified locally against Content-Digest and the requested SHA-256 before rendering; only the first 64 KiB is retained for preview. Each successful fetch records the aggregate <code>artifact_fetch</code> usage signal on the API (best-effort, counts/timestamps only); nothing on this page uploads, modifies, deletes, or changes retention for artifacts.</p>
+    <h3>Content preview</h3>
+    ${preview}
+    <p class="button-row"><a role="button" class="secondary" href="/artifact-retention?sha256=${escapeHtml(
+      encodeQueryComponent(artifact.sha256),
+    )}">Inspect WORM immutability</a></p>
+  </section>`;
+}
+
 function renderArtifactRetentionPanel(report: RegistryArtifactRetention): string {
   const objectLock = report.object_lock;
   const objectLockSection =
@@ -5349,7 +5444,59 @@ function renderArtifactRetentionPanel(report: RegistryArtifactRetention): string
     </div>
     ${objectLockSection}
     <p class="muted">Read-only report from the storage backend; nothing on this page changes retention, legal hold, or artifact bytes.</p>
+    ${
+      report.present
+        ? `<p class="button-row"><a role="button" class="secondary" href="/artifacts?sha256=${escapeHtml(
+            encodeQueryComponent(report.sha256),
+          )}">Inspect bytes</a></p>`
+        : ''
+    }
   </section>`;
+}
+
+export function renderArtifactViewer(input: {
+  artifact?: ArtifactBytesFetch;
+  error?: string;
+  values?: { sha256?: string; artifactUrn?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Inspect artifact bytes</h2>
+      <p class="hero-sub">Fetch one content-addressed artifact's raw bytes through the anonymous artifact endpoint, verify them locally against Content-Digest and the requested SHA-256, and preview text content.</p>
+      <p class="muted">The artifact itself is never modified and no artifact, upload, delete, or retention controls are exposed; the API records each successful byte fetch as an aggregate <code>artifact_fetch</code> usage signal. Bytes that fail local digest verification are never rendered.</p>
+      <form method="get" action="/artifacts">
+        <label for="artifacts-sha256">Artifact SHA-256 (optional; 64 lowercase hex characters)</label>
+        <input id="artifacts-sha256" name="sha256" type="text" maxlength="64" value="${escapeHtml(
+          values.sha256 ?? '',
+        )}" placeholder="${'0'.repeat(64)}" />
+        <label for="artifacts-urn">Artifact URN (optional; urn:sg:artifact:sha256:&lt;64 lowercase hex&gt;)</label>
+        <input id="artifacts-urn" name="artifact_urn" type="text" maxlength="500" value="${escapeHtml(
+          values.artifactUrn ?? '',
+        )}" placeholder="urn:sg:artifact:sha256:${'0'.repeat(64)}" />
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/artifacts">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const guidance =
+    input.artifact === undefined && input.error === undefined
+      ? '<section class="panel"><p class="muted">Enter an artifact SHA-256 or artifact URN to inspect its verified bytes.</p></section>'
+      : '';
+  const panel = input.artifact ? renderArtifactBytesPanel(input.artifact) : '';
+  return renderPage(
+    'Artifacts',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Artifacts</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${guidance}
+      ${panel}
+    `,
+    input.page,
+  );
 }
 
 export function renderArtifactRetention(input: {
@@ -6428,6 +6575,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/time-aware')) return 'time-aware';
   if (path.startsWith('/retention')) return 'retention';
   if (path.startsWith('/artifact-retention')) return 'artifact-retention';
+  if (path.startsWith('/artifacts')) return 'artifacts';
   if (path.startsWith('/revalidation')) return 'revalidation';
   if (path.startsWith('/attestations')) return 'attestations';
   if (path.startsWith('/usage')) return 'usage';
@@ -6485,6 +6633,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
           ${navItem('/time-aware', 'Time-aware', active, 'time-aware')}
           ${navItem('/retention', 'Retention', active, 'retention')}
+          ${navItem('/artifacts', 'Artifacts', active, 'artifacts')}
           ${navItem('/artifact-retention', 'Artifact WORM', active, 'artifact-retention')}
           ${navItem('/usage', 'Usage', active, 'usage')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
@@ -6740,11 +6889,14 @@ function renderPropertiesTable(properties: Record<string, unknown>) {
 
 function renderArtifactsTable(artifacts: Array<{ artifact_urn: string; sha256?: string }>) {
   return renderTable(
-    ['Artifact URN', 'SHA256'],
+    ['Artifact URN', 'SHA256', 'Inspect'],
     artifacts.map((artifact) => [
       `<code>${escapeHtml(artifact.artifact_urn)}</code> ${copyButton(artifact.artifact_urn)}`,
       artifact.sha256
         ? `<code>${escapeHtml(artifact.sha256)}</code> ${copyButton(artifact.sha256)}`
+        : '<span class="muted">—</span>',
+      artifact.sha256
+        ? `<a href="/artifacts?sha256=${escapeHtml(encodeQueryComponent(artifact.sha256))}">Inspect bytes</a>`
         : '<span class="muted">—</span>',
     ]),
   );
