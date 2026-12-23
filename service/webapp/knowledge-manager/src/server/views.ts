@@ -34,8 +34,10 @@ import type {
   PublishedOntologyImpact,
   PublishedOntologyImpactItem,
   RecertificationQueue,
+  RegistryArtifactRetention,
   RegistryTask,
   RegistryUsageSignal,
+  RevalidationJobSummary,
   SearchMatch,
   SkillVersionOperationInput,
   SkillDetails,
@@ -1043,6 +1045,7 @@ export function renderRecertificationQueue(input: {
       <section class="panel">
         <h1>Recertification queue</h1>
         <p class="muted">Live versions whose verification is aging (<em>approaching</em>) or stale, expired, or failed (<em>due</em>). Revalidate records a fresh validation run; Recertify additionally renews the certification (validation must pass first).</p>
+        <p class="button-row"><a role="button" class="secondary" href="/revalidation">Revalidation jobs</a></p>
         <p>${escapeHtml(String(input.queue.due_count))} due · ${escapeHtml(String(input.queue.approaching_count))} approaching · ${escapeHtml(
           String(input.queue.total),
         )} total</p>
@@ -5303,6 +5306,169 @@ export function renderUsagePage(input: {
   );
 }
 
+function renderArtifactRetentionPanel(report: RegistryArtifactRetention): string {
+  const objectLock = report.object_lock;
+  const objectLockSection =
+    objectLock === null
+      ? `<h3>Object Lock</h3><p class="muted">Object Lock reporting is not available on this backend (for example file-system dev storage). Immutability is not enforced by the backend.</p>`
+      : `<h3>Object Lock</h3><div class="kv">
+          ${kvRow(
+            'Mode',
+            objectLock.mode ? `<code>${escapeHtml(objectLock.mode)}</code>` : '<span class="muted">—</span>',
+          )}
+          ${kvRow('Retain until', renderNullableText(objectLock.retain_until))}
+          ${kvRow(
+            'Legal hold',
+            objectLock.legal_hold === null
+              ? '<span class="muted">—</span>'
+              : `<code>${escapeHtml(String(objectLock.legal_hold))}</code>`,
+          )}
+        </div>`;
+  const badge = report.immutability_enforced
+    ? '<span class="state-badge published">enforced</span>'
+    : '<span class="state-badge revoked">not enforced</span>';
+  const artifactUrn = `urn:sg:artifact:sha256:${report.sha256}`;
+  return `<section class="panel" id="artifact-retention-panel">
+    <h2>Artifact immutability report</h2>
+    <div class="kv">
+      ${kvRow('Artifact URN', `<code>${escapeHtml(artifactUrn)}</code> ${copyButton(artifactUrn)}`)}
+      ${kvRow('SHA-256', `<code>${escapeHtml(report.sha256)}</code> ${copyButton(report.sha256)}`)}
+      ${kvRow('Present', `<code>${escapeHtml(String(report.present))}</code>`)}
+      ${kvRow('Immutability enforced', `${badge} <code>${escapeHtml(String(report.immutability_enforced))}</code>`)}
+    </div>
+    ${objectLockSection}
+    <p class="muted">Read-only report from the storage backend; nothing on this page changes retention, legal hold, or artifact bytes.</p>
+  </section>`;
+}
+
+export function renderArtifactRetention(input: {
+  retention?: RegistryArtifactRetention;
+  error?: string;
+  values?: { sha256?: string; artifactUrn?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Inspect artifact immutability (WORM)</h2>
+      <p class="hero-sub">Read the storage backend's immutability report for one content-addressed artifact: presence, Object Lock mode/retention/legal hold, and whether immutability is currently enforced.</p>
+      <p class="muted">Nothing on this page changes artifact bytes, retention, legal hold, or storage configuration; no write or management controls are exposed.</p>
+      <form method="get" action="/artifact-retention">
+        <label for="artifact-retention-sha256">Artifact SHA-256 (optional; 64 lowercase hex characters)</label>
+        <input id="artifact-retention-sha256" name="sha256" type="text" maxlength="64" value="${escapeHtml(
+          values.sha256 ?? '',
+        )}" placeholder="${'0'.repeat(64)}" />
+        <label for="artifact-retention-urn">Artifact URN (optional; urn:sg:artifact:sha256:&lt;64 lowercase hex&gt;)</label>
+        <input id="artifact-retention-urn" name="artifact_urn" type="text" maxlength="500" value="${escapeHtml(
+          values.artifactUrn ?? '',
+        )}" placeholder="urn:sg:artifact:sha256:${'0'.repeat(64)}" />
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/artifact-retention">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const guidance =
+    input.retention === undefined && input.error === undefined
+      ? '<section class="panel"><p class="muted">Enter an artifact SHA-256 or artifact URN to inspect its immutability report.</p></section>'
+      : '';
+  const panel = input.retention ? renderArtifactRetentionPanel(input.retention) : '';
+  return renderPage(
+    'Artifact retention',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Artifact retention</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${guidance}
+      ${panel}
+    `,
+    input.page,
+  );
+}
+
+function revalidationJobId(summary: RevalidationJobSummary): string {
+  return timeAwareEntityId(summary, 'job_id', 'urn:sg:revalidation-job:');
+}
+
+export function renderRevalidationJobs(input: {
+  jobs?: RevalidationJobSummary[];
+  selectedJob?: RevalidationJobSummary;
+  error?: string;
+  values?: { jobId?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only revalidation jobs</h2>
+      <p class="hero-sub">Inspect durable scheduled revalidation job records and one exact job's properties through the anonymous revalidation GET routes.</p>
+      <p class="muted">Nothing on this page creates or executes revalidation jobs, reviews versions, or changes lifecycle or certification state; no write controls are exposed.</p>
+      <form method="get" action="/revalidation">
+        <label for="revalidation-job-id">Job id (optional exact detail, up to 200 characters)</label>
+        <input id="revalidation-job-id" name="job_id" type="text" maxlength="200" value="${escapeHtml(
+          values.jobId ?? '',
+        )}" placeholder="job-1" />
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/revalidation">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const jobs = input.jobs;
+  const jobsSection =
+    jobs === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>Revalidation jobs</h2>
+          <p class="muted">${escapeHtml(String(jobs.length))} revalidation job${
+            jobs.length === 1 ? '' : 's'
+          } returned. Read-only durable job records; creation and execution remain API-only.</p>
+          ${
+            jobs.length === 0
+              ? '<div class="empty"><p>No revalidation jobs recorded.</p></div>'
+              : renderTable(
+                  ['Job URN', 'Properties', 'Inspect'],
+                  jobs.map((job) => {
+                    const jobId = revalidationJobId(job);
+                    const href = `/revalidation?job_id=${encodeQueryComponent(jobId)}`;
+                    return [
+                      `<code>${escapeHtml(job.urn)}</code> ${copyButton(job.urn)}`,
+                      renderTimeAwareProperties(job.properties),
+                      `<a href="${escapeHtml(href)}">Inspect</a>`,
+                    ];
+                  }),
+                  '',
+                  'revalidation-jobs-table',
+                )
+          }
+        </section>`;
+  const selectedSection = input.selectedJob
+    ? `<section class="panel" id="revalidation-job-panel">
+        <h2>Selected revalidation job <code>${escapeHtml(
+          revalidationJobId(input.selectedJob) || values.jobId || input.selectedJob.urn,
+        )}</code></h2>
+        <p class="detail-urn">URN <code>${escapeHtml(input.selectedJob.urn)}</code> ${copyButton(
+          input.selectedJob.urn,
+        )}</p>
+        ${renderPropertiesTable(input.selectedJob.properties)}
+        <p class="button-row">
+          <a role="button" class="secondary" href="/revalidation">Clear selection</a>
+        </p>
+      </section>`
+    : '';
+  return renderPage(
+    'Revalidation',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Revalidation</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${jobsSection}
+      ${selectedSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -6118,6 +6284,8 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/de-facto-terms')) return 'de-facto-terms';
   if (path.startsWith('/time-aware')) return 'time-aware';
   if (path.startsWith('/retention')) return 'retention';
+  if (path.startsWith('/artifact-retention')) return 'artifact-retention';
+  if (path.startsWith('/revalidation')) return 'revalidation';
   if (path.startsWith('/usage')) return 'usage';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
@@ -6158,6 +6326,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/skills', 'Skills', active, 'skills')}
           ${navItem('/reviews', 'Reviews', active, 'reviews')}
           ${navItem('/recertification', 'Recertification', active, 'recertification')}
+          ${navItem('/revalidation', 'Revalidation', active, 'revalidation')}
           ${navItem('/attention', 'Attention', active, 'attention')}
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/public-keys', 'Public keys', active, 'public-keys')}
@@ -6171,6 +6340,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
           ${navItem('/time-aware', 'Time-aware', active, 'time-aware')}
           ${navItem('/retention', 'Retention', active, 'retention')}
+          ${navItem('/artifact-retention', 'Artifact WORM', active, 'artifact-retention')}
           ${navItem('/usage', 'Usage', active, 'usage')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}

@@ -942,6 +942,22 @@ export type TimeAwareRetentionRootAnalysis = {
   workspaces: TimeAwareSummary[];
 };
 
+export type RegistryArtifactRetention = {
+  sha256: string;
+  present: boolean;
+  object_lock: {
+    mode: 'GOVERNANCE' | 'COMPLIANCE' | null;
+    retain_until: string | null;
+    legal_hold: boolean | null;
+  } | null;
+  immutability_enforced: boolean;
+};
+
+export type RevalidationJobSummary = {
+  urn: string;
+  properties: Record<string, unknown>;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1517,6 +1533,9 @@ export interface RegistryApiClient {
     opts?: { validAt?: string; transactionAsOf?: string },
   ): Promise<TimeAwareGcPlanPreview>;
   listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }>;
+  getArtifactRetention(sha256: string): Promise<RegistryArtifactRetention>;
+  listRevalidationJobs(): Promise<{ jobs: RevalidationJobSummary[] }>;
+  getRevalidationJob(jobId: string): Promise<{ revalidation_job: RevalidationJobSummary }>;
   listPublicKeys(opts?: {
     limit?: number;
     offset?: number;
@@ -2036,6 +2055,18 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }> {
     return await this.fetchJson('/v1/time-aware/gc-jobs');
+  }
+
+  async getArtifactRetention(sha256: string): Promise<RegistryArtifactRetention> {
+    return await this.fetchJson(`/v1/artifacts/${encodeURIComponent(sha256)}/retention`);
+  }
+
+  async listRevalidationJobs(): Promise<{ jobs: RevalidationJobSummary[] }> {
+    return await this.fetchJson('/v1/revalidation-jobs');
+  }
+
+  async getRevalidationJob(jobId: string): Promise<{ revalidation_job: RevalidationJobSummary }> {
+    return await this.fetchJson(`/v1/revalidation-jobs/${encodeURIComponent(jobId)}`);
   }
 
   async listPublicKeys(opts?: {

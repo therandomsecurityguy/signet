@@ -943,9 +943,13 @@ COMPLIANCE mode and for GOVERNANCE while its retention window is active. The
 same read-only report is exposed through MCP `registry.get_artifact_retention`
 (by `sha256` or `artifact_urn`; missing artifacts return
 `REGISTRY_ARTIFACT_NOT_FOUND`), TS/Python SDK
-`getArtifactRetention`/`get_artifact_retention`, and anonymous CLI
-`registry-operator artifact retention (--sha256 <hex> | --artifact-urn <urn>)`;
-none of these read surfaces writes state. See `docs/runbooks/worm-artifacts.md`
+`getArtifactRetention`/`get_artifact_retention`, anonymous CLI
+`registry-operator artifact retention (--sha256 <hex> | --artifact-urn <urn>)`,
+and the anonymous read-only webapp page `/artifact-retention` (GET-only;
+optional `sha256` or `artifact_urn` validated locally with 400 and no API call
+on invalid input; blank target renders guidance; renders Object Lock/non-WORM
+and `immutability_enforced` posture; no write or retention controls). None of
+these read surfaces writes state. See `docs/runbooks/worm-artifacts.md`
 for enabling Object Lock on the artifact bucket.
 
 `GET /v1/artifacts/{sha256}` returns the raw object bytes with
@@ -1146,12 +1150,16 @@ The read-only recertification/revalidation reads (`GET /v1/recertification/queue
 `GET /v1/revalidation-jobs`, `GET /v1/revalidation-jobs/{jobId}`) are also
 exposed through MCP `registry.get_recertification_queue`,
 `registry.list_revalidation_jobs`, and `registry.get_revalidation_job`, the
-TS/Python SDKs, and anonymous CLI
+TS/Python SDKs, anonymous CLI
 `registry-operator recertification queue [--state ...] [--entity-type ...] [--limit ...] [--offset ...]`
-and `registry-operator revalidation jobs|job --job-id <id>`. Missing jobs fail
-explicitly (`REVALIDATION_JOB_NOT_FOUND`); queue defaults are `state=all`,
-`entity_type=all`; none of these read surfaces writes jobs or runs
-revalidation.
+and `registry-operator revalidation jobs|job --job-id <id>`, and the anonymous
+read-only webapp page `/revalidation` (GET-only revalidation job list and
+exact job detail; optional `job_id` ≤200 validated locally with 400 and no API
+call on invalid input; fail-soft list/detail; no create/execute/lifecycle
+controls; the `/recertification` page links to `/revalidation`). Missing jobs
+fail explicitly (`REVALIDATION_JOB_NOT_FOUND`); queue defaults are
+`state=all`, `entity_type=all`; none of these read surfaces writes jobs or
+runs revalidation.
 
 #### Advisory ontology recertification impact
 

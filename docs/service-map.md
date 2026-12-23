@@ -370,6 +370,21 @@ Current responsibilities:
   privacy-suppressed environment buckets, and advisory posture with explicit
   non-ranking notes; fail-soft sections with joined/deduped errors and 5xx
   precedence; no feedback recording, actor identity exposure, or write controls
+- anonymous read-only artifact retention page at `/artifact-retention` over
+  `GET /v1/artifacts/{sha256}/retention`: optional `sha256` (64 lowercase hex)
+  or `artifact_urn` lookup trimmed and validated locally (blank renders
+  guidance without API calls; invalid/dual-target returns 400 without API
+  calls); resolves artifact URNs to digests and renders presence,
+  `immutability_enforced`, Object Lock mode/retention/legal hold (or non-WORM
+  notice) with mapped 404/503 errors; escaped output; no write/retention
+  controls
+- anonymous read-only revalidation jobs page at `/revalidation` over
+  `GET /v1/revalidation-jobs` and `/v1/revalidation-jobs/{jobId}`: lists job
+  URNs/properties with inspect links and renders selected job detail; optional
+  `job_id` (≤200) validated locally with 400 and no API call on invalid input;
+  fail-soft list/detail with joined/deduped errors and 5xx precedence; missing
+  jobs map to 404 retaining the list; no create/execute/lifecycle controls;
+  recertification page links to `/revalidation`
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),

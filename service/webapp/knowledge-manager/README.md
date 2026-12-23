@@ -111,6 +111,26 @@ It is intentionally thin:
   signal/feedback read failures fail soft with joined/deduped errors and 5xx
   precedence; all values are escaped and no feedback recording, actor
   identity, or write controls are exposed
+- an anonymous read-only artifact retention page (`/artifact-retention`) over
+  `GET /v1/artifacts/{sha256}/retention`: accepts optional `sha256` (64
+  lowercase hex characters) or `artifact_urn`
+  (`urn:sg:artifact:sha256:<64 lowercase hex>`), trimmed and validated
+  locally; invalid or dual-target input returns status 400 with joined errors
+  and no API calls, while a blank target renders guidance without API calls.
+  Resolves an artifact URN to its digest and renders presence,
+  `immutability_enforced`, Object Lock mode/retention/legal hold when reported
+  (or a non-WORM backend notice), with mapped 404/503 errors; all values are
+  escaped and no write, retention, or legal-hold controls are exposed
+- an anonymous read-only revalidation jobs page (`/revalidation`) over
+  `GET /v1/revalidation-jobs` and `GET /v1/revalidation-jobs/{jobId}`: lists
+  durable job records with properties and inspect links; optional `job_id`
+  (up to 200 characters) is trimmed and validated locally with status 400 and
+  no API call on invalid input (200-char boundary accepted), and an exact job
+  selection renders its URN/properties with a clear-selection link. List and
+  detail failures fail soft with joined/deduped errors and 5xx precedence;
+  missing jobs map to 404 while retaining the list; all values are escaped and
+  no job creation, execution, or lifecycle/certification controls are exposed;
+  the recertification page links to `/revalidation`
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
@@ -330,8 +350,9 @@ Current lightweight graph UI:
 - `POST /skills/:skillKey/versions/:version/recertify`
 - `GET /reviews` (pending human-review queue)
 - `POST /reviews/:entityType/:key/versions/:version` (approve/reject)
-- `GET /recertification` (due/approaching queue)
+- `GET /recertification` (due/approaching queue; links to `/revalidation`)
 - `POST /recertification/:entityType/:key/versions/:version/:action`
+- `GET /revalidation` (anonymous read-only revalidation job list/detail over `GET /v1/revalidation-jobs` and `GET /v1/revalidation-jobs/{jobId}`; GET query parameter `job_id` (≤200) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/lifecycle controls)
 - `GET /attention` (read-only attention inbox; GET query filters `category`, `severity`, `expiring_within_days` validated locally and forwarded to `GET /v1/attention`; trust-root items link to `/trust-roots`, transparency items to `/transparency`, and advisory items to `/advisories`)
 - `GET /trust-roots` (anonymous read-only trust-root rotation posture over `GET /v1/public-keys/trust-root-posture`; GET query `expiring_within_days` validated locally as 1–365 and no key-management controls; key references link to `/public-keys?key_ref=...`)
 - `GET /public-keys` (anonymous read-only trusted public-key record list/detail over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with linked artifact references; GET query parameters `key_ref` (≤500), `limit` (1–500, default 100), and `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no key-management controls)
@@ -340,6 +361,7 @@ Current lightweight graph UI:
 - `GET /time-aware` (anonymous read-only time-aware navigation for commits/refs/tags/workspaces over the corresponding `/v1/time-aware/*` GET routes; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100), `commit_urn`/`base_commit_urn` (≤500), and `commit_id`/`ref_name`/`tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/draft controls)
 - `GET /retention` (anonymous read-only time-aware retention/GC planning over `GET /v1/time-aware/manifests`, `/retention-roots`, `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`, and `/gc-jobs`; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100) and `root_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/delete/draft controls)
 - `GET /usage` (anonymous read-only usage signal and reliability feedback inspection over `GET /v1/usage-signals` and `GET /v1/usage-feedback`; GET query parameters `publication_urn` (≤500), `artifact_sha256` (64 hex), and `window_days` (`30`/`90`) validated locally with 400 and no API call on invalid input; at most one target, blank renders guidance without API calls; fail-soft signal/feedback sections; advisory feedback only, no writes)
+- `GET /artifact-retention` (anonymous read-only artifact WORM immutability report over `GET /v1/artifacts/{sha256}/retention`; GET query parameters `sha256` (64 lowercase hex) or `artifact_urn` (`urn:sg:artifact:sha256:<64 lowercase hex>`) validated locally with 400 and no API call on invalid input; blank renders guidance without API calls; no write/retention controls)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

@@ -41,7 +41,9 @@ import {
   type PublicationGateHints,
   type RecertificationQueue,
   type RegistryApiClient,
+  type RegistryArtifactRetention,
   type RegistryTask,
+  type RevalidationJobSummary,
   type RegistryUsageSignal,
   type ReviewVersionInput,
   type SkillDetails,
@@ -86,6 +88,7 @@ import {
   renderAdvisories,
   renderAgentDetails,
   renderAgents,
+  renderArtifactRetention,
   renderDeFactoTerms,
   renderEvents,
   renderGovernanceLog,
@@ -103,6 +106,7 @@ import {
   renderRecertificationQueue,
   renderRetentionPlanning,
   renderReviews,
+  renderRevalidationJobs,
   renderAttention,
   renderTransparency,
   renderUsagePage,
@@ -1069,6 +1073,65 @@ codeVerifier,
       },
       readStatus,
     );
+  });
+
+  app.get('/artifact-retention', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      sha256: (c.req.query('sha256') ?? '').trim(),
+      artifactUrn: (c.req.query('artifact_urn') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: { retention?: RegistryArtifactRetention; error?: string },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderArtifactRetention({
+          values,
+          ...(extra.retention !== undefined ? { retention: extra.retention } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    if (values.sha256 && values.artifactUrn) {
+      validationErrors.push('Provide either sha256 or artifact_urn, not both.');
+    }
+    let resolvedSha256: string | undefined;
+    if (values.sha256) {
+      if (!/^[0-9a-f]{64}$/.test(values.sha256)) {
+        validationErrors.push('SHA-256 must be 64 lowercase hex characters.');
+      } else if (!values.artifactUrn) {
+        resolvedSha256 = values.sha256;
+      }
+    }
+    if (values.artifactUrn) {
+      const match = /^urn:sg:artifact:sha256:([0-9a-f]{64})$/.exec(values.artifactUrn);
+      const extracted = match?.[1];
+      if (!extracted) {
+        validationErrors.push(
+          'Artifact URN must be urn:sg:artifact:sha256:<64 lowercase hex characters>.',
+        );
+      } else if (!values.sha256) {
+        resolvedSha256 = extracted;
+      }
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+    if (!resolvedSha256) {
+      return render({});
+    }
+    try {
+      const retention = await deps.registryApi.getArtifactRetention(resolvedSha256);
+      return render({ retention });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
   });
 
   app.get('/usage', async (c) => {
@@ -2407,6 +2470,65 @@ const session = await readOperatorSession(c, deps);
         ...(registryError ? { registryError } : {}),
         page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
       }),
+    );
+  });
+
+  app.get('/revalidation', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      jobId: (c.req.query('job_id') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        jobs?: RevalidationJobSummary[];
+        selectedJob?: RevalidationJobSummary;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderRevalidationJobs({
+          values,
+          ...(extra.jobs !== undefined ? { jobs: extra.jobs } : {}),
+          ...(extra.selectedJob !== undefined ? { selectedJob: extra.selectedJob } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    if (values.jobId.length > 200) {
+      return render({ error: 'Job id must be at most 200 characters.' }, 400);
+    }
+
+    const readErrors: string[] = [];
+    let readStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        if (readStatus === 200 || (readStatus < 500 && mapped.status >= 500)) {
+          readStatus = mapped.status;
+        }
+        readErrors.push(mapped.message);
+        return undefined;
+      }
+    };
+
+    const jobList = await attempt(() => deps.registryApi.listRevalidationJobs());
+    const selected = values.jobId
+      ? await attempt(() => deps.registryApi.getRevalidationJob(values.jobId))
+      : undefined;
+    const uniqueErrors = [...new Set(readErrors)];
+    return render(
+      {
+        ...(jobList !== undefined ? { jobs: jobList.jobs } : {}),
+        ...(selected !== undefined ? { selectedJob: selected.revalidation_job } : {}),
+        ...(uniqueErrors.length > 0 ? { error: uniqueErrors.join(' ') } : {}),
+      },
+      readStatus,
     );
   });
 
