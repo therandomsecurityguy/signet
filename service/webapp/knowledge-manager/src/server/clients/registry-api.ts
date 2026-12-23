@@ -903,6 +903,45 @@ export type TimeAwareWorkspaceDetails = {
   base_commit_parents: TimeAwareSummary[];
 };
 
+export type TimeAwareGcPlanReason = {
+  code: string;
+  detail: string;
+  related_urns: string[];
+};
+
+export type TimeAwareGcPlanItem = {
+  object: TimeAwareSummary;
+  reasons: TimeAwareGcPlanReason[];
+};
+
+export type TimeAwareGcPlanBlocker = {
+  blocker_kind: 'REF' | 'TAG' | 'WORKSPACE' | 'RETENTION_ROOT';
+  blocker: TimeAwareSummary;
+  reasons: TimeAwareGcPlanReason[];
+};
+
+export type TimeAwareGcPlanPreview = {
+  retention_root: TimeAwareSummary;
+  protected_commits: TimeAwareGcPlanItem[];
+  protected_manifests: TimeAwareGcPlanItem[];
+  protected_blobs: TimeAwareGcPlanItem[];
+  candidate_manifests: TimeAwareGcPlanItem[];
+  candidate_blobs: TimeAwareGcPlanItem[];
+  blockers: TimeAwareGcPlanBlocker[];
+};
+
+export type TimeAwareRetentionRootAnalysis = {
+  retention_root: TimeAwareSummary;
+  direct_commits: TimeAwareSummary[];
+  reachable_commits: TimeAwareSummary[];
+  reachable_manifests: TimeAwareSummary[];
+  direct_blobs: TimeAwareSummary[];
+  reachable_blobs: TimeAwareSummary[];
+  refs: TimeAwareSummary[];
+  tags: TimeAwareSummary[];
+  workspaces: TimeAwareSummary[];
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1467,6 +1506,17 @@ export interface RegistryApiClient {
     transactionAsOf?: string;
   }): Promise<{ workspaces: TimeAwareSummary[] }>;
   getWorkspace(workspaceId: string): Promise<TimeAwareWorkspaceDetails>;
+  listArtifactManifests(): Promise<{ manifests: TimeAwareSummary[] }>;
+  listRetentionRoots(): Promise<{ retention_roots: TimeAwareSummary[] }>;
+  analyzeRetentionRoot(
+    rootId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareRetentionRootAnalysis>;
+  previewGcPlan(
+    rootId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareGcPlanPreview>;
+  listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }>;
   listPublicKeys(opts?: {
     limit?: number;
     offset?: number;
@@ -1952,6 +2002,40 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getWorkspace(workspaceId: string): Promise<TimeAwareWorkspaceDetails> {
     return await this.fetchJson(`/v1/time-aware/workspaces/${encodeURIComponent(workspaceId)}`);
+  }
+
+  async listArtifactManifests(): Promise<{ manifests: TimeAwareSummary[] }> {
+    return await this.fetchJson('/v1/time-aware/manifests');
+  }
+
+  async listRetentionRoots(): Promise<{ retention_roots: TimeAwareSummary[] }> {
+    return await this.fetchJson('/v1/time-aware/retention-roots');
+  }
+
+  async analyzeRetentionRoot(
+    rootId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareRetentionRootAnalysis> {
+    return await this.fetchJson(
+      `/v1/time-aware/retention-roots/${encodeURIComponent(rootId)}/analysis${timeAwareQuery(
+        opts ?? {},
+      )}`,
+    );
+  }
+
+  async previewGcPlan(
+    rootId: string,
+    opts?: { validAt?: string; transactionAsOf?: string },
+  ): Promise<TimeAwareGcPlanPreview> {
+    return await this.fetchJson(
+      `/v1/time-aware/retention-roots/${encodeURIComponent(rootId)}/gc-plan${timeAwareQuery(
+        opts ?? {},
+      )}`,
+    );
+  }
+
+  async listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }> {
+    return await this.fetchJson('/v1/time-aware/gc-jobs');
   }
 
   async listPublicKeys(opts?: {

@@ -50,7 +50,12 @@ import type {
   TransparencyWitnessCheck,
   TransparencyWitnessCoverage,
   TimeAwareCommitDetails,
+  TimeAwareGcPlanBlocker,
+  TimeAwareGcPlanItem,
+  TimeAwareGcPlanPreview,
+  TimeAwareGcPlanReason,
   TimeAwareRefDetails,
+  TimeAwareRetentionRootAnalysis,
   TimeAwareSummary,
   TimeAwareTagDetails,
   TimeAwareWorkspaceDetails,
@@ -4792,6 +4797,343 @@ export function renderTimeAware(input: {
   );
 }
 
+type RetentionFormValues = {
+  validAt?: string;
+  transactionAsOf?: string;
+  rootId?: string;
+};
+
+function buildRetentionHref(
+  values: RetentionFormValues,
+  overrides: Partial<RetentionFormValues> = {},
+): string {
+  const merged: RetentionFormValues = { ...values, ...overrides };
+  const params: string[] = [];
+  if (merged.validAt) params.push(`valid_at=${encodeQueryComponent(merged.validAt)}`);
+  if (merged.transactionAsOf) {
+    params.push(`transaction_as_of=${encodeQueryComponent(merged.transactionAsOf)}`);
+  }
+  if (merged.rootId) params.push(`root_id=${encodeQueryComponent(merged.rootId)}`);
+  return params.length > 0 ? `/retention?${params.join('&')}` : '/retention';
+}
+
+function retentionRootId(summary: TimeAwareSummary): string {
+  return timeAwareEntityId(summary, 'root_id', 'urn:sg:retention-root:');
+}
+
+function renderTimeAwareGcReasons(reasons: TimeAwareGcPlanReason[]): string {
+  if (reasons.length === 0) return '<span class="muted">—</span>';
+  return reasons
+    .map((reason) => {
+      const related =
+        reason.related_urns.length === 0
+          ? ''
+          : `<div class="muted">related: ${reason.related_urns
+              .map((urn) => `<code>${escapeHtml(urn)}</code>`)
+              .join(', ')}</div>`;
+      return `<div><code>${escapeHtml(reason.code)}</code> ${escapeHtml(reason.detail)}${related}</div>`;
+    })
+    .join('');
+}
+
+function renderTimeAwareGcItemTable(
+  title: string,
+  items: TimeAwareGcPlanItem[],
+  tableId: string,
+  emptyLabel: string,
+): string {
+  if (items.length === 0) {
+    return `<h3>${escapeHtml(title)}</h3><p class="muted">${escapeHtml(emptyLabel)}</p>`;
+  }
+  return `<h3>${escapeHtml(title)}</h3>${renderTable(
+    ['Object URN', 'Properties', 'Reasons'],
+    items.map((item) => [
+      `<code>${escapeHtml(item.object.urn)}</code> ${copyButton(item.object.urn)}`,
+      renderTimeAwareProperties(item.object.properties),
+      renderTimeAwareGcReasons(item.reasons),
+    ]),
+    '',
+    tableId,
+  )}`;
+}
+
+function renderTimeAwareGcBlockers(blockers: TimeAwareGcPlanBlocker[]): string {
+  if (blockers.length === 0) {
+    return '<h3>GC blockers</h3><p class="muted">No GC blockers recorded.</p>';
+  }
+  return `<h3>GC blockers</h3>${renderTable(
+    ['Blocker kind', 'Blocker URN', 'Properties', 'Reasons'],
+    blockers.map((blocker) => [
+      `<code>${escapeHtml(blocker.blocker_kind)}</code>`,
+      `<code>${escapeHtml(blocker.blocker.urn)}</code> ${copyButton(blocker.blocker.urn)}`,
+      renderTimeAwareProperties(blocker.blocker.properties),
+      renderTimeAwareGcReasons(blocker.reasons),
+    ]),
+    '',
+    'retention-gc-blockers',
+  )}`;
+}
+
+function renderRetentionSummaryPanel(input: {
+  title: string;
+  description: string;
+  items?: TimeAwareSummary[];
+  tableId: string;
+  emptyLabel: string;
+}): string {
+  const items = input.items;
+  if (items === undefined) return '';
+  return `<section class="panel">
+    <h2>${escapeHtml(input.title)}</h2>
+    <p class="muted">${escapeHtml(input.description)} ${escapeHtml(String(items.length))} record${
+      items.length === 1 ? '' : 's'
+    } returned.</p>
+    ${
+      items.length === 0
+        ? `<div class="empty"><p>${escapeHtml(input.emptyLabel)}</p></div>`
+        : renderTable(
+            ['URN', 'Properties'],
+            items.map((item) => [
+              `<code>${escapeHtml(item.urn)}</code> ${copyButton(item.urn)}`,
+              renderTimeAwareProperties(item.properties),
+            ]),
+            '',
+            input.tableId,
+          )
+    }
+  </section>`;
+}
+
+function renderRetentionRootsPanel(
+  items: TimeAwareSummary[] | undefined,
+  values: RetentionFormValues,
+): string {
+  if (items === undefined) return '';
+  const rows = items.map((root) => {
+    const rootId = retentionRootId(root);
+    const href = buildRetentionHref(values, { rootId });
+    return [
+      `<code>${escapeHtml(root.urn)}</code> ${copyButton(root.urn)}`,
+      renderTimeAwareProperties(root.properties),
+      `<a href="${escapeHtml(href)}">Inspect plan</a>`,
+    ];
+  });
+  return `<section class="panel">
+    <h2>Retention roots</h2>
+    <p class="muted">Retention roots available for read-only reachability analysis and GC plan preview. ${escapeHtml(
+      String(items.length),
+    )} record${items.length === 1 ? '' : 's'} returned.</p>
+    ${
+      items.length === 0
+        ? '<div class="empty"><p>No retention roots recorded.</p></div>'
+        : renderTable(
+            ['URN', 'Properties', 'Plan'],
+            rows,
+            '',
+            'retention-roots-table',
+          )
+    }
+  </section>`;
+}
+
+function renderRetentionAnalysisPanel(
+  analysis: TimeAwareRetentionRootAnalysis,
+  requestedRootId: string,
+  clearHref: string,
+): string {
+  const rootId = retentionRootId(analysis.retention_root) || requestedRootId;
+  return `<section class="panel">
+    <h2>Retention root analysis <code>${escapeHtml(rootId)}</code></h2>
+    <p class="detail-urn">URN <code>${escapeHtml(analysis.retention_root.urn)}</code> ${copyButton(
+      analysis.retention_root.urn,
+    )}</p>
+    ${renderPropertiesTable(analysis.retention_root.properties)}
+    ${renderTimeAwareSummaryTable(
+      'Direct commits',
+      analysis.direct_commits,
+      'retention-direct-commits',
+      'No direct commits recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Reachable commits',
+      analysis.reachable_commits,
+      'retention-reachable-commits',
+      'No reachable commits recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Reachable manifests',
+      analysis.reachable_manifests,
+      'retention-reachable-manifests',
+      'No reachable manifests recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Direct blobs',
+      analysis.direct_blobs,
+      'retention-direct-blobs',
+      'No direct blobs recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Reachable blobs',
+      analysis.reachable_blobs,
+      'retention-reachable-blobs',
+      'No reachable blobs recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Refs',
+      analysis.refs,
+      'retention-analysis-refs',
+      'No refs recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Tags',
+      analysis.tags,
+      'retention-analysis-tags',
+      'No tags recorded.',
+    )}
+    ${renderTimeAwareSummaryTable(
+      'Workspaces',
+      analysis.workspaces,
+      'retention-analysis-workspaces',
+      'No workspaces recorded.',
+    )}
+    <p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear root selection</a>
+    </p>
+  </section>`;
+}
+
+function renderGcPlanPreviewPanel(
+  preview: TimeAwareGcPlanPreview,
+  requestedRootId: string,
+  clearHref: string | undefined,
+): string {
+  const rootId = retentionRootId(preview.retention_root) || requestedRootId;
+  const clearAction = clearHref
+    ? `<p class="button-row">
+      <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear root selection</a>
+    </p>`
+    : '';
+  return `<section class="panel">
+    <h2>GC plan preview <code>${escapeHtml(rootId)}</code></h2>
+    <p class="muted">Read-only plan preview: nothing is deleted or executed from this page.</p>
+    <p class="detail-urn">Retention root URN <code>${escapeHtml(preview.retention_root.urn)}</code> ${copyButton(
+      preview.retention_root.urn,
+    )}</p>
+    ${renderPropertiesTable(preview.retention_root.properties)}
+    ${renderTimeAwareGcItemTable(
+      'Protected commits',
+      preview.protected_commits,
+      'retention-gc-protected-commits',
+      'No protected commits recorded.',
+    )}
+    ${renderTimeAwareGcItemTable(
+      'Protected manifests',
+      preview.protected_manifests,
+      'retention-gc-protected-manifests',
+      'No protected manifests recorded.',
+    )}
+    ${renderTimeAwareGcItemTable(
+      'Protected blobs',
+      preview.protected_blobs,
+      'retention-gc-protected-blobs',
+      'No protected blobs recorded.',
+    )}
+    ${renderTimeAwareGcItemTable(
+      'Candidate manifests',
+      preview.candidate_manifests,
+      'retention-gc-candidate-manifests',
+      'No candidate manifests recorded.',
+    )}
+    ${renderTimeAwareGcItemTable(
+      'Candidate blobs',
+      preview.candidate_blobs,
+      'retention-gc-candidate-blobs',
+      'No candidate blobs recorded.',
+    )}
+    ${renderTimeAwareGcBlockers(preview.blockers)}
+    ${clearAction}
+  </section>`;
+}
+
+export function renderRetentionPlanning(input: {
+  manifests?: TimeAwareSummary[];
+  retentionRoots?: TimeAwareSummary[];
+  gcJobs?: TimeAwareSummary[];
+  retentionAnalysis?: TimeAwareRetentionRootAnalysis;
+  gcPlanPreview?: TimeAwareGcPlanPreview;
+  error?: string;
+  values?: RetentionFormValues;
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only time-aware retention and GC planning</h2>
+      <p class="hero-sub">Inspect artifact manifests, retention roots, root reachability analysis, GC plan previews, and GC job summaries through the anonymous time-aware GET routes.</p>
+      <p class="muted">Nothing on this page creates or executes GC jobs, deletes objects, or creates drafts; no write or execution controls are exposed. Optional temporal filters apply to root analysis and GC plan preview reads.</p>
+      <form method="get" action="/retention">
+        <label for="retention-valid-at">Valid at (ISO-like datetime, optional)</label>
+        <input id="retention-valid-at" name="valid_at" type="text" maxlength="100" value="${escapeHtml(
+          values.validAt ?? '',
+        )}" placeholder="2026-03-03T00:00:00Z" />
+        <label for="retention-transaction-as-of">Transaction as of (ISO-like datetime, optional)</label>
+        <input id="retention-transaction-as-of" name="transaction_as_of" type="text" maxlength="100" value="${escapeHtml(
+          values.transactionAsOf ?? '',
+        )}" placeholder="2026-03-10T00:00:00Z" />
+        <label for="retention-root-id">Retention root id (optional exact analysis and plan preview)</label>
+        <input id="retention-root-id" name="root_id" type="text" maxlength="500" value="${escapeHtml(
+          values.rootId ?? '',
+        )}" placeholder="root-1" />
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/retention">Reset</a>
+        </div>
+      </form>
+    </section>`;
+
+  const manifestSection = renderRetentionSummaryPanel({
+    title: 'Artifact manifests',
+    description: 'Artifact manifests registered in the time-aware registry.',
+    ...(input.manifests !== undefined ? { items: input.manifests } : {}),
+    tableId: 'retention-manifests-table',
+    emptyLabel: 'No artifact manifests recorded.',
+  });
+  const rootSection = renderRetentionRootsPanel(input.retentionRoots, values);
+  const clearHref = buildRetentionHref(values, { rootId: '' });
+  const analysisSection = input.retentionAnalysis
+    ? renderRetentionAnalysisPanel(input.retentionAnalysis, values.rootId ?? '', clearHref)
+    : '';
+  const gcPlanSection = input.gcPlanPreview
+    ? renderGcPlanPreviewPanel(
+        input.gcPlanPreview,
+        values.rootId ?? '',
+        input.retentionAnalysis === undefined ? clearHref : undefined,
+      )
+    : '';
+  const gcJobsSection = renderRetentionSummaryPanel({
+    title: 'GC jobs',
+    description: 'GC jobs recorded in the registry; creation and execution remain API-only.',
+    ...(input.gcJobs !== undefined ? { items: input.gcJobs } : {}),
+    tableId: 'retention-gc-jobs-table',
+    emptyLabel: 'No GC jobs recorded.',
+  });
+
+  return renderPage(
+    'Retention planning',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Retention</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${manifestSection}
+      ${rootSection}
+      ${analysisSection}
+      ${gcPlanSection}
+      ${gcJobsSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -5606,6 +5948,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/packages')) return 'packages';
   if (path.startsWith('/de-facto-terms')) return 'de-facto-terms';
   if (path.startsWith('/time-aware')) return 'time-aware';
+  if (path.startsWith('/retention')) return 'retention';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -5657,6 +6000,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/events', 'Events', active, 'events')}
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
           ${navItem('/time-aware', 'Time-aware', active, 'time-aware')}
+          ${navItem('/retention', 'Retention', active, 'retention')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}

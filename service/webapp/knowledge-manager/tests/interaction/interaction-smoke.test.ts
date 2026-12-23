@@ -553,6 +553,15 @@ function makeRegistryApiClient(): RegistryApiClient {
     getWorkspace: async (workspaceId) => {
       throw new Error(`getWorkspace(${workspaceId}) not stubbed`);
     },
+    listArtifactManifests: async () => ({ manifests: [] }),
+    listRetentionRoots: async () => ({ retention_roots: [] }),
+    analyzeRetentionRoot: async (rootId) => {
+      throw new Error(`analyzeRetentionRoot(${rootId}) not stubbed`);
+    },
+    previewGcPlan: async (rootId) => {
+      throw new Error(`previewGcPlan(${rootId}) not stubbed`);
+    },
+    listGcJobs: async () => ({ gc_jobs: [] }),
     listPublicKeys: async () => ({ public_keys: [] }),
     getPublicKey: async (keyRef) => ({
       public_key: {

@@ -348,7 +348,17 @@ Current responsibilities:
   tag/workspace detail sections; failures fail soft per section; missing
   selections retain lists and successful selections; clear links preserve
   other selections; no create, execute, or draft controls; manifest/retention
-  root/GC planning reads remain API/MCP/SDK/CLI surfaces (not on this page)
+  root/GC planning reads are on `/retention`
+- anonymous read-only retention and GC planning page at `/retention` over
+  `GET /v1/time-aware/manifests`, `/retention-roots`,
+  `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`,
+  and `/gc-jobs`: lists manifests/roots/GC jobs with inspect-plan links;
+  optional `valid_at`/`transaction_as_of` (ISO-like ≤100) and `root_id` (≤500)
+  validated locally with 400 and no API call on invalid input; renders root
+  reachability analysis and GC plan preview (protected/candidate items,
+  reasons, blockers) with empty states and clear links preserving temporal
+  filters; root/list failures fail soft with joined/deduped errors and 5xx
+  precedence; no GC job creation/execution, deletion, or draft controls
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),
