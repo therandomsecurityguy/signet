@@ -790,6 +790,9 @@ describe('knowledge-manager app', () => {
     expect(agent.status).toBe(200);
     const agentText = await agent.text();
     expect(agentText).toContain('/graph?root_urn=urn%3Asg%3Aagent%3Acursor%3Atest&depth=3');
+    expect(agentText).toContain(
+      '/attestations?entity_type=agent&entity_key=cursor%3Atest&version=1',
+    );
     expect(agentText).toContain('Agent Version URN');
     expect(agentText).toContain('registry-operator');
 
@@ -2226,6 +2229,9 @@ describe('knowledge-manager app', () => {
     expect(text).toContain('certify: clear');
     expect(text).toContain('require_human_review');
     expect(text).toContain('review_status is unset');
+    expect(text).toContain(
+      '/attestations?entity_type=skill&entity_key=skill%3Aexample&version=1',
+    );
     // Non-applicable gates stay out of the rendered list.
     expect(text).not.toContain('require_signature');
   });
@@ -2711,6 +2717,8 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       object_lock: null,
       immutability_enforced: false,
     }),
+    listSkillAttestations: async () => ({ attestations: [] }),
+    listAgentAttestations: async () => ({ attestations: [] }),
     listRevalidationJobs: async () => ({ jobs: [] }),
     getRevalidationJob: async (jobId) => {
       throw new Error(`getRevalidationJob(${jobId}) not stubbed`);

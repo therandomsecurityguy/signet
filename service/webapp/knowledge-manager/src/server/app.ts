@@ -13,6 +13,7 @@ import {
   RegistryApiError,
   type AdvisoryRecord,
   type AgentSummary,
+  type AttestationRecord,
   type AttentionCategory,
   type AttentionSeverity,
   type CreateAgentInput,
@@ -89,6 +90,7 @@ import {
   renderAgentDetails,
   renderAgents,
   renderArtifactRetention,
+  renderAttestations,
   renderDeFactoTerms,
   renderEvents,
   renderGovernanceLog,
@@ -1228,6 +1230,94 @@ codeVerifier,
       },
       readStatus,
     );
+  });
+
+  app.get('/attestations', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      entityType: (c.req.query('entity_type') ?? '').trim(),
+      entityKey: (c.req.query('entity_key') ?? '').trim(),
+      version: (c.req.query('version') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        entityType?: 'skill' | 'agent';
+        entityKey?: string;
+        version?: number;
+        attestations?: AttestationRecord[];
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderAttestations({
+          values,
+          ...(extra.entityType !== undefined ? { entityType: extra.entityType } : {}),
+          ...(extra.entityKey !== undefined ? { entityKey: extra.entityKey } : {}),
+          ...(extra.version !== undefined ? { version: extra.version } : {}),
+          ...(extra.attestations !== undefined ? { attestations: extra.attestations } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    let entityType: 'skill' | 'agent' | undefined;
+    if (values.entityType) {
+      if (values.entityType === 'skill' || values.entityType === 'agent') {
+        entityType = values.entityType;
+      } else {
+        validationErrors.push('Entity type must be skill or agent.');
+      }
+    }
+    if (values.entityKey.length > 200) {
+      validationErrors.push('Entity key must be at most 200 characters.');
+    } else if (values.entityKey && !/^[A-Za-z0-9][A-Za-z0-9:._/-]*$/.test(values.entityKey)) {
+      validationErrors.push(
+        'Entity key must start with a letter or digit and contain only letters, digits, and :._/- characters.',
+      );
+    }
+    let version: number | undefined;
+    if (values.version) {
+      const parsed = /^\d+$/.test(values.version) ? Number(values.version) : Number.NaN;
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
+        validationErrors.push('Version must be a positive integer.');
+      } else {
+        version = parsed;
+      }
+    }
+    const anyProvided = Boolean(values.entityType || values.entityKey || values.version);
+    if (
+      validationErrors.length === 0 &&
+      anyProvided &&
+      (!entityType || !values.entityKey || version === undefined)
+    ) {
+      validationErrors.push('Provide entity_type, entity_key, and version together.');
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+    if (!anyProvided || !entityType || !values.entityKey || version === undefined) {
+      return render({});
+    }
+
+    try {
+      const response =
+        entityType === 'skill'
+          ? await deps.registryApi.listSkillAttestations(values.entityKey, version)
+          : await deps.registryApi.listAgentAttestations(values.entityKey, version);
+      return render({
+        entityType,
+        entityKey: values.entityKey,
+        version,
+        attestations: response.attestations,
+      });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
+    }
   });
 
   app.get('/transparency', async (c) => {
