@@ -5134,6 +5134,175 @@ export function renderRetentionPlanning(input: {
   );
 }
 
+function renderUsageSignalPanel(usage: RegistryUsageSignal | null): string {
+  if (usage === null) {
+    return `<section class="panel" id="usage-signal-panel">
+      <h2>Usage signal</h2>
+      <p class="muted">No usage recorded for this target.</p>
+      <p class="muted">Aggregate deployment-local counts and timestamps only; no identities are stored or returned.</p>
+    </section>`;
+  }
+  const targetRows = [
+    ...(usage.publication_urn
+      ? [
+          kvRow(
+            'Publication URN',
+            `<code>${escapeHtml(usage.publication_urn)}</code> ${copyButton(usage.publication_urn)}`,
+          ),
+        ]
+      : []),
+    ...(usage.artifact_sha256
+      ? [
+          kvRow(
+            'Artifact SHA-256',
+            `<code>${escapeHtml(usage.artifact_sha256)}</code> ${copyButton(usage.artifact_sha256)}`,
+          ),
+        ]
+      : []),
+  ].join('');
+  return `<section class="panel" id="usage-signal-panel">
+    <h2>Usage signal <span class="chip">${escapeHtml(usage.kind)}</span></h2>
+    <div class="kv">
+      ${targetRows}
+      ${kvRow('load_count', `<code>${escapeHtml(String(usage.load_count))}</code>`)}
+      ${kvRow('artifact_fetch_count', `<code>${escapeHtml(String(usage.artifact_fetch_count))}</code>`)}
+      ${kvRow('verify_count', `<code>${escapeHtml(String(usage.verify_count))}</code>`)}
+      ${kvRow('verify_failure_count', `<code>${escapeHtml(String(usage.verify_failure_count))}</code>`)}
+      ${kvRow('last_loaded_at', renderNullableText(usage.last_loaded_at))}
+      ${kvRow('last_fetched_at', renderNullableText(usage.last_fetched_at))}
+      ${kvRow('last_verified_at', renderNullableText(usage.last_verified_at))}
+      ${kvRow('last_verify_failed_at', renderNullableText(usage.last_verify_failed_at))}
+      ${kvRow('updated_at', renderNullableText(usage.updated_at))}
+    </div>
+    <p class="muted">Aggregate deployment-local counts and timestamps only; no identities are stored or returned.</p>
+  </section>`;
+}
+
+function renderUsageFeedbackSummary(summary: UsageFeedbackSummary): string {
+  const outcome = summary.outcomes;
+  const postureClass =
+    summary.recertification.posture === 'review_recommended' ? 'freshness-aging' : '';
+  const environments =
+    summary.environments.length === 0
+      ? '<p class="muted">No environment buckets reported for this window (buckets with fewer than three distinct reporters are suppressed).</p>'
+      : `<p class="muted">Environment buckets with fewer than three distinct reporters are suppressed.</p>${renderTable(
+          ['Environment', 'Reports', 'Distinct reporters'],
+          summary.environments.map((entry) => [
+            `<code>${escapeHtml(entry.environment)}</code>`,
+            `<code>${escapeHtml(String(entry.report_count))}</code>`,
+            `<code>${escapeHtml(String(entry.distinct_reporters))}</code>`,
+          ]),
+          '',
+          'usage-feedback-environments-table',
+        )}`;
+  return `<section class="panel" id="usage-feedback-panel">
+    <h2>Consumer usage feedback <span class="chip">advisory</span> <span class="chip">${escapeHtml(
+      String(summary.window_days),
+    )}d</span></h2>
+    <div class="kv">
+      ${kvRow(
+        'Publication URN',
+        `<code>${escapeHtml(summary.publication_urn)}</code> ${copyButton(summary.publication_urn)}`,
+      )}
+      ${kvRow('Evaluated at', renderNullableText(summary.evaluated_at))}
+      ${kvRow('Window days', `<code>${escapeHtml(String(summary.window_days))}</code>`)}
+      ${kvRow('Advisory', `<code>${escapeHtml(String(summary.advisory))}</code>`)}
+      ${kvRow('Affects trust ranking', `<code>${escapeHtml(String(summary.affects_trust_ranking))}</code>`)}
+      ${kvRow('report_count', `<code>${escapeHtml(String(summary.report_count))}</code>`)}
+      ${kvRow('distinct_reporters', `<code>${escapeHtml(String(summary.distinct_reporters))}</code>`)}
+      ${kvRow('invocations', `<code>${escapeHtml(String(summary.invocations))}</code>`)}
+      ${kvRow('outcomes.success', `<code>${escapeHtml(String(outcome.success))}</code>`)}
+      ${kvRow('outcomes.partial', `<code>${escapeHtml(String(outcome.partial))}</code>`)}
+      ${kvRow('outcomes.failure', `<code>${escapeHtml(String(outcome.failure))}</code>`)}
+      ${kvRow('outcomes.blocked', `<code>${escapeHtml(String(outcome.blocked))}</code>`)}
+      ${kvRow('adverse_report_count', `<code>${escapeHtml(String(summary.adverse_report_count))}</code>`)}
+      ${kvRow(
+        'distinct_adverse_reporters',
+        `<code>${escapeHtml(String(summary.distinct_adverse_reporters))}</code>`,
+      )}
+      ${kvRow('last_reported_at', renderNullableText(summary.last_reported_at))}
+      ${kvRow('last_adverse_at', renderNullableText(summary.last_adverse_at))}
+      ${kvRow(
+        'recertification.posture',
+        `<span class="chip ${postureClass}" title="${escapeHtml(
+          summary.recertification.reasons.join(', '),
+        )}">${escapeHtml(summary.recertification.posture.replaceAll('_', ' '))}</span>${
+          summary.recertification.reasons.length > 0
+            ? ` <span class="muted">${escapeHtml(summary.recertification.reasons.join(', '))}</span>`
+            : ''
+        }`,
+      )}
+    </div>
+    <h3>Environment buckets</h3>
+    ${environments}
+    <p class="muted">Advisory evidence only — it does not change trust ranking, freshness, lifecycle state, publication gates, or verification verdicts. Actor identities are never returned.</p>
+  </section>`;
+}
+
+export function renderUsagePage(input: {
+  usageSignal?: RegistryUsageSignal | null;
+  usageFeedback?: UsageFeedbackSummary;
+  error?: string;
+  values?: { publicationUrn?: string; artifactSha256?: string; windowDays?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const selectedWindow =
+    values.windowDays === '30' || values.windowDays === '90' ? values.windowDays : '';
+  const windowOptions: Array<[string, string]> = [
+    ['', 'Default (30 days)'],
+    ['30', '30 days'],
+    ['90', '90 days'],
+  ];
+  const intro = `
+    <section class="panel">
+      <h2>Read-only usage signals and reliability feedback</h2>
+      <p class="hero-sub">Inspect aggregate deployment-local usage counts and bounded advisory consumer reliability feedback for an exact publication version or artifact SHA-256 through the anonymous GET routes.</p>
+      <p class="muted">Nothing on this page records feedback, exposes actor identities, or mutates registry state. Consumer reliability feedback is advisory and does not change trust ranking, freshness, lifecycle state, publication gates, or verification verdicts. Usage feedback requires an exact publication URN.</p>
+      <form method="get" action="/usage">
+        <label for="usage-publication-urn">Publication URN (exact version; optional for signals, required for feedback)</label>
+        <input id="usage-publication-urn" name="publication_urn" type="text" maxlength="500" value="${escapeHtml(
+          values.publicationUrn ?? '',
+        )}" placeholder="urn:sg:skill-version:skill:demo@v1" />
+        <label for="usage-artifact-sha256">Artifact SHA-256 (optional signal target; 64 hex characters)</label>
+        <input id="usage-artifact-sha256" name="artifact_sha256" type="text" maxlength="64" value="${escapeHtml(
+          values.artifactSha256 ?? '',
+        )}" placeholder="${'0'.repeat(64)}" />
+        <label for="usage-window-days">Feedback window days (publication targets)</label>
+        <select id="usage-window-days" name="window_days">
+          ${renderSelectOptions(windowOptions, selectedWindow)}
+        </select>
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/usage">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const signalSection =
+    input.usageSignal !== undefined ? renderUsageSignalPanel(input.usageSignal) : '';
+  const feedbackSection = input.usageFeedback
+    ? renderUsageFeedbackSummary(input.usageFeedback)
+    : '';
+  const guidance =
+    input.usageSignal === undefined &&
+    input.usageFeedback === undefined &&
+    input.error === undefined
+      ? '<section class="panel"><p class="muted">Enter an exact publication URN or a 64-hex artifact SHA-256 to inspect aggregate usage. Consumer reliability feedback requires a publication URN.</p></section>'
+      : '';
+  return renderPage(
+    'Usage',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Usage</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${guidance}
+      ${signalSection}
+      ${feedbackSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -5949,6 +6118,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/de-facto-terms')) return 'de-facto-terms';
   if (path.startsWith('/time-aware')) return 'time-aware';
   if (path.startsWith('/retention')) return 'retention';
+  if (path.startsWith('/usage')) return 'usage';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
@@ -6001,6 +6171,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}
           ${navItem('/time-aware', 'Time-aware', active, 'time-aware')}
           ${navItem('/retention', 'Retention', active, 'retention')}
+          ${navItem('/usage', 'Usage', active, 'usage')}
           ${navItem('/policy-playground', 'Playground', active, 'policy-playground')}
           ${navItem('/graph', 'Graph', active, 'graph')}
           ${navItem('/ontology-projects', 'Ontology', active, 'ontology')}

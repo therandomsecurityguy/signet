@@ -359,6 +359,17 @@ Current responsibilities:
   reasons, blockers) with empty states and clear links preserving temporal
   filters; root/list failures fail soft with joined/deduped errors and 5xx
   precedence; no GC job creation/execution, deletion, or draft controls
+- anonymous read-only usage signal and reliability feedback page at `/usage`
+  over `GET /v1/usage-signals` and `GET /v1/usage-feedback`: optional exact
+  `publication_urn` (≤500) or `artifact_sha256` (64 hex) target plus optional
+  `window_days` (`30`/`90`) validated locally; invalid or dual-target input
+  returns 400 with no API calls and a blank target renders guidance without
+  API calls; publication targets fetch signal + advisory feedback, artifact
+  targets fetch the signal only; renders unrecorded usage (`null`), aggregate
+  counts/timestamps, feedback outcomes/reporters/adverse counts,
+  privacy-suppressed environment buckets, and advisory posture with explicit
+  non-ranking notes; fail-soft sections with joined/deduped errors and 5xx
+  precedence; no feedback recording, actor identity exposure, or write controls
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),
