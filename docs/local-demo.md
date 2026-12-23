@@ -272,6 +272,13 @@ or split it: `cd infra && make up`, then `npm run dev -- bootstrap test
 databases, so only ever use it while the stack is down (`--up` orders
 reset-before-start for you).
 
+Local compose extras remain opt-in:
+
+```bash
+cd infra && make up-tessera   # self-contained S3-compatible store + native Tessera sidecar log + API/MCP wiring
+cd infra && make ingest       # one-shot registry ingest job into the configured graph/CAS
+```
+
 ## Option 3 — local Kubernetes (kind or OrbStack)
 
 Uses the real chart with `charts/signet/values-local.yaml`: SQLite, filesystem

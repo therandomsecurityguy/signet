@@ -45,12 +45,27 @@ The MCP service will then be reachable on `http://localhost:3300`.
 
 Current note:
 - there is no Tessera companion in the default local stack yet
-- see `docs/tessera.md` for the recommended optional local Docker profile direction
-- an optional `tessera` profile now exists for S3-backed Tessera companion experiments
-- that profile currently includes:
-  - `tessera-sidecar`
-  - `tessera-runtime`
-  - `tessera-db`
+- an optional, self-contained `tessera` profile is available via `cd infra && make up-tessera`, which adds the local-only `infra/docker-compose.tessera.yml` overlay on top of the base compose files (default `make up` and Terraform/AWS env-file wiring are untouched)
+- that profile includes:
+  - `tessera-s3` (digest-pinned S3-compatible `motoserver/moto` service on `${TESSERA_S3_PORT:-5055}`; state is in-memory and resets on container recreation)
+  - `tessera-s3-init` (one-shot bucket bootstrap)
+  - `tessera-sidecar` (native RFC 6962 companion log enabled with a generated local
+    dev signed-note key under `data/tessera/`, bearer-auth enabled)
+  - `tessera-runtime` (shares the generated note signer in the local overlay)
+  - `tessera-db` (MySQL 8.4 with healthcheck)
+- `make up-tessera` also wires `api` and `mcp` to the sidecar
+  (`TESSERA_SIDECAR_URL`, `TESSERA_SIDECAR_AUTH_TOKEN`,
+  `TRANSPARENCY_APPEND_LOG_ID=registry-governance-dev`, and the generated
+  `TESSERA_LOG_NOTE_VERIFIER`) so publish/certify append intents, reconciliation,
+  and governance-log comparison work locally without AWS credentials. The default
+  local sidecar path is the native companion log; set
+  `LOCAL_TESSERA_RUNTIME_ADD_URL=http://tessera-runtime:2024/v1/entries` to route
+  append intents through the Go Tessera runtime instead (experimental:
+  append/checkpoint verification only — registry reconciliation and
+  governance-log comparison require the native sidecar log, so leave it unset
+  for those flows). Override the note origin with
+  `TESSERA_LOCAL_ORIGIN=<name> make up-tessera`.
+- see `docs/tessera.md` for the companion architecture and AWS/Terraform paths
 
 ### Plane model
 - `service/registry`
@@ -161,6 +176,23 @@ Primary values:
 - optional `TESSERA_SIDECAR_FORCE_PATH_STYLE`
 - optional `TESSERA_SIDECAR_AWS_ACCESS_KEY_ID`
 - optional `TESSERA_SIDECAR_AWS_SECRET_ACCESS_KEY`
+- optional `TESSERA_SIDECAR_AUTH_TOKEN` (required by the sidecar; local compose
+  uses `signet-local-tessera-dev-token` unless `LOCAL_TESSERA_AUTH_TOKEN` is set)
+- optional `TESSERA_LOG_NOTE_KEY` / `TESSERA_LOG_PRIVATE_KEY` (native companion
+  log signing; local compose generates a dev note key under `data/tessera/`
+  via `scripts/ensure-local-tessera-key.mjs`)
+- optional `TESSERA_LOG_ORIGIN` (default `signet-tessera.local`)
+- optional `TESSERA_RUNTIME_ADD_URL` (local compose defaults empty so the native
+  sidecar log is used; set via `LOCAL_TESSERA_RUNTIME_ADD_URL` to submit to the
+  Go runtime instead)
+
+Optional Tessera runtime env:
+- `service/tessera-runtime/infra/.env`
+- `service/tessera-runtime/infra/.env.example`
+- local compose overrides the runtime to use `tessera-s3` at
+  `http://tessera-s3:5000`, the local MySQL `tessera-db`, and
+  `TESSERA_PUBLIC_URL=http://tessera-runtime:2024` (checkpoint URLs in runtime
+  responses are derived from `TESSERA_PUBLIC_URL` or the request host)
 
 Provisioning note:
 - the Terraform module/example under `infra/terraform/` now creates a shared bucket for registry artifacts plus Tessera companion data
@@ -173,7 +205,18 @@ Provisioning note:
 - when you want the registry to emit real append intents during publish/certify and the MCP read plane to verify against the companion, set these in `service/api/infra/.env` and `service/mcp/infra/.env` too:
   - `TESSERA_SIDECAR_URL=http://tessera-sidecar:3400`
   - `TRANSPARENCY_APPEND_LOG_ID=<your companion log id>`
-- when the optional `tessera` profile is up, the sidecar can submit those append intents into the local `tessera-runtime` companion and preserve returned checkpoint metadata when available
+- local compose `make up-tessera` supplies this wiring through the separate
+  `infra/docker-compose.tessera.yml` overlay without editing the tracked service
+  env files; the base compose files never shadow Terraform/AWS env-file values
+- after `make wire-tessera-aws` (or env-file wiring), start the profiled
+  services against those values with `cd infra && make up-tessera-aws` (no local
+  overlay)
+- when the optional `tessera` profile is up, the sidecar can either append to its
+  native RFC 6962 companion log (local default) or — via the experimental
+  `LOCAL_TESSERA_RUNTIME_ADD_URL` opt-in — submit those append intents into the
+  `tessera-runtime` companion and preserve returned checkpoint metadata when
+  available; runtime-routed appends are not mirrored into the sidecar native log,
+  so registry reconciliation/governance-log comparison require the native default
 
 Operator note:
 - `make wire-tessera-aws` writes a managed block at the end of those env files
@@ -237,7 +280,12 @@ Current important paths:
 - Fuseki persistent data:
   - stored in the compose volume `registry_fuseki_data`
 - optional Tessera-sidecar local data:
-  - staged append-intent objects can be written into the configured S3 bucket/prefix rather than local bind-mounted storage
+  - staged append-intent objects are written into the local S3-compatible
+    `tessera-s3` bucket/prefix rather than local bind-mounted storage
+  - `data/tessera/note-key` and `data/tessera/note-verifier` hold the generated
+    local dev signed-note key pair (gitignored; delete the directory to rotate
+    the local key); the local moto S3 bucket/native log state itself is
+    in-memory and resets when its container is recreated (`make down`)
 - Optional VocBench runtime/data:
   - `tools/vocbench/runtime/`
   - `tools/vocbench/data/`
@@ -248,6 +296,8 @@ Run from `infra/`:
 ```bash
 make up
 make up-tessera
+make ingest
+make tessera-local-key
 make down
 make logs
 make logs S=mcp
@@ -481,9 +531,25 @@ npm run create-api-key -- --owner-label "Jane Doe"
 ```
 
 ### Registry ingest today
-There is still no compose one-shot ingest job yet, but the ingest CLI is now a repeatable durable bootstrap path over the same configured graph backend used by `service/mcp`.
+The ingest CLI is a repeatable durable bootstrap path over the same configured
+graph backend used by `service/mcp`, and compose now includes a one-shot
+`registry-ingest` job under the `ingest` profile.
 
-Current workflow:
+Compose one-shot job (from `infra/`):
+
+```bash
+make ingest
+```
+
+This runs `docker compose ... --profile ingest run --rm --build registry-ingest`
+with `service/mcp/infra/.env` and the shared `data/` mount, then exits. For the
+default `json_file` graph backend the job writes
+`data/registry/graph/registry-state.json` and `data/registry/objects/`; run it
+while API/MCP are idle so their JSON-file reads see a consistent state (or
+before starting the stack). For the `sparql` backend, start the stack/Fuseki
+first so the job can reach `registry-graph`.
+
+Host workflow:
 
 ```bash
 cd signet/service/mcp

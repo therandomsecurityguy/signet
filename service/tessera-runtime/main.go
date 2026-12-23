@@ -32,6 +32,7 @@ import (
 type env struct {
 	host                      string
 	port                      int
+	publicURL                 string
 	awsRegion                 string
 	bucket                    string
 	dbName                    string
@@ -151,7 +152,7 @@ func main() {
 			return
 		}
 
-		checkpointURL := fmt.Sprintf("http://%s/checkpoint", listenAddr)
+		checkpointURL := runtimeCheckpointURL(cfg, r, listenAddr)
 		checkpointInfo, checkpointErr := awaitPublishedCheckpoint(r.Context(), reader, uint64(index.Index), cfg.waitForCheckpointTimeout)
 		if checkpointErr != nil {
 			slog.Warn("checkpoint not yet published for submitted entry", slog.Any("error", checkpointErr), slog.Uint64("index", uint64(index.Index)))
@@ -270,10 +271,27 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+func runtimeCheckpointURL(cfg env, r *http.Request, listenAddr string) string {
+	base := strings.TrimRight(cfg.publicURL, "/")
+	if base == "" {
+		host := r.Host
+		if host == "" {
+			host = listenAddr
+		}
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		base = fmt.Sprintf("%s://%s", scheme, host)
+	}
+	return base + "/checkpoint"
+}
+
 func mustLoadEnv() env {
 	return env{
 		host:                      getEnvDefault("HOST", "0.0.0.0"),
 		port:                      mustIntEnv("PORT", 2024),
+		publicURL:                 os.Getenv("TESSERA_PUBLIC_URL"),
 		awsRegion:                 getEnvDefault("TESSERA_AWS_REGION", "us-west-2"),
 		bucket:                    mustStringEnv("TESSERA_BUCKET"),
 		dbName:                    os.Getenv("TESSERA_DB_NAME"),

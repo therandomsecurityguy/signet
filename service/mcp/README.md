@@ -259,6 +259,17 @@ cd signet/service/mcp
 npm run registry-ingest
 ```
 
+Docker Compose one-shot job (from `infra/`):
+
+```bash
+make ingest
+```
+
+This runs the `registry-ingest` service under the `ingest` profile with this
+service's `infra/.env` and the shared `data/` mount, then exits. For the
+default `json_file` backend run it while API/MCP are idle (or before starting
+the stack); for `sparql`, start the stack/Fuseki first.
+
 Useful flags:
 
 ```bash

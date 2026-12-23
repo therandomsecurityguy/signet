@@ -58,6 +58,25 @@ npm install
 npm run dev
 ```
 
+Self-contained Docker Compose profile (from `infra/`):
+
+```bash
+make up-tessera
+```
+
+That target adds the local-only `infra/docker-compose.tessera.yml` overlay,
+generates a gitignored local signed-note key under `data/tessera/` (origin
+override `TESSERA_LOCAL_ORIGIN`), starts the S3-compatible store + bucket
+bootstrap (`tessera-s3-init` runs the `ensure-bucket` helper), starts the
+sidecar with bearer auth and its native companion log enabled, and wires
+API/MCP with the sidecar URL, auth token, append log id, and verifier key. Set
+`LOCAL_TESSERA_RUNTIME_ADD_URL=http://tessera-runtime:2024/v1/entries` to route
+append intents through the Go runtime instead of the native sidecar log
+(experimental append/checkpoint path; reconciliation/comparison require the
+native log, so leave it unset for those flows). The default `make up` stack and
+AWS env-file wiring are unaffected; the local moto S3 store is in-memory and
+resets when its container is recreated.
+
 ### Example env
 
 See:

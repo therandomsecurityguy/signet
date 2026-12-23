@@ -1,0 +1,112 @@
+# Local self-contained Tessera overlay — used by `make up-tessera` only.
+# Keeps the default stack and the Terraform/AWS env-file path untouched.
+# The local moto S3 store is in-memory: recreating its container resets the
+# local bucket/native log state (the generated data/tessera key pair persists).
+services:
+  mcp:
+    environment:
+      TESSERA_SIDECAR_URL: ${LOCAL_TESSERA_SIDECAR_URL:-http://tessera-sidecar:3400}
+      TESSERA_SIDECAR_AUTH_TOKEN: ${LOCAL_TESSERA_AUTH_TOKEN:-signet-local-tessera-dev-token}
+      TRANSPARENCY_APPEND_LOG_ID: ${LOCAL_TESSERA_LOG_ID:-registry-governance-dev}
+      TESSERA_LOG_NOTE_VERIFIER: ${LOCAL_TESSERA_LOG_NOTE_VERIFIER:-}
+      TESSERA_LOG_PUBLIC_KEY: ""
+
+  api:
+    environment:
+      TESSERA_SIDECAR_URL: ${LOCAL_TESSERA_SIDECAR_URL:-http://tessera-sidecar:3400}
+      TESSERA_SIDECAR_AUTH_TOKEN: ${LOCAL_TESSERA_AUTH_TOKEN:-signet-local-tessera-dev-token}
+      TRANSPARENCY_APPEND_LOG_ID: ${LOCAL_TESSERA_LOG_ID:-registry-governance-dev}
+      TESSERA_LOG_NOTE_VERIFIER: ${LOCAL_TESSERA_LOG_NOTE_VERIFIER:-}
+      TESSERA_LOG_PUBLIC_KEY: ""
+
+  tessera-s3:
+    image: motoserver/moto:latest@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
+    container_name: signet-tessera-s3
+    profiles:
+      - tessera
+    ports:
+      - "${TESSERA_S3_PORT:-5055}:5000"
+    networks:
+      - agents_registry_net
+    restart: unless-stopped
+
+  tessera-s3-init:
+    build:
+      context: ..
+      dockerfile: service/tessera-sidecar/infra/Dockerfile
+    image: signet/tessera-sidecar:dev
+    profiles:
+      - tessera
+    working_dir: /workspace/service/tessera-sidecar
+    command:
+      - sh
+      - -lc
+      - |
+        if [ ! -f package-lock.json ]; then
+          npm install
+        elif [ ! -d node_modules ] || [ -z "$(ls -A node_modules 2>/dev/null)" ]; then
+          npm ci
+        fi
+        npm run ensure-bucket
+    environment:
+      TESSERA_SIDECAR_BUCKET: signet-artifacts
+      TESSERA_SIDECAR_REGION: us-west-2
+      TESSERA_SIDECAR_AWS_ENDPOINT: http://tessera-s3:5000
+      TESSERA_SIDECAR_FORCE_PATH_STYLE: "true"
+      TESSERA_SIDECAR_AWS_ACCESS_KEY_ID: local-dev-access-key
+      TESSERA_SIDECAR_AWS_SECRET_ACCESS_KEY: local-dev-secret-key
+      TESSERA_SIDECAR_BUCKET_INIT_ATTEMPTS: "60"
+    volumes:
+      - ../service/tessera-sidecar:/workspace/service/tessera-sidecar
+      - ../data:/workspace/data
+    networks:
+      - agents_registry_net
+    depends_on:
+      - tessera-s3
+    restart: "no"
+
+  tessera-sidecar:
+    environment:
+      # Local self-contained defaults; these intentionally override the
+      # service env file only when this overlay is included.
+      TESSERA_SIDECAR_BUCKET: signet-artifacts
+      TESSERA_SIDECAR_REGION: us-west-2
+      TESSERA_SIDECAR_TILES_PREFIX: tessera/tiles/dev
+      TESSERA_SIDECAR_REQUESTS_PREFIX: tessera/requests/dev
+      TESSERA_SIDECAR_AWS_ENDPOINT: http://tessera-s3:5000
+      TESSERA_SIDECAR_FORCE_PATH_STYLE: "true"
+      TESSERA_SIDECAR_AWS_ACCESS_KEY_ID: local-dev-access-key
+      TESSERA_SIDECAR_AWS_SECRET_ACCESS_KEY: local-dev-secret-key
+      TESSERA_SIDECAR_AWS_SESSION_TOKEN: ""
+      TESSERA_SIDECAR_AUTH_TOKEN: ${LOCAL_TESSERA_AUTH_TOKEN:-signet-local-tessera-dev-token}
+      TESSERA_LOG_PRIVATE_KEY: ""
+      TESSERA_LOG_NOTE_KEY: ${LOCAL_TESSERA_LOG_NOTE_KEY:-}
+      TESSERA_LOG_ORIGIN: ${LOCAL_TESSERA_LOG_ORIGIN:-signet-tessera.local}
+      TESSERA_RUNTIME_ADD_URL: ${LOCAL_TESSERA_RUNTIME_ADD_URL:-}
+    depends_on:
+      tessera-s3-init:
+        condition: service_completed_successfully
+      tessera-runtime:
+        condition: service_started
+
+  tessera-runtime:
+    environment:
+      TESSERA_BUCKET: signet-artifacts
+      TESSERA_AWS_REGION: us-west-2
+      TESSERA_S3_ENDPOINT: http://tessera-s3:5000
+      TESSERA_S3_FORCE_PATH_STYLE: "true"
+      TESSERA_S3_ACCESS_KEY_ID: local-dev-access-key
+      TESSERA_S3_SECRET_ACCESS_KEY: local-dev-secret-key
+      TESSERA_DB_NAME: tessera
+      TESSERA_DB_HOST: tessera-db
+      TESSERA_DB_PORT: "3306"
+      TESSERA_DB_USER: tessera
+      TESSERA_DB_PASSWORD: tessera-dev-change-me
+      TESSERA_DB_SECRET_ARN: ""
+      TESSERA_LOG_PRIVATE_KEY: ${LOCAL_TESSERA_LOG_NOTE_KEY:-}
+      TESSERA_PUBLIC_URL: http://tessera-runtime:2024
+    depends_on:
+      tessera-db:
+        condition: service_healthy
+      tessera-s3-init:
+        condition: service_completed_successfully
