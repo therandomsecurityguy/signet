@@ -969,7 +969,21 @@ instead (independent of the CAS `warn`/`enforce` mode). HEAD returns the same
 headers and status with no body. Unknown digests return `404`, malformed
 digests `400`. `registry-operator pull` uses this conditional path to reuse
 locally re-hashed unchanged artifacts on repeated pulls. Bytes and metadata
-stay separate planes; this endpoint is transport only.
+stay separate planes; this endpoint is transport only. Each successful `200`
+GET body records the best-effort aggregate `artifact_fetch` usage signal
+(`304`/`HEAD` responses do not). The anonymous read-only webapp page
+`/artifacts` streams one artifact's bytes via this route, hashing incrementally
+so only the first 64 KiB is retained, and verifies the full response locally
+against the required `Content-Digest` header and the requested SHA-256 before
+rendering (local verification/stream failures map to 502; API-reported
+404/409/503 errors pass through). It shows byte
+length/media type/`Content-Digest`/ETag plus an escaped text preview capped at
+64 KiB (or a no-preview notice for binary content and an empty state). It
+accepts a `sha256` or `artifact_urn` GET query validated locally with 400 and
+no API call on invalid or dual-target input; `/artifact-retention` and
+skill/agent artifact tables link to it; each page fetch records the aggregate
+`artifact_fetch` usage signal; no upload/delete or retention controls are
+exposed.
 
 ### Attestations
 | Method | Path | Description |

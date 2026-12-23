@@ -415,6 +415,21 @@ Canonicalization and signatures:
   target renders guidance; resolves URNs to digests and renders presence,
   `immutability_enforced`, Object Lock mode/retention/legal hold or a non-WORM
   backend notice; mapped 404/503 errors; no write or retention controls
+- read-only webapp artifact bytes page (`GET /artifacts` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/artifacts/{sha256}`; optional `sha256` or `artifact_urn` trimmed
+  and validated locally with status 400 and no API call on invalid or
+  dual-target input (blank renders guidance without API calls); streams
+  bytes while hashing (only the first 64 KiB retained) and verifies the full
+  response locally against the required `Content-Digest` header and the
+  requested SHA-256 before rendering, failing closed on mismatch (502); renders
+  byte length, media type, `Content-Digest`, ETag, and an escaped text
+  preview capped at 64 KiB (truncation notice) for text-like media types and
+  safe UTF-8 octet-stream content, or a binary no-preview notice and empty
+  state; each fetch records the API's best-effort aggregate `artifact_fetch`
+  usage signal; links to `/artifact-retention`; the artifact is never modified
+  and no upload, delete, or retention controls exist; `/artifact-retention`
+  and skill/agent artifact tables link to it
 - read-only webapp revalidation jobs page (`GET /revalidation` in
   `service/webapp/knowledge-manager`): anonymous server-rendered view over
   `GET /v1/revalidation-jobs` and `/v1/revalidation-jobs/{jobId}` with job

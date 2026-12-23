@@ -192,6 +192,7 @@ describe('GET /artifact-retention', () => {
     expect(html).toContain(
       'Read-only report from the storage backend; nothing on this page changes retention, legal hold, or artifact bytes.',
     );
+    expect(html).toContain(`href="/artifacts?sha256=${sha256}">Inspect bytes</a>`);
     expect(html).toContain(`value="${sha256}"`);
     expect(html).not.toContain('Enter an artifact SHA-256');
   });
