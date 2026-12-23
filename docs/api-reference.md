@@ -991,6 +991,14 @@ verification payload (`attestations`,
 `ATTESTATION_PAYLOAD_INVALID`, `ATTESTATION_PREDICATE_TYPE_REQUIRED`,
 `ATTESTATION_SUBJECT_MISMATCH`, `ATTESTATION_CONFLICT`.
 
+The read-only publication attestation list reads are also exposed through MCP
+`registry.get_attestations` and the anonymous read-only webapp page
+`/attestations` (GET-only exact skill/agent version lookup; local
+`entity_type`/`entity_key`/`version` validation with 400 and no API call on
+invalid or partial input; renders predicate/signer/verification/subject/
+artifact details; no attach, validation, or write controls); skill version
+cards and agent active versions link to it.
+
 ### Advisories (threat intel)
 | Method | Path | Description |
 |---|---|---|

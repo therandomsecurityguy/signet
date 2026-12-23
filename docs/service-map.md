@@ -385,6 +385,17 @@ Current responsibilities:
   fail-soft list/detail with joined/deduped errors and 5xx precedence; missing
   jobs map to 404 retaining the list; no create/execute/lifecycle controls;
   recertification page links to `/revalidation`
+- anonymous read-only publication attestations page at `/attestations` over
+  `GET /v1/skills/{skillKey}/versions/{version}/attestations` and
+  `GET /v1/agents/{agentKey}/versions/{version}/attestations`: exact
+  `entity_type`/`entity_key`/positive `version` lookup validated locally
+  (entity key charset/length matching the API contract) with 400 and no API
+  call on invalid or partial input; blank renders guidance; renders predicate
+  type, signer/key/algorithm, verification flags recorded at attach time
+  (signature/subject badges or neutral no-subjects badge), subject digests,
+  artifact URN/digest, and attached timestamp with empty state; missing
+  versions map to 404; no attach/verify/write controls; skill
+  version cards and agent active versions link to `/attestations?...`
 - anonymous read-only transparency page at `/transparency` over the
   transparency log list/detail/verification/timeline, governance comparison,
   and witness coverage GET routes: optional `log_id` (up to 500 characters),

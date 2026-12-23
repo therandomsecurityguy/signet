@@ -568,6 +568,8 @@ function makeRegistryApiClient(): RegistryApiClient {
       object_lock: null,
       immutability_enforced: false,
     }),
+    listSkillAttestations: async () => ({ attestations: [] }),
+    listAgentAttestations: async () => ({ attestations: [] }),
     listRevalidationJobs: async () => ({ jobs: [] }),
     getRevalidationJob: async (jobId) => {
       throw new Error(`getRevalidationJob(${jobId}) not stubbed`);

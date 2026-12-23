@@ -168,7 +168,8 @@ Canonicalization and signatures:
 - DSSE/in-toto attestation ingestion (`POST /v1/attestations`) with PAE
   signature verification against trusted keys, subject binding to publication
   artifacts, `sg:attestedBy` evidence links, and aggregates in publication
-  verification
+  verification; read-only inspection via MCP `registry.get_attestations` and
+  the anonymous webapp page `/attestations`
 - policy-driven trust gates: `require_validation` at publish and
   `require_signature` / `require_trusted_publisher` / `require_build_provenance`
   / `require_sbom` / `require_pqc_signature` at certification, evaluated
@@ -423,6 +424,19 @@ Canonicalization and signatures:
   precedence; missing jobs map to 404 while retaining the list; no
   create/execute/lifecycle controls; the recertification page links to
   `/revalidation`
+- read-only webapp publication attestations page (`GET /attestations` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/skills/{skillKey}/versions/{version}/attestations` and
+  `GET /v1/agents/{agentKey}/versions/{version}/attestations`; exact
+  `entity_type` (`skill`/`agent`), `entity_key` (1–200 API-charset
+  characters), and positive integer `version` lookup validated locally with
+  status 400 and no API call on invalid or partial input; blank target renders
+  guidance; renders predicate type, signer/key/algorithm, verification flags
+  recorded by the registry at attach time (signature-valid and subject-bound
+  badges, or a neutral no-subjects badge), subject digests, artifact
+  URN/SHA-256, and attached timestamp with empty state; missing versions map
+  to 404; no attach, verify, or write controls; skill version cards and agent
+  active versions link to it
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log

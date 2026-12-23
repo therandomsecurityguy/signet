@@ -3,6 +3,7 @@ import type {
   AdvisoryRecord,
   AgentDetails,
   AgentSummary,
+  AttestationRecord,
   AttentionCategory,
   AttentionInbox,
   AttentionSeverity,
@@ -817,6 +818,9 @@ export function renderAgentDetails(input: {
   const description = String(input.details.agent.properties.description ?? '');
   const harnessName = String(input.details.agent.properties.harness_name ?? '');
   const tags = stringArrayProperty(input.details.agent.properties, 'tags');
+  const activeVersionNumber = input.details.active_version
+    ? versionNumberFromProperties(input.details.active_version.agent_version.properties)
+    : null;
   const detailLink = graphEntityDetailHref({
     urn: input.details.agent.urn,
     entity_type: 'AGENT',
@@ -863,6 +867,13 @@ export function renderAgentDetails(input: {
                 ${input.details.active_version.freshness ? `<p>${renderFreshnessChip(input.details.active_version.freshness)}${renderUsageChip(input.usage)}</p>` : renderUsageChip(input.usage)}
                 ${renderPropertiesTable(input.details.active_version.agent_version.properties)}
                 ${renderGateHintsPanel(input.gateHints)}
+                ${
+                  activeVersionNumber !== null
+                    ? `<p class="button-row"><a role="button" class="secondary" href="/attestations?entity_type=agent&entity_key=${escapeHtml(
+                        encodeQueryComponent(agentKey),
+                      )}&version=${activeVersionNumber}">Inspect attestations</a></p>`
+                    : ''
+                }
               `
               : '<p>No active version.</p>'
           }
@@ -5469,6 +5480,138 @@ export function renderRevalidationJobs(input: {
   );
 }
 
+function renderAttestationValidityBadge(valid: boolean, labels: [string, string]): string {
+  return valid
+    ? `<span class="state-badge published">${escapeHtml(labels[0])}</span>`
+    : `<span class="state-badge revoked">${escapeHtml(labels[1])}</span>`;
+}
+
+function versionNumberFromProperties(properties: Record<string, unknown>): number | null {
+  const raw = properties.version ?? properties.version_number;
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0) return raw;
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+export function renderAttestations(input: {
+  entityType?: 'skill' | 'agent';
+  entityKey?: string;
+  version?: number;
+  attestations?: AttestationRecord[];
+  error?: string;
+  values?: { entityType?: string; entityKey?: string; version?: string };
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const selectedType =
+    values.entityType === 'skill' || values.entityType === 'agent' ? values.entityType : '';
+  const typeOptions: Array<[string, string]> = [
+    ['', 'Select type'],
+    ['skill', 'skill'],
+    ['agent', 'agent'],
+  ];
+  const intro = `
+    <section class="panel">
+      <h2>Inspect publication attestations</h2>
+      <p class="hero-sub">Inspect DSSE/in-toto attestations attached to one exact skill or agent version through the anonymous attestation GET routes.</p>
+      <p class="muted">Nothing on this page attaches, validates, or modifies attestations; no write controls are exposed. Verification flags were recorded by the registry when each attestation was attached.</p>
+      <form method="get" action="/attestations">
+        <label for="attestations-entity-type">Entity type</label>
+        <select id="attestations-entity-type" name="entity_type">
+          ${renderSelectOptions(typeOptions, selectedType)}
+        </select>
+        <label for="attestations-entity-key">Entity key (up to 200 characters)</label>
+        <input id="attestations-entity-key" name="entity_key" type="text" maxlength="200" value="${escapeHtml(
+          values.entityKey ?? '',
+        )}" placeholder="skill:demo" />
+        <label for="attestations-version">Version (positive integer)</label>
+        <input id="attestations-version" name="version" type="number" min="1" step="1" value="${escapeHtml(
+          values.version ?? '',
+        )}" placeholder="1" />
+        <div class="button-row">
+          <button type="submit">Inspect</button>
+          <a role="button" class="secondary" href="/attestations">Reset</a>
+        </div>
+      </form>
+    </section>`;
+  const guidance =
+    input.attestations === undefined && input.error === undefined
+      ? '<section class="panel"><p class="muted">Enter an entity type, exact entity key, and version to inspect attached attestations.</p></section>'
+      : '';
+  const resultSection =
+    input.attestations !== undefined &&
+    input.entityType &&
+    input.entityKey &&
+    input.version !== undefined
+      ? `<section class="panel" id="attestations-panel">
+          <h2>Attestations for ${input.entityType === 'skill' ? 'skill' : 'agent'} <code>${escapeHtml(
+            input.entityKey,
+          )}</code> version <code>${escapeHtml(String(input.version))}</code></h2>
+          <p class="muted">${escapeHtml(String(input.attestations.length))} attestation${
+            input.attestations.length === 1 ? '' : 's'
+          } returned. Verification flags were recorded by the registry when each attestation was attached; nothing on this page writes state.</p>
+          ${
+            input.attestations.length === 0
+              ? '<div class="empty"><p>No attestations attached to this version.</p></div>'
+              : renderTable(
+                  [
+                    'Predicate type',
+                    'Signer / key',
+                    'Verification',
+                    'Subject digests',
+                    'Artifact',
+                    'Attached at',
+                  ],
+                  input.attestations.map((attestation) => [
+                    `<code>${escapeHtml(attestation.predicate_type)}</code>`,
+                    `${escapeHtml(attestation.signer)}<div class="muted"><code>${escapeHtml(
+                      attestation.key_ref,
+                    )}</code> ${copyButton(attestation.key_ref)} · <code>${escapeHtml(
+                      attestation.algorithm,
+                    )}</code></div>`,
+                    `<div>Signature ${renderAttestationValidityBadge(attestation.signature_valid, [
+                      'valid',
+                      'invalid',
+                    ])}</div><div>Subject ${
+                      attestation.subject_digests.length === 0
+                        ? '<span class="state-badge pending">no subjects</span>'
+                        : renderAttestationValidityBadge(attestation.subject_bound, [
+                            'bound',
+                            'unbound',
+                          ])
+                    }</div>`,
+                    attestation.subject_digests.length === 0
+                      ? '<span class="muted">—</span>'
+                      : attestation.subject_digests
+                          .map((digest) => `<div>${renderDigestValue(digest)}</div>`)
+                          .join(''),
+                    `<code>${escapeHtml(attestation.artifact_urn)}</code> ${copyButton(
+                      attestation.artifact_urn,
+                    )}<div class="muted">${renderDigestValue(attestation.sha256)}</div>`,
+                    escapeHtml(attestation.attached_at),
+                  ]),
+                  '',
+                  'attestations-table',
+                )
+          }
+        </section>`
+      : '';
+  return renderPage(
+    'Attestations',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / Attestations</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${guidance}
+      ${resultSection}
+    `,
+    input.page,
+  );
+}
+
 // --- reviews ----------------------------------------------------------------
 
 export type ReviewEvidenceArtifact = {
@@ -6286,6 +6429,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/retention')) return 'retention';
   if (path.startsWith('/artifact-retention')) return 'artifact-retention';
   if (path.startsWith('/revalidation')) return 'revalidation';
+  if (path.startsWith('/attestations')) return 'attestations';
   if (path.startsWith('/usage')) return 'usage';
   if (path.startsWith('/transparency')) return 'transparency';
   if (path.startsWith('/tuf')) return 'tuf';
@@ -6331,6 +6475,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/trust-roots', 'Trust roots', active, 'trust-roots')}
           ${navItem('/public-keys', 'Public keys', active, 'public-keys')}
           ${navItem('/packages', 'Packages', active, 'packages')}
+          ${navItem('/attestations', 'Attestations', active, 'attestations')}
           ${navItem('/transparency', 'Transparency', active, 'transparency')}
           ${navItem('/tuf', 'TUF', active, 'tuf')}
           ${navItem('/advisories', 'Advisories', active, 'advisories')}
@@ -6682,6 +6827,13 @@ function renderSkillVersionsList(input: {
             ${isVersionActive(version) ? '<span class="state-badge published">active</span>' : ''}
           </div>
           ${renderSkillVersionSummary(version)}
+          ${
+            versionNumber > 0
+              ? `<p class="button-row"><a role="button" class="secondary" href="/attestations?entity_type=skill&entity_key=${escapeHtml(
+                  encodeQueryComponent(input.skillKey),
+                )}&version=${versionNumber}">Inspect attestations</a></p>`
+              : ''
+          }
           ${renderGateHintsPanel(input.gateHintsByVersion?.[versionNumber])}
           ${renderSkillVersionCard(version)}
           ${

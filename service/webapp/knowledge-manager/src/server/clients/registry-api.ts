@@ -958,6 +958,19 @@ export type RevalidationJobSummary = {
   properties: Record<string, unknown>;
 };
 
+export type AttestationRecord = {
+  artifact_urn: string;
+  sha256: string;
+  signer: string;
+  key_ref: string;
+  algorithm: string;
+  predicate_type: string;
+  signature_valid: boolean;
+  subject_bound: boolean;
+  subject_digests: string[];
+  attached_at: string;
+};
+
 export type SkillLifecycleOperationResult = {
   task: {
     task: {
@@ -1534,6 +1547,14 @@ export interface RegistryApiClient {
   ): Promise<TimeAwareGcPlanPreview>;
   listGcJobs(): Promise<{ gc_jobs: TimeAwareSummary[] }>;
   getArtifactRetention(sha256: string): Promise<RegistryArtifactRetention>;
+  listSkillAttestations(
+    skillKey: string,
+    version: number,
+  ): Promise<{ attestations: AttestationRecord[] }>;
+  listAgentAttestations(
+    agentKey: string,
+    version: number,
+  ): Promise<{ attestations: AttestationRecord[] }>;
   listRevalidationJobs(): Promise<{ jobs: RevalidationJobSummary[] }>;
   getRevalidationJob(jobId: string): Promise<{ revalidation_job: RevalidationJobSummary }>;
   listPublicKeys(opts?: {
@@ -2059,6 +2080,24 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getArtifactRetention(sha256: string): Promise<RegistryArtifactRetention> {
     return await this.fetchJson(`/v1/artifacts/${encodeURIComponent(sha256)}/retention`);
+  }
+
+  async listSkillAttestations(
+    skillKey: string,
+    version: number,
+  ): Promise<{ attestations: AttestationRecord[] }> {
+    return await this.fetchJson(
+      `/v1/skills/${encodeURIComponent(skillKey)}/versions/${version}/attestations`,
+    );
+  }
+
+  async listAgentAttestations(
+    agentKey: string,
+    version: number,
+  ): Promise<{ attestations: AttestationRecord[] }> {
+    return await this.fetchJson(
+      `/v1/agents/${encodeURIComponent(agentKey)}/versions/${version}/attestations`,
+    );
   }
 
   async listRevalidationJobs(): Promise<{ jobs: RevalidationJobSummary[] }> {
