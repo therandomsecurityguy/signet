@@ -26,6 +26,8 @@ export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
 export type TufMetadataFetch = {
   repository_id: string;
   role: TufRole;
+  /** Delegated targets role name when role is targets and roleName was supplied. */
+  role_name?: string;
   /** Exact metadata wire bytes returned by the registry. */
   bytes: Uint8Array;
   /** Parsed TUF envelope preserving signed data and signatures. */
@@ -789,13 +791,24 @@ export class RegistryClient {
    */
   async fetchTufMetadata(
     repositoryId: string,
-    input: { role: TufRole; version?: number },
+    input: { role: TufRole; version?: number; roleName?: string },
   ): Promise<TufMetadataFetch> {
     if (!['root', 'targets', 'snapshot', 'timestamp'].includes(input.role)) {
       throw new RegistryClientError(
         "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
         400,
       );
+    }
+    if (input.roleName !== undefined) {
+      if (input.role !== 'targets') {
+        throw new RegistryClientError('TUF delegated roleName requires role targets.', 400);
+      }
+      if (
+        !/^[a-z][a-z0-9_-]{0,63}$/.test(input.roleName) ||
+        ['root', 'targets', 'snapshot', 'timestamp'].includes(input.roleName)
+      ) {
+        throw new RegistryClientError('TUF roleName must be a valid delegated role name.', 400);
+      }
     }
     if (
       input.version !== undefined &&
@@ -804,45 +817,55 @@ export class RegistryClient {
       throw new RegistryClientError('TUF metadata version must be a positive 32-bit integer.', 400);
     }
     const result =
-      input.role === 'root'
+      input.roleName !== undefined
         ? input.version === undefined
-          ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/root', {
-              params: { path: { repositoryId } },
+          ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/delegated/{roleName}', {
+              params: { path: { repositoryId, roleName: input.roleName } },
               parseAs: 'arrayBuffer',
             })
-          : await this.client.GET('/v1/tuf/repositories/{repositoryId}/root/{version}', {
-              params: { path: { repositoryId, version: input.version } },
+          : await this.client.GET('/v1/tuf/repositories/{repositoryId}/delegated/{roleName}/{version}', {
+              params: { path: { repositoryId, roleName: input.roleName, version: input.version } },
               parseAs: 'arrayBuffer',
             })
-        : input.role === 'targets'
+        : input.role === 'root'
           ? input.version === undefined
-            ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets', {
+            ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/root', {
                 params: { path: { repositoryId } },
                 parseAs: 'arrayBuffer',
               })
-            : await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets/{version}', {
+            : await this.client.GET('/v1/tuf/repositories/{repositoryId}/root/{version}', {
                 params: { path: { repositoryId, version: input.version } },
                 parseAs: 'arrayBuffer',
               })
-          : input.role === 'snapshot'
+          : input.role === 'targets'
             ? input.version === undefined
-              ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot', {
+              ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets', {
                   params: { path: { repositoryId } },
                   parseAs: 'arrayBuffer',
                 })
-              : await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot/{version}', {
+              : await this.client.GET('/v1/tuf/repositories/{repositoryId}/targets/{version}', {
                   params: { path: { repositoryId, version: input.version } },
                   parseAs: 'arrayBuffer',
                 })
-            : input.version === undefined
-              ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp', {
-                  params: { path: { repositoryId } },
-                  parseAs: 'arrayBuffer',
-                })
-              : await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp/{version}', {
-                  params: { path: { repositoryId, version: input.version } },
-                  parseAs: 'arrayBuffer',
-                });
+            : input.role === 'snapshot'
+              ? input.version === undefined
+                ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot', {
+                    params: { path: { repositoryId } },
+                    parseAs: 'arrayBuffer',
+                  })
+                : await this.client.GET('/v1/tuf/repositories/{repositoryId}/snapshot/{version}', {
+                    params: { path: { repositoryId, version: input.version } },
+                    parseAs: 'arrayBuffer',
+                  })
+              : input.version === undefined
+                ? await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp', {
+                    params: { path: { repositoryId } },
+                    parseAs: 'arrayBuffer',
+                  })
+                : await this.client.GET('/v1/tuf/repositories/{repositoryId}/timestamp/{version}', {
+                    params: { path: { repositoryId, version: input.version } },
+                    parseAs: 'arrayBuffer',
+                  });
     if (result.response.status !== 200 || !result.data) {
       const errorBody = result.error as { error?: { code?: string; message?: string } } | undefined;
       throw new RegistryClientError(
@@ -868,6 +891,7 @@ export class RegistryClient {
     return {
       repository_id: repositoryId,
       role: input.role,
+      ...(input.roleName !== undefined ? { role_name: input.roleName } : {}),
       bytes,
       document,
       sha256,
@@ -881,7 +905,10 @@ export class RegistryClient {
    * Read digest-verified TUF metadata as a parsed JSON document. Throws when
    * the response does not carry a matching Content-Digest for the exact bytes.
    */
-  async getTufMetadata(repositoryId: string, input: { role: TufRole; version?: number }) {
+  async getTufMetadata(
+    repositoryId: string,
+    input: { role: TufRole; version?: number; roleName?: string },
+  ) {
     const fetched = await this.fetchTufMetadata(repositoryId, input);
     if (!fetched.digest_verified) {
       throw new RegistryClientError('TUF metadata response failed Content-Digest verification.', 502);

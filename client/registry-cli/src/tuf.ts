@@ -22,11 +22,12 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
 const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
   metadata:
-    'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]',
+    'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>] [--role-name <delegated-role>]',
   'target-content':
     'registry-operator tuf target-content --repository-id <id> --target-path <path>',
   'verify-target':
@@ -172,10 +173,25 @@ export async function runTufCommand(
       min: 1,
       max: 2_147_483_647,
     });
+    const roleName = readOptionalStringArg(args, 'role-name', usage);
+    if (roleName !== undefined) {
+      if (role !== 'targets') {
+        throw new Error(`Usage: ${usage} (--role-name requires --role targets)`);
+      }
+      if (
+        !TUF_DELEGATED_ROLE_NAME_PATTERN.test(roleName) ||
+        (TUF_ROLES as readonly string[]).includes(roleName)
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--role-name must be a safe delegated role name and not a top-level role)`,
+        );
+      }
+    }
     const raw = await api.getTufMetadata({
       repositoryId,
       role,
       ...(version !== undefined ? { version } : {}),
+      ...(roleName !== undefined ? { roleName } : {}),
     });
     const result = parseVerifiedJsonObject(raw, 'TUF metadata');
     log(JSON.stringify(result, null, 2));

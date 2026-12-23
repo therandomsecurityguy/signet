@@ -17,9 +17,12 @@ import {
   TUF_METADATA_LIMITS,
   canonicalTufSignedBytes,
   isTufMetadataExpired,
+  isValidTufDelegatedRoleName,
   parseTufExpiry,
   parseTufMetadataBytes,
   parseTufMetadataDocument,
+  tufDelegationMatchesPath,
+  tufDelegationPathMatches,
   tufSignedSha256,
 } from '../../../registry/application/services/tuf-metadata-format.js';
 import {
@@ -415,7 +418,7 @@ describe('TUF root/targets profile validation', () => {
     expectCode(() => parseRoot(sameRoleAlias), 'TUF_ROLE_KEY_REUSE');
   });
 
-  it('rejects unknown roles, incomplete snapshot/timestamp role pairs, delegations, spec/profile mismatches, and repository mismatches', () => {
+  it('rejects unknown roles, incomplete snapshot/timestamp role pairs, spec/profile mismatches, and repository mismatches', () => {
     const unknownRole = makeFixture();
     (unknownRole.rootSigned.roles as Record<string, unknown>)['mirror'] = { keyids: [], threshold: 1 };
     expectCode(() => parseRoot(unknownRole), 'TUF_ROLE_UNSUPPORTED');
@@ -426,14 +429,6 @@ describe('TUF root/targets profile validation', () => {
     incompleteRoles.rootSigned.keys[snapshotKeyId] = snapshotKey.key;
     incompleteRoles.rootSigned.roles.snapshot = { keyids: [snapshotKeyId], threshold: 1 };
     expectCode(() => parseRoot(incompleteRoles), 'TUF_ROLE_DEFINITION_INVALID');
-
-    const delegation = makeFixture();
-    delegation.targetsSigned['delegations'] = {};
-    expectCode(() => parseTargets(delegation), 'TUF_UNSUPPORTED_FIELD');
-
-    const consistentSnapshot = makeFixture();
-    consistentSnapshot.rootSigned['consistent_snapshot'] = true;
-    expectCode(() => parseRoot(consistentSnapshot), 'TUF_UNSUPPORTED_FIELD');
 
     const version = makeFixture();
     (version.rootSigned as unknown as Record<string, unknown>)['spec_version'] = '1.0.38';
@@ -696,6 +691,229 @@ describe('TUF root/targets profile validation', () => {
       const fixture = makeFixture('ecdsa', 'ed25519');
       fixture.rootEnvelope.signatures[0]!.sig = der;
       expectCode(() => parseRoot(fixture), 'TUF_SIGNATURE_INVALID');
+    }
+  });
+});
+
+describe('TUF consistent snapshots and delegated targets', () => {
+  it('accepts boolean consistent_snapshot values and rejects non-boolean values', () => {
+    for (const value of [true, false]) {
+      const fixture = makeFixture();
+      fixture.rootSigned.consistent_snapshot = value;
+      const parsed = parseRoot(fixture);
+      expect(parsed.signed.consistent_snapshot).toBe(value);
+    }
+    for (const invalid of [1, 'true', null, {}]) {
+      const fixture = makeFixture();
+      (fixture.rootSigned as unknown as Record<string, unknown>)['consistent_snapshot'] = invalid;
+      expectCode(() => parseRoot(fixture), 'TUF_CONSISTENT_SNAPSHOT_INVALID');
+    }
+  });
+
+  it('parses bounded delegation keys, roles, and both path scopes while preserving extensions', () => {
+    const fixture = makeFixture('ed25519', 'ed25519');
+    const pathKey = generateKey('ed25519');
+    const hashKey = generateKey('ecdsa');
+    const pathKeyId = computeTufKeyId(pathKey.key);
+    const hashKeyId = computeTufKeyId(hashKey.key);
+    const targetPath = 'skill-publication.json';
+    const hashPrefix = createHash('sha256').update(targetPath, 'utf8').digest('hex').slice(0, 8);
+    fixture.targetsSigned['delegations'] = {
+      keys: { [pathKeyId]: pathKey.key, [hashKeyId]: hashKey.key },
+      roles: [
+        {
+          name: 'skill-targets',
+          keyids: [pathKeyId],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json', 'skill-?.json'],
+          extension: { preserved: true },
+        },
+        {
+          name: 'hashed-targets',
+          keyids: [hashKeyId],
+          threshold: 1,
+          terminating: true,
+          path_hash_prefixes: [hashPrefix],
+        },
+      ],
+      extension: 'preserved-delegations',
+    };
+    const parsed = parseTargets(fixture);
+    expect(parsed.signed.delegations).toEqual(fixture.targetsSigned.delegations);
+    const roles = parsed.signed.delegations!.roles;
+    expect(tufDelegationMatchesPath(roles[0]!, targetPath)).toBe(true);
+    expect(tufDelegationMatchesPath(roles[0]!, 'agent-publication.json')).toBe(false);
+    expect(tufDelegationMatchesPath(roles[1]!, targetPath)).toBe(true);
+    expect(tufDelegationMatchesPath(roles[1]!, 'other.json')).toBe(false);
+    expect(tufDelegationPathMatches('skill-?.json', 'skill-a.json')).toBe(true);
+    expect(tufDelegationPathMatches('skill-?.json', 'skill-ab.json')).toBe(false);
+    expect(tufDelegationPathMatches('*', targetPath)).toBe(true);
+    expect(tufDelegationPathMatches('*.*', targetPath)).toBe(true);
+    expect(tufDelegationPathMatches('*.tgz', targetPath)).toBe(false);
+    expect(tufDelegationPathMatches('a**b', 'ab')).toBe(true);
+
+    const roleBound = makeFixture();
+    roleBound.targetsSigned.signet['role_name'] = 'skill-targets';
+    expect(parseTargets(roleBound).signed.signet.role_name).toBe('skill-targets');
+    expect(isValidTufDelegatedRoleName('skill-targets')).toBe(true);
+    for (const invalid of ['root', 'targets', 'snapshot', 'timestamp', 'Bad', '-bad', 'a'.repeat(65), '']) {
+      expect(isValidTufDelegatedRoleName(invalid)).toBe(false);
+    }
+  });
+
+  it('rejects malformed delegations, role names, scopes, paths, and terminating flags', () => {
+    const baseDelegation = () => {
+      const fixture = makeFixture();
+      const key = generateKey('ed25519');
+      const keyid = computeTufKeyId(key.key);
+      const delegations = {
+        keys: { [keyid]: key.key },
+        roles: [{
+          name: 'skill-targets',
+          keyids: [keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json'],
+        }],
+      };
+      fixture.targetsSigned['delegations'] = delegations as never;
+      return { fixture, delegations, keyid };
+    };
+
+    const invalidValues = [
+      ['missing keys', (d: Record<string, unknown>) => { delete d['keys']; }, 'TUF_DELEGATIONS_INVALID'],
+      ['empty keys', (d: Record<string, unknown>) => { d['keys'] = {}; }, 'TUF_KEYS_INVALID'],
+      ['empty roles', (d: Record<string, unknown>) => { d['roles'] = []; }, 'TUF_DELEGATIONS_INVALID'],
+      ['roles not array', (d: Record<string, unknown>) => { d['roles'] = {}; }, 'TUF_DELEGATIONS_INVALID'],
+    ] as const;
+    for (const [, mutate, code] of invalidValues) {
+      const { fixture, delegations } = baseDelegation();
+      mutate(delegations as Record<string, unknown>);
+      expectCode(() => parseTargets(fixture), code);
+    }
+
+    for (const [name, code] of [
+      ['Bad', 'TUF_DELEGATION_ROLE_INVALID'],
+      ['root', 'TUF_DELEGATION_ROLE_RESERVED'],
+      ['targets', 'TUF_DELEGATION_ROLE_RESERVED'],
+    ] as const) {
+      const { fixture, delegations } = baseDelegation();
+      (delegations.roles[0] as Record<string, unknown>)['name'] = name;
+      expectCode(() => parseTargets(fixture), code);
+    }
+
+    const duplicate = baseDelegation();
+    duplicate.delegations.roles.push({ ...duplicate.delegations.roles[0]! });
+    expectCode(() => parseTargets(duplicate.fixture), 'TUF_DELEGATION_ROLE_DUPLICATE');
+
+    const noScope = baseDelegation();
+    delete (noScope.delegations.roles[0] as Record<string, unknown>)['paths'];
+    expectCode(() => parseTargets(noScope.fixture), 'TUF_DELEGATION_SCOPE_INVALID');
+
+    const bothScopes = baseDelegation();
+    (bothScopes.delegations.roles[0] as Record<string, unknown>)['path_hash_prefixes'] = ['ab'];
+    expectCode(() => parseTargets(bothScopes.fixture), 'TUF_DELEGATION_SCOPE_INVALID');
+
+    const emptyPaths = baseDelegation();
+    (emptyPaths.delegations.roles[0] as Record<string, unknown>)['paths'] = [];
+    expectCode(() => parseTargets(emptyPaths.fixture), 'TUF_DELEGATION_SCOPE_INVALID');
+
+    for (const pattern of ['dir/file', 'a..b', '.hidden', 'bad[', 'name.', 'a'.repeat(201), '*\\x']) {
+      const badPattern = baseDelegation();
+      (badPattern.delegations.roles[0] as Record<string, unknown>)['paths'] = [pattern];
+      expectCode(() => parseTargets(badPattern.fixture), 'TUF_DELEGATION_PATH_INVALID');
+    }
+
+    const duplicatePath = baseDelegation();
+    (duplicatePath.delegations.roles[0] as Record<string, unknown>)['paths'] = ['skill-*.json', 'skill-*.json'];
+    expectCode(() => parseTargets(duplicatePath.fixture), 'TUF_DELEGATION_PATH_INVALID');
+
+    for (const prefixes of [[], ['AB'], ['xyz'], ['a'.repeat(65)], ['ab', 'ab'], ['']]) {
+      const badPrefix = baseDelegation();
+      (badPrefix.delegations.roles[0] as Record<string, unknown>)['paths'] = undefined;
+      (badPrefix.delegations.roles[0] as Record<string, unknown>)['path_hash_prefixes'] = prefixes;
+      expectCode(() => parseTargets(badPrefix.fixture), 'TUF_DELEGATION_SCOPE_INVALID');
+    }
+
+    for (const terminating of [undefined, 'false', 1]) {
+      const badTerminating = baseDelegation();
+      if (terminating === undefined) delete (badTerminating.delegations.roles[0] as Record<string, unknown>)['terminating'];
+      else (badTerminating.delegations.roles[0] as Record<string, unknown>)['terminating'] = terminating;
+      expectCode(() => parseTargets(badTerminating.fixture), 'TUF_DELEGATION_TERMINATING_INVALID');
+    }
+
+    const undefinedRoleKey = baseDelegation();
+    undefinedRoleKey.delegations.roles[0]!.keyids = ['12'.repeat(32)];
+    expectCode(() => parseTargets(undefinedRoleKey.fixture), 'TUF_ROLE_KEY_UNDEFINED');
+
+    const badThreshold = baseDelegation();
+    badThreshold.delegations.roles[0]!.threshold = 2;
+    expectCode(() => parseTargets(badThreshold.fixture), 'TUF_THRESHOLD_INVALID');
+
+    const badRoleName = baseDelegation();
+    badRoleName.fixture.targetsSigned.signet['role_name'] = 'root';
+    expectCode(() => parseTargets(badRoleName.fixture), 'TUF_TARGET_METADATA_INVALID');
+  });
+
+  it('accepts delegated snapshot meta entries and rejects missing targets.json or invalid filenames', () => {
+    const fixture = makeFixture();
+    const snapshotKey = generateKey('ed25519');
+    const snapshotKeyId = computeTufKeyId(snapshotKey.key);
+    fixture.rootSigned.keys[snapshotKeyId] = snapshotKey.key;
+    fixture.rootSigned.roles.snapshot = { keyids: [snapshotKeyId], threshold: 1 };
+    const snapshotSigned = {
+      _type: 'snapshot',
+      spec_version: '1.0.37',
+      version: 2,
+      expires: EXPIRES,
+      meta: {
+        'targets.json': {
+          version: fixture.targetsSigned.version,
+          length: 123,
+          hashes: { sha256: tufSignedSha256(fixture.targetsSigned) },
+        },
+        'skill-targets.json': {
+          version: 1,
+          length: 456,
+          hashes: { sha256: 'ef'.repeat(32) },
+        },
+      },
+      signet: {
+        profile: 'signet-root-targets-v1',
+        repository_id: REPOSITORY_ID,
+        root_version: fixture.rootSigned.version,
+        root_sha256: tufSignedSha256(fixture.rootSigned),
+      },
+    };
+    const envelope = {
+      signed: snapshotSigned,
+      signatures: [signatureFor(snapshotKey, snapshotSigned)],
+    };
+    const parsed = parseTufMetadataDocument(JSON.stringify(envelope), REPOSITORY_ID, 'snapshot');
+    expect(parsed.signed.meta['skill-targets.json']).toMatchObject({
+      version: 1,
+      length: 456,
+      hashes: { sha256: 'ef'.repeat(32) },
+    });
+
+    for (const [mutate, code] of [
+      [(meta: Record<string, unknown>) => { delete meta['targets.json']; }, 'TUF_SNAPSHOT_META_INVALID'],
+      [(meta: Record<string, unknown>) => { meta['root.json'] = meta['targets.json']; }, 'TUF_SNAPSHOT_META_INVALID'],
+      [(meta: Record<string, unknown>) => { meta['../bad.json'] = meta['targets.json']; }, 'TUF_SNAPSHOT_META_INVALID'],
+      [(meta: Record<string, unknown>) => { meta['skill-targets'] = meta['targets.json']; }, 'TUF_SNAPSHOT_META_INVALID'],
+      [(meta: Record<string, unknown>) => {
+        for (let index = 0; index < TUF_METADATA_LIMITS.max_snapshot_meta_entries; index += 1) {
+          meta[`role-${index}.json`] = meta['targets.json'];
+        }
+      }, 'TUF_SNAPSHOT_META_INVALID'],
+    ] as const) {
+      const bad = structuredClone(envelope) as unknown as { signed: { meta: Record<string, unknown> } };
+      mutate(bad.signed.meta);
+      expectCode(
+        () => parseTufMetadataDocument(JSON.stringify(bad), REPOSITORY_ID, 'snapshot'),
+        code,
+      );
     }
   });
 });

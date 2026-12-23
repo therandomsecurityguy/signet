@@ -39,6 +39,11 @@ TUF_METADATA_LIMITS = {
     "max_signatures": 64,
     "max_target_hashes": 16,
     "max_target_artifact_digests": 64,
+    "max_delegated_roles": 64,
+    "max_delegation_depth": 8,
+    "max_delegation_path_patterns": 64,
+    "max_delegation_path_hash_prefixes": 64,
+    "max_snapshot_meta_entries": 65,
 }
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -46,6 +51,10 @@ _CANONICAL_HEX_SIGNATURE = re.compile(r"^[0-9a-f]{2,144}$")
 _CANONICAL_HEX_DIGEST = re.compile(r"^(?:[0-9a-f]{2}){32,128}$")
 _REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
 _TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+_DELEGATED_ROLE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_DELEGATION_PATH_PATTERN = re.compile(r"^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$")
+_DELEGATION_PATH_HASH_PREFIX = re.compile(r"^[0-9a-f]{1,64}$")
+_TOP_LEVEL_ROLES = ("root", "targets", "snapshot", "timestamp")
 _PUBLICATION_URN_PATTERN = re.compile(r"^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$")
 _EXPIRY_PATTERN = re.compile(
     r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$"
@@ -95,6 +104,7 @@ class TufRootChecks:
     version_progression_verified: Optional[bool]
     expiry_progression_verified: Optional[bool]
     not_expired: bool
+    consistent_snapshot_preserved: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +130,7 @@ class TufTargetsChecks:
     timestamp_expiry_within_root: Optional[bool] = None
     timestamp_expiry_within_snapshot: Optional[bool] = None
     timestamp_version_progression_verified: Optional[bool] = None
+    delegated_roles_verified: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -137,6 +148,19 @@ class TufRootVerification:
     threshold: Optional[int] = None
     valid_signature_count: Optional[int] = None
     signature_checks: Sequence[TufSignatureVerdict] = ()
+    consistent_snapshot: bool = False
+
+
+@dataclass(frozen=True)
+class TufDelegatedRoleSummary:
+    role_name: str
+    document_sha256: str
+    version: int
+    expires: str
+    threshold: int
+    valid_signature_count: int
+    signature_checks: Sequence[TufSignatureVerdict]
+    targets_count: int
 
 
 @dataclass(frozen=True)
@@ -170,6 +194,7 @@ class TufTargetsVerification:
     timestamp_threshold: Optional[int] = None
     timestamp_valid_signature_count: Optional[int] = None
     timestamp_signature_checks: Sequence[TufSignatureVerdict] = ()
+    delegated_roles: Sequence[TufDelegatedRoleSummary] = ()
 
 
 @dataclass(frozen=True)
@@ -841,8 +866,12 @@ def _parse_signet_binding(value: Any, expected_repository_id: str) -> dict[str, 
     return signet
 
 
-def _parse_keys(value: Any) -> tuple[dict[str, Any], dict[str, _ParsedKeyMaterial]]:
-    raw_keys = _require_record(value, "TUF_KEYS_INVALID", "TUF root must contain a keys object.")
+def _parse_keys(
+    value: Any,
+    code: str = "TUF_KEYS_INVALID",
+    message: str = "TUF root must contain a keys object.",
+) -> tuple[dict[str, Any], dict[str, _ParsedKeyMaterial]]:
+    raw_keys = _require_record(value, code, message)
     if len(raw_keys) == 0 or len(raw_keys) > TUF_METADATA_LIMITS["max_keys"]:
         _fail(
             "TUF_KEYS_INVALID",
@@ -923,10 +952,10 @@ def _parse_role_definition(
 
 def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
     _parse_base_signed(value, "root")
-    if "consistent_snapshot" in value and value["consistent_snapshot"] is not False:
+    if "consistent_snapshot" in value and not isinstance(value["consistent_snapshot"], bool):
         _fail(
-            "TUF_UNSUPPORTED_FIELD",
-            "The Signet v1 profile does not support TUF consistent snapshots.",
+            "TUF_CONSISTENT_SNAPSHOT_INVALID",
+            "TUF root consistent_snapshot must be a boolean when present.",
         )
     keys, materials = _parse_keys(value.get("keys"))
     roles = _require_record(
@@ -1101,6 +1130,22 @@ def _parse_root_bound_signet(
     return signet
 
 
+def _parse_meta_entry(
+    value: Any,
+    key: str,
+    code: str,
+    label: str,
+) -> dict[str, Any]:
+    entry = _require_record(value, code, f"{label} meta {key} entry must be an object.")
+    if not _is_positive_safe_integer(entry.get("version")):
+        _fail(code, f"{label} meta {key} version must be a positive safe integer.")
+    length = entry.get("length")
+    if not _is_safe_integer(length) or float(length) < 0:
+        _fail(code, f"{label} meta {key} length must be a nonnegative safe integer.")
+    _parse_hashes(entry.get("hashes"), "TUF_HASH_INVALID", f"{label} meta {key}")
+    return entry
+
+
 def _parse_single_meta_entry(
     value: Any,
     expected_key: str,
@@ -1113,33 +1158,181 @@ def _parse_single_meta_entry(
             code,
             f"{label} meta must contain only {expected_key} in the Signet v1 profile.",
         )
-    entry = _require_record(
-        meta.get(expected_key),
-        code,
-        f"{label} meta {expected_key} entry must be an object.",
-    )
-    if not _is_positive_safe_integer(entry.get("version")):
-        _fail(code, f"{label} meta {expected_key} version must be a positive safe integer.")
-    length = entry.get("length")
-    if not _is_safe_integer(length) or float(length) < 0:
+    return _parse_meta_entry(meta.get(expected_key), expected_key, code, label)
+
+
+def _parse_snapshot_meta_entries(value: Any) -> dict[str, Any]:
+    code = "TUF_SNAPSHOT_META_INVALID"
+    label = "TUF snapshot"
+    meta = _require_record(value, code, f"{label} must contain a meta object.")
+    entries = list(meta.items())
+    if len(entries) == 0 or len(entries) > TUF_METADATA_LIMITS["max_snapshot_meta_entries"]:
         _fail(
             code,
-            f"{label} meta {expected_key} length must be a nonnegative safe integer.",
+            f"{label} meta must contain between 1 and {TUF_METADATA_LIMITS['max_snapshot_meta_entries']} entries.",
         )
-    _parse_hashes(entry.get("hashes"), "TUF_HASH_INVALID", f"{label} meta {expected_key}")
-    return entry
+    if "targets.json" not in meta:
+        _fail(code, f"{label} meta must contain targets.json.")
+    parsed: dict[str, Any] = {}
+    for filename, raw_entry in entries:
+        if filename != "targets.json":
+            if not isinstance(filename, str) or not filename.endswith(".json"):
+                _fail(code, f"{label} meta keys must be targets.json or <delegated-role>.json.")
+            role_name = filename[: -len(".json")]
+            if not _is_valid_delegated_role_name(role_name):
+                _fail(
+                    code,
+                    f"{label} meta key {json.dumps(filename)} is not a valid delegated targets metadata filename.",
+                )
+        parsed[filename] = _parse_meta_entry(raw_entry, filename, code, label)
+    return parsed
+
+
+def _is_valid_delegated_role_name(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and _DELEGATED_ROLE_NAME_PATTERN.fullmatch(value) is not None
+        and value not in _TOP_LEVEL_ROLES
+    )
+
+
+def _parse_delegated_role_name(value: Any, code: str) -> str:
+    if not isinstance(value, str) or _DELEGATED_ROLE_NAME_PATTERN.fullmatch(value) is None:
+        _fail(
+            code,
+            "TUF delegated role names must be 1-64 lowercase letters, digits, underscores, or dashes and start with a letter.",
+        )
+    if value in _TOP_LEVEL_ROLES:
+        _fail(
+            "TUF_DELEGATION_ROLE_RESERVED",
+            f"TUF delegated role name {json.dumps(value)} is reserved for a top-level role.",
+        )
+    return value
+
+
+def _assert_delegation_path_pattern(pattern: Any, role_name: str) -> None:
+    if (
+        not isinstance(pattern, str)
+        or _DELEGATION_PATH_PATTERN.fullmatch(pattern) is None
+        or ".." in pattern
+        or pattern.startswith(".")
+        or pattern.endswith(".")
+    ):
+        _fail(
+            "TUF_DELEGATION_PATH_INVALID",
+            f"TUF delegation role {role_name} paths must be bounded single-segment patterns using only ASCII letters, digits, dots, underscores, dashes, * and ?.",
+        )
+
+
+def _parse_delegations(value: Any) -> dict[str, Any]:
+    delegations = _require_record(
+        value,
+        "TUF_DELEGATIONS_INVALID",
+        "TUF targets delegations must be an object.",
+    )
+    keys, materials = _parse_keys(
+        delegations.get("keys"),
+        "TUF_DELEGATIONS_INVALID",
+        "TUF targets delegations must contain a keys object.",
+    )
+    raw_roles = delegations.get("roles")
+    if (
+        not isinstance(raw_roles, list)
+        or len(raw_roles) == 0
+        or len(raw_roles) > TUF_METADATA_LIMITS["max_delegated_roles"]
+    ):
+        _fail(
+            "TUF_DELEGATIONS_INVALID",
+            f"TUF targets delegations must contain between 1 and {TUF_METADATA_LIMITS['max_delegated_roles']} roles.",
+        )
+    roles: list[dict[str, Any]] = []
+    names: set[str] = set()
+    for raw_role in raw_roles:
+        role = _require_record(
+            raw_role,
+            "TUF_DELEGATION_ROLE_INVALID",
+            "TUF delegation role must be an object.",
+        )
+        name = _parse_delegated_role_name(role.get("name"), "TUF_DELEGATION_ROLE_INVALID")
+        if name in names:
+            _fail("TUF_DELEGATION_ROLE_DUPLICATE", f"Duplicate TUF delegation role name: {name}.")
+        _parse_role_definition(role, keys, materials, f"delegation {name}")
+        if not isinstance(role.get("terminating"), bool):
+            _fail(
+                "TUF_DELEGATION_TERMINATING_INVALID",
+                f"TUF delegation role {name} must declare a boolean terminating flag.",
+            )
+        has_paths = "paths" in role
+        has_prefixes = "path_hash_prefixes" in role
+        if has_paths == has_prefixes:
+            _fail(
+                "TUF_DELEGATION_SCOPE_INVALID",
+                f"TUF delegation role {name} must declare exactly one of paths or path_hash_prefixes.",
+            )
+        if has_paths:
+            paths = role.get("paths")
+            if (
+                not isinstance(paths, list)
+                or len(paths) == 0
+                or len(paths) > TUF_METADATA_LIMITS["max_delegation_path_patterns"]
+            ):
+                _fail(
+                    "TUF_DELEGATION_SCOPE_INVALID",
+                    f"TUF delegation role {name} paths must contain 1-{TUF_METADATA_LIMITS['max_delegation_path_patterns']} patterns.",
+                )
+            seen: set[str] = set()
+            for pattern in paths:
+                _assert_delegation_path_pattern(pattern, name)
+                if pattern in seen:
+                    _fail(
+                        "TUF_DELEGATION_PATH_INVALID",
+                        f"Duplicate TUF delegation path pattern for role {name}.",
+                    )
+                seen.add(pattern)
+        else:
+            prefixes = role.get("path_hash_prefixes")
+            if (
+                not isinstance(prefixes, list)
+                or len(prefixes) == 0
+                or len(prefixes) > TUF_METADATA_LIMITS["max_delegation_path_hash_prefixes"]
+            ):
+                _fail(
+                    "TUF_DELEGATION_SCOPE_INVALID",
+                    f"TUF delegation role {name} path_hash_prefixes must contain 1-{TUF_METADATA_LIMITS['max_delegation_path_hash_prefixes']} prefixes.",
+                )
+            seen = set()
+            for prefix in prefixes:
+                if (
+                    not isinstance(prefix, str)
+                    or _DELEGATION_PATH_HASH_PREFIX.fullmatch(prefix) is None
+                    or prefix in seen
+                ):
+                    _fail(
+                        "TUF_DELEGATION_SCOPE_INVALID",
+                        f"TUF delegation role {name} path_hash_prefixes must be distinct lowercase hex prefixes (1-64 characters).",
+                    )
+                seen.add(prefix)
+        names.add(name)
+        roles.append(role)
+    result = dict(delegations)
+    result["keys"] = keys
+    result["roles"] = roles
+    return result
 
 
 def _parse_targets_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
     _parse_base_signed(value, "targets")
-    if "delegations" in value:
-        _fail("TUF_UNSUPPORTED_FIELD", "Delegations are outside the Signet TUF v1 profile.")
-    _parse_root_bound_signet(
+    signet = _parse_root_bound_signet(
         value.get("signet"),
         expected_repository_id,
         "TUF_TARGET_METADATA_INVALID",
         "Targets",
     )
+    if "role_name" in signet and not _is_valid_delegated_role_name(signet.get("role_name")):
+        _fail(
+            "TUF_TARGET_METADATA_INVALID",
+            "Targets Signet role_name must be a valid delegated role name.",
+        )
     raw_targets = _require_record(
         value.get("targets"),
         "TUF_TARGETS_COUNT_EXCEEDED",
@@ -1150,27 +1343,31 @@ def _parse_targets_signed(value: dict[str, Any], expected_repository_id: str) ->
             "TUF_TARGETS_COUNT_EXCEEDED",
             f"At most {TUF_METADATA_LIMITS['max_targets']} TUF targets are allowed.",
         )
+    normalized_targets: dict[str, Any] = {}
     for path, raw_target in raw_targets.items():
         _assert_target_path(path)
-        _parse_target(raw_target, expected_repository_id)
-    return value
+        normalized_targets[path] = _parse_target(raw_target, expected_repository_id)
+    result = dict(value)
+    result["targets"] = normalized_targets
+    result["signet"] = signet
+    if "delegations" in value:
+        result["delegations"] = _parse_delegations(value.get("delegations"))
+    return result
 
 
 def _parse_snapshot_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
     _parse_base_signed(value, "snapshot")
-    _parse_root_bound_signet(
+    signet = _parse_root_bound_signet(
         value.get("signet"),
         expected_repository_id,
         "TUF_SNAPSHOT_META_INVALID",
         "Snapshot",
     )
-    _parse_single_meta_entry(
-        value.get("meta"),
-        "targets.json",
-        "TUF_SNAPSHOT_META_INVALID",
-        "TUF snapshot",
-    )
-    return value
+    meta = _parse_snapshot_meta_entries(value.get("meta"))
+    result = dict(value)
+    result["meta"] = meta
+    result["signet"] = signet
+    return result
 
 
 def _parse_timestamp_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
@@ -1299,6 +1496,168 @@ def _canonical_signed_sha256(signed: Any) -> str:
     return _sha256_hex(_canonical_json(signed).encode("utf-8"))
 
 
+def _verify_delegated_targets_graph(
+    *,
+    root_parsed: _ParsedMetadata,
+    root_sha: str,
+    top_targets: _ParsedMetadata,
+    snapshot: _ParsedMetadata,
+    delegated_roles: Optional[Mapping[str, BytesLike]],
+    now_ms: int,
+) -> tuple[tuple[TufDelegatedRoleSummary, ...], Optional[bool]]:
+    delegations = top_targets.signed.get("delegations")
+    provided = delegated_roles
+    snapshot_meta = snapshot.signed["meta"]
+    if delegations is None and (provided is None or len(provided) == 0):
+        keys = sorted(snapshot_meta.keys())
+        if keys != ["targets.json"]:
+            _fail(
+                "TUF_SNAPSHOT_ROLE_SET_MISMATCH",
+                "Snapshot metadata meta entries must bind targets.json and exactly the active delegated targets roles.",
+            )
+        return (), None
+    if delegations is None:
+        _fail(
+            "TUF_DELEGATED_ROLE_UNEXPECTED",
+            "Delegated targets metadata was provided without active delegations.",
+        )
+    repository_id = root_parsed.signed["signet"]["repository_id"]
+    verified_details: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    active: set[str] = set()
+
+    def walk(current: Optional[Mapping[str, Any]], parent_expires: str, depth: int) -> None:
+        if not current:
+            return
+        if depth >= TUF_METADATA_LIMITS["max_delegation_depth"]:
+            _fail(
+                "TUF_DELEGATION_DEPTH_EXCEEDED",
+                f"TUF delegation depth exceeds the limit of {TUF_METADATA_LIMITS['max_delegation_depth']}.",
+            )
+        for role_def in current["roles"]:
+            role_name = role_def["name"]
+            if role_name in active:
+                _fail("TUF_DELEGATION_CYCLE", f"TUF delegation cycle detected at role {role_name}.")
+            if role_name in seen:
+                _fail(
+                    "TUF_DELEGATION_ROLE_AMBIGUOUS",
+                    f"TUF delegated role {role_name} is declared more than once.",
+                )
+            if len(verified_details) >= TUF_METADATA_LIMITS["max_delegated_roles"]:
+                _fail(
+                    "TUF_DELEGATION_ROLE_LIMIT",
+                    f"At most {TUF_METADATA_LIMITS['max_delegated_roles']} delegated roles are allowed.",
+                )
+            if provided is None or role_name not in provided:
+                _fail(
+                    "TUF_DELEGATED_METADATA_REQUIRED",
+                    f"Delegated targets metadata is required for role {role_name}.",
+                )
+            role_bytes = _to_bytes(provided[role_name])
+            role_sha = _sha256_hex(role_bytes)
+            role_parsed = _parse_tuf_metadata_bytes(role_bytes, repository_id, "targets")
+            role_signed = role_parsed.signed
+            if role_signed.get("signet", {}).get("role_name") != role_name:
+                _fail(
+                    "TUF_DELEGATED_ROLE_MISMATCH",
+                    "Delegated targets metadata role_name must match the delegated role.",
+                )
+            if (
+                float(role_signed["signet"]["root_version"]) != float(root_parsed.signed["version"])
+                or role_signed["signet"]["root_sha256"] != root_sha
+            ):
+                _fail(
+                    "TUF_DELEGATED_ROOT_MISMATCH",
+                    "Delegated targets metadata is bound to a different root version or digest.",
+                )
+            role_verdict = _verify_tuf_threshold(
+                role_parsed.envelope,
+                role_signed,
+                role_def,
+                "targets",
+                current["keys"],
+            )
+            if not role_verdict.verified:
+                _fail(
+                    "TUF_THRESHOLD_NOT_MET",
+                    f"TUF delegated targets signature threshold was not met for role {role_name}.",
+                )
+            if _is_expired(role_signed["expires"], now_ms):
+                _fail(
+                    "TUF_METADATA_EXPIRED",
+                    f"Delegated targets metadata for role {role_name} is expired.",
+                )
+            if (
+                _parse_tuf_expiry(role_signed["expires"])
+                > _parse_tuf_expiry(root_parsed.signed["expires"])
+                or _parse_tuf_expiry(role_signed["expires"]) > _parse_tuf_expiry(parent_expires)
+            ):
+                _fail(
+                    "TUF_DELEGATED_EXPIRY_INVALID",
+                    "Delegated targets metadata cannot outlive its signing root or delegating targets metadata.",
+                )
+            summary = TufDelegatedRoleSummary(
+                role_name=role_name,
+                document_sha256=role_sha,
+                version=int(float(role_signed["version"])),
+                expires=role_signed["expires"],
+                threshold=role_verdict.threshold,
+                valid_signature_count=len(role_verdict.valid_key_ids),
+                signature_checks=tuple(role_verdict.signatures),
+                targets_count=len(role_signed["targets"]),
+            )
+            verified_details.append(
+                {
+                    "role_name": role_name,
+                    "role_sha": role_sha,
+                    "role_length": len(role_bytes),
+                    "role_version": int(float(role_signed["version"])),
+                    "summary": summary,
+                }
+            )
+            seen.add(role_name)
+            active.add(role_name)
+            walk(role_signed.get("delegations"), role_signed["expires"], depth + 1)
+            active.remove(role_name)
+
+    walk(delegations, top_targets.signed["expires"], 0)
+    expected_keys = sorted(
+        ["targets.json", *(f"{entry['role_name']}.json" for entry in verified_details)]
+    )
+    actual_keys = sorted(snapshot_meta.keys())
+    if expected_keys != actual_keys:
+        _fail(
+            "TUF_SNAPSHOT_ROLE_SET_MISMATCH",
+            "Snapshot metadata meta entries must bind targets.json and exactly the active delegated targets roles.",
+        )
+    for entry in verified_details:
+        meta = snapshot_meta.get(f"{entry['role_name']}.json")
+        if (
+            not isinstance(meta, dict)
+            or float(meta["version"]) != float(entry["role_version"])
+            or float(meta["length"]) != float(entry["role_length"])
+            or meta["hashes"]["sha256"] != entry["role_sha"]
+        ):
+            _fail(
+                "TUF_SNAPSHOT_DELEGATED_MISMATCH",
+                f"Snapshot metadata is not bound to the current delegated targets metadata for role {entry['role_name']}.",
+            )
+    if provided is not None:
+        for role_name in provided:
+            if role_name not in seen:
+                _fail(
+                    "TUF_DELEGATED_ROLE_UNEXPECTED",
+                    f"Delegated targets metadata for role {role_name} is not referenced by the active delegation graph.",
+                )
+    summaries = tuple(
+        sorted(
+            (entry["summary"] for entry in verified_details),
+            key=lambda summary: summary.role_name,
+        )
+    )
+    return summaries, bool(verified_details)
+
+
 def verify_tuf_root_metadata(
     *,
     root: BytesLike,
@@ -1322,10 +1681,12 @@ def verify_tuf_root_metadata(
         "version_progression_verified": None,
         "expiry_progression_verified": None,
         "not_expired": False,
+        "consistent_snapshot_preserved": None,
     }
     details: dict[str, Any] = {
         "repository_id": None,
         "version": None,
+        "consistent_snapshot": False,
         "signed_sha256": None,
         "expires": None,
         "threshold": None,
@@ -1358,6 +1719,7 @@ def verify_tuf_root_metadata(
         signed = parsed.signed
         details["repository_id"] = signed["signet"]["repository_id"]
         details["version"] = int(float(signed["version"]))
+        details["consistent_snapshot"] = signed.get("consistent_snapshot") is True
         details["signed_sha256"] = _canonical_signed_sha256(signed)
         details["expires"] = signed["expires"]
         root_verdict = _verify_tuf_threshold(
@@ -1421,6 +1783,15 @@ def verify_tuf_root_metadata(
                     "TUF_ROOT_EXPIRY_REGRESSION",
                     "A new root must not shorten the root validity window.",
                 )
+            checks["consistent_snapshot_preserved"] = (
+                previous_signed.get("consistent_snapshot") is not True
+                or signed.get("consistent_snapshot") is True
+            )
+            if not checks["consistent_snapshot_preserved"]:
+                _fail(
+                    "TUF_CONSISTENT_SNAPSHOT_DOWNGRADE",
+                    "A repository with consistent_snapshot enabled cannot rotate back to unversioned snapshots.",
+                )
         return TufRootVerification(
             valid=True,
             role="root",
@@ -1451,6 +1822,7 @@ def verify_tuf_targets_metadata(
     previous_targets: Optional[BytesLike] = None,
     previous_snapshot: Optional[BytesLike] = None,
     previous_timestamp: Optional[BytesLike] = None,
+    delegated_roles: Optional[Mapping[str, BytesLike]] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
 ) -> TufTargetsVerification:
@@ -1485,6 +1857,7 @@ def verify_tuf_targets_metadata(
         "timestamp_expiry_within_root": None,
         "timestamp_expiry_within_snapshot": None,
         "timestamp_version_progression_verified": None,
+        "delegated_roles_verified": None,
     }
     details: dict[str, Any] = {
         "repository_id": None,
@@ -1509,6 +1882,7 @@ def verify_tuf_targets_metadata(
         "timestamp_threshold": None,
         "timestamp_valid_signature_count": None,
         "timestamp_signature_checks": (),
+        "delegated_roles": (),
     }
     root_sha = ""
     document_sha = ""
@@ -1551,6 +1925,11 @@ def verify_tuf_targets_metadata(
             "targets",
         )
         signed = parsed.signed
+        if signed.get("signet", {}).get("role_name") is not None:
+            _fail(
+                "TUF_TARGETS_ROLE_MISMATCH",
+                "Top-level targets metadata must not declare a Signet role_name.",
+            )
         details["version"] = int(float(signed["version"]))
         details["signed_sha256"] = _canonical_signed_sha256(signed)
         details["expires"] = signed["expires"]
@@ -1616,6 +1995,11 @@ def verify_tuf_targets_metadata(
                 _fail(
                     "TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED",
                     "Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.",
+                )
+            if signed.get("delegations") is not None or delegated_roles is not None:
+                _fail(
+                    "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED",
+                    "Delegated targets require a root with paired snapshot and timestamp roles.",
                 )
         else:
             if snapshot is None:
@@ -1690,6 +2074,20 @@ def verify_tuf_targets_metadata(
                     "TUF_SNAPSHOT_TARGETS_MISMATCH",
                     "Snapshot metadata is not bound to the current targets version, length, and digest.",
                 )
+            try:
+                summaries, delegated_verified = _verify_delegated_targets_graph(
+                    root_parsed=root_parsed,
+                    root_sha=root_sha,
+                    top_targets=parsed,
+                    snapshot=snapshot_parsed,
+                    delegated_roles=delegated_roles,
+                    now_ms=now_ms,
+                )
+                checks["delegated_roles_verified"] = delegated_verified
+                details["delegated_roles"] = summaries
+            except _TufError:
+                checks["delegated_roles_verified"] = False
+                raise
             if previous_snapshot is not None:
                 previous = _parse_tuf_metadata_bytes(
                     _to_bytes(previous_snapshot),
@@ -1814,6 +2212,7 @@ def verify_tuf_targets_metadata(
 
 
 __all__ = [
+    "TufDelegatedRoleSummary",
     "TufRootChecks",
     "TufRootVerification",
     "TufSignatureVerdict",

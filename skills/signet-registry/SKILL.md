@@ -171,16 +171,20 @@ Verify the publication before relying on the artifact.
   durable job records (missing jobs return `REVALIDATION_JOB_NOT_FOUND`). No
   writes, job execution, or automatic recertification.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
-  plus optional snapshot/timestamp posture and validity; `registry.get_tuf_metadata`
-  returns digest-verified details and the exact JSON document for `root`,
-  `targets`, `snapshot`, or `timestamp`; `registry.get_tuf_target_content`
-  returns digest-verified target content (repository_id, target_path, signed
-  target_sha256, byte length, parsed JSON document; missing targets return
-  `TUF_TARGET_NOT_FOUND`); `registry.verify_tuf_target` returns the opt-in
-  target verification verdict for one safe target path (requiring the full
-  snapshot/timestamp chain when the root declares those roles). Disabled or
-  unbootstrapped TUF repositories fail explicitly; TUF writes
-  (bootstrap/root/targets/snapshot/timestamp) stay API-only.
+  plus optional snapshot/timestamp/delegated posture
+  (`consistent_snapshot`, `delegated_targets`, and validity);
+  `registry.get_tuf_metadata` returns digest-verified details and the exact
+  JSON document for `root`, `targets`, `snapshot`, or `timestamp` (delegated
+  targets metadata uses `role: "targets"` plus optional `role_name`);
+  `registry.get_tuf_target_content` returns digest-verified target content
+  (repository_id, target_path, signed target_sha256, byte length, parsed JSON
+  document; obeying path scopes/terminating delegation rules; missing targets
+  return `TUF_TARGET_NOT_FOUND`); `registry.verify_tuf_target` returns the
+  opt-in target verification verdict for one safe target path (including
+  `targets_role`; requiring the full snapshot/timestamp chain when the root
+  declares those roles). Disabled or unbootstrapped TUF repositories fail
+  explicitly; TUF writes (bootstrap/root/targets/delegated/snapshot/timestamp)
+  stay API-only.
 - Validation evidence: `registry.get_skill` / `registry.get_agent` list the
   version's `governance_artifacts`; the `validation_report` entries linked via
   `sg:validatedBy` are machine-readable reports of the W3C SHACL execution

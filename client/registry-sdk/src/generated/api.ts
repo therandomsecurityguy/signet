@@ -7073,6 +7073,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7101,6 +7102,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7378,6 +7380,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7406,6 +7409,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7683,6 +7687,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7711,6 +7716,316 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description tuf:write scope required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled or not bootstrapped */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/delegated/{roleName}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                    roleName: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Exact digest-verified TUF metadata bytes (JSON document) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled or not bootstrapped */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                    roleName: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            responses: {
+                /** @description TUF metadata accepted or identically replayed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description TUF metadata accepted or identically replayed */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -7988,6 +8303,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8016,6 +8332,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8293,6 +8610,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8321,6 +8639,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8476,6 +8795,7 @@ export interface paths {
                             repository_id: string;
                             /** @enum {string} */
                             profile: "signet-root-targets-v1";
+                            consistent_snapshot: boolean;
                             root?: {
                                 repository_id: string;
                                 /** @enum {string} */
@@ -8490,6 +8810,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8507,6 +8828,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8524,6 +8846,7 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
@@ -8541,9 +8864,32 @@ export interface paths {
                                 request_id: string;
                                 valid_signature_count: number;
                                 threshold: number;
+                                role_name?: string;
                                 root_version?: number;
                                 root_sha256?: string;
                             };
+                            delegated_targets?: {
+                                role_name: string;
+                                valid: boolean;
+                                details: {
+                                    repository_id: string;
+                                    /** @enum {string} */
+                                    role: "root" | "targets" | "snapshot" | "timestamp";
+                                    version: number;
+                                    document_sha256: string;
+                                    signed_sha256: string;
+                                    length: number;
+                                    expires: string;
+                                    accepted_at: string;
+                                    actor: string;
+                                    request_id: string;
+                                    valid_signature_count: number;
+                                    threshold: number;
+                                    role_name?: string;
+                                    root_version?: number;
+                                    root_sha256?: string;
+                                };
+                            }[];
                             root_valid: boolean;
                             targets_valid: boolean;
                             snapshot_valid: boolean;
@@ -8780,6 +9126,129 @@ export interface paths {
                 header?: never;
                 path: {
                     repositoryId: string;
+                    version: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Exact digest-verified TUF metadata bytes (JSON document) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled or not bootstrapped */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/delegated/{roleName}/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                    roleName: string;
                     version: number;
                 };
                 cookie?: never;
@@ -9286,6 +9755,7 @@ export interface paths {
                             valid: boolean;
                             reason: string;
                             root_version?: number;
+                            targets_role?: "targets" | string;
                             targets_version?: number;
                             target_sha256?: string;
                             publication_urn?: string;
@@ -9295,6 +9765,250 @@ export interface paths {
                                 valid: boolean;
                             }[];
                         };
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled or not bootstrapped */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                    filename: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Exact digest-verified TUF metadata bytes (JSON document) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled or not bootstrapped */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                    filename: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Exact digest-verified TUF metadata bytes (JSON document) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
                     };
                 };
                 /** @description Invalid TUF metadata or parameters */

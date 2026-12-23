@@ -6,6 +6,8 @@ import {
   TUF_ROLES,
   TUF_SPEC_VERSION,
   type ParsedTufMetadata,
+  type TufDelegationRole,
+  type TufDelegations,
   type TufEnvelope,
   type TufKey,
   type TufMetaFileEntry,
@@ -40,6 +42,11 @@ export const TUF_METADATA_LIMITS = {
   max_signatures: 64,
   max_target_hashes: 16,
   max_target_artifact_digests: 64,
+  max_delegated_roles: 64,
+  max_delegation_depth: 8,
+  max_delegation_path_patterns: 64,
+  max_delegation_path_hash_prefixes: 64,
+  max_snapshot_meta_entries: 65,
 } as const;
 
 export const TUF_METADATA_ERROR_CODES = {
@@ -94,6 +101,28 @@ export const TUF_METADATA_ERROR_CODES = {
   TIMESTAMP_ROLE_NOT_CONFIGURED: 'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED',
   SNAPSHOT_METADATA_NOT_FOUND: 'TUF_SNAPSHOT_METADATA_NOT_FOUND',
   TIMESTAMP_METADATA_NOT_FOUND: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
+  CONSISTENT_SNAPSHOT_INVALID: 'TUF_CONSISTENT_SNAPSHOT_INVALID',
+  CONSISTENT_SNAPSHOT_DOWNGRADE: 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+  DELEGATIONS_INVALID: 'TUF_DELEGATIONS_INVALID',
+  DELEGATION_ROLE_INVALID: 'TUF_DELEGATION_ROLE_INVALID',
+  DELEGATION_ROLE_DUPLICATE: 'TUF_DELEGATION_ROLE_DUPLICATE',
+  DELEGATION_ROLE_RESERVED: 'TUF_DELEGATION_ROLE_RESERVED',
+  DELEGATION_SCOPE_INVALID: 'TUF_DELEGATION_SCOPE_INVALID',
+  DELEGATION_PATH_INVALID: 'TUF_DELEGATION_PATH_INVALID',
+  DELEGATION_TERMINATING_INVALID: 'TUF_DELEGATION_TERMINATING_INVALID',
+  DELEGATED_METADATA_NOT_FOUND: 'TUF_DELEGATED_METADATA_NOT_FOUND',
+  DELEGATED_ROLE_MISMATCH: 'TUF_DELEGATED_ROLE_MISMATCH',
+  DELEGATED_ROLE_NOT_AUTHORIZED: 'TUF_DELEGATED_ROLE_NOT_AUTHORIZED',
+  DELEGATED_ROOT_MISMATCH: 'TUF_DELEGATED_ROOT_MISMATCH',
+  DELEGATED_EXPIRY_INVALID: 'TUF_DELEGATED_EXPIRY_INVALID',
+  DELEGATION_ROLE_AMBIGUOUS: 'TUF_DELEGATION_ROLE_AMBIGUOUS',
+  DELEGATION_DEPTH_EXCEEDED: 'TUF_DELEGATION_DEPTH_EXCEEDED',
+  DELEGATION_ROLE_LIMIT: 'TUF_DELEGATION_ROLE_LIMIT',
+  DELEGATION_CYCLE: 'TUF_DELEGATION_CYCLE',
+  SNAPSHOT_ROLE_SET_MISMATCH: 'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
+  SNAPSHOT_DELEGATED_MISMATCH: 'TUF_SNAPSHOT_DELEGATED_MISMATCH',
+  TARGETS_ROLE_MISMATCH: 'TUF_TARGETS_ROLE_MISMATCH',
+  LAYOUT_PATH_INVALID: 'TUF_LAYOUT_PATH_INVALID',
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -101,6 +130,9 @@ const CANONICAL_HEX_SIGNATURE = /^[0-9a-f]{2,144}$/;
 const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const TUF_DELEGATION_PATH_PATTERN = /^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$/;
+const TUF_DELEGATION_PATH_HASH_PREFIX = /^[0-9a-f]{1,64}$/;
 const PUBLICATION_URN_PATTERN = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/;
 const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 // Names that have path-resolution ambiguity on common consumer filesystems.
@@ -314,10 +346,10 @@ function parseRootSigned(
   expectedRepositoryId: string,
 ): { signed: TufRootSigned; keys: Record<string, TufKey> } {
   parseBaseSigned(value, 'root');
-  if (Object.prototype.hasOwnProperty.call(value, 'consistent_snapshot') && value['consistent_snapshot'] !== false) {
+  if (Object.prototype.hasOwnProperty.call(value, 'consistent_snapshot') && typeof value['consistent_snapshot'] !== 'boolean') {
     throw new RegistryCoreError(
-      TUF_METADATA_ERROR_CODES.UNSUPPORTED_FIELD,
-      'The Signet v1 profile does not support TUF consistent snapshots.',
+      TUF_METADATA_ERROR_CODES.CONSISTENT_SNAPSHOT_INVALID,
+      'TUF root consistent_snapshot must be a boolean when present.',
     );
   }
   const { keys, materials } = parseKeys(value['keys'], TUF_METADATA_ERROR_CODES.KEYS_INVALID, 'TUF root must contain a keys object.');
@@ -363,9 +395,6 @@ function parseRootSigned(
 
 function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId: string): TufTargetsSigned {
   parseBaseSigned(value, 'targets');
-  if (Object.prototype.hasOwnProperty.call(value, 'delegations')) {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.UNSUPPORTED_FIELD, 'Delegations are outside the Signet TUF v1 profile.');
-  }
   const signet = parseRootBoundSignet(
     value['signet'],
     expectedRepositoryId,
@@ -373,6 +402,14 @@ function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId
     TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID,
     'Targets',
   );
+  if (Object.prototype.hasOwnProperty.call(signet, 'role_name')) {
+    if (!isValidTufDelegatedRoleName(signet['role_name'])) {
+      throw new RegistryCoreError(
+        TUF_METADATA_ERROR_CODES.TARGET_METADATA_INVALID,
+        'Targets Signet role_name must be a valid delegated role name.',
+      );
+    }
+  }
   const rawTargets = requireRecord(value['targets'], TUF_METADATA_ERROR_CODES.TARGETS_COUNT_EXCEEDED, 'TUF targets must be an object.');
   if (Object.keys(rawTargets).length > TUF_METADATA_LIMITS.max_targets) {
     throw new RegistryCoreError(
@@ -385,7 +422,119 @@ function parseTargetsSigned(value: Record<string, unknown>, expectedRepositoryId
     assertTargetPath(path);
     defineOwn(targets, path, parseTarget(rawTarget, expectedRepositoryId));
   }
-  return { ...value, targets, signet } as TufTargetsSigned;
+  const delegations = Object.prototype.hasOwnProperty.call(value, 'delegations')
+    ? parseDelegations(value['delegations'])
+    : undefined;
+  return {
+    ...value,
+    targets,
+    ...(delegations !== undefined ? { delegations } : {}),
+    signet,
+  } as TufTargetsSigned;
+}
+
+function parseDelegations(value: unknown): TufDelegations {
+  const delegations = requireRecord(
+    value,
+    TUF_METADATA_ERROR_CODES.DELEGATIONS_INVALID,
+    'TUF targets delegations must be an object.',
+  );
+  const { keys, materials } = parseKeys(
+    delegations['keys'],
+    TUF_METADATA_ERROR_CODES.DELEGATIONS_INVALID,
+    'TUF targets delegations must contain a keys object.',
+  );
+  const rawRoles = delegations['roles'];
+  if (
+    !Array.isArray(rawRoles) ||
+    rawRoles.length === 0 ||
+    rawRoles.length > TUF_METADATA_LIMITS.max_delegated_roles
+  ) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.DELEGATIONS_INVALID,
+      `TUF targets delegations must contain between 1 and ${TUF_METADATA_LIMITS.max_delegated_roles} roles.`,
+    );
+  }
+  const roles: TufDelegationRole[] = [];
+  const names = new Set<string>();
+  for (const rawRole of rawRoles) {
+    const role = requireRecord(
+      rawRole,
+      TUF_METADATA_ERROR_CODES.DELEGATION_ROLE_INVALID,
+      'TUF delegation role must be an object.',
+    );
+    const name = parseDelegatedRoleName(role['name'], TUF_METADATA_ERROR_CODES.DELEGATION_ROLE_INVALID);
+    if (names.has(name)) {
+      throw new RegistryCoreError(
+        TUF_METADATA_ERROR_CODES.DELEGATION_ROLE_DUPLICATE,
+        `Duplicate TUF delegation role name: ${name}.`,
+      );
+    }
+    parseRoleDefinition(role, keys, materials, `delegation ${name}`);
+    if (typeof role['terminating'] !== 'boolean') {
+      throw new RegistryCoreError(
+        TUF_METADATA_ERROR_CODES.DELEGATION_TERMINATING_INVALID,
+        `TUF delegation role ${name} must declare a boolean terminating flag.`,
+      );
+    }
+    const hasPaths = Object.prototype.hasOwnProperty.call(role, 'paths');
+    const hasPrefixes = Object.prototype.hasOwnProperty.call(role, 'path_hash_prefixes');
+    if (hasPaths === hasPrefixes) {
+      throw new RegistryCoreError(
+        TUF_METADATA_ERROR_CODES.DELEGATION_SCOPE_INVALID,
+        `TUF delegation role ${name} must declare exactly one of paths or path_hash_prefixes.`,
+      );
+    }
+    if (hasPaths) {
+      const paths = role['paths'];
+      if (
+        !Array.isArray(paths) ||
+        paths.length === 0 ||
+        paths.length > TUF_METADATA_LIMITS.max_delegation_path_patterns
+      ) {
+        throw new RegistryCoreError(
+          TUF_METADATA_ERROR_CODES.DELEGATION_SCOPE_INVALID,
+          `TUF delegation role ${name} paths must contain 1-${TUF_METADATA_LIMITS.max_delegation_path_patterns} patterns.`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const pattern of paths) {
+        assertDelegationPathPattern(pattern, name);
+        if (seen.has(pattern as string)) {
+          throw new RegistryCoreError(
+            TUF_METADATA_ERROR_CODES.DELEGATION_PATH_INVALID,
+            `Duplicate TUF delegation path pattern for role ${name}.`,
+          );
+        }
+        seen.add(pattern as string);
+      }
+    } else {
+      const prefixes = role['path_hash_prefixes'];
+      if (
+        !Array.isArray(prefixes) ||
+        prefixes.length === 0 ||
+        prefixes.length > TUF_METADATA_LIMITS.max_delegation_path_hash_prefixes
+      ) {
+        throw new RegistryCoreError(
+          TUF_METADATA_ERROR_CODES.DELEGATION_SCOPE_INVALID,
+          `TUF delegation role ${name} path_hash_prefixes must contain 1-${TUF_METADATA_LIMITS.max_delegation_path_hash_prefixes} prefixes.`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const prefix of prefixes) {
+        if (typeof prefix !== 'string' || !TUF_DELEGATION_PATH_HASH_PREFIX.test(prefix) || seen.has(prefix)) {
+          throw new RegistryCoreError(
+            TUF_METADATA_ERROR_CODES.DELEGATION_SCOPE_INVALID,
+            `TUF delegation role ${name} path_hash_prefixes must be distinct lowercase hex prefixes (1-64 characters).`,
+          );
+        }
+        seen.add(prefix);
+      }
+    }
+    names.add(name);
+    roles.push(role as unknown as TufDelegationRole);
+  }
+  return { ...delegations, keys, roles } as TufDelegations;
 }
 
 function parseSnapshotSigned(value: Record<string, unknown>, expectedRepositoryId: string): TufSnapshotSigned {
@@ -397,15 +546,10 @@ function parseSnapshotSigned(value: Record<string, unknown>, expectedRepositoryI
     TUF_METADATA_ERROR_CODES.SNAPSHOT_META_INVALID,
     'Snapshot',
   );
-  const entry = parseSingleMetaEntry(
-    value['meta'],
-    'targets.json',
-    TUF_METADATA_ERROR_CODES.SNAPSHOT_META_INVALID,
-    'TUF snapshot',
-  );
+  const meta = parseSnapshotMetaEntries(value['meta']);
   return {
     ...value,
-    meta: { 'targets.json': entry },
+    meta,
     signet,
   } as TufSnapshotSigned;
 }
@@ -466,14 +610,48 @@ function parseSingleMetaEntry(
   if (keys.length !== 1 || keys[0] !== expectedKey) {
     throw new RegistryCoreError(code, `${label} meta must contain only ${expectedKey} in the Signet v1 profile.`);
   }
-  const entry = requireRecord(meta[expectedKey], code, `${label} meta ${expectedKey} entry must be an object.`);
+  return parseMetaEntry(meta[expectedKey], expectedKey, code, label);
+}
+
+function parseSnapshotMetaEntries(value: unknown): TufSnapshotSigned['meta'] {
+  const code = TUF_METADATA_ERROR_CODES.SNAPSHOT_META_INVALID;
+  const label = 'TUF snapshot';
+  const meta = requireRecord(value, code, `${label} must contain a meta object.`);
+  const entries = Object.entries(meta);
+  if (entries.length === 0 || entries.length > TUF_METADATA_LIMITS.max_snapshot_meta_entries) {
+    throw new RegistryCoreError(
+      code,
+      `${label} meta must contain between 1 and ${TUF_METADATA_LIMITS.max_snapshot_meta_entries} entries.`,
+    );
+  }
+  if (!Object.prototype.hasOwnProperty.call(meta, 'targets.json')) {
+    throw new RegistryCoreError(code, `${label} meta must contain targets.json.`);
+  }
+  const parsed: Record<string, TufMetaFileEntry> = {};
+  for (const [filename, rawEntry] of entries) {
+    if (filename !== 'targets.json') {
+      if (!filename.endsWith('.json')) {
+        throw new RegistryCoreError(code, `${label} meta keys must be targets.json or <delegated-role>.json.`);
+      }
+      const roleName = filename.slice(0, -'.json'.length);
+      if (!isValidTufDelegatedRoleName(roleName)) {
+        throw new RegistryCoreError(code, `${label} meta key ${JSON.stringify(filename)} is not a valid delegated targets metadata filename.`);
+      }
+    }
+    defineOwn(parsed, filename, parseMetaEntry(rawEntry, filename, code, label));
+  }
+  return parsed as TufSnapshotSigned['meta'];
+}
+
+function parseMetaEntry(value: unknown, key: string, code: string, label: string): TufMetaFileEntry {
+  const entry = requireRecord(value, code, `${label} meta ${key} entry must be an object.`);
   if (!isPositiveSafeInteger(entry['version'])) {
-    throw new RegistryCoreError(code, `${label} meta ${expectedKey} version must be a positive safe integer.`);
+    throw new RegistryCoreError(code, `${label} meta ${key} version must be a positive safe integer.`);
   }
   if (!Number.isSafeInteger(entry['length']) || (entry['length'] as number) < 0) {
-    throw new RegistryCoreError(code, `${label} meta ${expectedKey} length must be a nonnegative safe integer.`);
+    throw new RegistryCoreError(code, `${label} meta ${key} length must be a nonnegative safe integer.`);
   }
-  const hashes = parseHashes(entry['hashes'], TUF_METADATA_ERROR_CODES.HASH_INVALID, `${label} meta ${expectedKey}`);
+  const hashes = parseHashes(entry['hashes'], TUF_METADATA_ERROR_CODES.HASH_INVALID, `${label} meta ${key}`);
   return { ...entry, hashes } as TufMetaFileEntry;
 }
 
@@ -520,7 +698,7 @@ function parseRoleDefinition(
   value: unknown,
   keys: Record<string, TufKey>,
   materials: Map<string, TufParsedKeyMaterial>,
-  role: TufRole,
+  role: string,
 ): { definition: TufRoleDefinition; materialIds: Set<string> } {
   const definition = requireRecord(value, TUF_METADATA_ERROR_CODES.ROLE_DEFINITION_INVALID, `TUF ${role} role definition must be an object.`);
   if (!Array.isArray(definition['keyids']) || definition['keyids'].length === 0 || definition['keyids'].length > TUF_METADATA_LIMITS.max_keys) {
@@ -655,6 +833,11 @@ function parseHashes(value: unknown, code: string, subject: string): { sha256: s
 }
 
 function assertTargetPath(path: string): void {
+  assertTufTargetPath(path);
+}
+
+/** Validate one bounded Signet target path (safe single relative segment). */
+export function assertTufTargetPath(path: string): void {
   const stem = path.split('.')[0]!.toUpperCase();
   if (
     !TARGET_PATH_PATTERN.test(path) ||
@@ -667,6 +850,85 @@ function assertTargetPath(path: string): void {
       'Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.',
     );
   }
+}
+
+export function isValidTufDelegatedRoleName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    TUF_DELEGATED_ROLE_NAME_PATTERN.test(value) &&
+    !(TUF_ROLES as readonly string[]).includes(value)
+  );
+}
+
+function parseDelegatedRoleName(value: unknown, code: string): string {
+  if (typeof value !== 'string' || !TUF_DELEGATED_ROLE_NAME_PATTERN.test(value)) {
+    throw new RegistryCoreError(
+      code,
+      'TUF delegated role names must be 1-64 lowercase letters, digits, underscores, or dashes and start with a letter.',
+    );
+  }
+  if ((TUF_ROLES as readonly string[]).includes(value)) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.DELEGATION_ROLE_RESERVED,
+      `TUF delegated role name ${JSON.stringify(value)} is reserved for a top-level role.`,
+    );
+  }
+  return value;
+}
+
+function assertDelegationPathPattern(pattern: unknown, roleName: string): void {
+  if (
+    typeof pattern !== 'string' ||
+    !TUF_DELEGATION_PATH_PATTERN.test(pattern) ||
+    pattern.includes('..') ||
+    pattern.startsWith('.') ||
+    pattern.endsWith('.')
+  ) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.DELEGATION_PATH_INVALID,
+      `TUF delegation role ${roleName} paths must be bounded single-segment patterns using only ASCII letters, digits, dots, underscores, dashes, * and ?.`,
+    );
+  }
+}
+
+/** Match one bounded delegation path pattern (`*` any run, `?` one character). */
+export function tufDelegationPathMatches(pattern: string, targetPath: string): boolean {
+  let patternIndex = 0;
+  let targetIndex = 0;
+  let starIndex = -1;
+  let starTargetIndex = 0;
+  while (targetIndex < targetPath.length) {
+    if (
+      patternIndex < pattern.length &&
+      (pattern[patternIndex] === '?' || pattern[patternIndex] === targetPath[targetIndex])
+    ) {
+      patternIndex += 1;
+      targetIndex += 1;
+    } else if (patternIndex < pattern.length && pattern[patternIndex] === '*') {
+      starIndex = patternIndex;
+      patternIndex += 1;
+      starTargetIndex = targetIndex;
+    } else if (starIndex !== -1) {
+      patternIndex = starIndex + 1;
+      targetIndex = starTargetIndex + 1;
+      starTargetIndex += 1;
+    } else {
+      return false;
+    }
+  }
+  while (patternIndex < pattern.length && pattern[patternIndex] === '*') patternIndex += 1;
+  return patternIndex === pattern.length;
+}
+
+export function tufDelegationMatchesPath(role: TufDelegationRole, targetPath: string): boolean {
+  if (role.paths !== undefined) {
+    return role.paths.some((pattern) => tufDelegationPathMatches(pattern, targetPath));
+  }
+  if (role.path_hash_prefixes !== undefined) {
+    const digest = createHash('sha256').update(targetPath, 'utf8').digest('hex');
+    return role.path_hash_prefixes.some((prefix) => digest.startsWith(prefix));
+  }
+  return false;
 }
 
 function assertProfile(value: unknown): void {

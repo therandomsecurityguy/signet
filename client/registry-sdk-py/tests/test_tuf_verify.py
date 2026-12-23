@@ -121,6 +121,7 @@ def create_root_document(
     timestamp_keys: list[GeneratedKey] | None = None,
     root_threshold: int | None = None,
     targets_threshold: int | None = None,
+    consistent_snapshot: bool | None = None,
     signers: list[GeneratedKey] | None = None,
 ) -> dict[str, Any]:
     targets_keys = targets_keys if targets_keys is not None else [generate_key("ecdsa")]
@@ -129,6 +130,7 @@ def create_root_document(
     signed = {
         "_type": "root",
         "spec_version": "1.0.37",
+        **({"consistent_snapshot": consistent_snapshot} if consistent_snapshot is not None else {}),
         "version": version,
         "expires": expires,
         "keys": {
@@ -190,6 +192,8 @@ def create_targets_document(
     root_version: int | None = None,
     root_sha256: str | None = None,
     targets: dict[str, Any] | None = None,
+    delegations: dict[str, Any] | None = None,
+    role_name: str | None = None,
 ) -> dict[str, Any]:
     signed = {
         "_type": "targets",
@@ -199,6 +203,7 @@ def create_targets_document(
         "targets": targets
         if targets is not None
         else {"skill-publication.json": make_target()},
+        **({"delegations": delegations} if delegations is not None else {}),
         "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": root["signed"]["signet"]["repository_id"],
@@ -208,6 +213,7 @@ def create_targets_document(
             "root_sha256": root_sha256
             if root_sha256 is not None
             else root["document_sha256"],
+            **({"role_name": role_name} if role_name is not None else {}),
         },
     }
     return serialize(
@@ -232,22 +238,35 @@ def create_snapshot_document(
     root_version: int | None = None,
     root_sha256: str | None = None,
     targets_meta: dict[str, Any] | None = None,
+    delegated: dict[str, dict[str, Any]] | None = None,
+    delegated_meta: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     targets_meta = targets_meta or {}
+    delegated_meta = delegated_meta or {}
+    meta: dict[str, Any] = {
+        "targets.json": {
+            "version": targets_meta.get("version", targets["signed"]["version"]),
+            "length": targets_meta.get("length", len(targets["text"].encode("utf-8"))),
+            "hashes": {
+                "sha256": targets_meta.get("sha256", targets["document_sha256"])
+            },
+        }
+    }
+    for name, document in (delegated or {}).items():
+        override = delegated_meta.get(name, {})
+        meta[f"{name}.json"] = {
+            "version": override.get("version", document["signed"]["version"]),
+            "length": override.get("length", len(document["text"].encode("utf-8"))),
+            "hashes": {
+                "sha256": override.get("sha256", document["document_sha256"])
+            },
+        }
     signed = {
         "_type": "snapshot",
         "spec_version": "1.0.37",
         "version": version,
         "expires": expires,
-        "meta": {
-            "targets.json": {
-                "version": targets_meta.get("version", targets["signed"]["version"]),
-                "length": targets_meta.get("length", len(targets["text"].encode("utf-8"))),
-                "hashes": {
-                    "sha256": targets_meta.get("sha256", targets["document_sha256"])
-                },
-            }
-        },
+        "meta": meta,
         "signet": {
             "profile": "signet-root-targets-v1",
             "repository_id": root["signed"]["signet"]["repository_id"],
@@ -778,7 +797,7 @@ class TestVerifyTufTargetsMetadata:
         assert missing_timestamp.reason == "TUF_TIMESTAMP_REQUIRED"
 
         malformed_snapshot = json.loads(snapshot["text"])
-        malformed_snapshot["signed"]["meta"]["extra.json"] = snapshot["signed"][
+        malformed_snapshot["signed"]["meta"]["root.json"] = snapshot["signed"][
             "meta"
         ]["targets.json"]
         malformed_snapshot_result = verify_chain(
@@ -1246,3 +1265,298 @@ class TestVerifyTufTargetsMetadata:
         )
         assert huge_result.valid is False
         assert huge_result.reason == "TUF_DOCUMENT_LIMIT_EXCEEDED"
+
+
+class TestVerifyTufConsistentSnapshotsAndDelegation:
+    def _delegated_repository(self):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
+        delegated_key = generate_key("ed25519")
+        delegated_key_id = key_id(delegated_key.key)
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key],
+            timestamp_keys=[timestamp_key],
+            consistent_snapshot=True,
+        )
+        delegations = {
+            "keys": {delegated_key_id: delegated_key.key},
+            "roles": [
+                {
+                    "name": "skill-targets",
+                    "keyids": [delegated_key_id],
+                    "threshold": 1,
+                    "terminating": False,
+                    "paths": ["skill-*.json"],
+                }
+            ],
+        }
+        targets = create_targets_document(
+            root=root,
+            targets_keys=[targets_key],
+            targets={},
+            delegations=delegations,
+        )
+        delegated = create_targets_document(
+            root=root,
+            targets_keys=[delegated_key],
+            targets={"skill-publication.json": make_target()},
+            role_name="skill-targets",
+        )
+        snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+            delegated={"skill-targets": delegated},
+        )
+        timestamp = create_timestamp_document(
+            root=root, snapshot=snapshot, timestamp_keys=[timestamp_key]
+        )
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "snapshot_key": snapshot_key,
+            "timestamp_key": timestamp_key,
+            "delegated_key": delegated_key,
+            "root": root,
+            "targets": targets,
+            "delegated": delegated,
+            "snapshot": snapshot,
+            "timestamp": timestamp,
+        }
+
+    def test_root_consistent_snapshot_and_downgrade(self):
+        root_key = generate_key("ed25519")
+        consistent_root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[generate_key("ecdsa")],
+            consistent_snapshot=True,
+        )
+        result = verify_tuf_root_metadata(
+            root=consistent_root["text"],
+            expected_sha256=consistent_root["document_sha256"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.consistent_snapshot is True
+        assert result.checks.consistent_snapshot_preserved is None
+
+        previous = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[generate_key("ecdsa")],
+            consistent_snapshot=True,
+        )
+        downgraded = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[generate_key("ecdsa")],
+            consistent_snapshot=False,
+            version=2,
+            expires=ROTATED_ROOT_EXPIRES,
+        )
+        downgrade_result = verify_tuf_root_metadata(
+            root=downgraded["text"],
+            previous_root=previous["text"],
+            now=NOW,
+        )
+        assert downgrade_result.valid is False
+        assert downgrade_result.reason == "TUF_CONSISTENT_SNAPSHOT_DOWNGRADE"
+        assert downgrade_result.checks.consistent_snapshot_preserved is False
+
+        invalid = json.loads(consistent_root["text"])
+        invalid["signed"]["consistent_snapshot"] = "yes"
+        invalid_text = json.dumps(invalid)
+        invalid_result = verify_tuf_root_metadata(
+            root=invalid_text,
+            expected_sha256=sha256_hex(invalid_text),
+            now=NOW,
+        )
+        assert invalid_result.valid is False
+        assert invalid_result.reason == "TUF_CONSISTENT_SNAPSHOT_INVALID"
+
+    def test_delegated_targets_verification_and_bindings(self):
+        repo = self._delegated_repository()
+
+        def verify(**overrides: Any) -> Any:
+            kwargs: dict[str, Any] = {
+                "root": repo["root"]["text"],
+                "targets": repo["targets"]["text"],
+                "snapshot": repo["snapshot"]["text"],
+                "timestamp": repo["timestamp"]["text"],
+                "delegated_roles": {"skill-targets": repo["delegated"]["text"]},
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_targets_metadata(**kwargs)
+
+        verified = verify()
+        assert verified.valid is True
+        assert verified.reason == "verified"
+        assert verified.checks.delegated_roles_verified is True
+        assert len(verified.delegated_roles) == 1
+        summary = verified.delegated_roles[0]
+        assert summary.role_name == "skill-targets"
+        assert summary.version == 1
+        assert summary.document_sha256 == repo["delegated"]["document_sha256"]
+        assert summary.threshold == 1
+        assert summary.valid_signature_count == 1
+        assert summary.targets_count == 1
+
+        missing = verify(delegated_roles=None)
+        assert missing.valid is False
+        assert missing.reason == "TUF_DELEGATED_METADATA_REQUIRED"
+        assert missing.checks.delegated_roles_verified is False
+
+        wrong_role = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={"skill-publication.json": make_target()},
+            role_name="other-role",
+        )
+        wrong_role_result = verify(delegated_roles={"skill-targets": wrong_role["text"]})
+        assert wrong_role_result.valid is False
+        assert wrong_role_result.reason == "TUF_DELEGATED_ROLE_MISMATCH"
+
+        wrong_signer = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={"skill-publication.json": make_target()},
+            role_name="skill-targets",
+            signers=[repo["targets_key"]],
+        )
+        wrong_signer_result = verify(delegated_roles={"skill-targets": wrong_signer["text"]})
+        assert wrong_signer_result.valid is False
+        assert wrong_signer_result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert wrong_signer_result.checks.delegated_roles_verified is False
+
+        missing_meta_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            snapshot_keys=[repo["snapshot_key"]],
+        )
+        missing_meta_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=missing_meta_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        missing_meta_result = verify(
+            snapshot=missing_meta_snapshot["text"],
+            timestamp=missing_meta_timestamp["text"],
+        )
+        assert missing_meta_result.valid is False
+        assert missing_meta_result.reason == "TUF_SNAPSHOT_ROLE_SET_MISMATCH"
+
+        wrong_digest_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"skill-targets": repo["delegated"]},
+            delegated_meta={"skill-targets": {"sha256": "00" * 32}},
+        )
+        wrong_digest_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=wrong_digest_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        wrong_digest_result = verify(
+            snapshot=wrong_digest_snapshot["text"],
+            timestamp=wrong_digest_timestamp["text"],
+        )
+        assert wrong_digest_result.valid is False
+        assert wrong_digest_result.reason == "TUF_SNAPSHOT_DELEGATED_MISMATCH"
+
+        extra = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={},
+            role_name="skill-targets",
+        )
+        extra_result = verify(
+            delegated_roles={
+                "skill-targets": repo["delegated"]["text"],
+                "extra-role": extra["text"],
+            }
+        )
+        assert extra_result.valid is False
+        assert extra_result.reason == "TUF_DELEGATED_ROLE_UNEXPECTED"
+
+        legacy = create_repository()
+        legacy_key = generate_key("ed25519")
+        legacy_targets = create_targets_document(
+            root=legacy["root"],
+            targets_keys=[legacy["targets_key"]],
+            delegations={
+                "keys": {key_id(legacy_key.key): legacy_key.key},
+                "roles": [
+                    {
+                        "name": "skill-targets",
+                        "keyids": [key_id(legacy_key.key)],
+                        "threshold": 1,
+                        "terminating": False,
+                        "paths": ["*"],
+                    }
+                ],
+            },
+        )
+        legacy_result = verify_tuf_targets_metadata(
+            root=legacy["root"]["text"],
+            targets=legacy_targets["text"],
+            expected_root_sha256=legacy["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert legacy_result.valid is False
+        assert legacy_result.reason == "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED"
+
+        cycle_key = generate_key("ed25519")
+        cycle_key_id = key_id(cycle_key.key)
+        cycle_delegations = {
+            "keys": {cycle_key_id: cycle_key.key},
+            "roles": [
+                {
+                    "name": "cycle-role",
+                    "keyids": [cycle_key_id],
+                    "threshold": 1,
+                    "terminating": False,
+                    "paths": ["*"],
+                }
+            ],
+        }
+        cycle_top = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["targets_key"]],
+            targets={},
+            delegations=cycle_delegations,
+        )
+        cycle_role = create_targets_document(
+            root=repo["root"],
+            targets_keys=[cycle_key],
+            targets={},
+            role_name="cycle-role",
+            delegations=cycle_delegations,
+        )
+        cycle_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=cycle_top,
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"cycle-role": cycle_role},
+        )
+        cycle_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=cycle_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        cycle_result = verify_tuf_targets_metadata(
+            root=repo["root"]["text"],
+            targets=cycle_top["text"],
+            snapshot=cycle_snapshot["text"],
+            timestamp=cycle_timestamp["text"],
+            delegated_roles={"cycle-role": cycle_role["text"]},
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert cycle_result.valid is False
+        assert cycle_result.reason == "TUF_DELEGATION_CYCLE"
+        assert cycle_result.checks.delegated_roles_verified is False

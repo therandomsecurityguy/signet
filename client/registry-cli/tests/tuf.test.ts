@@ -142,6 +142,7 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
   it('GETs status, metadata, target content, and verification without auth', async () => {
     const rootText = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}';
     const targetsText = '{"signed":{"_type":"targets","version":2},"signatures":[]}';
+    const delegatedText = '{"signed":{"_type":"targets","version":3,"role_name":"skill-targets"},"signatures":[]}';
     const targetText = '{"publication_urn":"urn:sg:skill-version:skill:demo@v1"}';
     const status = {
       repository_id: 'signet',
@@ -169,6 +170,11 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
         text: targetsText,
         contentDigest: digestHeader(targetsText),
       },
+      'https://api.example.test/v1/tuf/repositories/signet/delegated/skill-targets/3': {
+        kind: 'raw',
+        text: delegatedText,
+        contentDigest: digestHeader(delegatedText),
+      },
       'https://api.example.test/v1/tuf/repositories/signet/target-content/skill-demo-v1.json': {
         kind: 'raw',
         text: targetText,
@@ -194,6 +200,14 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       await client.getTufMetadata({ repositoryId: 'signet', role: 'targets', version: 2 }),
     ).toMatchObject({ text: targetsText, contentDigest: digestHeader(targetsText) });
     expect(
+      await client.getTufMetadata({
+        repositoryId: 'signet',
+        role: 'targets',
+        roleName: 'skill-targets',
+        version: 3,
+      }),
+    ).toMatchObject({ text: delegatedText, contentDigest: digestHeader(delegatedText) });
+    expect(
       await client.getTufTargetContent({ repositoryId: 'signet', targetPath: 'skill-demo-v1.json' }),
     ).toMatchObject({ text: targetText, contentDigest: digestHeader(targetText) });
     expect(
@@ -204,6 +218,7 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       'https://api.example.test/v1/tuf/repositories/signet/status',
       'https://api.example.test/v1/tuf/repositories/signet/root',
       'https://api.example.test/v1/tuf/repositories/signet/targets/2',
+      'https://api.example.test/v1/tuf/repositories/signet/delegated/skill-targets/3',
       'https://api.example.test/v1/tuf/repositories/signet/target-content/skill-demo-v1.json',
       'https://api.example.test/v1/tuf/repositories/signet/verify/skill-demo-v1.json',
     ]);
@@ -508,6 +523,18 @@ describe('runTufCommand', () => {
       action: 'metadata',
       args: { 'repository-id': 'signet', role: 'mirror' },
       message: /Usage: registry-operator tuf metadata.*--role must be one of: root, targets, snapshot, timestamp/,
+    },
+    {
+      name: 'metadata role-name requires targets',
+      action: 'metadata',
+      args: { 'repository-id': 'signet', role: 'root', 'role-name': 'skill-targets' },
+      message: /Usage: registry-operator tuf metadata.*--role-name requires --role targets/,
+    },
+    {
+      name: 'metadata role-name rejects reserved role',
+      action: 'metadata',
+      args: { 'repository-id': 'signet', role: 'targets', 'role-name': 'root' },
+      message: /Usage: registry-operator tuf metadata.*--role-name must be a safe delegated role name/,
     },
     {
       name: 'metadata version zero',

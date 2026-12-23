@@ -287,19 +287,24 @@ Honest boundaries:
 
 - ~~TUF-style trust-root metadata~~ **implemented as a bounded subset**: the
   opt-in `signet-root-targets-v1` profile provides threshold-signed root and
-  targets envelopes plus optional paired snapshot/timestamp roles, Ed25519/P-256
-  role keys, out-of-band digest-pinned bootstrap, monotonic immutable versions,
-  dual-threshold root rotation, expiry/root-binding checks, full
-  root→targets→snapshot→timestamp chain enforcement for target reads when those
-  roles are configured, and signed allowlisting of exact frozen publication
-  envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces and offline
-  root/targets/snapshot/timestamp metadata verification via
-  `registry-operator verify tuf-root|tuf-targets` and TypeScript/Python SDK
-  verifier helpers (no TUF writes outside the API). It does not replace
-  `PUBLIC_KEY` or existing publication verification. Consistent snapshots,
-  delegation, and `python-tuf`/`go-tuf` updater interoperability remain
-  proposed; see `docs/tuf-metadata.md`. Key-rotation POLICY for detached
-  publication keys remains independently implemented.
+  targets envelopes plus optional paired snapshot/timestamp roles, optional
+  consistent-snapshot repository layout filenames (version-prefixed metadata,
+  hash-prefixed targets, downgrade refusal), bounded delegated targets
+  metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
+  nested roles, terminating semantics, exact snapshot role-set bindings),
+  Ed25519/P-256 role keys, out-of-band digest-pinned bootstrap, monotonic
+  immutable versions, dual-threshold root rotation, expiry/root-binding checks,
+  full root→targets→snapshot→timestamp chain enforcement for target reads when
+  those roles are configured, and signed allowlisting of exact frozen
+  publication envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces
+  and offline root/targets/snapshot/timestamp/delegated metadata verification
+  via `registry-operator verify tuf-root|tuf-targets [--delegated-role name=file]`
+  and TypeScript/Python SDK verifier helpers (no TUF writes outside the API).
+  It does not replace `PUBLIC_KEY` or existing publication verification.
+  Mirrors, install protocol, online timestamp scheduling, and
+  `python-tuf`/`go-tuf` updater interoperability remain proposed; see
+  `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
+  remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer

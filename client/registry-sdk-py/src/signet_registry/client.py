@@ -57,6 +57,7 @@ class TufMetadataFetch:
     sha256: str
     digest_verified: bool
     content_digest: Optional[str] = None
+    role_name: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -817,6 +818,7 @@ class RegistryClient:
         *,
         role: str = "root",
         version: Optional[int] = None,
+        role_name: Optional[str] = None,
     ) -> TufMetadataFetch:
         """Fetch exact TUF metadata bytes and re-hash them locally.
 
@@ -825,7 +827,7 @@ class RegistryClient:
         preserves the original envelope fields for inspection or independent
         verification.
         """
-        path = self._tuf_metadata_path(repository_id, role, version)
+        path = self._tuf_metadata_path(repository_id, role, version, role_name)
         content, content_digest = self._get_bytes(
             path,
             accept="application/json",
@@ -850,6 +852,7 @@ class RegistryClient:
             sha256=digest,
             digest_verified=_required_content_digest_matches(content_digest, digest),
             content_digest=content_digest,
+            role_name=role_name,
         )
 
     def get_tuf_metadata(
@@ -858,13 +861,16 @@ class RegistryClient:
         *,
         role: str = "root",
         version: Optional[int] = None,
+        role_name: Optional[str] = None,
     ) -> dict[str, Any]:
         """Read digest-verified TUF metadata as a parsed JSON document.
 
         Raises ``RegistryClientError`` when the response does not carry a
         matching ``Content-Digest`` header for the exact bytes.
         """
-        fetched = self.fetch_tuf_metadata(repository_id, role=role, version=version)
+        fetched = self.fetch_tuf_metadata(
+            repository_id, role=role, version=version, role_name=role_name
+        )
         if not fetched.digest_verified:
             raise RegistryClientError(
                 "TUF metadata response failed Content-Digest verification.", 502
@@ -908,14 +914,37 @@ class RegistryClient:
         )
 
     def _tuf_metadata_path(
-        self, repository_id: str, role: str, version: Optional[int]
+        self,
+        repository_id: str,
+        role: str,
+        version: Optional[int],
+        role_name: Optional[str] = None,
     ) -> str:
         if role not in ("root", "targets", "snapshot", "timestamp"):
             raise RegistryClientError(
                 "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
                 400,
             )
-        path = f"/v1/tuf/repositories/{_segment(repository_id)}/{role}"
+        if role_name is not None:
+            if role != "targets":
+                raise RegistryClientError(
+                    "TUF delegated role_name requires role targets.", 400
+                )
+            if (
+                not isinstance(role_name, str)
+                or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", role_name) is None
+                or role_name in ("root", "targets", "snapshot", "timestamp")
+            ):
+                raise RegistryClientError(
+                    "TUF role_name must be a valid delegated role name.", 400
+                )
+        if role_name is not None:
+            path = (
+                f"/v1/tuf/repositories/{_segment(repository_id)}/delegated/"
+                f"{_segment(role_name)}"
+            )
+        else:
+            path = f"/v1/tuf/repositories/{_segment(repository_id)}/{role}"
         if version is not None:
             if (
                 isinstance(version, bool)

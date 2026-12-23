@@ -36,6 +36,7 @@ from .verify import (
     verify_rfc6962_inclusion_proof,
 )
 from .tuf_verify import (
+    TufDelegatedRoleSummary,
     TufRootChecks,
     TufRootVerification,
     TufSignatureVerdict,
@@ -53,6 +54,7 @@ __all__ = [
     "ProvenanceSignatureVerdict",
     "RegistryClient",
     "RegistryClientError",
+    "TufDelegatedRoleSummary",
     "TufMetadataFetch",
     "TufRootChecks",
     "TufRootVerification",

@@ -6,6 +6,14 @@ export const TufRepositoryIdSchema = z.string().regex(/^[a-z][a-z0-9-]{2,62}$/);
 
 export const TufRoleSchema = z.enum(['root', 'targets', 'snapshot', 'timestamp']);
 
+export const TufDelegatedRoleNameSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+  .refine(
+    (name) => !['root', 'targets', 'snapshot', 'timestamp'].includes(name),
+    { message: 'Delegated role name must not be a top-level role name.' },
+  );
+
 export const TufVersionSchema = z.number().int().positive().max(2_147_483_647);
 
 const WINDOWS_RESERVED_TARGET_NAMES = new Set([
@@ -41,6 +49,7 @@ export const TufMetadataDetailsSchema = z.object({
   request_id: z.string(),
   valid_signature_count: z.number().int().nonnegative(),
   threshold: z.number().int().positive(),
+  role_name: TufDelegatedRoleNameSchema.optional(),
   root_version: z.number().int().positive().optional(),
   root_sha256: Sha256Schema.optional(),
 });
@@ -48,10 +57,20 @@ export const TufMetadataDetailsSchema = z.object({
 export const TufRepositoryStatusSchema = z.object({
   repository_id: TufRepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
+  consistent_snapshot: z.boolean(),
   root: TufMetadataDetailsSchema.optional(),
   targets: TufMetadataDetailsSchema.optional(),
   snapshot: TufMetadataDetailsSchema.optional(),
   timestamp: TufMetadataDetailsSchema.optional(),
+  delegated_targets: z
+    .array(
+      z.object({
+        role_name: TufDelegatedRoleNameSchema,
+        valid: z.boolean(),
+        details: TufMetadataDetailsSchema,
+      }),
+    )
+    .optional(),
   root_valid: z.boolean(),
   targets_valid: z.boolean(),
   snapshot_valid: z.boolean(),
@@ -66,6 +85,7 @@ export const TufTargetVerificationSchema = z.object({
   valid: z.boolean(),
   reason: z.string(),
   root_version: z.number().int().positive().optional(),
+  targets_role: z.union([z.literal('targets'), TufDelegatedRoleNameSchema]).optional(),
   targets_version: z.number().int().positive().optional(),
   target_sha256: Sha256Schema.optional(),
   publication_urn: z.string().optional(),

@@ -21,6 +21,11 @@ const TUF_METADATA_LIMITS = {
   max_signatures: 64,
   max_target_hashes: 16,
   max_target_artifact_digests: 64,
+  max_delegated_roles: 64,
+  max_delegation_depth: 8,
+  max_delegation_path_patterns: 64,
+  max_delegation_path_hash_prefixes: 64,
+  max_snapshot_meta_entries: 65,
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -28,6 +33,10 @@ const CANONICAL_HEX_SIGNATURE = /^[0-9a-f]{2,144}$/;
 const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const TUF_DELEGATION_PATH_PATTERN = /^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$/;
+const TUF_DELEGATION_PATH_HASH_PREFIX = /^[0-9a-f]{1,64}$/;
+const TUF_TOP_LEVEL_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
 const PUBLICATION_URN_PATTERN = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/;
 const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const CANONICAL_HEX = /^[0-9a-f]+$/;
@@ -65,6 +74,7 @@ export type TufRootChecks = {
   old_root_threshold_verified: boolean | null;
   version_progression_verified: boolean | null;
   expiry_progression_verified: boolean | null;
+  consistent_snapshot_preserved: boolean | null;
   not_expired: boolean;
 };
 
@@ -90,12 +100,25 @@ export type TufTargetsChecks = {
   timestamp_expiry_within_root: boolean | null;
   timestamp_expiry_within_snapshot: boolean | null;
   timestamp_version_progression_verified: boolean | null;
+  delegated_roles_verified: boolean | null;
+};
+
+export type TufDelegatedRoleSummary = {
+  role_name: string;
+  document_sha256: string;
+  version: number;
+  expires: string;
+  threshold: number;
+  valid_signature_count: number;
+  signature_checks: TufSignatureVerdict[];
+  targets_count: number;
 };
 
 export type TufRootVerification = {
   valid: boolean;
   role: 'root';
   reason: string;
+  consistent_snapshot: boolean;
   message?: string;
   repository_id?: string;
   version?: number;
@@ -137,6 +160,7 @@ export type TufTargetsVerification = {
   timestamp_threshold?: number;
   timestamp_valid_signature_count?: number;
   timestamp_signature_checks?: TufSignatureVerdict[];
+  delegated_roles?: TufDelegatedRoleSummary[];
   checks: TufTargetsChecks;
 };
 
@@ -172,6 +196,7 @@ type TufSignature = {
 type TufRootSigned = {
   _type: 'root';
   spec_version: typeof TUF_SPEC_VERSION;
+  consistent_snapshot?: boolean;
   version: number;
   expires: string;
   keys: Record<string, TufKey>;
@@ -204,17 +229,35 @@ type TufTarget = {
   [key: string]: unknown;
 };
 
+type TufDelegationRole = {
+  name: string;
+  keyids: string[];
+  threshold: number;
+  terminating: boolean;
+  paths?: string[];
+  path_hash_prefixes?: string[];
+  [key: string]: unknown;
+};
+
+type TufDelegations = {
+  keys: Record<string, TufKey>;
+  roles: TufDelegationRole[];
+  [key: string]: unknown;
+};
+
 type TufTargetsSigned = {
   _type: 'targets';
   spec_version: typeof TUF_SPEC_VERSION;
   version: number;
   expires: string;
   targets: Record<string, TufTarget>;
+  delegations?: TufDelegations;
   signet: {
     profile: typeof TUF_PROFILE;
     repository_id: string;
     root_version: number;
     root_sha256: string;
+    role_name?: string;
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -240,7 +283,7 @@ type TufSnapshotSigned = {
   spec_version: typeof TUF_SPEC_VERSION;
   version: number;
   expires: string;
-  meta: { 'targets.json': TufMetaFileEntry; [key: string]: unknown };
+  meta: { 'targets.json': TufMetaFileEntry; [key: string]: TufMetaFileEntry };
   signet: TufRootBoundSignet;
   [key: string]: unknown;
 };
@@ -855,11 +898,11 @@ function parseRootSigned(
   parseBaseSigned(value, 'root');
   if (
     Object.prototype.hasOwnProperty.call(value, 'consistent_snapshot') &&
-    value['consistent_snapshot'] !== false
+    typeof value['consistent_snapshot'] !== 'boolean'
   ) {
     fail(
-      'TUF_UNSUPPORTED_FIELD',
-      'The Signet v1 profile does not support TUF consistent snapshots.',
+      'TUF_CONSISTENT_SNAPSHOT_INVALID',
+      'TUF root consistent_snapshot must be a boolean when present.',
     );
   }
   const { keys, materials } = parseKeys(
@@ -931,15 +974,20 @@ function parseTargetsSigned(
   expectedRepositoryId: string,
 ): TufTargetsSigned {
   parseBaseSigned(value, 'targets');
-  if (Object.prototype.hasOwnProperty.call(value, 'delegations')) {
-    fail('TUF_UNSUPPORTED_FIELD', 'Delegations are outside the Signet TUF v1 profile.');
-  }
   const signet = parseRootBoundSignet(
     value['signet'],
     expectedRepositoryId,
     'TUF_TARGET_METADATA_INVALID',
     'Targets',
   );
+  if (Object.prototype.hasOwnProperty.call(signet, 'role_name')) {
+    if (!isValidTufDelegatedRoleName(signet['role_name'])) {
+      fail(
+        'TUF_TARGET_METADATA_INVALID',
+        'Targets Signet role_name must be a valid delegated role name.',
+      );
+    }
+  }
   const rawTargets = requireRecord(
     value['targets'],
     'TUF_TARGETS_COUNT_EXCEEDED',
@@ -956,7 +1004,113 @@ function parseTargetsSigned(
     assertTargetPath(path);
     defineOwn(targets, path, parseTarget(rawTarget, expectedRepositoryId));
   }
-  return { ...value, targets, signet } as TufTargetsSigned;
+  const delegations = Object.prototype.hasOwnProperty.call(value, 'delegations')
+    ? parseDelegations(value['delegations'])
+    : undefined;
+  return {
+    ...value,
+    targets,
+    ...(delegations !== undefined ? { delegations } : {}),
+    signet,
+  } as TufTargetsSigned;
+}
+
+function parseDelegations(value: unknown): TufDelegations {
+  const delegations = requireRecord(
+    value,
+    'TUF_DELEGATIONS_INVALID',
+    'TUF targets delegations must be an object.',
+  );
+  const { keys, materials } = parseKeys(
+    delegations['keys'],
+    'TUF_DELEGATIONS_INVALID',
+    'TUF targets delegations must contain a keys object.',
+  );
+  const rawRoles = delegations['roles'];
+  if (
+    !Array.isArray(rawRoles) ||
+    rawRoles.length === 0 ||
+    rawRoles.length > TUF_METADATA_LIMITS.max_delegated_roles
+  ) {
+    fail(
+      'TUF_DELEGATIONS_INVALID',
+      `TUF targets delegations must contain between 1 and ${TUF_METADATA_LIMITS.max_delegated_roles} roles.`,
+    );
+  }
+  const roles: TufDelegationRole[] = [];
+  const names = new Set<string>();
+  for (const rawRole of rawRoles) {
+    const role = requireRecord(
+      rawRole,
+      'TUF_DELEGATION_ROLE_INVALID',
+      'TUF delegation role must be an object.',
+    );
+    const name = parseDelegatedRoleName(role['name'], 'TUF_DELEGATION_ROLE_INVALID');
+    if (names.has(name)) {
+      fail('TUF_DELEGATION_ROLE_DUPLICATE', `Duplicate TUF delegation role name: ${name}.`);
+    }
+    parseRoleDefinition(role, keys, materials, `delegation ${name}`);
+    if (typeof role['terminating'] !== 'boolean') {
+      fail(
+        'TUF_DELEGATION_TERMINATING_INVALID',
+        `TUF delegation role ${name} must declare a boolean terminating flag.`,
+      );
+    }
+    const hasPaths = Object.prototype.hasOwnProperty.call(role, 'paths');
+    const hasPrefixes = Object.prototype.hasOwnProperty.call(role, 'path_hash_prefixes');
+    if (hasPaths === hasPrefixes) {
+      fail(
+        'TUF_DELEGATION_SCOPE_INVALID',
+        `TUF delegation role ${name} must declare exactly one of paths or path_hash_prefixes.`,
+      );
+    }
+    if (hasPaths) {
+      const paths = role['paths'];
+      if (
+        !Array.isArray(paths) ||
+        paths.length === 0 ||
+        paths.length > TUF_METADATA_LIMITS.max_delegation_path_patterns
+      ) {
+        fail(
+          'TUF_DELEGATION_SCOPE_INVALID',
+          `TUF delegation role ${name} paths must contain 1-${TUF_METADATA_LIMITS.max_delegation_path_patterns} patterns.`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const pattern of paths) {
+        assertDelegationPathPattern(pattern, name);
+        if (seen.has(pattern as string)) {
+          fail('TUF_DELEGATION_PATH_INVALID', `Duplicate TUF delegation path pattern for role ${name}.`);
+        }
+        seen.add(pattern as string);
+      }
+    } else {
+      const prefixes = role['path_hash_prefixes'];
+      if (
+        !Array.isArray(prefixes) ||
+        prefixes.length === 0 ||
+        prefixes.length > TUF_METADATA_LIMITS.max_delegation_path_hash_prefixes
+      ) {
+        fail(
+          'TUF_DELEGATION_SCOPE_INVALID',
+          `TUF delegation role ${name} path_hash_prefixes must contain 1-${TUF_METADATA_LIMITS.max_delegation_path_hash_prefixes} prefixes.`,
+        );
+      }
+      const seen = new Set<string>();
+      for (const prefix of prefixes) {
+        if (typeof prefix !== 'string' || !TUF_DELEGATION_PATH_HASH_PREFIX.test(prefix) || seen.has(prefix)) {
+          fail(
+            'TUF_DELEGATION_SCOPE_INVALID',
+            `TUF delegation role ${name} path_hash_prefixes must be distinct lowercase hex prefixes (1-64 characters).`,
+          );
+        }
+        seen.add(prefix);
+      }
+    }
+    names.add(name);
+    roles.push(role as unknown as TufDelegationRole);
+  }
+  return { ...delegations, keys, roles } as TufDelegations;
 }
 
 function parseSnapshotSigned(
@@ -970,13 +1124,8 @@ function parseSnapshotSigned(
     'TUF_SNAPSHOT_META_INVALID',
     'Snapshot',
   );
-  const entry = parseSingleMetaEntry(
-    value['meta'],
-    'targets.json',
-    'TUF_SNAPSHOT_META_INVALID',
-    'TUF snapshot',
-  );
-  return { ...value, meta: { 'targets.json': entry }, signet } as TufSnapshotSigned;
+  const meta = parseSnapshotMetaEntries(value['meta']);
+  return { ...value, meta, signet } as TufSnapshotSigned;
 }
 
 function parseTimestampSigned(
@@ -1026,14 +1175,56 @@ function parseSingleMetaEntry(
   if (keys.length !== 1 || keys[0] !== expectedKey) {
     fail(code, `${label} meta must contain only ${expectedKey} in the Signet v1 profile.`);
   }
-  const entry = requireRecord(meta[expectedKey], code, `${label} meta ${expectedKey} entry must be an object.`);
+  return parseMetaEntry(meta[expectedKey], expectedKey, code, label);
+}
+
+function parseSnapshotMetaEntries(value: unknown): TufSnapshotSigned['meta'] {
+  const code = 'TUF_SNAPSHOT_META_INVALID';
+  const label = 'TUF snapshot';
+  const meta = requireRecord(value, code, `${label} must contain a meta object.`);
+  const entries = Object.entries(meta);
+  if (entries.length === 0 || entries.length > TUF_METADATA_LIMITS.max_snapshot_meta_entries) {
+    fail(
+      code,
+      `${label} meta must contain between 1 and ${TUF_METADATA_LIMITS.max_snapshot_meta_entries} entries.`,
+    );
+  }
+  if (!Object.prototype.hasOwnProperty.call(meta, 'targets.json')) {
+    fail(code, `${label} meta must contain targets.json.`);
+  }
+  const parsed: Record<string, TufMetaFileEntry> = {};
+  for (const [filename, rawEntry] of entries) {
+    if (filename !== 'targets.json') {
+      if (!filename.endsWith('.json')) {
+        fail(code, `${label} meta keys must be targets.json or <delegated-role>.json.`);
+      }
+      const roleName = filename.slice(0, -'.json'.length);
+      if (!isValidTufDelegatedRoleName(roleName)) {
+        fail(
+          code,
+          `${label} meta key ${JSON.stringify(filename)} is not a valid delegated targets metadata filename.`,
+        );
+      }
+    }
+    defineOwn(parsed, filename, parseMetaEntry(rawEntry, filename, code, label));
+  }
+  return parsed as TufSnapshotSigned['meta'];
+}
+
+function parseMetaEntry(
+  value: unknown,
+  key: string,
+  code: string,
+  label: string,
+): TufMetaFileEntry {
+  const entry = requireRecord(value, code, `${label} meta ${key} entry must be an object.`);
   if (!isPositiveSafeInteger(entry['version'])) {
-    fail(code, `${label} meta ${expectedKey} version must be a positive safe integer.`);
+    fail(code, `${label} meta ${key} version must be a positive safe integer.`);
   }
   if (!Number.isSafeInteger(entry['length']) || (entry['length'] as number) < 0) {
-    fail(code, `${label} meta ${expectedKey} length must be a nonnegative safe integer.`);
+    fail(code, `${label} meta ${key} length must be a nonnegative safe integer.`);
   }
-  const hashes = parseHashes(entry['hashes'], 'TUF_HASH_INVALID', `${label} meta ${expectedKey}`);
+  const hashes = parseHashes(entry['hashes'], 'TUF_HASH_INVALID', `${label} meta ${key}`);
   return { ...entry, hashes } as TufMetaFileEntry;
 }
 
@@ -1093,7 +1284,7 @@ function parseRoleDefinition(
   value: unknown,
   keys: Record<string, TufKey>,
   materials: Map<string, TufParsedKeyMaterial>,
-  role: 'root' | 'targets' | 'snapshot' | 'timestamp',
+  role: string,
 ): { definition: TufRoleDefinition; materialIds: Set<string> } {
   const definition = requireRecord(
     value,
@@ -1307,6 +1498,45 @@ function assertTargetPath(path: string): void {
     fail(
       'TUF_TARGET_PATH_INVALID',
       'Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.',
+    );
+  }
+}
+
+function isValidTufDelegatedRoleName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    TUF_DELEGATED_ROLE_NAME_PATTERN.test(value) &&
+    !(TUF_TOP_LEVEL_ROLES as readonly string[]).includes(value)
+  );
+}
+
+function parseDelegatedRoleName(value: unknown, code: string): string {
+  if (typeof value !== 'string' || !TUF_DELEGATED_ROLE_NAME_PATTERN.test(value)) {
+    fail(
+      code,
+      'TUF delegated role names must be 1-64 lowercase letters, digits, underscores, or dashes and start with a letter.',
+    );
+  }
+  if ((TUF_TOP_LEVEL_ROLES as readonly string[]).includes(value)) {
+    fail(
+      'TUF_DELEGATION_ROLE_RESERVED',
+      `TUF delegated role name ${JSON.stringify(value)} is reserved for a top-level role.`,
+    );
+  }
+  return value;
+}
+
+function assertDelegationPathPattern(pattern: unknown, roleName: string): void {
+  if (
+    typeof pattern !== 'string' ||
+    !TUF_DELEGATION_PATH_PATTERN.test(pattern) ||
+    pattern.includes('..') ||
+    pattern.startsWith('.') ||
+    pattern.endsWith('.')
+  ) {
+    fail(
+      'TUF_DELEGATION_PATH_INVALID',
+      `TUF delegation role ${roleName} paths must be bounded single-segment patterns using only ASCII letters, digits, dots, underscores, dashes, * and ?.`,
     );
   }
 }
@@ -1598,6 +1828,178 @@ function toTufBytes(input: Uint8Array | string): Uint8Array {
   return new Uint8Array(bytes);
 }
 
+function verifyDelegatedTargetsGraph(input: {
+  root: ParsedRoot;
+  rootSha: string;
+  topTargets: ParsedTargets;
+  snapshot: ParsedSnapshot;
+  delegatedRoles?: Record<string, Uint8Array | string>;
+  nowMs: number;
+}): { summaries: TufDelegatedRoleSummary[]; verified: boolean | null } {
+  const delegations = input.topTargets.signed.delegations;
+  const provided = input.delegatedRoles;
+  if (delegations === undefined && (provided === undefined || Object.keys(provided).length === 0)) {
+    const keys = Object.keys(input.snapshot.signed.meta).sort();
+    if (keys.length !== 1 || keys[0] !== 'targets.json') {
+      fail(
+        'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
+        'Snapshot metadata meta entries must bind targets.json and exactly the active delegated targets roles.',
+      );
+    }
+    return { summaries: [], verified: null };
+  }
+  if (delegations === undefined) {
+    fail('TUF_DELEGATED_ROLE_UNEXPECTED', 'Delegated targets metadata was provided without active delegations.');
+  }
+  const repositoryId = input.root.signed.signet.repository_id;
+  const verifiedDetails: Array<{
+    roleName: string;
+    roleSha: string;
+    roleLength: number;
+    roleVersion: number;
+    summary: TufDelegatedRoleSummary;
+  }> = [];
+  const seen = new Set<string>();
+  const active = new Set<string>();
+  const walk = (current: TufDelegations | undefined, parentExpires: string, depth: number): void => {
+    if (!current) return;
+    if (depth >= TUF_METADATA_LIMITS.max_delegation_depth) {
+      fail(
+        'TUF_DELEGATION_DEPTH_EXCEEDED',
+        `TUF delegation depth exceeds the limit of ${TUF_METADATA_LIMITS.max_delegation_depth}.`,
+      );
+    }
+    for (const roleDef of current.roles) {
+      const roleName = roleDef.name;
+      if (active.has(roleName)) {
+        fail('TUF_DELEGATION_CYCLE', `TUF delegation cycle detected at role ${roleName}.`);
+      }
+      if (seen.has(roleName)) {
+        fail('TUF_DELEGATION_ROLE_AMBIGUOUS', `TUF delegated role ${roleName} is declared more than once.`);
+      }
+      if (verifiedDetails.length >= TUF_METADATA_LIMITS.max_delegated_roles) {
+        fail(
+          'TUF_DELEGATION_ROLE_LIMIT',
+          `At most ${TUF_METADATA_LIMITS.max_delegated_roles} delegated roles are allowed.`,
+        );
+      }
+      if (provided === undefined || !Object.prototype.hasOwnProperty.call(provided, roleName)) {
+        fail(
+          'TUF_DELEGATED_METADATA_REQUIRED',
+          `Delegated targets metadata is required for role ${roleName}.`,
+        );
+      }
+      const roleBytes = toTufBytes(provided[roleName]!);
+      const roleSha = sha256Hex(roleBytes);
+      const roleParsed = parseTufMetadataBytes(roleBytes, repositoryId, 'targets') as ParsedTargets;
+      if (roleParsed.signed.signet.role_name !== roleName) {
+        fail(
+          'TUF_DELEGATED_ROLE_MISMATCH',
+          'Delegated targets metadata role_name must match the delegated role.',
+        );
+      }
+      if (
+        roleParsed.signed.signet.root_version !== input.root.signed.version ||
+        roleParsed.signed.signet.root_sha256 !== input.rootSha
+      ) {
+        fail(
+          'TUF_DELEGATED_ROOT_MISMATCH',
+          'Delegated targets metadata is bound to a different root version or digest.',
+        );
+      }
+      const roleVerdict = verifyTufThreshold(
+        roleParsed.envelope,
+        roleParsed.signed,
+        roleDef,
+        'targets',
+        current.keys,
+      );
+      if (!roleVerdict.verified) {
+        fail(
+          'TUF_THRESHOLD_NOT_MET',
+          `TUF delegated targets signature threshold was not met for role ${roleName}.`,
+        );
+      }
+      if (isTufMetadataExpired(roleParsed.signed.expires, input.nowMs)) {
+        fail('TUF_METADATA_EXPIRED', `Delegated targets metadata for role ${roleName} is expired.`);
+      }
+      if (
+        expiryMs(roleParsed.signed.expires) > expiryMs(input.root.signed.expires) ||
+        expiryMs(roleParsed.signed.expires) > expiryMs(parentExpires)
+      ) {
+        fail(
+          'TUF_DELEGATED_EXPIRY_INVALID',
+          'Delegated targets metadata cannot outlive its signing root or delegating targets metadata.',
+        );
+      }
+      const summary: TufDelegatedRoleSummary = {
+        role_name: roleName,
+        document_sha256: roleSha,
+        version: roleParsed.signed.version,
+        expires: roleParsed.signed.expires,
+        threshold: roleVerdict.threshold,
+        valid_signature_count: roleVerdict.valid_key_ids.length,
+        signature_checks: roleVerdict.signatures,
+        targets_count: Object.keys(roleParsed.signed.targets).length,
+      };
+      verifiedDetails.push({
+        roleName,
+        roleSha,
+        roleLength: roleBytes.byteLength,
+        roleVersion: roleParsed.signed.version,
+        summary,
+      });
+      seen.add(roleName);
+      active.add(roleName);
+      walk(roleParsed.signed.delegations, roleParsed.signed.expires, depth + 1);
+      active.delete(roleName);
+    }
+  };
+  walk(delegations, input.topTargets.signed.expires, 0);
+
+  const expectedKeys = ['targets.json', ...verifiedDetails.map((entry) => `${entry.roleName}.json`)].sort();
+  const actualKeys = Object.keys(input.snapshot.signed.meta).sort();
+  if (
+    expectedKeys.length !== actualKeys.length ||
+    expectedKeys.some((key, index) => key !== actualKeys[index])
+  ) {
+    fail(
+      'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
+      'Snapshot metadata meta entries must bind targets.json and exactly the active delegated targets roles.',
+    );
+  }
+  for (const entry of verifiedDetails) {
+    const meta = input.snapshot.signed.meta[`${entry.roleName}.json`];
+    if (
+      !meta ||
+      meta.version !== entry.roleVersion ||
+      meta.length !== entry.roleLength ||
+      meta.hashes.sha256 !== entry.roleSha
+    ) {
+      fail(
+        'TUF_SNAPSHOT_DELEGATED_MISMATCH',
+        `Snapshot metadata is not bound to the current delegated targets metadata for role ${entry.roleName}.`,
+      );
+    }
+  }
+  if (provided !== undefined) {
+    for (const roleName of Object.keys(provided)) {
+      if (!seen.has(roleName)) {
+        fail(
+          'TUF_DELEGATED_ROLE_UNEXPECTED',
+          `Delegated targets metadata for role ${roleName} is not referenced by the active delegation graph.`,
+        );
+      }
+    }
+  }
+  return {
+    summaries: verifiedDetails.map((entry) => entry.summary).sort((left, right) =>
+      left.role_name.localeCompare(right.role_name),
+    ),
+    verified: verifiedDetails.length > 0,
+  };
+}
+
 export type TufRootMetadataInput = {
   root: Uint8Array | string;
   repositoryId?: string;
@@ -1612,6 +2014,7 @@ export function verifyTufRootMetadata(input: TufRootMetadataInput): TufRootVerif
     valid: false,
     role: 'root',
     reason: 'TUF_VERIFICATION_FAILED',
+    consistent_snapshot: false,
     document_sha256: '',
     checks: {
       sha256_matches: input.expectedSha256 !== undefined ? false : null,
@@ -1619,6 +2022,7 @@ export function verifyTufRootMetadata(input: TufRootMetadataInput): TufRootVerif
       old_root_threshold_verified: null,
       version_progression_verified: null,
       expiry_progression_verified: null,
+      consistent_snapshot_preserved: null,
       not_expired: false,
     },
   };
@@ -1653,6 +2057,7 @@ export function verifyTufRootMetadata(input: TufRootMetadataInput): TufRootVerif
     const parsed = parseRootMetadataBytes(rootBytes, input.repositoryId);
     result.repository_id = parsed.signed.signet.repository_id;
     result.version = parsed.signed.version;
+    result.consistent_snapshot = parsed.signed.consistent_snapshot === true;
     result.signed_sha256 = canonicalSignedSha256(parsed.signed);
     result.expires = parsed.signed.expires;
 
@@ -1716,6 +2121,14 @@ export function verifyTufRootMetadata(input: TufRootMetadataInput): TufRootVerif
           'A new root must not shorten the root validity window.',
         );
       }
+      result.checks.consistent_snapshot_preserved =
+        previous.signed.consistent_snapshot !== true || parsed.signed.consistent_snapshot === true;
+      if (!result.checks.consistent_snapshot_preserved) {
+        fail(
+          'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+          'A repository with consistent_snapshot enabled cannot rotate back to unversioned snapshots.',
+        );
+      }
     }
 
     result.valid = true;
@@ -1740,6 +2153,7 @@ export function verifyTufTargetsMetadata(input: {
   previousTargets?: Uint8Array | string;
   previousSnapshot?: Uint8Array | string;
   previousTimestamp?: Uint8Array | string;
+  delegatedRoles?: Record<string, Uint8Array | string>;
   repositoryId?: string;
   now?: Date | number | string;
 }): TufTargetsVerification {
@@ -1771,6 +2185,7 @@ export function verifyTufTargetsMetadata(input: {
       timestamp_expiry_within_root: null,
       timestamp_expiry_within_snapshot: null,
       timestamp_version_progression_verified: null,
+      delegated_roles_verified: null,
     },
   };
   try {
@@ -1820,6 +2235,12 @@ export function verifyTufTargetsMetadata(input: {
       root.signed.signet.repository_id,
       'targets',
     ) as ParsedTargets;
+    if (parsed.signed.signet.role_name !== undefined) {
+      fail(
+        'TUF_TARGETS_ROLE_MISMATCH',
+        'Top-level targets metadata must not declare a Signet role_name.',
+      );
+    }
     result.version = parsed.signed.version;
     result.signed_sha256 = canonicalSignedSha256(parsed.signed);
     result.expires = parsed.signed.expires;
@@ -1888,6 +2309,12 @@ export function verifyTufTargetsMetadata(input: {
         fail(
           'TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED',
           'Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.',
+        );
+      }
+      if (parsed.signed.delegations !== undefined || input.delegatedRoles !== undefined) {
+        fail(
+          'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+          'Delegated targets require a root with paired snapshot and timestamp roles.',
         );
       }
     } else {
@@ -1959,6 +2386,21 @@ export function verifyTufTargetsMetadata(input: {
           'TUF_SNAPSHOT_TARGETS_MISMATCH',
           'Snapshot metadata is not bound to the current targets version, length, and digest.',
         );
+      }
+      try {
+        const delegated = verifyDelegatedTargetsGraph({
+          root,
+          rootSha,
+          topTargets: parsed,
+          snapshot,
+          ...(input.delegatedRoles !== undefined ? { delegatedRoles: input.delegatedRoles } : {}),
+          nowMs,
+        });
+        result.checks.delegated_roles_verified = delegated.verified;
+        if (delegated.summaries.length > 0) result.delegated_roles = delegated.summaries;
+      } catch (error) {
+        result.checks.delegated_roles_verified = false;
+        throw error;
       }
       if (input.previousSnapshot !== undefined) {
         const previous = parseTufMetadataBytes(

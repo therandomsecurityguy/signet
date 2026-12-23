@@ -1875,6 +1875,7 @@ describe('Tool API routes', () => {
     expect(statusBody['result']).toEqual({
       repository_id: 'signet',
       profile: 'signet-root-targets-v1',
+      consistent_snapshot: false,
       root_valid: false,
       targets_valid: false,
       snapshot_valid: false,

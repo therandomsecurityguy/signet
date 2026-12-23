@@ -163,9 +163,10 @@ Current responsibilities:
 - expose read-only TUF metadata/target inspection tools
   (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.get_tuf_target_content`, `registry.verify_tuf_target`) over the
-  shared registry core; disabled or
-  unbootstrapped repositories fail explicitly and TUF writes
-  (bootstrap/root/targets/snapshot/timestamp) stay API-only
+  shared registry core (delegated metadata reads use `role: "targets"` plus
+  optional `role_name`); disabled or unbootstrapped repositories fail
+  explicitly and TUF writes
+  (bootstrap/root/targets/delegated/snapshot/timestamp) stay API-only
 
 Important boundaries:
 - MCP must remain a thin adapter
@@ -273,7 +274,7 @@ Current responsibilities:
     `registry.get_attention` (no writes, gates, or automatic recertification)
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
-- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap, API-only audited writes, public metadata/target verification routes, matching read-only MCP, SDK, and CLI inspection surfaces, and offline CLI metadata verification (`docs/tuf-metadata.md`)
+- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap, API-only audited writes, public metadata/target/consistent-layout verification routes, bounded consistent-snapshot and delegated-targets metadata, matching read-only MCP, SDK, and CLI inspection surfaces, and offline CLI/SDK metadata verification (including delegated roles) (`docs/tuf-metadata.md`)
 
 Planned responsibilities:
 - broader non-agent system-client integration surfaces (the deterministic
@@ -441,13 +442,15 @@ Current responsibilities:
   digests/artifact URNs, and policy/ontology/envelope evidence; no writes or
   SSE stream controls
 - anonymous read-only TUF inspection page at `/tuf` over the TUF
-  status/metadata/target-content/verify GET routes: local validation for
-  `repository_id` (3–63 lowercase/digits/dashes), optional `role`
-  (`root`/`targets`/`snapshot`/`timestamp`), optional `version`
-  (1–2147483647; requires role), and optional safe single-segment
-  `target_path` with 400 and no API calls on invalid input; raw metadata and
-  target reads verify required `Content-Digest` headers and JSON objects
-  fail-closed; renders accepted metadata posture/table, digest-verified
+  status/metadata/delegated-target/target-content/verify GET routes: local
+  validation for `repository_id` (3–63 lowercase/digits/dashes), optional
+  `role` (`root`/`targets`/`snapshot`/`timestamp`), optional `version`
+  (1–2147483647; requires role), optional delegated `role_name` (requires
+  role `targets`), and optional safe single-segment `target_path` with 400 and
+  no API calls on invalid input; raw metadata and target reads verify required
+  `Content-Digest` headers and JSON objects fail-closed; renders accepted
+  metadata posture/table (`consistent_snapshot`, `delegated_targets`),
+  digest-verified
   documents, and target verification with artifact digest checks; no TUF
   write/bootstrap/rotation controls
 - anonymous read-only governance Merkle log page at `/governance-log` over

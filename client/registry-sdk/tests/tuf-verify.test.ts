@@ -108,6 +108,7 @@ function createRootDocument(input: {
   timestampKeys?: GeneratedKey[];
   rootThreshold?: number;
   targetsThreshold?: number;
+  consistent_snapshot?: boolean;
   signers?: GeneratedKey[];
 }) {
   const repositoryId = input.repository_id ?? REPOSITORY_ID;
@@ -117,6 +118,7 @@ function createRootDocument(input: {
   const signed = {
     _type: 'root',
     spec_version: '1.0.37',
+    ...(input.consistent_snapshot !== undefined ? { consistent_snapshot: input.consistent_snapshot } : {}),
     version: input.version ?? 1,
     expires: input.expires ?? ROOT_EXPIRES,
     keys: Object.fromEntries(
@@ -156,6 +158,8 @@ function createTargetsDocument(input: {
   rootVersion?: number;
   rootSha256?: string;
   targets?: Record<string, unknown>;
+  delegations?: Record<string, unknown>;
+  role_name?: string;
 }) {
   const signed = {
     _type: 'targets',
@@ -163,11 +167,13 @@ function createTargetsDocument(input: {
     version: input.version ?? 1,
     expires: input.expires ?? TARGETS_EXPIRES,
     targets: input.targets ?? { 'skill-publication.json': makeTarget() },
+    ...(input.delegations !== undefined ? { delegations: input.delegations } : {}),
     signet: {
       profile: 'signet-root-targets-v1',
       repository_id: input.root.signed.signet.repository_id,
       root_version: input.rootVersion ?? input.root.signed.version,
       root_sha256: input.rootSha256 ?? input.root.document_sha256,
+      ...(input.role_name !== undefined ? { role_name: input.role_name } : {}),
     },
   };
   return serialize({
@@ -186,19 +192,34 @@ function createSnapshotDocument(input: {
   rootVersion?: number;
   rootSha256?: string;
   targetsMeta?: { version?: number; length?: number; sha256?: string };
+  delegated?: Record<string, { signed: { version: number }; text: string; document_sha256: string }>;
+  delegatedMeta?: Record<string, { version?: number; length?: number; sha256?: string }>;
 }) {
+  const meta: Record<string, unknown> = {
+    'targets.json': {
+      version: input.targetsMeta?.version ?? input.targets.signed.version,
+      length: input.targetsMeta?.length ?? Buffer.byteLength(input.targets.text, 'utf8'),
+      hashes: { sha256: input.targetsMeta?.sha256 ?? input.targets.document_sha256 },
+    },
+    ...Object.fromEntries(
+      Object.entries(input.delegated ?? {}).map(([name, document]) => [
+        `${name}.json`,
+        {
+          version: input.delegatedMeta?.[name]?.version ?? document.signed.version,
+          length: input.delegatedMeta?.[name]?.length ?? Buffer.byteLength(document.text, 'utf8'),
+          hashes: {
+            sha256: input.delegatedMeta?.[name]?.sha256 ?? document.document_sha256,
+          },
+        },
+      ]),
+    ),
+  };
   const signed = {
     _type: 'snapshot',
     spec_version: '1.0.37',
     version: input.version ?? 1,
     expires: input.expires ?? SNAPSHOT_EXPIRES,
-    meta: {
-      'targets.json': {
-        version: input.targetsMeta?.version ?? input.targets.signed.version,
-        length: input.targetsMeta?.length ?? Buffer.byteLength(input.targets.text, 'utf8'),
-        hashes: { sha256: input.targetsMeta?.sha256 ?? input.targets.document_sha256 },
-      },
-    },
+    meta,
     signet: {
       profile: 'signet-root-targets-v1',
       repository_id: input.root.signed.signet.repository_id,
@@ -728,7 +749,7 @@ describe('verifyTufTargetsMetadata', () => {
     const malformedSnapshot = JSON.parse(snapshot.text) as {
       signed: { meta: Record<string, unknown> };
     };
-    malformedSnapshot.signed.meta['extra.json'] = snapshot.signed.meta['targets.json'];
+    malformedSnapshot.signed.meta['root.json'] = snapshot.signed.meta['targets.json'];
     expect(
       verifyChain({ snapshot: Buffer.from(JSON.stringify(malformedSnapshot), 'utf8') }),
     ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_META_INVALID' });
@@ -1089,6 +1110,324 @@ describe('verifyTufTargetsMetadata', () => {
       valid: false,
       reason: 'TUF_DOCUMENT_ENCODING_INVALID',
       document_sha256: '',
+    });
+  });
+});
+
+describe('TUF consistent snapshots and delegation verification', () => {
+  function createDelegatedRepository() {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const delegatedKey = generateKey('ed25519');
+    const delegatedKeyId = keyId(delegatedKey.key);
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      consistent_snapshot: true,
+    });
+    const delegations = {
+      keys: { [delegatedKeyId]: delegatedKey.key },
+      roles: [{
+        name: 'skill-targets',
+        keyids: [delegatedKeyId],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: {},
+      delegations,
+    });
+    const delegated = createTargetsDocument({
+      root,
+      targetsKeys: [delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      delegated: { 'skill-targets': delegated },
+    });
+    const timestamp = createTimestampDocument({ root, snapshot, timestampKeys: [timestampKey] });
+    return { rootKey, targetsKey, snapshotKey, timestampKey, delegatedKey, root, targets, delegated, snapshot, timestamp };
+  }
+
+  it('reports consistent_snapshot and rejects root rotation downgrade', () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const consistentRoot = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      consistent_snapshot: true,
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: consistentRoot.text,
+        expectedSha256: consistentRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      consistent_snapshot: true,
+      checks: { consistent_snapshot_preserved: null },
+    });
+
+    const legacy = createRepository();
+    const upgraded = createRootDocument({
+      rootKeys: [legacy.rootKey],
+      targetsKeys: [legacy.targetsKey],
+      consistent_snapshot: true,
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: upgraded.text,
+        previousRoot: legacy.root.text,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      consistent_snapshot: true,
+      checks: { consistent_snapshot_preserved: true },
+    });
+
+    const previousKey = generateKey('ed25519');
+    const previous = createRootDocument({
+      rootKeys: [previousKey],
+      targetsKeys: [generateKey('ecdsa')],
+      consistent_snapshot: true,
+    });
+    const downgraded = createRootDocument({
+      rootKeys: [previousKey],
+      targetsKeys: [generateKey('ecdsa')],
+      consistent_snapshot: false,
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: downgraded.text,
+        previousRoot: previous.text,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+      checks: { consistent_snapshot_preserved: false },
+    });
+
+    const parsed = JSON.parse(legacy.root.text) as { signed: Record<string, unknown> };
+    parsed.signed['consistent_snapshot'] = 'yes';
+    const invalidText = JSON.stringify(parsed);
+    expect(
+      verifyTufRootMetadata({
+        root: invalidText,
+        expectedSha256: sha256Hex(invalidText),
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_CONSISTENT_SNAPSHOT_INVALID' });
+  });
+
+  it('verifies delegated targets metadata against delegation keys and snapshot meta', () => {
+    const repo = createDelegatedRepository();
+    const verify = (overrides: Record<string, unknown> = {}) =>
+      verifyTufTargetsMetadata({
+        root: repo.root.text,
+        targets: repo.targets.text,
+        snapshot: repo.snapshot.text,
+        timestamp: repo.timestamp.text,
+        delegatedRoles: { 'skill-targets': repo.delegated.text },
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    const verified = verify();
+    expect(verified).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: { delegated_roles_verified: true },
+    });
+    expect(verified.delegated_roles).toEqual([
+      expect.objectContaining({
+        role_name: 'skill-targets',
+        document_sha256: repo.delegated.document_sha256,
+        version: 1,
+        expires: TARGETS_EXPIRES,
+        threshold: 1,
+        valid_signature_count: 1,
+        targets_count: 1,
+      }),
+    ]);
+
+    expect(verify({ delegatedRoles: undefined })).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATED_METADATA_REQUIRED',
+      checks: { delegated_roles_verified: false },
+    });
+
+    const wrongRoleName = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'other-role',
+    });
+    expect(
+      verify({ delegatedRoles: { 'skill-targets': wrongRoleName.text } }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATED_ROLE_MISMATCH',
+      checks: { delegated_roles_verified: false },
+    });
+
+    const wrongSigner = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      signers: [repo.targetsKey],
+    });
+    expect(
+      verify({ delegatedRoles: { 'skill-targets': wrongSigner.text } }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      checks: { delegated_roles_verified: false },
+    });
+
+    const missingMetaSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+    });
+    const missingMetaTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: missingMetaSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verify({ snapshot: missingMetaSnapshot.text, timestamp: missingMetaTimestamp.text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_ROLE_SET_MISMATCH' });
+
+    const wrongDigestSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': repo.delegated },
+      delegatedMeta: { 'skill-targets': { sha256: '00'.repeat(32) } },
+    });
+    const wrongDigestTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: wrongDigestSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verify({
+        snapshot: wrongDigestSnapshot.text,
+        timestamp: wrongDigestTimestamp.text,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_DELEGATED_MISMATCH' });
+
+    const extraDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: {},
+      role_name: 'skill-targets',
+    });
+    expect(
+      verify({
+        delegatedRoles: {
+          'skill-targets': repo.delegated.text,
+          'extra-role': extraDelegated.text,
+        },
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_DELEGATED_ROLE_UNEXPECTED' });
+
+    const legacy = createRepository();
+    const legacyDelegatedKey = generateKey('ed25519');
+    const legacyTargets = createTargetsDocument({
+      root: legacy.root,
+      targetsKeys: [legacy.targetsKey],
+      delegations: {
+        keys: { [keyId(legacyDelegatedKey.key)]: legacyDelegatedKey.key },
+        roles: [{
+          name: 'skill-targets',
+          keyids: [keyId(legacyDelegatedKey.key)],
+          threshold: 1,
+          terminating: false,
+          paths: ['*'],
+        }],
+      },
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: legacy.root.text,
+        targets: legacyTargets.text,
+        expectedRootSha256: legacy.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED' });
+
+    const cycleKey = generateKey('ed25519');
+    const cycleKeyId = keyId(cycleKey.key);
+    const cycleDelegations = {
+      keys: { [cycleKeyId]: cycleKey.key },
+      roles: [{
+        name: 'cycle-role',
+        keyids: [cycleKeyId],
+        threshold: 1,
+        terminating: false,
+        paths: ['*'],
+      }],
+    };
+    const cycleTop = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      targets: {},
+      delegations: cycleDelegations,
+    });
+    const cycleRole = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [cycleKey],
+      targets: {},
+      role_name: 'cycle-role',
+      delegations: cycleDelegations,
+    });
+    const cycleSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: cycleTop,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'cycle-role': cycleRole },
+    });
+    const cycleTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: cycleSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root.text,
+        targets: cycleTop.text,
+        snapshot: cycleSnapshot.text,
+        timestamp: cycleTimestamp.text,
+        delegatedRoles: { 'cycle-role': cycleRole.text },
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATION_CYCLE',
+      checks: { delegated_roles_verified: false },
     });
   });
 });

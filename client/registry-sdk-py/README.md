@@ -67,6 +67,9 @@ published = client.get_published_ontology_impact(
 tuf_status = client.get_tuf_status("signet")
 root = client.get_tuf_metadata("signet", role="root")
 targets = client.get_tuf_metadata("signet", role="targets", version=2)
+delegated = client.get_tuf_metadata(
+    "signet", role="targets", role_name="skill-targets", version=1
+)
 raw_root = client.fetch_tuf_metadata("signet", role="root")
 assert raw_root.digest_verified
 target_content = client.fetch_tuf_target_content("signet", "skill-demo-v1.json")
@@ -84,6 +87,8 @@ local_targets = verify_tuf_targets_metadata(
     # Required when the root declares snapshot/timestamp roles:
     snapshot=snapshot_bytes,
     timestamp=timestamp_bytes,
+    # Required for declared delegation roles (keyed by role name):
+    delegated_roles={"skill-targets": delegated_bytes},
     expected_root_sha256="<64-hex-root-sha256>",
     previous_targets=previous_targets_bytes,
     previous_snapshot=previous_snapshot_bytes,
@@ -112,19 +117,23 @@ What you get:
   `ARTIFACT_NOT_FOUND` for missing artifacts; no writes).
 - `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
   `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
-  `digest_verified`; roles `root`, `targets`, `snapshot`, or `timestamp`),
-  `fetch_tuf_target_content`, and `verify_tuf_target`. Parsed metadata reads
-  fail closed when `Content-Digest` is missing or mismatched; no TUF writes are
-  exposed.
+  `digest_verified`; roles `root`, `targets`, `snapshot`, or `timestamp`, plus
+  delegated targets via `role="targets", role_name=...`),
+  `fetch_tuf_target_content`, and `verify_tuf_target` (includes `targets_role`
+  for delegated resolution). Parsed metadata reads fail closed when
+  `Content-Digest` is missing or mismatched; no TUF writes are exposed.
 - Offline TUF verifiers — `verify_tuf_root_metadata` and
   `verify_tuf_targets_metadata` reproduce the TS SDK/CLI bounded parser and
   crypto semantics locally: root digest pin or `previous_root` anchor
-  (required), self/old-root thresholds, dual-threshold rotation, expiry, root
-  binding, version progression, and full snapshot/timestamp chain verification
-  (including optional `previous_snapshot`/`previous_timestamp` progression)
-  when the root declares those roles. Missing required chain inputs fail closed
-  with `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs
-  for a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`.
+  (required), self/old-root thresholds, dual-threshold rotation, consistent-
+  snapshot parsing/downgrade checks, expiry, root binding, version progression,
+  full snapshot/timestamp chain verification, and delegated targets
+  verification via `delegated_roles` (including optional
+  `previous_snapshot`/`previous_timestamp` progression) when configured.
+  Missing required chain inputs fail closed with
+  `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
+  a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing
+  delegated metadata fails with `TUF_DELEGATED_METADATA_REQUIRED`.
   Missing anchors and profile/crypto failures return structured `valid=False`
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no

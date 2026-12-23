@@ -1,8 +1,10 @@
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 
 import type {
+  TufDelegations,
   TufEnvelope,
   TufKey,
+  TufMetaFileEntry,
   TufRootSigned,
   TufSnapshotSigned,
   TufTarget,
@@ -74,6 +76,7 @@ export function createRootDocument(input: {
   snapshot_threshold?: number;
   timestamp_keys?: TufTestKey[];
   timestamp_threshold?: number;
+  consistent_snapshot?: boolean;
   signers?: TufTestKey[];
 }): TufTestDocument<TufRootSigned> {
   const repositoryId = input.repository_id ?? TUF_REPOSITORY_ID;
@@ -88,6 +91,7 @@ export function createRootDocument(input: {
   const signed: TufRootSigned = {
     _type: 'root',
     spec_version: TUF_SPEC_VERSION,
+    ...(input.consistent_snapshot !== undefined ? { consistent_snapshot: input.consistent_snapshot } : {}),
     version: input.version ?? 1,
     expires: input.expires ?? TUF_ROOT_EXPIRES,
     keys: Object.fromEntries(allKeys.map((entry) => [entry.keyid, entry.key])),
@@ -134,6 +138,8 @@ export function createTargetsDocument(input: {
   targets_threshold?: number;
   signers?: TufTestKey[];
   root_binding?: { root_version: number; root_sha256: string };
+  delegations?: TufDelegations;
+  role_name?: string;
 }): TufTestDocument<TufTargetsSigned> {
   const signed: TufTargetsSigned = {
     _type: 'targets',
@@ -141,6 +147,7 @@ export function createTargetsDocument(input: {
     version: input.version ?? 1,
     expires: input.expires ?? TUF_TARGET_EXPIRES,
     targets: input.targets ?? {},
+    ...(input.delegations !== undefined ? { delegations: input.delegations } : {}),
     signet: {
       profile: TUF_PROFILE,
       repository_id: input.root.signed.signet.repository_id,
@@ -148,6 +155,7 @@ export function createTargetsDocument(input: {
       // A targets document is bound to the exact root envelope bytes, not to
       // the JCS digest of the root's signed section.
       root_sha256: input.root_binding?.root_sha256 ?? input.root.document_sha256,
+      ...(input.role_name !== undefined ? { role_name: input.role_name } : {}),
     },
   };
   return serializeTufMetadata({
@@ -165,21 +173,38 @@ export function createSnapshotDocument(input: {
   signers?: TufTestKey[];
   root_binding?: { root_version: number; root_sha256: string };
   targets_meta?: { version?: number; length?: number; sha256?: string };
+  delegated?: Record<string, TufTestDocument<TufTargetsSigned>>;
+  omit_delegated_meta?: boolean;
+  extra_meta?: Record<string, TufMetaFileEntry>;
 }): TufTestDocument<TufSnapshotSigned> {
+  const meta: Record<string, TufMetaFileEntry> = {
+    'targets.json': {
+      version: input.targets_meta?.version ?? input.targets.signed.version,
+      length: input.targets_meta?.length ?? Buffer.byteLength(input.targets.text, 'utf8'),
+      hashes: {
+        sha256: input.targets_meta?.sha256 ?? input.targets.document_sha256,
+      },
+    },
+    ...(input.omit_delegated_meta
+      ? {}
+      : Object.fromEntries(
+          Object.entries(input.delegated ?? {}).map(([name, document]) => [
+            `${name}.json`,
+            {
+              version: document.signed.version,
+              length: Buffer.byteLength(document.text, 'utf8'),
+              hashes: { sha256: document.document_sha256 },
+            },
+          ]),
+        )),
+    ...(input.extra_meta ?? {}),
+  };
   const signed: TufSnapshotSigned = {
     _type: 'snapshot',
     spec_version: TUF_SPEC_VERSION,
     version: input.version ?? 1,
     expires: input.expires ?? TUF_SNAPSHOT_EXPIRES,
-    meta: {
-      'targets.json': {
-        version: input.targets_meta?.version ?? input.targets.signed.version,
-        length: input.targets_meta?.length ?? Buffer.byteLength(input.targets.text, 'utf8'),
-        hashes: {
-          sha256: input.targets_meta?.sha256 ?? input.targets.document_sha256,
-        },
-      },
-    },
+    meta: meta as TufSnapshotSigned['meta'],
     signet: {
       profile: TUF_PROFILE,
       repository_id: input.root.signed.signet.repository_id,
@@ -266,7 +291,10 @@ export function createTufRepository(repository_id = TUF_REPOSITORY_ID) {
   return { rootKey, targetsKey, root, targets };
 }
 
-export function createTufRepositoryWithSnapshotRoles(repository_id = TUF_REPOSITORY_ID) {
+export function createTufRepositoryWithSnapshotRoles(
+  repository_id = TUF_REPOSITORY_ID,
+  options: { consistent_snapshot?: boolean } = {},
+) {
   const rootKey = createTufKey();
   const targetsKey = createTufKey();
   const snapshotKey = createTufKey();
@@ -277,6 +305,7 @@ export function createTufRepositoryWithSnapshotRoles(repository_id = TUF_REPOSIT
     targets_keys: [targetsKey],
     snapshot_keys: [snapshotKey],
     timestamp_keys: [timestampKey],
+    ...(options.consistent_snapshot !== undefined ? { consistent_snapshot: options.consistent_snapshot } : {}),
   });
   const targets = createTargetsDocument({ root, targets_keys: [targetsKey] });
   const snapshot = createSnapshotDocument({ root, targets, snapshot_keys: [snapshotKey] });

@@ -1,4 +1,4 @@
-/** Signet's bounded TUF-style root/targets profile with optional snapshot/timestamp roles. Not a full TUF repository. */
+/** Signet's bounded TUF-style root/targets profile with snapshot/timestamp, consistent snapshots, and delegated targets. Not a full TUF repository. */
 export const TUF_PROFILE = 'signet-root-targets-v1' as const;
 export const TUF_SPEC_VERSION = '1.0.37' as const;
 export const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
@@ -22,6 +22,7 @@ export type TufRootSigned = {
   spec_version: typeof TUF_SPEC_VERSION;
   version: number;
   expires: string;
+  consistent_snapshot?: boolean;
   keys: Record<string, TufKey>;
   roles: {
     root: TufRoleDefinition;
@@ -59,17 +60,35 @@ export type TufTarget = {
   [key: string]: unknown;
 };
 
+export type TufDelegationRole = {
+  name: string;
+  keyids: string[];
+  threshold: number;
+  terminating: boolean;
+  paths?: string[];
+  path_hash_prefixes?: string[];
+  [key: string]: unknown;
+};
+
+export type TufDelegations = {
+  keys: Record<string, TufKey>;
+  roles: TufDelegationRole[];
+  [key: string]: unknown;
+};
+
 export type TufTargetsSigned = {
   _type: 'targets';
   spec_version: typeof TUF_SPEC_VERSION;
   version: number;
   expires: string;
   targets: Record<string, TufTarget>;
+  delegations?: TufDelegations;
   signet: {
     profile: typeof TUF_PROFILE;
     repository_id: string;
     root_version: number;
     root_sha256: string;
+    role_name?: string;
     [key: string]: unknown;
   };
   [key: string]: unknown;
@@ -80,7 +99,7 @@ export type TufSnapshotSigned = {
   spec_version: typeof TUF_SPEC_VERSION;
   version: number;
   expires: string;
-  meta: { 'targets.json': TufMetaFileEntry; [key: string]: unknown };
+  meta: { 'targets.json': TufMetaFileEntry; [key: string]: TufMetaFileEntry };
   signet: {
     profile: typeof TUF_PROFILE;
     repository_id: string;
@@ -152,17 +171,26 @@ export type TufMetadataDetails = {
   request_id: string;
   valid_signature_count: number;
   threshold: number;
+  role_name?: string;
   root_version?: number;
   root_sha256?: string;
+};
+
+export type TufDelegatedTargetsStatus = {
+  role_name: string;
+  valid: boolean;
+  details: TufMetadataDetails;
 };
 
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: typeof TUF_PROFILE;
+  consistent_snapshot: boolean;
   root?: TufMetadataDetails;
   targets?: TufMetadataDetails;
   snapshot?: TufMetadataDetails;
   timestamp?: TufMetadataDetails;
+  delegated_targets?: TufDelegatedTargetsStatus[];
   root_valid: boolean;
   targets_valid: boolean;
   snapshot_valid: boolean;
@@ -175,6 +203,7 @@ export type TufTargetVerification = {
   valid: boolean;
   reason: string;
   root_version?: number;
+  targets_role?: string;
   targets_version?: number;
   target_sha256?: string;
   publication_urn?: string;

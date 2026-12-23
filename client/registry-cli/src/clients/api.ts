@@ -314,6 +314,7 @@ export type RegistryOperatorApiClient = {
     repositoryId: string;
     role: 'root' | 'targets' | 'snapshot' | 'timestamp';
     version?: number;
+    roleName?: string;
   }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }>;
   getTufTargetContent(input: {
     repositoryId: string;
@@ -1366,10 +1367,14 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     repositoryId: string;
     role: 'root' | 'targets' | 'snapshot' | 'timestamp';
     version?: number;
+    roleName?: string;
   }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }> {
     const versionPath = input.version !== undefined ? `/${input.version}` : '';
+    const base = input.roleName !== undefined
+      ? `delegated/${encodeURIComponent(input.roleName)}`
+      : input.role;
     return await this.fetchBytes(
-      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/${input.role}${versionPath}`,
+      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/${base}${versionPath}`,
     );
   }
 
