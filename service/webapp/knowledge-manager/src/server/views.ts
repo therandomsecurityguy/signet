@@ -3,6 +3,7 @@ import type {
   AdvisoryRecord,
   AgentDetails,
   AgentSummary,
+  ApiKeySummary,
   ArtifactBytesFetch,
   AttestationRecord,
   AttentionCategory,
@@ -2266,6 +2267,139 @@ function renderWebhookEnabledBadge(enabled: boolean): string {
 function renderWebhookDeliveryStatus(status: WebhookDelivery['status']): string {
   const tone = status === 'succeeded' ? 'published' : status === 'dead' ? 'revoked' : 'pending';
   return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function apiKeyStatus(key: ApiKeySummary): 'active' | 'expired' | 'revoked' {
+  if (key.revoked_at) return 'revoked';
+  if (key.expires_at) {
+    const expiresAt = Date.parse(key.expires_at);
+    if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return 'expired';
+  }
+  return 'active';
+}
+
+function renderApiKeyStatusBadge(key: ApiKeySummary): string {
+  const status = apiKeyStatus(key);
+  const tone = status === 'active' ? 'published' : status === 'revoked' ? 'revoked' : 'pending';
+  return `<span class="state-badge ${tone}">${escapeHtml(status)}</span>`;
+}
+
+function renderApiKeyScopes(scopes: string[]): string {
+  return scopes.length === 0
+    ? '<span class="muted">—</span>'
+    : scopes.map((scope) => `<code>${escapeHtml(scope)}</code>`).join(' ');
+}
+
+function renderApiKeyDetail(key: ApiKeySummary): string {
+  const statusBadge = renderApiKeyStatusBadge(key);
+  return `<section class="panel" id="api-key-detail">
+    <div class="version-head">
+      <h2>API key <code>${escapeHtml(key.key_id)}</code></h2>
+      ${statusBadge}
+    </div>
+    <div class="kv">
+      ${kvRow('Key ID', `<code>${escapeHtml(key.key_id)}</code> ${copyButton(key.key_id)}`)}
+      ${kvRow('Owner label', escapeHtml(key.owner_label))}
+      ${kvRow('Namespace', `<code>${escapeHtml(key.namespace_id)}</code>`)}
+      ${kvRow('Scopes', renderApiKeyScopes(key.scopes))}
+      ${kvRow('Status', statusBadge)}
+      ${kvRow('Created at', `<code>${escapeHtml(key.created_at)}</code>`)}
+      ${kvRow('Expires at', renderNullableText(key.expires_at))}
+      ${kvRow('Last used at', renderNullableText(key.last_used_at))}
+      ${kvRow('Created by', renderNullableText(key.created_by))}
+      ${kvRow('Revoked at', renderNullableText(key.revoked_at))}
+    </div>
+    <p class="muted">Metadata only: key secrets are never returned by the list endpoint or rendered here. Creating, rotating, and revoking keys remain API-only; no write controls are exposed.</p>
+    <p class="button-row">
+      <a role="button" class="secondary" href="/api-keys">Clear selection</a>
+    </p>
+  </section>`;
+}
+
+export function renderApiKeys(input: {
+  apiKeys?: ApiKeySummary[];
+  selectedKey?: ApiKeySummary;
+  error?: string;
+  values?: { keyId?: string };
+  canInspect?: boolean;
+  page?: PageChromeInput;
+}) {
+  const values = input.values ?? {};
+  const intro = `
+    <section class="panel">
+      <h2>Read-only API key metadata</h2>
+      <p class="hero-sub">Inspect API key metadata (owner, namespace, scopes, lifecycle timestamps) through the admin-only <code>GET /v1/api-keys</code> route.</p>
+      <p class="muted">Key secrets are never returned by the list endpoint or rendered here. Creating, rotating, and revoking keys remain API-only; no write controls are exposed. The API enforces Okta admin-group access for this route, so non-admin sessions receive its 403 response.</p>
+      ${
+        input.canInspect
+          ? `<form method="get" action="/api-keys">
+              <label for="api-key-id">Key ID (optional exact selection, up to 200 characters)</label>
+              <input id="api-key-id" name="key_id" type="text" maxlength="200" value="${escapeHtml(
+                values.keyId ?? '',
+              )}" placeholder="key_..." />
+              <div class="button-row">
+                <button type="submit">Inspect</button>
+                <a role="button" class="secondary" href="/api-keys">Reset</a>
+              </div>
+            </form>`
+          : '<p class="muted">Sign in as an administrator to inspect API key metadata.</p>'
+      }
+    </section>`;
+  const apiKeys = input.apiKeys;
+  const listSection =
+    apiKeys === undefined
+      ? ''
+      : `<section class="panel">
+          <h2>API keys</h2>
+          <p class="muted">${escapeHtml(String(apiKeys.length))} API key record${
+            apiKeys.length === 1 ? '' : 's'
+          } returned (metadata only). Select a key ID to inspect its metadata.</p>
+          ${
+            apiKeys.length === 0
+              ? '<div class="empty"><p>No API key records returned.</p></div>'
+              : renderTable(
+                  [
+                    'Key ID',
+                    'Owner',
+                    'Namespace',
+                    'Scopes',
+                    'Status',
+                    'Created',
+                    'Expires',
+                    'Last used',
+                  ],
+                  apiKeys.map((key) => {
+                    const href = `/api-keys?key_id=${encodeQueryComponent(key.key_id)}`;
+                    return [
+                      `<a href="${escapeHtml(href)}"><code>${escapeHtml(key.key_id)}</code></a> ${copyButton(
+                        key.key_id,
+                      )}`,
+                      escapeHtml(key.owner_label),
+                      `<code>${escapeHtml(key.namespace_id)}</code>`,
+                      renderApiKeyScopes(key.scopes),
+                      renderApiKeyStatusBadge(key),
+                      `<code>${escapeHtml(key.created_at)}</code>`,
+                      renderNullableText(key.expires_at),
+                      renderNullableText(key.last_used_at),
+                    ];
+                  }),
+                  '',
+                  'api-keys-table',
+                )
+          }
+        </section>`;
+  const selectedSection = input.selectedKey ? renderApiKeyDetail(input.selectedKey) : '';
+  return renderPage(
+    'API keys',
+    `
+      <p class="breadcrumb"><a href="/">Home</a> / API keys</p>
+      ${renderError(input.error)}
+      ${intro}
+      ${listSection}
+      ${selectedSection}
+    `,
+    input.page,
+  );
 }
 
 function renderWebhookSubscriptionDetail(subscription: WebhookSubscription): string {
@@ -6583,6 +6717,7 @@ function activeNavKey(path?: string): string {
   if (path.startsWith('/tuf')) return 'tuf';
   if (path.startsWith('/advisories')) return 'advisories';
   if (path.startsWith('/webhooks')) return 'webhooks';
+  if (path.startsWith('/api-keys')) return 'api-keys';
   if (path.startsWith('/activity')) return 'activity';
   if (path.startsWith('/events')) return 'events';
   if (path.startsWith('/governance-log')) return 'governance-log';
@@ -6628,6 +6763,7 @@ function renderPage(title: string, body: string, page?: PageChromeInput) {
           ${navItem('/tuf', 'TUF', active, 'tuf')}
           ${navItem('/advisories', 'Advisories', active, 'advisories')}
           ${navItem('/webhooks', 'Webhooks', active, 'webhooks')}
+          ${navItem('/api-keys', 'API keys', active, 'api-keys')}
           ${navItem('/activity', 'Activity', active, 'activity')}
           ${navItem('/events', 'Events', active, 'events')}
           ${navItem('/governance-log', 'Governance log', active, 'governance-log')}

@@ -418,6 +418,7 @@ function makeRegistryApiClient(): RegistryApiClient {
       categories: [],
       totals: { critical: 0, warning: 0, info: 0, total: 0, unavailable_categories: 0 },
     }),
+    listApiKeys: async () => ({ api_keys: [] }),
     listWebhookSubscriptions: async () => ({ subscriptions: [] }),
     getWebhookSubscription: async (subscriptionId) => ({
       subscription_id: subscriptionId,

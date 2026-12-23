@@ -459,6 +459,15 @@ Current responsibilities:
   no API call; `subscription_id`, `limit`, and `offset` validated locally with
   400 and no API calls on invalid input; no signing secret or
   mutation/replay controls)
+- authenticated read-only admin API keys page at `/api-keys` over the
+  admin-only `GET /v1/api-keys` route using the operator session bearer token:
+  lists key metadata (owner, namespace, scopes, derived active/expired/revoked
+  status, lifecycle timestamps) and an exact selected key's metadata panel;
+  optional `key_id` (≤200) validated locally with 400 and no API call on
+  overlong input; missing selected keys return 404 retaining the fetched list;
+  anonymous visitors get a sign-in notice without API calls; API 403/503
+  errors map through; secrets are never returned by the list endpoint or
+  rendered; all values escaped; no create/rotate/revoke controls
 - companion integration path for knowledge-authoring tooling
 
 Important boundaries:

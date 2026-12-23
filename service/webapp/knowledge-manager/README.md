@@ -232,6 +232,17 @@ It is intentionally thin:
   calling the API. The HMAC signing secret is never returned or rendered, and
   no create/update/disable/drain/replay controls are exposed (MCP has no
   webhook tools)
+- an authenticated read-only admin API keys page (`/api-keys`) over the
+  admin-only `GET /v1/api-keys` route using the operator session bearer token:
+  lists key metadata (`key_id`, owner label, namespace, scopes, derived
+  active/expired/revoked status badge, created/expires/last-used timestamps)
+  and an exact selected key's metadata panel; optional `key_id` (up to 200
+  characters) is trimmed and validated locally with status 400 and no API
+  call on overlong input, while a missing selected key returns 404 retaining
+  the fetched list. Anonymous visitors see a sign-in notice with no API call;
+  API failures (including admin-only 403) map through with retained input.
+  Key secrets are never returned by the list endpoint or rendered, all values
+  are escaped, and no create/rotate/revoke controls are exposed.
 - browse registry `agents` and `skills` through `service/api`
 - inspect agent and skill detail pages
 - register agents and skills through browser forms that proxy to `service/api`
@@ -405,6 +416,7 @@ Current lightweight graph UI:
 - `GET /tuf` (anonymous read-only TUF repository status, metadata document, target content, and target verification inspection; GET query parameters `repository_id`, `role`, `version`, `target_path` validated locally with 400 and no API call on invalid input; raw reads verify `Content-Digest` locally and fail closed; no TUF writes)
 - `GET /governance-log` (anonymous read-only governance Merkle log state, replay consistency, and optional per-leaf inclusion proof inspection; GET query parameter `leaf_index` (integer ≥0) validated locally with 400 and no API call on invalid input; no append/write controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
+- `GET /api-keys` (authenticated read-only admin API key metadata inspection over admin-only `GET /v1/api-keys` with the session bearer token; optional `key_id` (≤200) validated locally with 400 and no API call on invalid input; missing selected keys map to 404 retaining the list; metadata only, secrets never returned/rendered; no create/rotate/revoke controls; anonymous visitors get a sign-in notice with no API call)
 - `GET /ontology-projects`
 - `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
 - `POST /ontology-projects/terms/:term/review` (de facto promotion)

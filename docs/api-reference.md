@@ -1556,7 +1556,14 @@ stored only as `scrypt` hashes with a random per-key salt and the
 `API_KEY_PEPPER` mixed into the salt material (the pepper is required in
 production); legacy pepper-salted hashes are verified and upgraded in place on
 their first successful use. The plaintext token (`agk_<key_id>_<secret>`) is
-returned once.
+returned once. The authenticated read-only webapp page `/api-keys` lists key
+metadata via `GET /v1/api-keys` using the operator session bearer token
+(optional exact `key_id` selection validated locally with 400 and no API call
+on overlong input; missing selections return 404 retaining the fetched list;
+anonymous visitors see a sign-in notice without an API fetch); secrets are
+never returned by the list endpoint or rendered, and no create/rotate/revoke
+controls are exposed. The API enforces Okta admin-group access for the route,
+so non-admin/failed reads are mapped through (`403` included).
 
 **Write scopes** are fine-grained per area: `skills:write`, `agents:write`,
 `advisories:write`, `attestations:write`, `public-keys:write`,

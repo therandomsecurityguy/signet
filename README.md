@@ -515,6 +515,17 @@ Canonicalization and signatures:
   bounded to 200, deliveries default to limit 50/offset 0; never renders the
   HMAC signing secret; no create/update/disable/drain/replay controls; MCP
   remains without webhook tools)
+- read-only webapp admin API keys page (`GET /api-keys` in
+  `service/webapp/knowledge-manager`): authenticated server-rendered view over
+  admin-only `GET /v1/api-keys` using the operator session bearer token;
+  anonymous visitors see a sign-in notice with no API call; optional exact
+  `key_id` (≤200) validated locally with status 400 and no API call on
+  overlong input; missing selected keys return 404 retaining the fetched list;
+  renders key metadata (owner, namespace, scopes, derived active/expired/
+  revoked status badge, lifecycle timestamps) and an exact detail panel; key
+  secrets are never returned by the list endpoint or rendered; API 403/503
+  errors map through with retained input; all values escaped; no
+  create/rotate/revoke controls
 - dual signatures: detached signatures over operational (JSON) or
   semantic (RDF) canonical bytes with cross-verification
 

@@ -447,6 +447,18 @@ export type AttentionInbox = {
   };
 };
 
+export type ApiKeySummary = {
+  key_id: string;
+  owner_label: string;
+  namespace_id: string;
+  scopes: string[];
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+  created_by: string | null;
+  revoked_at: string | null;
+};
+
 export type WebhookSubscription = {
   subscription_id: string;
   subscription_urn: string;
@@ -1584,6 +1596,7 @@ export interface RegistryApiClient {
     apiToken: string,
   ): Promise<{ subscriptions: WebhookSubscription[] }>;
   getWebhookSubscription(subscriptionId: string, apiToken: string): Promise<WebhookSubscription>;
+  listApiKeys(apiToken: string): Promise<{ api_keys: ApiKeySummary[] }>;
   listWebhookDeliveries(
     subscriptionId: string,
     opts: { limit?: number; offset?: number } | undefined,
@@ -2283,6 +2296,10 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getAdvisory(advisoryId: string): Promise<{ advisory: AdvisoryRecord }> {
     return await this.fetchJson(`/v1/advisories/${encodeURIComponent(advisoryId)}`);
+  }
+
+  async listApiKeys(apiToken: string): Promise<{ api_keys: ApiKeySummary[] }> {
+    return await this.fetchJson('/v1/api-keys', undefined, apiToken);
   }
 
   async listWebhookSubscriptions(

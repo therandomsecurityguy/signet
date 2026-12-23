@@ -59,6 +59,7 @@ Current operator value:
 - inspect TUF repository status, digest-verified metadata/target documents, and target verdicts read-only at `/tuf` (anonymous GET, local validation, fail-closed Content-Digest checks, no TUF writes)
 - inspect the governance Merkle log state, replay consistency, and per-leaf RFC 6962 inclusion proofs read-only at `/governance-log` (anonymous GET, local leaf-index validation, no append/write controls)
 - inspect signed-webhook subscriptions, cursors, and delivery attempts read-only at `/webhooks` (authenticated operator session, GET-only, no signing secret or mutation/replay controls)
+- inspect admin API key metadata read-only at `/api-keys` (authenticated admin-only `GET /v1/api-keys` via the operator session, GET-only exact `key_id` selection, secrets never returned or rendered, no create/rotate/revoke controls)
 - authenticate once to the webapp management session instead of re-pasting a bearer token per action
 - prefer Okta-style browser session acquisition in `okta` or `dual` mode, while keeping API-key mode as the local fallback
 - keep ontology work as a separate companion path

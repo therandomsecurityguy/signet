@@ -13,6 +13,7 @@ import {
   RegistryApiError,
   type AdvisoryRecord,
   type AgentSummary,
+  type ApiKeySummary,
   type ArtifactBytesFetch,
   type AttestationRecord,
   type AttentionCategory,
@@ -90,6 +91,7 @@ import {
   renderAdvisories,
   renderAgentDetails,
   renderAgents,
+  renderApiKeys,
   renderArtifactRetention,
   renderArtifactViewer,
   renderAttestations,
@@ -1959,6 +1961,59 @@ codeVerifier,
         },
         mapped.status,
       );
+    }
+  });
+
+  app.get('/api-keys', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      keyId: (c.req.query('key_id') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        apiKeys?: ApiKeySummary[];
+        selectedKey?: ApiKeySummary;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderApiKeys({
+          values,
+          canInspect: Boolean(session),
+          ...(extra.apiKeys !== undefined ? { apiKeys: extra.apiKeys } : {}),
+          ...(extra.selectedKey !== undefined ? { selectedKey: extra.selectedKey } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const errors: string[] = [];
+    if (values.keyId && values.keyId.length > 200) {
+      errors.push('Key ID must be at most 200 characters.');
+    }
+    if (errors.length > 0) {
+      return render({ error: errors.join(' ') }, 400);
+    }
+    if (!session) {
+      return render({});
+    }
+
+    try {
+      const apiKeys = (await deps.registryApi.listApiKeys(session.apiToken)).api_keys;
+      if (values.keyId) {
+        const selectedKey = apiKeys.find((key) => key.key_id === values.keyId);
+        if (!selectedKey) {
+          return render({ apiKeys, error: 'API key not found.' }, 404);
+        }
+        return render({ apiKeys, selectedKey });
+      }
+      return render({ apiKeys });
+    } catch (err) {
+      const mapped = mapRegistryApiError(err);
+      return render({ error: mapped.message }, mapped.status);
     }
   });
 
