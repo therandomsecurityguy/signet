@@ -93,6 +93,24 @@ It is intentionally thin:
   failures fail soft per list/root section with joined/deduped errors and 5xx
   status precedence; all values are escaped and no GC job creation/execution,
   deletion, or draft controls are exposed
+- an anonymous read-only usage signals and reliability feedback page
+  (`/usage`) over `GET /v1/usage-signals` and `GET /v1/usage-feedback`:
+  optional exact `publication_urn` (up to 500 characters) or
+  `artifact_sha256` (64 hex characters) target plus optional `window_days`
+  (`30` or `90`, default 30; applies to publication feedback reads and is
+  ignored for artifact-only signal lookups) are trimmed and validated locally;
+  invalid input
+  (overlong URN, dual targets, malformed SHA-256, unsupported window) returns
+  status 400 with joined errors and no API calls, while a blank target renders
+  guidance without API calls. A publication target inspects both the aggregate
+  usage signal and bounded advisory feedback summary; an artifact target
+  inspects only the artifact usage signal. Renders unrecorded usage
+  (`usage: null`), aggregate counts/timestamps with no identities, feedback
+  outcome/reporter/adverse counts, privacy-suppressed environment buckets, and
+  advisory recertification posture with explicit advisory/non-ranking notes;
+  signal/feedback read failures fail soft with joined/deduped errors and 5xx
+  precedence; all values are escaped and no feedback recording, actor
+  identity, or write controls are exposed
 - an anonymous read-only transparency page (`/transparency`) over the
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
@@ -321,6 +339,7 @@ Current lightweight graph UI:
 - `GET /de-facto-terms` (anonymous read-only de facto vocabulary terms and advisory corpus analysis over `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`; GET query parameters `status` (`candidate`/`promoted`/`rejected`) and `ontology_version` (≤200) validated locally with 400 and no API call on invalid input; fail-soft per section; no recording, review/promotion, ontology mutation, or write controls)
 - `GET /time-aware` (anonymous read-only time-aware navigation for commits/refs/tags/workspaces over the corresponding `/v1/time-aware/*` GET routes; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100), `commit_urn`/`base_commit_urn` (≤500), and `commit_id`/`ref_name`/`tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/draft controls)
 - `GET /retention` (anonymous read-only time-aware retention/GC planning over `GET /v1/time-aware/manifests`, `/retention-roots`, `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`, and `/gc-jobs`; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100) and `root_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/delete/draft controls)
+- `GET /usage` (anonymous read-only usage signal and reliability feedback inspection over `GET /v1/usage-signals` and `GET /v1/usage-feedback`; GET query parameters `publication_urn` (≤500), `artifact_sha256` (64 hex), and `window_days` (`30`/`90`) validated locally with 400 and no API call on invalid input; at most one target, blank renders guidance without API calls; fail-soft signal/feedback sections; advisory feedback only, no writes)
 - `GET /transparency` (anonymous read-only transparency log list/detail/verification/timeline, governance comparison, and witness coverage inspection; GET query parameters `log_id`, `limit` (1–500, default 100), `offset` (>=0, default 0), and `include_scoring` (true/false) validated locally with 400 and no API call on invalid input; no write controls)
 - `GET /advisories` (anonymous read-only advisory list/detail inspection with signature state and matched publications; GET query parameters `advisory_id` (≤200), `limit` (1–200, default 100), `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no ingest/enforce controls)
 - `GET /events` (anonymous read-only governance event feed inspection; GET query parameters `event_type` (≤100), `publication_urn`/`logical_key` (≤500), `since`/`until` (≤100), `after_position` (≥0), and `limit` (1–200) validated locally with 400 and no API call on invalid input; no writes and no SSE stream control)

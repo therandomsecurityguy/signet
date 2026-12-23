@@ -1032,11 +1032,15 @@ surfaces writes state, and the `/v1/events/stream` SSE feed remains API-only.
 
 The read-only aggregate usage read (`GET /v1/usage-signals`) is also exposed
 through MCP `registry.get_usage_signal`, the TS/Python SDKs
-(`getUsageSignal`/`get_usage_signal`), and anonymous CLI
+(`getUsageSignal`/`get_usage_signal`), anonymous CLI
 `registry-operator usage-signals get (--publication-urn <urn> |
---artifact-sha256 <hex>)`. Exactly one target is required; responses carry
-deployment-local counts and timestamps only (never identities), with
-`usage: null` when none is recorded. None of these surfaces writes state.
+--artifact-sha256 <hex>)`, and the anonymous read-only webapp page `/usage`
+(GET-only; local `publication_urn`/`artifact_sha256`/`window_days` validation
+with 400 and no API call on invalid input; renders aggregate counts/timestamps
+or the unrecorded null state; no writes). Exactly one target is required;
+responses carry deployment-local counts and timestamps only (never
+identities), with `usage: null` when none is recorded. None of these surfaces
+writes state.
 
 ### Signed webhook delivery
 | Method | Path | Description |
@@ -1109,9 +1113,13 @@ no actor list, actor ids, email, or free text is returned. The summary is marked
 
 The read-only feedback read (`GET /v1/usage-feedback`) is also exposed through
 MCP `registry.get_usage_feedback`, the TS/Python SDKs
-(`getUsageFeedback`/`get_usage_feedback`), and anonymous CLI
+(`getUsageFeedback`/`get_usage_feedback`), anonymous CLI
 `registry-operator usage-feedback get --publication-urn <urn>
-[--window-days 30|90]`. Missing exact versions fail explicitly
+[--window-days 30|90]`, and the anonymous read-only webapp page `/usage`
+(exact publication/artifact target selection; local validation for
+`publication_urn`/`artifact_sha256`/`window_days` with 400 and no API call on
+invalid input; advisory feedback only with privacy-suppressed buckets and no
+actor identities or writes). Missing exact versions fail explicitly
 (`USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`); none of these read surfaces writes
 state and no actor identities are returned.
 

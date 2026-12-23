@@ -393,6 +393,19 @@ Canonicalization and signatures:
   analysis and GC plan preview (protected/candidate items, reasons, blockers)
   with empty states and clear links preserving temporal filters; fail-soft
   sections; no GC job creation/execution, deletion, or draft controls
+- read-only webapp usage and reliability feedback page (`GET /usage` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/usage-signals` and `GET /v1/usage-feedback`; optional exact
+  `publication_urn` (up to 500 characters) or `artifact_sha256` (64 hex
+  characters) target plus optional `window_days` (`30` or `90`, default 30)
+  validated locally with status 400 and no API call on invalid input; a blank
+  target renders guidance without API calls; publication targets fetch the
+  usage signal plus bounded advisory feedback while artifact targets fetch
+  only the signal; renders unrecorded usage, aggregate counts/timestamps with
+  no identities, feedback outcome/reporter/adverse counts, privacy-suppressed
+  environment buckets, and advisory recertification posture with explicit
+  non-ranking notes; fail-soft sections; no feedback recording or actor
+  identity controls
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -707,9 +720,11 @@ Transparency and provenance:
   and `GET /v1/usage-feedback`) exposed read-only through MCP
   `registry.get_usage_signal`/`registry.get_usage_feedback`, TS/Python SDK
   (`getUsageSignal`/`get_usage_signal`,
-  `getUsageFeedback`/`get_usage_feedback`), and CLI
-  `registry-operator usage-signals get` / `usage-feedback get`; usage signals
-  require exactly one target and return aggregate counts/timestamps only (no
+  `getUsageFeedback`/`get_usage_feedback`), CLI
+  `registry-operator usage-signals get` / `usage-feedback get`, and the
+  anonymous read-only webapp page `/usage` (GET-only with local target/window
+  validation and fail-soft signal/feedback sections); usage signals require
+  exactly one target and return aggregate counts/timestamps only (no
   identities), feedback summaries require an exact version and fail explicitly
   (`USAGE_FEEDBACK_PUBLICATION_NOT_FOUND`) when missing, and none of these
   reads writes state or affects trust ranking, freshness, gates, or

@@ -105,6 +105,7 @@ import {
   renderReviews,
   renderAttention,
   renderTransparency,
+  renderUsagePage,
   renderTrustRoots,
   renderTuf,
   renderWebhooks,
@@ -1064,6 +1065,102 @@ codeVerifier,
         ...(gcJobList !== undefined ? { gcJobs: gcJobList.gc_jobs } : {}),
         ...(retentionAnalysis !== undefined ? { retentionAnalysis } : {}),
         ...(gcPlanPreview !== undefined ? { gcPlanPreview } : {}),
+        ...(uniqueErrors.length > 0 ? { error: uniqueErrors.join(' ') } : {}),
+      },
+      readStatus,
+    );
+  });
+
+  app.get('/usage', async (c) => {
+    const session = await readOperatorSession(c, deps);
+    const values = {
+      publicationUrn: (c.req.query('publication_urn') ?? '').trim(),
+      artifactSha256: (c.req.query('artifact_sha256') ?? '').trim(),
+      windowDays: (c.req.query('window_days') ?? '').trim(),
+    };
+    const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
+    const render = (
+      extra: {
+        usageSignal?: RegistryUsageSignal | null;
+        usageFeedback?: UsageFeedbackSummary;
+        error?: string;
+      },
+      status: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200,
+    ) =>
+      c.html(
+        renderUsagePage({
+          values,
+          ...(extra.usageSignal !== undefined ? { usageSignal: extra.usageSignal } : {}),
+          ...(extra.usageFeedback !== undefined ? { usageFeedback: extra.usageFeedback } : {}),
+          ...(extra.error !== undefined ? { error: extra.error } : {}),
+          page,
+        }),
+        status,
+      );
+
+    const validationErrors: string[] = [];
+    if (values.publicationUrn.length > 500) {
+      validationErrors.push('Publication URN must be at most 500 characters.');
+    }
+    if (values.publicationUrn && values.artifactSha256) {
+      validationErrors.push('Provide either publication_urn or artifact_sha256, not both.');
+    }
+    if (values.artifactSha256 && !/^[0-9a-fA-F]{64}$/.test(values.artifactSha256)) {
+      validationErrors.push('Artifact SHA-256 must be 64 hexadecimal characters.');
+    }
+    let windowDays: 30 | 90 | undefined;
+    if (values.windowDays) {
+      if (values.windowDays === '30' || values.windowDays === '90') {
+        windowDays = values.windowDays === '30' ? 30 : 90;
+      } else {
+        validationErrors.push('Window days must be 30 or 90.');
+      }
+    }
+    if (validationErrors.length > 0) {
+      return render({ error: validationErrors.join(' ') }, 400);
+    }
+    if (!values.publicationUrn && !values.artifactSha256) {
+      return render({});
+    }
+
+    const readErrors: string[] = [];
+    let readStatus: 200 | 400 | 401 | 403 | 404 | 409 | 500 | 502 | 503 | 504 = 200;
+    const attempt = async <T>(fn: () => Promise<T>): Promise<T | undefined> => {
+      try {
+        return await fn();
+      } catch (err) {
+        const mapped = mapRegistryApiError(err);
+        if (readStatus === 200 || (readStatus < 500 && mapped.status >= 500)) {
+          readStatus = mapped.status;
+        }
+        readErrors.push(mapped.message);
+        return undefined;
+      }
+    };
+
+    let usageSignal: RegistryUsageSignal | null | undefined;
+    let usageFeedback: UsageFeedbackSummary | undefined;
+    if (values.artifactSha256) {
+      usageSignal = await attempt(() =>
+        deps.registryApi.getUsageSignal({ artifactSha256: values.artifactSha256 }),
+      );
+    } else {
+      usageSignal = await attempt(() =>
+        deps.registryApi.getUsageSignal({ publicationUrn: values.publicationUrn }),
+      );
+      usageFeedback = await attempt(() =>
+        deps.registryApi.getUsageFeedback({
+          publicationUrn: values.publicationUrn,
+          ...(windowDays !== undefined ? { windowDays } : {}),
+        }),
+      );
+    }
+
+    const uniqueErrors = [...new Set(readErrors)];
+    return render(
+      {
+        ...(usageSignal !== undefined ? { usageSignal } : {}),
+        ...(usageFeedback !== undefined ? { usageFeedback } : {}),
         ...(uniqueErrors.length > 0 ? { error: uniqueErrors.join(' ') } : {}),
       },
       readStatus,
