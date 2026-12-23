@@ -355,7 +355,17 @@ declarations (critical), undeclared/cleared `skill_area` current posture
 and fail-closed `ontology_impact_not_evaluated`/per-kind
 `ontology_impact_unavailable` warnings; legal publications bound to the other
 declared kind are not surfaced as cross-kind mismatches even when aligned, and
-duplicate unreadable rows are emitted once). The read-only operator CLI
+duplicate unreadable rows are emitted once). When `skill_area` current is
+declared, the inbox also evaluates every strict `shacl-v1` validation report
+linked to a lifecycle-published version against verified operator-current
+ontology (bounded scan: 500 published versions, 500 candidate report links,
+100 distinct bound ontology versions, 16 MiB verification bytes, 1 MiB
+deduplicated drift-report bytes; legacy/advisory/invalid reports skipped; no
+inferred latest report),
+surfacing `ontology_published_impact_<assessment>`
+rows with canonical published-impact drill-down hrefs, truncation info, and
+fail-closed not-evaluated/unavailable warnings that preserve other ontology
+items. The read-only operator CLI
 (`registry-operator attention` with
 `--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
 output) wraps the same inbox and writes nothing; the webapp `/attention`
@@ -364,9 +374,8 @@ and `expiring_within_days` filters (validated locally, forwarded to the API,
 no writes). The authenticated MCP tool `registry.get_attention` exposes the
 same read-only fail-soft inbox and filters through the shared registry-core
 aggregation (no writes, gates, or automatic recertification/certification/
-validation). Attention integration for
-published validation-report impact remains deferred; automatic
-recertification and corpus-wide latest-report discovery remain deferred.
+validation). Automatic recertification and corpus-wide latest-report inference
+remain deferred.
 
 ## Advisory published validation-report impact (delivered)
 
@@ -381,16 +390,22 @@ not-found/invalid/too-large errors, and fail-closed target/evidence rechecks.
 An optional `target_ontology_version` runs preflight drift against an exact
 candidate `skill_area` package without requiring or changing operator-current;
 outputs expose `target_source` and the resolved `target_ontology` even for an
-aligned result. No corpus scan, mutable report pointer, or new allocation primitive is
-involved, so the same contract works on JSON-file, D1, and Fuseki. The
+aligned result. The drill-down itself performs no corpus scan, mutable report
+pointer, or new allocation primitive, so the same contract works on JSON-file,
+D1, and Fuseki; the separate attention scan above is bounded and explicit. The
 operator CLI (`registry-operator ontology report-impact`), the webapp
 `/ontology-governance` page, the typed SDK methods
 (`getPublishedOntologyImpact` in TypeScript,
 `get_published_ontology_impact` in Python), and the read-only MCP tool
-`registry.get_published_ontology_impact` expose this read-only GET;
-corpus-wide current-report discovery across backend-specific concurrency gaps
-and operator attention integration remain deferred; the GET never runs
-validation, certification, or lifecycle mutations.
+`registry.get_published_ontology_impact` expose this read-only GET. The
+operator attention inbox also evaluates every strict validation report linked
+to a lifecycle-published version against verified operator-current ontology
+within bounded scan budgets (no latest-report inference; legacy/advisory/invalid
+reports skipped; truncation/not-evaluated/unavailable warnings preserve other
+ontology items). Corpus-wide latest-report inference across backend-specific
+concurrency gaps, mutable report pointers, registry-shape published-report
+impact, and deprecated-version published-report impact remain deferred; the GET
+never runs validation, certification, or lifecycle mutations.
 
 ## Recommended future worksessions
 

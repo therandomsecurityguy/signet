@@ -2077,6 +2077,32 @@ export type RegistryPublishedOntologyImpact = {
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };
 
+/**
+ * Bounded attention-inbox scan over strict published validation reports linked
+ * to lifecycle-published versions. It evaluates every strict report against
+ * verified operator-current skill_area ontology and never infers a single
+ * "latest" report from link order or timestamps.
+ */
+export type RegistryPublishedOntologyImpactAttention = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  automatic_certification: false;
+  assessment_scope: 'published_validation_report';
+  evidence_kind: 'validation_report';
+  evaluated: boolean;
+  ontology_kind: 'skill_area';
+  current: SkillAreaOntologyImpactCurrent;
+  items: PublishedOntologyImpactItem[];
+  total: number;
+  limit: number;
+  scanned_versions: number;
+  scanned_reports: number;
+  skipped_reports: number;
+  aligned_reports: number;
+  reason?: string;
+};
+
 /** Fresh version metadata plus the exact operator-selected report fingerprint. */
 export type PublishedValidationEvidence = {
   artifact_urn: string;
@@ -2219,6 +2245,7 @@ export interface RegistryService {
   }): Promise<RegistryOntologyDriftReport>;
   getOntologyRecertificationImpact(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact>;
   getPublishedOntologyImpact(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact>;
+  getPublishedOntologyImpactAttention(options?: { limit?: number }): Promise<RegistryPublishedOntologyImpactAttention>;
 
   listTransparencyLogs(input: {
     limit?: number;

@@ -604,7 +604,10 @@ Validation (five layers):
   a candidate ontology without changing current; it never infers a latest report
   or runs validation/certification; exposed read-only via MCP
   `registry.get_published_ontology_impact` and the typed TS/Python SDKs
-  (`getPublishedOntologyImpact` / `get_published_ontology_impact`)
+  (`getPublishedOntologyImpact` / `get_published_ontology_impact`); the operator
+  attention inbox also scans every strict validation report linked to
+  lifecycle-published versions within bounded budgets (never inferring a latest
+  report)
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;
@@ -623,10 +626,14 @@ Validation (five layers):
   aggregate of trust-root posture, recertification queue, pending reviews,
   advisories, transparency verification, and ontology governance signals
   (invalid operator-current declarations critical, undeclared/cleared
-  `skill_area` current warning, and certified ontology impact rows for each
+  `skill_area` current warning, certified ontology impact rows for each
   declared `skill_area`/`registry_shape` current — `evidence_mismatch`
   critical, `drift_detected`/`ontology_unreadable` warning, truncation info,
-  fail-closed not-evaluated and per-kind unavailable warnings); deterministic
+  fail-closed not-evaluated and per-kind unavailable warnings — and, when
+  `skill_area` current is declared, bounded exact scan of strict validation
+  reports linked to lifecycle-published versions, surfacing
+  `ontology_published_impact_*` rows with truncation/not-evaluated/unavailable
+  warnings and no inferred latest report); deterministic
   ids, canonical-surface
   hrefs, category/severity/expiring-within-days filters, and no writes or
   gating; exposed read-only via the operator CLI (`registry-operator

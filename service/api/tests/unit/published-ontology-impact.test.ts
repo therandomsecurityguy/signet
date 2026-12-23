@@ -952,6 +952,312 @@ describe('operator-selected published validation report ontology impact', () => 
     expect(resolvedVersions.filter((version) => version === v1.ontology_version)).toHaveLength(2);
   });
 
+  it('scans all strict linked published reports for attention without latest inference', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('attention-scan/v1'));
+    const v2 = await createPackage(app, token, packageInput('attention-scan/v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const policy = await createPolicy(app, token);
+    const before = await deps.registryCore.getPublishedOntologyImpactAttention();
+    expect(before).toMatchObject({
+      evaluated: false,
+      items: [],
+      total: 0,
+      current: { status: 'undeclared' },
+    });
+    await declareCurrent(app, token, {
+      declaration_id: 'attention-scan-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const driftSkill = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-scan-drift',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-01-01T00:00:00.000Z' },
+    });
+    const alignedReportSameVersion = await seedValidationEvidence(
+      deps,
+      { node: driftSkill.node, pkg: v2, policyPackage: policy },
+      { validatedAt: '2025-02-01T00:00:00.000Z' },
+    );
+    const invalidLegacy = await seedValidationEvidence(
+      deps,
+      { node: driftSkill.node, pkg: v1, policyPackage: policy },
+      {
+        validatedAt: '2025-03-01T00:00:00.000Z',
+        payloadOverrides: { validator: 'legacy-v0' },
+      },
+    );
+    const alignedAgent = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:attention-scan-aligned',
+      lifecycle_status: 'published',
+      ontology_package: v2,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-04-01T00:00:00.000Z' },
+    });
+    const driftAgent = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:attention-scan-drift',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-05-01T00:00:00.000Z' },
+    });
+    const draftNode = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-scan-draft',
+      lifecycle_status: 'validated',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: draftNode, pkg: v1, policyPackage: policy },
+      { validatedAt: '2025-06-01T00:00:00.000Z' },
+    );
+    await withNoWrites(deps, async () => {
+      const scan = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 1 });
+      expect(scan).toMatchObject({
+        advisory: true,
+        read_only: true,
+        automatic_recertification: false,
+        automatic_certification: false,
+        assessment_scope: 'published_validation_report',
+        evidence_kind: 'validation_report',
+        evaluated: true,
+        ontology_kind: 'skill_area',
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          ontology_package: ontologyReference(v2),
+        },
+        total: 2,
+        limit: 1,
+        scanned_versions: 3,
+        scanned_reports: 5,
+        skipped_reports: 1,
+        aligned_reports: 2,
+      });
+      expect(scan.items).toHaveLength(1);
+      expect(scan.items[0]).toMatchObject({
+        publication_urn: driftSkill.node.urn,
+        entity_type: 'SKILL_VERSION',
+        logical_key: 'skill:attention-scan-drift',
+        version: 1,
+        lifecycle_status: 'published',
+        bound_ontology_version: v1.ontology_version,
+        validated_at: '2025-01-01T00:00:00.000Z',
+        ...expectedEvidenceFields(driftSkill.report),
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+        drift_ref: {
+          bound_ontology_version: v1.ontology_version,
+          changes_sha256: changesSha256({
+            ...emptyChanges(),
+            added_concepts: ['attention-scan-v2-concept'],
+            removed_concepts: ['attention-scan-v1-concept'],
+          }),
+        },
+      });
+
+      const full = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 200 });
+      expect(full.items.map((item) => [item.publication_urn, item.assessment])).toEqual([
+        [driftSkill.node.urn, 'drift_detected'],
+        [driftAgent.node.urn, 'drift_detected'],
+      ]);
+      expect(
+        full.items.some(
+          (item) => item.validation_evidence_artifact_urn === alignedReportSameVersion.artifact_urn,
+        ),
+      ).toBe(false);
+      expect(
+        full.items.some((item) => item.validation_evidence_artifact_urn === invalidLegacy.artifact_urn),
+      ).toBe(false);
+      expect(full.items.some((item) => item.publication_urn === alignedAgent.node.urn)).toBe(false);
+      expect(full.items.some((item) => item.publication_urn === draftNode.urn)).toBe(false);
+
+      const attention = await app.request('/v1/attention?category=ontology');
+      expect(attention.status).toBe(200);
+      const attentionBody = (await attention.json()) as {
+        items: Array<Record<string, unknown>>;
+        categories: Array<Record<string, unknown>>;
+      };
+      expect(attentionBody.items).toHaveLength(2);
+      expect(attentionBody.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            item_id: `ontology:published_impact:drift_detected:${driftSkill.node.urn}:${driftSkill.report.artifact_urn}`,
+            category: 'ontology',
+            severity: 'warning',
+            reason: 'ontology_published_impact_drift_detected',
+            subject: driftSkill.node.urn,
+            occurred_at: '2025-01-01T00:00:00.000Z',
+            href: `/v1/recertification/published-ontology-impact?${new URLSearchParams({
+              ontology_kind: 'skill_area',
+              publication_urn: driftSkill.node.urn,
+              validation_report_artifact_urn: driftSkill.report.artifact_urn,
+            }).toString()}`,
+          }),
+        ]),
+      );
+      expect(attentionBody.categories).toEqual([
+        expect.objectContaining({
+          category: 'ontology',
+          status: 'ok',
+          critical: 0,
+          warning: 2,
+          info: 0,
+          total: 2,
+        }),
+      ]);
+    });
+  });
+
+  it('surfaces unreadable and evidence-mismatch rows during an attention scan', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('attention-soft/v1'));
+    const v2 = await createPackage(app, token, packageInput('attention-soft/current-v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const wrongKind = await createPackage(app, token, packageInput('attention-soft/registry-v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'attention-soft-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const missingNode = await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:attention-scan-missing',
+      lifecycle_status: 'published',
+      ontology_version: 'attention-soft/missing-v1',
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: missingNode, pkg: v2, policyPackage: policy },
+      { ontologyVersion: 'attention-soft/missing-v1' },
+    );
+    const kindMismatch = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:attention-scan-wrong-kind',
+      lifecycle_status: 'published',
+      ontology_package: wrongKind,
+      policy_package: policy,
+    });
+    const fingerprintMismatch = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-scan-wrong-fingerprint',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { fingerprintPackage: v2 },
+    });
+    await withNoWrites(deps, async () => {
+      const scan = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 200 });
+      expect(scan).toMatchObject({
+        evaluated: true,
+        total: 3,
+        scanned_versions: 3,
+        scanned_reports: 3,
+        skipped_reports: 0,
+        aligned_reports: 0,
+      });
+      const byPublication = new Map(scan.items.map((item) => [item.publication_urn, item]));
+      expect(byPublication.get(missingNode.urn)).toMatchObject({
+        assessment: 'ontology_unreadable',
+        reasons: ['bound_ontology_unreadable'],
+        bound_ontology_version: 'attention-soft/missing-v1',
+        drift_ref: null,
+      });
+      expect(byPublication.get(kindMismatch.node.urn)).toMatchObject({
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_kind_mismatch'],
+        drift_ref: null,
+      });
+      expect(byPublication.get(fingerprintMismatch.node.urn)).toMatchObject({
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_package_mismatch'],
+        drift_ref: null,
+      });
+    });
+  });
+
+  it('fails closed when operator-current advances during an attention scan', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('attention-race/v1'));
+    const v2 = await createPackage(app, token, packageInput('attention-race/v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const v3 = await createPackage(app, token, packageInput('attention-race/v3', {
+      predecessor: v2.ontology_version,
+    }));
+    const policy = await createPolicy(app, token);
+    const initial = await declareCurrent(app, token, {
+      declaration_id: 'attention-race-v2',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-race',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+    });
+    const originalGetBySha256 = deps.registryCas.getBySha256;
+    let advanced = false;
+    let latest!: OntologyCurrentDeclaration;
+    deps.registryCas.getBySha256 = async (sha256) => {
+      const stored = await originalGetBySha256.call(deps.registryCas, sha256);
+      if (!advanced && sha256 === seeded.report.sha256) {
+        advanced = true;
+        latest = await declareCurrent(app, token, {
+          declaration_id: 'attention-race-v3',
+          action: 'declare',
+          ontology_version: v3.ontology_version,
+          expected: initial.declaration_sha256,
+        });
+      }
+      return stored;
+    };
+    try {
+      const scan = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 200 });
+      expect(advanced).toBe(true);
+      expect(scan).toMatchObject({
+        evaluated: false,
+        items: [],
+        total: 0,
+        reason: 'Current ontology declaration changed during impact evaluation.',
+        current: {
+          status: 'declared',
+          declaration_sha256: latest.declaration_sha256,
+          ontology_package: ontologyReference(v3),
+        },
+        scanned_versions: 1,
+        scanned_reports: 1,
+        skipped_reports: 0,
+        aligned_reports: 0,
+      });
+      expect(
+        currentStatus(await getCurrent(app)).current_declaration?.declaration_sha256,
+      ).toBe(latest.declaration_sha256);
+    } finally {
+      deps.registryCas.getBySha256 = originalGetBySha256;
+    }
+  });
+
   it('returns aligned selections as null items and reuses an exactly-current target across formats', async () => {
     const { app, token, deps } = await buildTestApp();
     const document: OntologyDocument = {

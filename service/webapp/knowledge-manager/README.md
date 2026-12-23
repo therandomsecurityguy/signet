@@ -11,7 +11,8 @@ It is intentionally thin:
   "unavailable" without blocking the launchpad
 - an operator attention inbox (`/attention`) over `GET /v1/attention`:
   severity-ordered items from trust-root posture, recertification, ontology
-  governance, pending reviews, advisories, and transparency verification,
+  governance (including published validation-report ontology impact),
+  pending reviews, advisories, and transparency verification,
   each linking to its canonical API surface (and to the operator page where
   one exists). A read-only GET filter form validates and forwards `category`
   (`trust_roots` | `recertification` | `ontology` | `reviews` | `advisories`

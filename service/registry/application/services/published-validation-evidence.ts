@@ -193,8 +193,20 @@ export async function loadPublishedValidationEvidence(
       // and executed shapes format must still match every report on a hit.
       policyIdentity = cache.policyFormats.get(policySha256) ?? null;
     } else {
-      policyIdentity = await readPolicyIdentity(deps, policyArtifactUrn, policySha256, policyVersion, accountBytes);
-      cache?.policyFormats.set(policySha256, policyIdentity);
+      const read = await readPolicyIdentity(
+        deps,
+        policyArtifactUrn,
+        policySha256,
+        policyVersion,
+        accountBytes,
+      );
+      policyIdentity = read.identity;
+      // A report's policy_version disagreeing with the policy node is a
+      // report-level mismatch, not an invalid immutable policy artifact: do
+      // not poison the shared SHA cache for other reports referencing it.
+      if (read.cacheable) {
+        cache?.policyFormats.set(policySha256, policyIdentity);
+      }
     }
     if (
       !policyIdentity ||
@@ -300,27 +312,39 @@ async function readPolicyIdentity(
   policySha256: string,
   policyVersion: string,
   accountBytes: (bytes: Uint8Array) => void,
-): Promise<{ policy_version: string; shapes_format: PolicyFormat } | null> {
+): Promise<{
+  identity: { policy_version: string; shapes_format: PolicyFormat } | null;
+  cacheable: boolean;
+}> {
   const policyArtifact = await deps.graph.getNode(policyArtifactUrn);
   if (
     !policyArtifact ||
     policyArtifact.entity_type !== 'ARTIFACT' ||
     policyArtifact.properties['governance_role'] !== 'policy_package' ||
-    policyArtifact.properties['sha256'] !== policySha256 ||
-    policyArtifact.properties['policy_version'] !== policyVersion
+    policyArtifact.properties['sha256'] !== policySha256
   ) {
-    return null;
+    return { identity: null, cacheable: true };
+  }
+  if (policyArtifact.properties['policy_version'] !== policyVersion) {
+    return { identity: null, cacheable: false };
   }
   const storedPolicy = await deps.cas.getBySha256(policySha256);
   if (storedPolicy) accountBytes(storedPolicy.bytes);
-  if (!isVerifiedBytes(storedPolicy, policySha256, MAX_POLICY_PACKAGE_BYTES)) return null;
+  if (!isVerifiedBytes(storedPolicy, policySha256, MAX_POLICY_PACKAGE_BYTES)) {
+    return { identity: null, cacheable: true };
+  }
   try {
     const rawPolicy: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(storedPolicy.bytes));
     const parsedPolicy = parsePolicyPackageEnvelope(rawPolicy);
-    if (!isRecord(rawPolicy) || rawPolicy['policy_version'] !== policyVersion) return null;
-    return { policy_version: policyVersion, shapes_format: parsedPolicy.shapes_format };
+    if (!isRecord(rawPolicy) || rawPolicy['policy_version'] !== policyVersion) {
+      return { identity: null, cacheable: true };
+    }
+    return {
+      identity: { policy_version: policyVersion, shapes_format: parsedPolicy.shapes_format },
+      cacheable: true,
+    };
   } catch {
-    return null;
+    return { identity: null, cacheable: true };
   }
 }
 

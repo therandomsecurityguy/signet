@@ -1001,6 +1001,32 @@ describe('explicit report cache and verification byte budgets', () => {
     );
   });
 
+  it('does not poison the shared policy cache when a report carries a mismatched policy_version', async () => {
+    const test = await buildTestApp();
+    const policy = await createPolicy(test);
+    const ontology = await registerOntology(test);
+    const fixture = await publishFixture(test, 'skill:cache-version-mismatch', policy, ontology);
+    const mismatch = await replaceReport(test, fixture, (wrapper) => {
+      mutateLayer(wrapper, 'policy', (layer) => {
+        layer['policy_version'] = 'policy/other';
+      });
+    }, { rebuildRdf: true });
+    const cache = newCache();
+    await expect(
+      loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, mismatch.report_urn, cache),
+    ).resolves.toBeNull();
+    expect(cache.policyFormats.has(policy.sha256)).toBe(false);
+    expect(cache.verification_bytes).toBe(mismatch.bytes.byteLength);
+
+    await expect(
+      loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn, cache),
+    ).resolves.not.toBeNull();
+    expect(cache.policyFormats.get(policy.sha256)).toEqual({
+      policy_version: POLICY_VERSION,
+      shapes_format: 'legacy-json-v1',
+    });
+  });
+
   it.each(['policy_version', 'shapes_format'] as const)(
     'compares cached policy %s on every hit',
     async (field) => {
