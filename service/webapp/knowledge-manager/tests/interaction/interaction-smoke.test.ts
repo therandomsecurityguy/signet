@@ -562,6 +562,16 @@ function makeRegistryApiClient(): RegistryApiClient {
       throw new Error(`previewGcPlan(${rootId}) not stubbed`);
     },
     listGcJobs: async () => ({ gc_jobs: [] }),
+    getArtifactRetention: async (sha256) => ({
+      sha256,
+      present: true,
+      object_lock: null,
+      immutability_enforced: false,
+    }),
+    listRevalidationJobs: async () => ({ jobs: [] }),
+    getRevalidationJob: async (jobId) => {
+      throw new Error(`getRevalidationJob(${jobId}) not stubbed`);
+    },
     listPublicKeys: async () => ({ public_keys: [] }),
     getPublicKey: async (keyRef) => ({
       public_key: {

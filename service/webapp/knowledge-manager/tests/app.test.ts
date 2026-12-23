@@ -565,6 +565,7 @@ describe('knowledge-manager app', () => {
     const anonymousText = await anonymous.text();
     expect(anonymousText).toContain('skill:stale');
     expect(anonymousText).toContain('Sign in to act.');
+    expect(anonymousText).toContain('href="/revalidation"');
 
     const login = await app.request('/session/login', {
       method: 'POST',
@@ -2704,6 +2705,16 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       throw new Error(`previewGcPlan(${rootId}) not stubbed`);
     },
     listGcJobs: async () => ({ gc_jobs: [] }),
+    getArtifactRetention: async (sha256) => ({
+      sha256,
+      present: true,
+      object_lock: null,
+      immutability_enforced: false,
+    }),
+    listRevalidationJobs: async () => ({ jobs: [] }),
+    getRevalidationJob: async (jobId) => {
+      throw new Error(`getRevalidationJob(${jobId}) not stubbed`);
+    },
     listPublicKeys: async () => ({ public_keys: [] }),
     getPublicKey: async (keyRef) => ({
       public_key: {

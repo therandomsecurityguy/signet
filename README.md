@@ -406,6 +406,23 @@ Canonicalization and signatures:
   environment buckets, and advisory recertification posture with explicit
   non-ranking notes; fail-soft sections; no feedback recording or actor
   identity controls
+- read-only webapp artifact retention page (`GET /artifact-retention` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/artifacts/{sha256}/retention`; optional `sha256` (64 lowercase hex)
+  or `artifact_urn` (`urn:sg:artifact:sha256:<64 lowercase hex>`) trimmed and
+  validated locally with status 400 and no API call on invalid input; blank
+  target renders guidance; resolves URNs to digests and renders presence,
+  `immutability_enforced`, Object Lock mode/retention/legal hold or a non-WORM
+  backend notice; mapped 404/503 errors; no write or retention controls
+- read-only webapp revalidation jobs page (`GET /revalidation` in
+  `service/webapp/knowledge-manager`): anonymous server-rendered view over
+  `GET /v1/revalidation-jobs` and `/v1/revalidation-jobs/{jobId}` with job
+  list/properties, inspect links, and exact job detail; optional `job_id` (up
+  to 200 characters) validated locally with status 400 and no API call on
+  invalid input; fail-soft list/detail with joined/deduped errors and 5xx
+  precedence; missing jobs map to 404 while retaining the list; no
+  create/execute/lifecycle controls; the recertification page links to
+  `/revalidation`
 - read-only webapp transparency page (`GET /transparency` in
   `service/webapp/knowledge-manager`): anonymous view over the transparency log
   list/detail/verification/timeline, witness coverage, and governance-log
@@ -920,11 +937,13 @@ Discovery and freshness:
   TS/Python SDK `getRecertificationQueue`/`get_recertification_queue`,
   `listRevalidationJobs`/`list_revalidation_jobs`, and
   `getRevalidationJob`/`get_revalidation_job`, and CLI
-  `registry-operator recertification queue` / `revalidation jobs|job`
-  (missing jobs fail explicitly; no writes or job execution)
+  `registry-operator recertification queue` / `revalidation jobs|job`, and
+  the anonymous read-only webapp page `/revalidation` (list + exact job detail;
+  `/recertification` links to it); missing jobs fail explicitly and no writes
+  or job execution occur
 
 Storage and operations:
-- content-addressed artifact storage (filesystem or S3) with per-artifact WORM reporting: `GET /v1/artifacts/{sha256}/retention` surfaces S3 Object Lock mode/retention/legal hold straight from the bucket, so immutability is provable per artifact, with read-only parity through MCP `registry.get_artifact_retention`, TS/Python SDK `getArtifactRetention`/`get_artifact_retention`, and CLI `registry-operator artifact retention`
+- content-addressed artifact storage (filesystem or S3) with per-artifact WORM reporting: `GET /v1/artifacts/{sha256}/retention` surfaces S3 Object Lock mode/retention/legal hold straight from the bucket, so immutability is provable per artifact, with read-only parity through MCP `registry.get_artifact_retention`, TS/Python SDK `getArtifactRetention`/`get_artifact_retention`, CLI `registry-operator artifact retention`, and the anonymous read-only webapp page `/artifact-retention`
 - Fuseki-backed metadata by default, with a persistent local JSON-file
   backend for development
 - time-aware object slice: commits, refs, tags, workspaces, manifests,

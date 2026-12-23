@@ -70,7 +70,7 @@ Today the project also provides a real first transparency/governance trust layer
 - trusted public-key record inspection (paginated key summaries and exact-reference detail with linked artifact references; missing keys fail with `PUBLIC_KEY_NOT_FOUND`) exposed read-only via API (`GET /v1/public-keys`, `GET /v1/public-keys/{keyRef}`), TS/Python SDK (`listPublicKeys`/`list_public_keys`, `getPublicKey`/`get_public_key`), MCP (`registry.list_public_keys`, `registry.get_public_key`), and CLI (`registry-operator trust-root keys|key`); no registration, rotation, revocation, or writes on these read surfaces
 - read-only webapp trust-root posture page at `/trust-roots` over `GET /v1/public-keys/trust-root-posture` (key status/windows/rotation chain/evidence and expiring/expired/revoked/superseded attention list; optional `expiring_within_days` 1–365 validated locally with status 400 and no API call on invalid input; anonymous, GET-only, and no key-management controls; key references link to `/public-keys?key_ref=...`)
 - read-only webapp trusted public-key records page at `/public-keys` over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` (bounded paginated summaries plus optional exact-reference detail with properties and linked artifact references; `key_ref` ≤500, `limit` 1–500 default 100, and `offset` ≥0 default 0 validated locally with status 400 and no API call on invalid input; missing selected keys preserve the fetched list; anonymous, GET-only, and no key-management controls)
-- per-artifact WORM immutability reporting (`GET /v1/artifacts/{sha256}/retention`: `sha256`, `present`, `object_lock` mode/retention/legal-hold or null on non-WORM backends, and `immutability_enforced`) exposed read-only via MCP (`registry.get_artifact_retention` by `sha256` or `artifact_urn`), TS/Python SDK (`getArtifactRetention`/`get_artifact_retention`), and CLI (`registry-operator artifact retention (--sha256 <hex>|--artifact-urn <urn>)`); missing artifacts fail explicitly and no writes are exposed
+- per-artifact WORM immutability reporting (`GET /v1/artifacts/{sha256}/retention`: `sha256`, `present`, `object_lock` mode/retention/legal-hold or null on non-WORM backends, and `immutability_enforced`) exposed read-only via MCP (`registry.get_artifact_retention` by `sha256` or `artifact_urn`), TS/Python SDK (`getArtifactRetention`/`get_artifact_retention`), CLI (`registry-operator artifact retention (--sha256 <hex>|--artifact-urn <urn>)`), and the anonymous read-only webapp page `/artifact-retention` (GET-only `sha256`/`artifact_urn` lookup with local validation, 400 and no API call on invalid input, blank-target guidance, and non-WORM backend notice); missing artifacts fail explicitly and no writes are exposed
 - checkpoint registration, checkpoint history, and append-only consistency validation
 - witness attestations and quorum-aware verification (distinct-witness counting; per-log key independence enforced — one key material per party, same key across different logs allowed)
 - cross-log witness coverage reporting from cryptographic evidence (checkpoints witnessed per log, recency, cross-log totals) with opt-in advisory trust scoring — transparent components/weights/evidence, never read by gating; exposed read-only via MCP `registry.get_witness_coverage`, TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, CLI `registry-operator transparency coverage [--include-scoring]`, and the anonymous read-only webapp page `/transparency` (optional advisory scoring select, local validation and inline error fallback)
@@ -594,9 +594,11 @@ Suggested slice:
 **Follow-up delivered:** recertification queue and revalidation job inspection
 is exposed read-only through MCP (`registry.get_recertification_queue`,
 `registry.list_revalidation_jobs`, `registry.get_revalidation_job`), TS/Python
-SDKs, and CLI (`registry-operator recertification queue`,
-`revalidation jobs|job`), with missing jobs failing explicitly and no writes or
-job execution.
+SDKs, CLI (`registry-operator recertification queue`,
+`revalidation jobs|job`), and the anonymous read-only webapp page
+`/revalidation` (list + exact job detail with local `job_id` validation and
+fail-soft sections; `/recertification` links to it), with missing jobs failing
+explicitly and no writes or job execution.
 
 **Delivered:** `docs/beta-trustability.md` + `scripts/beta-readiness.sh` —
 the operator-facing package: the five beta guarantees and where they bind; an
