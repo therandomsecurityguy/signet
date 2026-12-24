@@ -157,7 +157,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'fetch' | 'sync-metadata';
+      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'fetch' | 'sync-metadata' | 'fetch-target';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -440,7 +440,8 @@ export function parseArgs(argv: string[]): CliCommand {
       action === 'target-content' ||
       action === 'verify-target' ||
       action === 'fetch' ||
-      action === 'sync-metadata')
+      action === 'sync-metadata' ||
+      action === 'fetch-target')
   ) {
     return { group: 'tuf', action, args };
   }

@@ -306,13 +306,15 @@ Honest boundaries:
   helpers (including standalone snapshot/timestamp verification) plus offline
   mirror candidate selection, bounded single-resource mirror
   fetch (`registry-operator tuf fetch`, `fetchTufMirrorResource`/
-  `fetch_tuf_mirror_resource`), and bounded verified metadata bundle sync
+  `fetch_tuf_mirror_resource`), bounded verified metadata bundle sync
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
-  `fetch_tuf_verified_metadata`; no TUF writes outside the API). It does not
+  `fetch_tuf_verified_metadata`), and bounded verified target fetch
+  (`registry-operator tuf fetch-target`, `fetchTufVerifiedTarget`/
+  `fetch_tuf_verified_target`; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Root
-  rotation/update, target-content installation, client state persistence, a
-  complete install/update protocol, online timestamp scheduling, and
-  `python-tuf`/`go-tuf` updater interoperability remain proposed; see
+  rotation/update, multi-target installation/install state, client state
+  persistence, a complete install/update protocol, online timestamp scheduling,
+  and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,

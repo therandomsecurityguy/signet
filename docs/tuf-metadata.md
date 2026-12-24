@@ -54,10 +54,11 @@ readable, and reissuing binds it to the current root.
   `TUF_MIRRORS_COUNT_EXCEEDED`, or `TUF_MIRROR_INVALID`. Client SDK/CLI helpers
   verify mirrors metadata against a pinned root, resolve ordered mirror
   candidates/URLs offline, can fetch one bounded metadata/target resource
-  from those candidates, and can sync/verify the current metadata bundle
-  (timestamp, snapshot, targets, and snapshot-bound delegated roles) for a
-  pinned root; they do not implement root rotation, target-content
-  installation, persisted client high-water state, or a full updater.
+  from those candidates, can sync/verify the current metadata bundle
+  (timestamp, snapshot, targets, and snapshot-bound delegated roles), and can
+  fetch verified target content resolved from that bundle for a pinned root;
+  they do not implement root rotation, multi-target installation/install
+  state, persisted client high-water state, or a full updater.
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -188,6 +189,10 @@ readable, and reissuing binds it to the current root.
   returning verified timestamp/snapshot/targets/delegated documents, root
   context, aggregate per-attempt logs, and the full targets-chain verification
   verdict.
+- SDK verified target fetch helper in TypeScript (`fetchTufVerifiedTarget`)
+  and Python (`fetch_tuf_verified_target`) returning verified target content
+  bytes resolved through top-level or delegated targets with target role/version
+  and metadata context.
 - Bounded single-resource mirror fetching (`fetchTufMirrorResource`/
   `fetch_tuf_mirror_resource` and `registry-operator tuf fetch`) layered on
   verified mirrors candidate selection: tries matching mirrors in declared
@@ -206,6 +211,18 @@ readable, and reissuing binds it to the current root.
   inputs) under one shared fetch timeout budget. It does not update/rotate the root,
   install target content, persist client state, verify target content, or
   schedule timestamps.
+- Bounded verified target fetch (`fetchTufVerifiedTarget`/
+  `fetch_tuf_verified_target` and `registry-operator tuf fetch-target`): runs
+  verified metadata bundle sync, validates one safe single-segment target
+  path, resolves it through top-level targets or pre-order delegated targets
+  (path glob/hash-prefix scopes, terminating semantics, cycle/depth bounds),
+  fetches the hash-prefixed target filename for consistent snapshots (or plain
+  target path for legacy roots) through verified mirrors with signed target
+  length/SHA-256 checks under a shared timeout budget across metadata sync and
+  target download, and returns verified bytes plus target role/version and
+  metadata context. It does not update/rotate the root, install a multi-target
+  layout or persist client state, or perform registry publication
+  verification/revocation checks.
 
 ## What is not implemented
 
@@ -213,9 +230,10 @@ This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
 - a complete root-rotation/install/update client protocol (root updates,
-  target-content installation, or persisted client high-water state) or an
-  online timestamp signer/scheduler (bounded single-resource mirror fetch and
-  bounded verified metadata bundle sync are available; see above);
+  multi-target installation/install state, or persisted client high-water
+  state) or an online timestamp signer/scheduler (bounded single-resource
+  mirror fetch, bounded verified metadata bundle sync, and bounded verified
+  single-target content fetch are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -390,16 +408,17 @@ fail-closed (502 on mismatch or invalid JSON). No TUF bootstrap, root rotation,
 or targets/delegated-targets/snapshot/timestamp/mirrors publication controls
 are exposed.
 
-### Offline verification, bounded mirror fetch, and metadata sync (SDK and CLI)
+### Offline verification, mirror fetch, metadata sync, and target fetch (SDK and CLI)
 
 Both SDKs export offline verification helpers, bounded single-resource mirror
-fetch, and bounded verified metadata sync with the same bounded parser and
-crypto semantics:
+fetch, bounded verified metadata sync, and verified target fetch with the same
+bounded parser and crypto semantics:
 
 ```ts
 import {
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
+  fetchTufVerifiedTarget,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -500,6 +519,17 @@ const synced = await fetchTufVerifiedMetadata({
 });
 // synced.timestamp / synced.snapshot / synced.targets / synced.delegated
 // carry verified document bytes and fetch metadata when valid.
+
+const target = await fetchTufVerifiedTarget({
+  root: rootBytes,
+  mirrors: mirrorsBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  targetPath: 'skill-publication.json',
+  maxBytes: 4 * 1024 * 1024, // applies to metadata documents and target content
+  timeoutMs: 10_000, // shared metadata-sync + target-download budget
+  now: new Date(),
+});
+// target.document.bytes carries verified target content when valid.
 ```
 
 ```python
@@ -507,6 +537,7 @@ from datetime import datetime, timezone
 from signet_registry import (
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
+    fetch_tuf_verified_target,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -603,6 +634,17 @@ synced = fetch_tuf_verified_metadata(
 )
 # synced.timestamp / synced.snapshot / synced.targets / synced.delegated
 # carry verified document bytes and fetch metadata when valid.
+
+target = fetch_tuf_verified_target(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    target_path="skill-publication.json",
+    max_bytes=4 * 1024 * 1024,
+    timeout_ms=10_000,
+    now=datetime.now(timezone.utc),
+)
+# target.document.bytes carries verified target content when valid.
 ```
 
 Root verification requires either `expectedSha256`/`expected_sha256` (root
@@ -689,7 +731,13 @@ metadata, `targetspath` for target), constructed `url`, `matched_pattern`, and
 optional `custom`. `metacontent`/`targetscontent` use bounded segment-scoped `*` (any run within
 a segment) and `?` (one character within a segment) globs (wildcards never
 cross `/`), matched without regex backtracking, with at most one candidate per
-mirror (the first matching pattern). The CLI prevalidates `--select-kind`/
+mirror (the first matching pattern). Patterns are matched against the requested
+repository-layout path: metadata filenames (`timestamp.json`,
+`2.targets.json`, …) or target filenames (legacy `<targetPath>`, or
+`<sha256>.<targetPath>` for consistent snapshots — use patterns such as
+`*.json` or `*` when targeting hash-prefixed consistent-snapshot targets).
+Selection paths allow 1-16 segments with each segment up to 300 characters
+(covering 265-character hash-prefixed target filenames). The CLI prevalidates `--select-kind`/
 `--select-path` pairing and kind syntax as usage errors before reading files,
 then uses the same verify-first selection. Invalid selection requests fail
 `TUF_MIRROR_SELECTION_INVALID`; no matching mirror fails `TUF_MIRROR_NOT_FOUND`;
@@ -745,7 +793,29 @@ unset (the failing link may be a delegated role). Success returns `reason:
 `sha256`, `length`, per-document `attempts`, `bytes`), root context, aggregate
 `attempts`, and the full `verification` result. Root rotation/update,
 target-content installation, persisted client state, and online timestamp
-scheduling are not performed. Chain checks are reported under the same
+scheduling are not performed. Verified target fetch
+(`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`) runs the same metadata
+sync first, validates the safe single-segment target path
+(`TUF_TARGET_PATH_INVALID`), resolves it through top-level targets or pre-order
+delegated targets (path glob/hash-prefix matching, terminating semantics,
+cycle/depth bounds; missing targets fail `TUF_TARGET_NOT_FOUND`, missing
+delegated metadata fails `TUF_DELEGATED_METADATA_NOT_FOUND`), then downloads the
+consistent-snapshot hash-prefixed filename `<sha256>.<targetPath>` (or plain
+`<targetPath>` for legacy roots) through the bounded mirror fetch path using
+the signed target length/SHA-256 as expected checks. The remaining shared
+timeout budget spans metadata sync and the target download (exhausted budget
+fails `TUF_TARGET_FETCH_TIMEOUT`); target content larger than `maxBytes` fails
+`TUF_MIRROR_FETCH_TOO_LARGE`. Metadata/target fetch and oversized-target
+failures propagate with `failed_path`, metadata context, and aggregate
+attempts; path-validation and target-resolution failures leave `failed_path`
+unset. A target download timeout inside mirror fetch reports
+`TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT` attempt;
+`TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is already
+exhausted before target download starts. Success returns `reason: "fetched"`
+with `targets_role`, `targets_version`, `target_sha256`, `length`, verified
+`document`, `metadata`, and `attempts`. Target fetch verifies signed target
+digest/length only; callers still verify registry publication state,
+signatures, and revocation separately. Chain checks are reported under the same
 `checks` object (`snapshot_*`/`timestamp_*` fields, `null` for legacy roots)
 with optional snapshot/timestamp document details. Both accept repository
 pinning and `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC
@@ -820,6 +890,12 @@ registry-operator tuf fetch \
 registry-operator tuf sync-metadata \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --output-dir ./tuf-metadata
+
+# Sync verified metadata and download one verified target to a local file.
+registry-operator tuf fetch-target \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --target-path skill-publication.json \
+  --output skill-publication.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -883,6 +959,14 @@ registry-operator tuf sync-metadata \
   `--previous-timestamp`, repeated `--previous-delegated-role <name>=<file>`,
   `--max-bytes` (1..16777216), `--timeout-ms` (1..60000), `--repository-id`,
   and `--now`.
+- `tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
+  `--target-path`, and `--output`. It runs verified metadata sync and verified
+  target fetch under one shared timeout budget, writing verified target bytes
+  atomically to `--output` only on success; on failure it logs the structured
+  result (metadata documents stripped of bytes) and exits non-zero without
+  modifying `--output`. Optional flags match `tuf sync-metadata` plus
+  `--max-bytes`/`--timeout-ms` (defaults 1 MiB / 10,000 ms; max 16 MiB /
+  60,000 ms) and `--repository-id`/`--now`.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -1060,12 +1144,13 @@ target entry.
   bounded single-resource mirror fetch (`tuf fetch`, `fetchTufMirrorResource`,
   `fetch_tuf_mirror_resource`), verified metadata bundle sync (`tuf
   sync-metadata`, `fetchTufVerifiedMetadata`, `fetch_tuf_verified_metadata`),
-  and offline TypeScript/Python SDK verifier helpers are implemented and
-  expose no API writes
+  verified target fetch (`tuf fetch-target`, `fetchTufVerifiedTarget`,
+  `fetch_tuf_verified_target`), and offline TypeScript/Python SDK verifier
+  helpers are implemented and expose no API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
-  stay API-only; `tuf fetch` writes only its local `--output` file and `tuf
-  sync-metadata` writes verified metadata files into `--output-dir` on
-  success).
+  stay API-only; `tuf fetch` and `tuf fetch-target` write only their local
+  `--output` files and `tuf sync-metadata` writes verified metadata files into
+  `--output-dir` on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
@@ -1074,7 +1159,8 @@ target entry.
   verification (including optional previous-delegated version progression),
   offline mirrors metadata verification and candidate selection (including
   optional previous-mirrors progression), bounded single-resource mirror
-  fetching/downloading, bounded verified metadata bundle sync,
-  and consistent-snapshot downgrade checks are implemented. Root
-  rotation/update, target-content installation, client state persistence, and
-  a complete install/update client protocol remain follow-up work.
+  fetching/downloading, bounded verified metadata bundle sync, bounded
+  verified single-target content fetch, and consistent-snapshot downgrade
+  checks are implemented. Root rotation/update, multi-target
+  installation/install state, client state persistence, and a complete
+  install/update client protocol remain follow-up work.

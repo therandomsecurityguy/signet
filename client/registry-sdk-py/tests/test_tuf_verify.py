@@ -26,8 +26,10 @@ from signet_registry import (
     TufSyncedMetadataDocument,
     TufTimestampChecks,
     TufTimestampVerification,
+    TufVerifiedTargetResult,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
+    fetch_tuf_verified_target,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -2445,7 +2447,7 @@ class TestSelectTufMirrorCandidates:
             "a b",
             "a\\b",
             "/".join("a" for _ in range(17)),
-            "a" * 201,
+            "a" * 301,
             "a" * 513,
         ]:
             result = self.select(repo, "metadata", path)
@@ -3935,3 +3937,385 @@ class TestFetchTufVerifiedMetadata:
                 attempt.reason == "TUF_MIRROR_FETCH_DIGEST_MISMATCH"
                 for attempt in result.attempts
             )
+
+class TestFetchTufVerifiedTarget:
+    @staticmethod
+    def create_target_repository(
+        base_url: str,
+        *,
+        consistent_snapshot: bool = True,
+        with_delegated: bool = False,
+        target_path: str = "skill-publication.json",
+        target_content: str = '{"frozen":"publication-envelope"}',
+        path_hash_prefixes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        target_bytes = target_content.encode("utf-8")
+        target_sha = hashlib.sha256(target_bytes).hexdigest()
+        target_entry = {
+            **make_target(),
+            "length": len(target_bytes),
+            "hashes": {"sha256": target_sha},
+        }
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
+        mirrors_key = generate_key("ed25519")
+        delegated_key = generate_key("ed25519")
+        delegated_key_id = key_id(delegated_key.key)
+        root = create_root_document(
+            consistent_snapshot=True if consistent_snapshot else None,
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key],
+            timestamp_keys=[timestamp_key],
+            mirrors_keys=[mirrors_key],
+        )
+        role_def: dict[str, Any] = {
+            "name": "skill-targets",
+            "keyids": [delegated_key_id],
+            "threshold": 1,
+            "terminating": False,
+        }
+        if path_hash_prefixes is not None:
+            role_def["path_hash_prefixes"] = path_hash_prefixes
+        else:
+            role_def["paths"] = ["skill-*.json"]
+        delegations = (
+            {
+                "keys": {delegated_key_id: delegated_key.key},
+                "roles": [role_def],
+            }
+            if with_delegated
+            else None
+        )
+        targets = create_targets_document(
+            root=root,
+            targets_keys=[targets_key],
+            targets={} if with_delegated else {target_path: target_entry},
+            delegations=delegations,
+        )
+        delegated = (
+            create_targets_document(
+                root=root,
+                targets_keys=[delegated_key],
+                version=2,
+                role_name="skill-targets",
+                targets={target_path: target_entry},
+            )
+            if with_delegated
+            else None
+        )
+        snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+            delegated={"skill-targets": delegated} if delegated is not None else None,
+        )
+        timestamp = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+        )
+        mirrors = create_mirrors_document(
+            root=root,
+            mirrors_keys=[mirrors_key],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase=f"{base_url}/m",
+                    metapath="meta/",
+                    targetspath="targets/",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                )
+            ],
+        )
+        target_filename = (
+            f"{target_sha}.{target_path}" if consistent_snapshot else target_path
+        )
+        return {
+            "consistent_snapshot": consistent_snapshot,
+            "with_delegated": with_delegated,
+            "target_path": target_path,
+            "target_content": target_content,
+            "target_bytes": target_bytes,
+            "target_sha": target_sha,
+            "target_filename": target_filename,
+            "root": root,
+            "targets": targets,
+            "delegated": delegated,
+            "snapshot": snapshot,
+            "timestamp": timestamp,
+            "mirrors": mirrors,
+        }
+
+    @staticmethod
+    def set_target_routes(routes: dict[str, tuple[Any, ...]], repo: dict[str, Any]) -> None:
+        prefix = "/m/meta"
+        snapshot_name = "1.snapshot.json" if repo["consistent_snapshot"] else "snapshot.json"
+        targets_name = "1.targets.json" if repo["consistent_snapshot"] else "targets.json"
+        routes[f"{prefix}/timestamp.json"] = (
+            200,
+            {},
+            repo["timestamp"]["text"].encode("utf-8"),
+            0.0,
+        )
+        routes[f"{prefix}/{snapshot_name}"] = (
+            200,
+            {},
+            repo["snapshot"]["text"].encode("utf-8"),
+            0.0,
+        )
+        routes[f"{prefix}/{targets_name}"] = (
+            200,
+            {},
+            repo["targets"]["text"].encode("utf-8"),
+            0.0,
+        )
+        if repo.get("delegated") is not None:
+            routes[f"{prefix}/2.skill-targets.json"] = (
+                200,
+                {},
+                repo["delegated"]["text"].encode("utf-8"),
+                0.0,
+            )
+        routes[f"/m/targets/{repo['target_filename']}"] = (
+            200,
+            {},
+            repo["target_bytes"],
+            0.0,
+        )
+
+    def test_fetches_verified_top_level_delegated_and_legacy_targets(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_target_repository(base_url, consistent_snapshot=True)
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=repo["target_path"],
+                now=NOW,
+            )
+            assert isinstance(result, TufVerifiedTargetResult)
+            assert result.valid is True
+            assert result.reason == "fetched"
+            assert result.root_sha256 == repo["root"]["document_sha256"]
+            assert result.root_version == 1
+            assert result.repository_id == REPOSITORY_ID
+            assert result.consistent_snapshot is True
+            assert result.target_path == repo["target_path"]
+            assert result.targets_role == "targets"
+            assert result.targets_version == 1
+            assert result.target_sha256 == repo["target_sha"]
+            assert result.length == len(repo["target_bytes"])
+            assert result.document is not None
+            assert result.document.path == repo["target_filename"]
+            assert result.document.url == f"{base_url}/m/targets/{repo['target_filename']}"
+            assert result.document.sha256 == repo["target_sha"]
+            assert result.document.bytes == repo["target_bytes"]
+            assert result.metadata is not None
+            assert result.metadata.valid is True
+            assert len(result.attempts) == 4
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/1.snapshot.json",
+                "/m/meta/1.targets.json",
+                f"/m/targets/{repo['target_filename']}",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_target_repository(
+                base_url,
+                consistent_snapshot=True,
+                with_delegated=True,
+                target_path="skill-demo.json",
+            )
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path="skill-demo.json",
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.targets_role == "skill-targets"
+            assert result.targets_version == 2
+            assert result.document is not None
+            assert result.document.path == f"{repo['target_sha']}.skill-demo.json"
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/1.snapshot.json",
+                "/m/meta/1.targets.json",
+                "/m/meta/2.skill-targets.json",
+                f"/m/targets/{repo['target_sha']}.skill-demo.json",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_target_repository(base_url, consistent_snapshot=False)
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=repo["target_path"],
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.consistent_snapshot is False
+            assert result.document is not None
+            assert result.document.path == "skill-publication.json"
+            assert result.document.url == f"{base_url}/m/targets/skill-publication.json"
+            assert hits[-1] == "/m/targets/skill-publication.json"
+
+    def test_fails_closed_for_path_resolution_metadata_digest_and_size(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_target_repository(base_url)
+            self.set_target_routes(routes, repo)
+
+            invalid_path = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path="../skill.json",
+                now=NOW,
+            )
+            assert invalid_path.valid is False
+            assert invalid_path.reason == "TUF_TARGET_PATH_INVALID"
+            assert invalid_path.attempts == ()
+            assert invalid_path.metadata is None
+            assert hits == []
+
+            missing_target = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path="skill-missing.json",
+                now=NOW,
+            )
+            assert missing_target.valid is False
+            assert missing_target.reason == "TUF_TARGET_NOT_FOUND"
+            assert missing_target.metadata is not None
+            assert missing_target.metadata.valid is True
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/1.snapshot.json",
+                "/m/meta/1.targets.json",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_target_repository(base_url)
+            self.set_target_routes(routes, repo)
+            del routes["/m/meta/1.snapshot.json"]
+            missing_metadata = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=repo["target_path"],
+                now=NOW,
+            )
+            assert missing_metadata.valid is False
+            assert missing_metadata.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert missing_metadata.failed_path == "1.snapshot.json"
+            assert missing_metadata.metadata is not None
+            assert missing_metadata.metadata.valid is False
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_target_repository(base_url)
+            self.set_target_routes(routes, repo)
+            tampered = repo["target_content"].replace("frozen", "frozeN").encode("utf-8")
+            assert len(tampered) == len(repo["target_bytes"])
+            routes[f"/m/targets/{repo['target_filename']}"] = (200, {}, tampered, 0.0)
+            digest_failure = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=repo["target_path"],
+                now=NOW,
+            )
+            assert digest_failure.valid is False
+            assert digest_failure.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert digest_failure.failed_path == repo["target_filename"]
+            assert digest_failure.metadata is not None
+            assert digest_failure.metadata.valid is True
+            assert digest_failure.attempts[-1].reason == "TUF_MIRROR_FETCH_DIGEST_MISMATCH"
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_target_repository(
+                base_url, target_content="x" * 4096
+            )
+            self.set_target_routes(routes, repo)
+            oversized = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=repo["target_path"],
+                max_bytes=2048,
+                now=NOW,
+            )
+            assert oversized.valid is False
+            assert oversized.reason == "TUF_MIRROR_FETCH_TOO_LARGE"
+            assert oversized.failed_path == repo["target_filename"]
+            assert oversized.metadata is not None
+            assert oversized.metadata.valid is True
+
+        import signet_registry as package
+
+        for name in ("TufVerifiedTargetResult", "fetch_tuf_verified_target"):
+            assert name in package.__all__
+    def test_supports_long_consistent_target_paths_and_path_hash_prefixes(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            long_path = ("a" * 195) + ".json"
+            assert len(long_path) == 200
+            repo = self.create_target_repository(
+                base_url, consistent_snapshot=True, target_path=long_path
+            )
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=long_path,
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.target_path == long_path
+            assert result.document is not None
+            assert result.document.path == f"{repo['target_sha']}.{long_path}"
+            assert len(result.document.path) == 265
+            assert hits[-1] == f"/m/targets/{repo['target_sha']}.{long_path}"
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            hashed_path = "hashed-demo.json"
+            prefix = hashlib.sha256(hashed_path.encode("utf-8")).hexdigest()[:12]
+            repo = self.create_target_repository(
+                base_url,
+                consistent_snapshot=True,
+                with_delegated=True,
+                target_path=hashed_path,
+                path_hash_prefixes=[prefix],
+            )
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=hashed_path,
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.targets_role == "skill-targets"
+            assert result.targets_version == 2
+            assert result.document is not None
+            assert result.document.path == f"{repo['target_sha']}.{hashed_path}"
+            assert hits[-1] == f"/m/targets/{repo['target_sha']}.{hashed_path}"
