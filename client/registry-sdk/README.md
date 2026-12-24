@@ -211,6 +211,24 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   checks, ... }`; missing anchors and profile/crypto failures return
   `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than
   throwing.
+- `verifyTufSnapshotMetadata({ root, snapshot, expectedRootSha256, targets?, delegatedRoles?, previousSnapshot?, repositoryId?, now? })`
+  verifies a local snapshot document against the pinned root: root
+  threshold/expiry, root-configured snapshot role, snapshot threshold/root
+  binding/expiry bounds, optional `previousSnapshot` version `+1` progression
+  (`TUF_VERSION_ROLLBACK`), optional exact `targets.json` meta binding
+  (`TUF_SNAPSHOT_TARGETS_MISMATCH`), and optional supplied `delegatedRoles`
+  meta bindings (`TUF_SNAPSHOT_DELEGATED_MISMATCH`). Missing role fails
+  `TUF_SNAPSHOT_ROLE_NOT_CONFIGURED`; supplied targets/delegated documents are
+  caller-trusted local binding inputs.
+- `verifyTufTimestampMetadata({ root, timestamp, expectedRootSha256, snapshot?, previousTimestamp?, repositoryId?, now? })`
+  verifies a local timestamp document against the pinned root: root
+  threshold/expiry, root-configured timestamp role, timestamp threshold/root
+  binding/expiry bounds, optional `previousTimestamp` version `+1` progression
+  (`TUF_VERSION_ROLLBACK`), and optional exact `snapshot` meta binding plus
+  timestamp-within-snapshot expiry bound (`TUF_TIMESTAMP_SNAPSHOT_MISMATCH` /
+  `TUF_TIMESTAMP_EXPIRY_INVALID`). Missing role fails
+  `TUF_TIMESTAMP_ROLE_NOT_CONFIGURED`; the supplied snapshot is a
+  caller-trusted local binding input.
 - `verifyTufMirrorsMetadata({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now? })`
   verifies local mirrors metadata against the pinned root digest: root
   threshold/expiry, root-configured mirrors role, mirrors threshold under the

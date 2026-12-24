@@ -7,7 +7,9 @@ import {
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
+  verifyTufSnapshotMetadata,
   verifyTufTargetsMetadata,
+  verifyTufTimestampMetadata,
 } from '../src/index.js';
 import { canonicalJsonString, type TufKey } from '../src/tuf-verify.js';
 
@@ -2799,5 +2801,486 @@ describe('fetchTufMirrorResource', () => {
       fetched: false,
       attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
     });
+  });
+});
+
+describe('verifyTufSnapshotMetadata', () => {
+  const createSnapshotRepository = (input: { rootExpires?: string } = {}) => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const root = createRootDocument({
+      ...(input.rootExpires !== undefined ? { expires: input.rootExpires } : {}),
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    return { rootKey, targetsKey, snapshotKey, timestampKey, root, targets, snapshot, timestamp };
+  };
+
+  it('verifies a pinned snapshot and optional targets/delegated bindings', () => {
+    const repo = createSnapshotRepository();
+    const verify = (overrides: Partial<Parameters<typeof verifyTufSnapshotMetadata>[0]> = {}) =>
+      verifyTufSnapshotMetadata({
+        root: repo.root.text,
+        snapshot: repo.snapshot.text,
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verify()).toMatchObject({
+      valid: true,
+      role: 'snapshot',
+      reason: 'verified',
+      repository_id: REPOSITORY_ID,
+      version: 1,
+      root_version: 1,
+      root_sha256: repo.root.document_sha256,
+      document_sha256: repo.snapshot.document_sha256,
+      threshold: 1,
+      valid_signature_count: 1,
+      checks: {
+        root_sha256_matches: true,
+        root_threshold_verified: true,
+        root_not_expired: true,
+        snapshot_role_configured: true,
+        snapshot_threshold_verified: true,
+        root_binding_verified: true,
+        snapshot_expiry_within_root: true,
+        not_expired: true,
+        version_progression_verified: null,
+        targets_binding_verified: null,
+        delegated_bindings_verified: null,
+      },
+    });
+
+    expect(verify({ targets: repo.targets.text })).toMatchObject({
+      valid: true,
+      checks: { targets_binding_verified: true },
+    });
+    const otherTargets = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      version: 2,
+    });
+    expect(verify({ targets: otherTargets.text })).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_TARGETS_MISMATCH',
+      checks: { targets_binding_verified: false },
+    });
+
+    const delegatedKey = generateKey('ed25519');
+    const delegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [delegatedKey],
+      role_name: 'skill-targets',
+      targets: {},
+    });
+    const snapshotWithDelegated = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      version: 2,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': delegated },
+    });
+    expect(
+      verify({
+        snapshot: snapshotWithDelegated.text,
+        previousSnapshot: repo.snapshot.text,
+        delegatedRoles: { 'skill-targets': delegated.text },
+      }),
+    ).toMatchObject({
+      valid: true,
+      version: 2,
+      checks: {
+        version_progression_verified: true,
+        delegated_bindings_verified: true,
+      },
+    });
+    expect(
+      verify({
+        snapshot: snapshotWithDelegated.text,
+        delegatedRoles: {
+          'skill-targets': createTargetsDocument({
+            root: repo.root,
+            targetsKeys: [delegatedKey],
+            version: 2,
+            role_name: 'skill-targets',
+            targets: {},
+          }).text,
+        },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_DELEGATED_MISMATCH',
+      checks: { delegated_bindings_verified: false },
+    });
+    expect(
+      verify({ previousSnapshot: repo.snapshot.text }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: { version_progression_verified: false },
+    });
+
+    expect(verify({ delegatedRoles: {} })).toMatchObject({
+      valid: true,
+      checks: { delegated_bindings_verified: null },
+    });
+    expect(
+      verify({ delegatedRoles: { targets: repo.targets.text } }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATION_ROLE_INVALID',
+    });
+    const mismatchedRole = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [delegatedKey],
+      role_name: 'other-role',
+      targets: {},
+    });
+    const snapshotWithMismatchedRole = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      version: 3,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': mismatchedRole },
+    });
+    expect(
+      verify({
+        snapshot: snapshotWithMismatchedRole.text,
+        delegatedRoles: { 'skill-targets': mismatchedRole.text },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATED_ROLE_MISMATCH',
+      checks: { delegated_bindings_verified: false },
+    });
+    const roleNamedTargets = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      role_name: 'skill-targets',
+    });
+    expect(verify({ targets: roleNamedTargets.text })).toMatchObject({
+      valid: false,
+      reason: 'TUF_TARGETS_ROLE_MISMATCH',
+      checks: { targets_binding_verified: false },
+    });
+  });
+
+  it('fails closed for role, root-binding, threshold, expiry, and root-pin failures', () => {
+    const repo = createSnapshotRepository();
+    const verify = (overrides: Partial<Parameters<typeof verifyTufSnapshotMetadata>[0]>) =>
+      verifyTufSnapshotMetadata({
+        root: repo.root.text,
+        snapshot: repo.snapshot.text,
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verify({ expectedRootSha256: '0'.repeat(64) })).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+    });
+    expect(verify({ expectedRootSha256: 'bad' })).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_INVALID',
+    });
+    const expiredRootRepo = createSnapshotRepository({ rootExpires: '2020-01-01T00:00:00Z' });
+    expect(
+      verifyTufSnapshotMetadata({
+        root: expiredRootRepo.root.text,
+        snapshot: expiredRootRepo.snapshot.text,
+        expectedRootSha256: expiredRootRepo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROOT_EXPIRED' });
+
+    const legacyRoot = createRootDocument({
+      rootKeys: [generateKey('ed25519')],
+      targetsKeys: [generateKey('ecdsa')],
+    });
+    expect(
+      verifyTufSnapshotMetadata({
+        root: legacyRoot.text,
+        snapshot: repo.snapshot.text,
+        expectedRootSha256: legacyRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+      checks: { snapshot_role_configured: false },
+    });
+
+    expect(
+      verify({ snapshot: createSnapshotDocument({
+        root: repo.root,
+        targets: repo.targets,
+        snapshotKeys: [repo.snapshotKey],
+        signers: [generateKey('ed25519')],
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_THRESHOLD_NOT_MET' });
+
+    expect(
+      verify({ snapshot: createSnapshotDocument({
+        root: repo.root,
+        targets: repo.targets,
+        snapshotKeys: [repo.snapshotKey],
+        rootVersion: 2,
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_ROOT_MISMATCH' });
+
+    expect(
+      verify({ snapshot: createSnapshotDocument({
+        root: repo.root,
+        targets: repo.targets,
+        snapshotKeys: [repo.snapshotKey],
+        expires: '2020-01-01T00:00:00Z',
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_METADATA_EXPIRED' });
+
+    const shortRoot = createSnapshotRepository({ rootExpires: '2034-03-01T00:00:00Z' });
+    expect(
+      verifyTufSnapshotMetadata({
+        root: shortRoot.root.text,
+        snapshot: shortRoot.snapshot.text,
+        expectedRootSha256: shortRoot.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_EXPIRY_INVALID',
+      checks: { snapshot_expiry_within_root: false },
+    });
+  });
+});
+
+describe('verifyTufTimestampMetadata', () => {
+  const createTimestampRepository = (input: { rootExpires?: string } = {}) => {
+    const rootKey = generateKey('ecdsa');
+    const targetsKey = generateKey('ed25519');
+    const snapshotKey = generateKey('ecdsa');
+    const timestampKey = generateKey('ed25519');
+    const root = createRootDocument({
+      ...(input.rootExpires !== undefined ? { expires: input.rootExpires } : {}),
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    return { rootKey, targetsKey, snapshotKey, timestampKey, root, targets, snapshot, timestamp };
+  };
+
+  it('verifies a pinned timestamp and optional snapshot binding/progression', () => {
+    const repo = createTimestampRepository();
+    const verify = (overrides: Partial<Parameters<typeof verifyTufTimestampMetadata>[0]> = {}) =>
+      verifyTufTimestampMetadata({
+        root: repo.root.text,
+        timestamp: repo.timestamp.text,
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verify()).toMatchObject({
+      valid: true,
+      role: 'timestamp',
+      reason: 'verified',
+      repository_id: REPOSITORY_ID,
+      version: 1,
+      root_version: 1,
+      root_sha256: repo.root.document_sha256,
+      document_sha256: repo.timestamp.document_sha256,
+      threshold: 1,
+      valid_signature_count: 1,
+      checks: {
+        root_sha256_matches: true,
+        root_threshold_verified: true,
+        root_not_expired: true,
+        timestamp_role_configured: true,
+        timestamp_threshold_verified: true,
+        root_binding_verified: true,
+        timestamp_expiry_within_root: true,
+        timestamp_expiry_within_snapshot: null,
+        snapshot_binding_verified: null,
+        not_expired: true,
+        version_progression_verified: null,
+      },
+    });
+    expect(verify({ snapshot: repo.snapshot.text })).toMatchObject({
+      valid: true,
+      checks: {
+        timestamp_expiry_within_snapshot: true,
+        snapshot_binding_verified: true,
+      },
+    });
+
+    const otherSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      version: 2,
+      snapshotKeys: [repo.snapshotKey],
+    });
+    expect(verify({ snapshot: otherSnapshot.text })).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH',
+      checks: { snapshot_binding_verified: false },
+    });
+
+    const earlySnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      expires: '2033-12-01T00:00:00Z',
+    });
+    const timestampForEarlySnapshot = createTimestampDocument({
+      root: repo.root,
+      snapshot: earlySnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verify({
+        timestamp: timestampForEarlySnapshot.text,
+        snapshot: earlySnapshot.text,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_EXPIRY_INVALID',
+      checks: { timestamp_expiry_within_snapshot: false },
+    });
+
+    const timestampV2 = createTimestampDocument({
+      root: repo.root,
+      snapshot: repo.snapshot,
+      version: 2,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verify({
+        timestamp: timestampV2.text,
+        previousTimestamp: repo.timestamp.text,
+      }),
+    ).toMatchObject({
+      valid: true,
+      version: 2,
+      checks: { version_progression_verified: true },
+    });
+    expect(verify({ previousTimestamp: repo.timestamp.text })).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: { version_progression_verified: false },
+    });
+  });
+
+  it('fails closed for role, root-binding, threshold, expiry, and root-pin failures', () => {
+    const repo = createTimestampRepository();
+    const verify = (overrides: Partial<Parameters<typeof verifyTufTimestampMetadata>[0]>) =>
+      verifyTufTimestampMetadata({
+        root: repo.root.text,
+        timestamp: repo.timestamp.text,
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verify({ expectedRootSha256: '0'.repeat(64) })).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+    });
+    expect(verify({ expectedRootSha256: 'bad' })).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_INVALID',
+    });
+    const expiredRootRepo = createTimestampRepository({ rootExpires: '2020-01-01T00:00:00Z' });
+    expect(
+      verifyTufTimestampMetadata({
+        root: expiredRootRepo.root.text,
+        timestamp: expiredRootRepo.timestamp.text,
+        expectedRootSha256: expiredRootRepo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROOT_EXPIRED' });
+    const shortRootRepo = createTimestampRepository({
+      rootExpires: '2033-12-15T00:00:00Z',
+    });
+    expect(
+      verifyTufTimestampMetadata({
+        root: shortRootRepo.root.text,
+        timestamp: shortRootRepo.timestamp.text,
+        expectedRootSha256: shortRootRepo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_EXPIRY_INVALID',
+      checks: { timestamp_expiry_within_root: false },
+    });
+    const legacyRoot = createRootDocument({
+      rootKeys: [generateKey('ed25519')],
+      targetsKeys: [generateKey('ecdsa')],
+    });
+    expect(
+      verifyTufTimestampMetadata({
+        root: legacyRoot.text,
+        timestamp: repo.timestamp.text,
+        expectedRootSha256: legacyRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_TIMESTAMP_ROLE_NOT_CONFIGURED',
+      checks: { timestamp_role_configured: false },
+    });
+    expect(
+      verify({ timestamp: createTimestampDocument({
+        root: repo.root,
+        snapshot: repo.snapshot,
+        timestampKeys: [repo.timestampKey],
+        signers: [generateKey('ed25519')],
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_THRESHOLD_NOT_MET' });
+    expect(
+      verify({ timestamp: createTimestampDocument({
+        root: repo.root,
+        snapshot: repo.snapshot,
+        timestampKeys: [repo.timestampKey],
+        rootSha256: '0'.repeat(64),
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_TIMESTAMP_ROOT_MISMATCH' });
+    expect(
+      verify({ timestamp: createTimestampDocument({
+        root: repo.root,
+        snapshot: repo.snapshot,
+        timestampKeys: [repo.timestampKey],
+        expires: '2020-01-01T00:00:00Z',
+      }).text }),
+    ).toMatchObject({ valid: false, reason: 'TUF_METADATA_EXPIRED' });
   });
 });

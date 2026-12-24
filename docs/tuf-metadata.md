@@ -146,20 +146,30 @@ readable, and reissuing binds it to the current root.
   `snapshot`, `timestamp`, `mirrors`) plus `--role-name` for delegated targets
   metadata.
 - Offline CLI verification commands (`registry-operator verify tuf-root`,
-  `verify tuf-targets`, and `verify tuf-mirrors`) over local metadata files:
-  root pins, self/old-root thresholds, expiry, root binding, version
-  progression, consistent-snapshot downgrade rejection, the full
-  snapshot/timestamp chain when the root declares those optional roles,
-  delegated targets verification with repeated `--delegated-role <name>=<file>`
-  inputs plus optional repeated `--previous-delegated-role <name>=<file>`
-  progression inputs, and root-authorized mirrors metadata verification with
-  optional `--previous-mirrors <file>` progression and optional
+  `verify tuf-snapshot`, `verify tuf-timestamp`, `verify tuf-targets`, and
+  `verify tuf-mirrors`) over local metadata files: root pins, self/old-root
+  thresholds, expiry, root binding, version progression, consistent-snapshot
+  downgrade rejection, standalone root-bound snapshot/timestamp verification
+  with optional targets/delegated/snapshot binding checks and previous-version
+  progression, the full snapshot/timestamp chain when the root declares those
+  optional roles, delegated targets verification with repeated
+  `--delegated-role <name>=<file>` inputs plus optional repeated
+  `--previous-delegated-role <name>=<file>` progression inputs, and
+  root-authorized mirrors metadata verification with optional
+  `--previous-mirrors <file>` progression and optional
   `--select-kind metadata|target --select-path <path>` candidate selection.
 - Offline SDK helpers in TypeScript (`verifyTufRootMetadata`,
+  `verifyTufSnapshotMetadata`, `verifyTufTimestampMetadata`,
   `verifyTufTargetsMetadata`, and `verifyTufMirrorsMetadata`) and Python
-  (`verify_tuf_root_metadata`, `verify_tuf_targets_metadata`, and
+  (`verify_tuf_root_metadata`, `verify_tuf_snapshot_metadata`,
+  `verify_tuf_timestamp_metadata`, `verify_tuf_targets_metadata`, and
   `verify_tuf_mirrors_metadata`) with the same bounded parser/threshold checks,
-  accepting raw bytes or UTF-8 metadata text, including consistent snapshot
+  accepting raw bytes or UTF-8 metadata text, including standalone
+  snapshot/timestamp verification (role configuration, threshold, root
+  binding, expiry bounds, optional previous-version progression, and optional
+  binding checks against supplied targets/delegated/snapshot documents
+  (structurally parsed caller-trusted inputs; full-chain authentication stays
+  in `verifyTufTargetsMetadata`), consistent snapshot
   parsing/downgrade checks, snapshot/timestamp chain provenance, delegated
   targets verification via `delegatedRoles`/`delegated_roles`, optional
   previous delegated role progression via
@@ -373,12 +383,35 @@ import {
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
+  verifyTufSnapshotMetadata,
   verifyTufTargetsMetadata,
+  verifyTufTimestampMetadata,
 } from '@signet-registry/sdk';
 
 const rootVerdict = verifyTufRootMetadata({
   root: rootBytes, // Uint8Array or UTF-8 metadata text
   expectedSha256: '<64-hex-root-sha256>',
+  now: new Date(),
+});
+
+const snapshotVerdict = verifyTufSnapshotMetadata({
+  root: rootBytes,
+  snapshot: snapshotBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  // Optional exact bindings and previous snapshot progression:
+  targets: targetsBytes,
+  delegatedRoles: { 'skill-targets': delegatedRoleBytes },
+  previousSnapshot: previousSnapshotBytes,
+  now: new Date(),
+});
+
+const timestampVerdict = verifyTufTimestampMetadata({
+  root: rootBytes,
+  timestamp: timestampBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  // Optional exact snapshot binding and previous timestamp progression:
+  snapshot: snapshotBytes,
+  previousTimestamp: previousTimestampBytes,
   now: new Date(),
 });
 
@@ -440,12 +473,35 @@ from signet_registry import (
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
+    verify_tuf_snapshot_metadata,
     verify_tuf_targets_metadata,
+    verify_tuf_timestamp_metadata,
 )
 
 root_verdict = verify_tuf_root_metadata(
     root=root_bytes,  # bytes or UTF-8 text
     expected_sha256="<64-hex-root-sha256>",
+    now=datetime.now(timezone.utc),
+)
+
+snapshot_verdict = verify_tuf_snapshot_metadata(
+    root=root_bytes,
+    snapshot=snapshot_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    # Optional exact bindings and previous snapshot progression:
+    targets=targets_bytes,
+    delegated_roles={"skill-targets": delegated_role_bytes},
+    previous_snapshot=previous_snapshot_bytes,
+    now=datetime.now(timezone.utc),
+)
+
+timestamp_verdict = verify_tuf_timestamp_metadata(
+    root=root_bytes,
+    timestamp=timestamp_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    # Optional exact snapshot binding and previous timestamp progression:
+    snapshot=snapshot_bytes,
+    previous_timestamp=previous_timestamp_bytes,
     now=datetime.now(timezone.utc),
 )
 
@@ -544,7 +600,27 @@ keys, exact root version/digest binding, mirrors expiry within root expiry, and
 optional `previousMirrors`/`previous_mirrors` progression (version `+1` or
 byte-identical replay; different bytes at the same version fail
 `TUF_VERSION_CONFLICT`, skipped/rollback versions fail `TUF_VERSION_ROLLBACK`).
-Mirrors verdicts report `mirror_count` and checks including
+Standalone snapshot/timestamp verifiers require a pinned root digest and a
+root-configured `snapshot`/`timestamp` role respectively (missing role fails
+`TUF_SNAPSHOT_ROLE_NOT_CONFIGURED`/`TUF_TIMESTAMP_ROLE_NOT_CONFIGURED`). They
+verify root threshold/expiry, document threshold under the root role/keys,
+exact root version/digest binding, document non-expiry and expiry within root
+expiry, and optional `previousSnapshot`/`previous_snapshot` or
+`previousTimestamp`/`previous_timestamp` version `+1` progression
+(`TUF_VERSION_ROLLBACK` otherwise). Snapshot verification optionally checks
+exact `targets` meta binding (`TUF_SNAPSHOT_TARGETS_MISMATCH`) and supplied
+`delegatedRoles`/`delegated_roles` meta bindings
+(`TUF_SNAPSHOT_DELEGATED_MISMATCH`); timestamp verification optionally checks
+the exact `snapshot` meta binding (`TUF_TIMESTAMP_SNAPSHOT_MISMATCH`) and
+timestamp expiry within the supplied snapshot expiry
+(`TUF_TIMESTAMP_EXPIRY_INVALID`). Supplied targets/snapshot/delegated binding
+documents are caller-trusted local inputs (structurally parsed; use
+`verifyTufTargetsMetadata` for full-chain authentication). Result checks expose
+`root_sha256_matches`, `root_threshold_verified`, `root_not_expired`,
+`*_role_configured`, `*_threshold_verified`, `root_binding_verified`,
+`*_expiry_within_root`, `not_expired`, `version_progression_verified`, and the
+optional binding checks (`null` when omitted). Mirrors verdicts report
+`mirror_count` and checks including
 `mirrors_role_configured`, `mirrors_threshold_verified`,
 `root_binding_verified`, `mirrors_expiry_within_root`, `not_expired`, and
 `version_progression_verified`. Missing root role fails
@@ -613,6 +689,14 @@ registry-operator verify tuf-root \
 registry-operator verify tuf-root \
   --root root-v2.json --previous-root root.json
 
+registry-operator verify tuf-snapshot \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --snapshot snapshot.json --targets targets.json --previous-snapshot snapshot-v1.json
+
+registry-operator verify tuf-timestamp \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --timestamp timestamp.json --snapshot snapshot.json --previous-timestamp timestamp-v1.json
+
 registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --targets targets.json --previous-targets targets-v1.json
@@ -654,6 +738,17 @@ registry-operator tuf fetch \
   self-threshold, the new root's own threshold, the old root role's threshold
   over the new root bytes (dual-threshold rotation), version `+1`,
   non-shortened expiry, and no `consistent_snapshot` downgrade.
+- `verify tuf-snapshot` requires `--root`, `--root-sha256`, and `--snapshot`.
+  It verifies root threshold/expiry, the root-configured snapshot role,
+  snapshot threshold/root binding/expiry bounds, optional
+  `--previous-snapshot` version `+1` progression, optional `--targets` exact
+  `targets.json` meta binding, and optional repeated
+  `--delegated-role <name>=<file>` snapshot meta bindings.
+- `verify tuf-timestamp` requires `--root`, `--root-sha256`, and `--timestamp`.
+  It verifies root threshold/expiry, the root-configured timestamp role,
+  timestamp threshold/root binding/expiry bounds, optional
+  `--previous-timestamp` version `+1` progression, and optional `--snapshot`
+  exact snapshot meta binding and timestamp-within-snapshot expiry bound.
 - `verify tuf-targets` requires `--root` and `--root-sha256` plus `--targets`.
   It verifies the root self-threshold and non-expiry, targets threshold under
   the root's targets role/keys, exact targets root version/digest binding,
@@ -859,8 +954,8 @@ target entry.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
-  verification commands (`verify tuf-root|tuf-targets|tuf-mirrors`), bounded
-  single-resource mirror fetch (`tuf fetch`, `fetchTufMirrorResource`,
+  verification commands (`verify tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors`),
+  bounded single-resource mirror fetch (`tuf fetch`, `fetchTufMirrorResource`,
   `fetch_tuf_mirror_resource`), and offline TypeScript/Python SDK verifier
   helpers are implemented and expose no API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
@@ -869,9 +964,9 @@ target entry.
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
   mirrors metadata, bounded delegated targets,
-  offline chain/delegation verification (including optional previous-delegated
-  version progression), offline mirrors metadata verification and candidate
-  selection (including optional previous-mirrors progression), bounded
-  single-resource mirror fetching/downloading, and consistent-snapshot downgrade
-  checks are implemented. A multi-file install/update client protocol and
+  standalone offline snapshot/timestamp verification, offline chain/delegation
+  verification (including optional previous-delegated version progression),
+  offline mirrors metadata verification and candidate selection (including
+  optional previous-mirrors progression), bounded single-resource mirror
+  fetching/downloading, and consistent-snapshot downgrade checks are implemented. A multi-file install/update client protocol and
   automatic metadata-signature verification during fetch remain follow-up work.

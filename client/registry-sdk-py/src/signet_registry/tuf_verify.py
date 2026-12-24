@@ -196,6 +196,74 @@ class TufMirrorsVerification:
 
 
 @dataclass(frozen=True)
+class TufSnapshotChecks:
+    root_sha256_matches: bool
+    root_threshold_verified: bool
+    root_not_expired: bool
+    snapshot_role_configured: bool
+    snapshot_threshold_verified: bool
+    root_binding_verified: bool
+    snapshot_expiry_within_root: bool
+    not_expired: bool
+    version_progression_verified: Optional[bool] = None
+    targets_binding_verified: Optional[bool] = None
+    delegated_bindings_verified: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class TufSnapshotVerification:
+    valid: bool
+    role: str
+    reason: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufSnapshotChecks
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+
+
+@dataclass(frozen=True)
+class TufTimestampChecks:
+    root_sha256_matches: bool
+    root_threshold_verified: bool
+    root_not_expired: bool
+    timestamp_role_configured: bool
+    timestamp_threshold_verified: bool
+    root_binding_verified: bool
+    timestamp_expiry_within_root: bool
+    timestamp_expiry_within_snapshot: Optional[bool] = None
+    snapshot_binding_verified: Optional[bool] = None
+    not_expired: bool = False
+    version_progression_verified: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class TufTimestampVerification:
+    valid: bool
+    role: str
+    reason: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufTimestampChecks
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+
+
+@dataclass(frozen=True)
 class TufMirrorCandidate:
     mirror_index: int
     urlbase: str
@@ -3417,6 +3485,432 @@ def fetch_tuf_mirror_resource(
     )
 
 
+
+def verify_tuf_snapshot_metadata(
+    *,
+    root: BytesLike,
+    snapshot: BytesLike,
+    expected_root_sha256: str,
+    targets: Optional[BytesLike] = None,
+    delegated_roles: Optional[Mapping[str, BytesLike]] = None,
+    previous_snapshot: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufSnapshotVerification:
+    """Verify a local TUF snapshot document against a pinned root digest.
+
+    Checks root threshold/expiry, the root-configured snapshot role,
+    snapshot threshold/root binding/expiry bounds, optional previous-snapshot
+    version ``+1`` progression, and optional exact bindings to supplied
+    targets and delegated targets documents.
+    """
+    checks: dict[str, Any] = {
+        "root_sha256_matches": False,
+        "root_threshold_verified": False,
+        "root_not_expired": False,
+        "snapshot_role_configured": False,
+        "snapshot_threshold_verified": False,
+        "root_binding_verified": False,
+        "snapshot_expiry_within_root": False,
+        "not_expired": False,
+        "version_progression_verified": None,
+        "targets_binding_verified": None,
+        "delegated_bindings_verified": None,
+    }
+    details: dict[str, Any] = {
+        "repository_id": None,
+        "version": None,
+        "root_version": None,
+        "signed_sha256": None,
+        "expires": None,
+        "threshold": None,
+        "valid_signature_count": None,
+        "signature_checks": (),
+    }
+    root_sha = ""
+    document_sha = ""
+    try:
+        root_bytes = _to_bytes(root)
+        snapshot_bytes = _to_bytes(snapshot)
+        root_sha = _sha256_hex(root_bytes)
+        document_sha = _sha256_hex(snapshot_bytes)
+        if not isinstance(expected_root_sha256, str) or _SHA256_HEX.fullmatch(expected_root_sha256) is None:
+            _fail(
+                "TUF_ROOT_SHA256_INVALID",
+                "Expected root SHA-256 must be 64 lowercase hex characters.",
+            )
+        checks["root_sha256_matches"] = root_sha == expected_root_sha256
+        if not checks["root_sha256_matches"]:
+            _fail(
+                "TUF_ROOT_SHA256_MISMATCH",
+                "Root document does not match the expected SHA-256.",
+            )
+        now_ms = _resolve_now_ms(now)
+        root_parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+        root_signed = root_parsed.signed
+        details["repository_id"] = root_signed["signet"]["repository_id"]
+        details["root_version"] = int(float(root_signed["version"]))
+        root_verdict = _verify_tuf_threshold(
+            root_parsed.envelope,
+            root_signed,
+            root_signed["roles"]["root"],
+            "root",
+        )
+        checks["root_threshold_verified"] = root_verdict.verified
+        if not root_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF root signature threshold was not met.")
+        checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
+        if not checks["root_not_expired"]:
+            _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
+
+        snapshot_role = root_signed["roles"].get("snapshot")
+        checks["snapshot_role_configured"] = bool(snapshot_role)
+        if not snapshot_role:
+            _fail(
+                "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED",
+                "Root does not configure a snapshot role.",
+            )
+
+        parsed = _parse_tuf_metadata_bytes(
+            snapshot_bytes,
+            root_signed["signet"]["repository_id"],
+            "snapshot",
+        )
+        signed = parsed.signed
+        details["version"] = int(float(signed["version"]))
+        details["signed_sha256"] = _canonical_signed_sha256(signed)
+        details["expires"] = signed["expires"]
+        checks["root_binding_verified"] = (
+            float(signed["signet"]["root_version"]) == float(root_signed["version"])
+            and signed["signet"]["root_sha256"] == root_sha
+        )
+        if not checks["root_binding_verified"]:
+            _fail(
+                "TUF_SNAPSHOT_ROOT_MISMATCH",
+                "Snapshot metadata is bound to a different root version or digest.",
+            )
+        verdict = _verify_tuf_threshold(
+            parsed.envelope,
+            signed,
+            snapshot_role,
+            "snapshot",
+            root_signed["keys"],
+        )
+        details["threshold"] = verdict.threshold
+        details["valid_signature_count"] = len(verdict.valid_key_ids)
+        details["signature_checks"] = verdict.signatures
+        checks["snapshot_threshold_verified"] = verdict.verified
+        if not verdict.verified:
+            _fail(
+                "TUF_THRESHOLD_NOT_MET",
+                "TUF snapshot signature threshold was not met.",
+            )
+        checks["not_expired"] = not _is_expired(signed["expires"], now_ms)
+        if not checks["not_expired"]:
+            _fail("TUF_METADATA_EXPIRED", "TUF snapshot metadata is expired.")
+        checks["snapshot_expiry_within_root"] = _parse_tuf_expiry(
+            signed["expires"]
+        ) <= _parse_tuf_expiry(root_signed["expires"])
+        if not checks["snapshot_expiry_within_root"]:
+            _fail(
+                "TUF_SNAPSHOT_EXPIRY_INVALID",
+                "Snapshot metadata cannot outlive its signing root.",
+            )
+
+        if previous_snapshot is not None:
+            previous = _parse_tuf_metadata_bytes(
+                _to_bytes(previous_snapshot),
+                root_signed["signet"]["repository_id"],
+                "snapshot",
+            )
+            checks["version_progression_verified"] = (
+                float(signed["version"]) == float(previous.signed["version"]) + 1
+            )
+            if not checks["version_progression_verified"]:
+                _fail(
+                    "TUF_VERSION_ROLLBACK",
+                    "TUF snapshot versions must advance by exactly one.",
+                )
+
+        if targets is not None:
+            targets_bytes = _to_bytes(targets)
+            targets_parsed = _parse_tuf_metadata_bytes(
+                targets_bytes,
+                root_signed["signet"]["repository_id"],
+                "targets",
+            )
+            if targets_parsed.signed.get("signet", {}).get("role_name") is not None:
+                checks["targets_binding_verified"] = False
+                _fail(
+                    "TUF_TARGETS_ROLE_MISMATCH",
+                    "Supplied top-level targets metadata must not declare a Signet role_name.",
+                )
+            targets_meta = signed["meta"]["targets.json"]
+            checks["targets_binding_verified"] = (
+                float(targets_meta["version"])
+                == float(targets_parsed.signed["version"])
+                and float(targets_meta["length"]) == len(targets_bytes)
+                and targets_meta["hashes"]["sha256"] == _sha256_hex(targets_bytes)
+            )
+            if not checks["targets_binding_verified"]:
+                _fail(
+                    "TUF_SNAPSHOT_TARGETS_MISMATCH",
+                    "Snapshot metadata is not bound to the supplied targets version, length, and digest.",
+                )
+
+        if delegated_roles:
+            verified = True
+            for role_name, document in delegated_roles.items():
+                if not isinstance(role_name, str) or not _is_valid_delegated_role_name(role_name):
+                    _fail(
+                        "TUF_DELEGATION_ROLE_INVALID",
+                        "Delegated targets role name must be a valid delegated role name and not a top-level role.",
+                    )
+                role_bytes = _to_bytes(document)
+                role_parsed = _parse_tuf_metadata_bytes(
+                    role_bytes,
+                    root_signed["signet"]["repository_id"],
+                    "targets",
+                )
+                if role_parsed.signed.get("signet", {}).get("role_name") != role_name:
+                    checks["delegated_bindings_verified"] = False
+                    _fail(
+                        "TUF_DELEGATED_ROLE_MISMATCH",
+                        f"Delegated targets metadata role_name must match delegated role {role_name}.",
+                    )
+                meta = signed["meta"].get(f"{role_name}.json")
+                if (
+                    meta is None
+                    or float(meta["version"]) != float(role_parsed.signed["version"])
+                    or float(meta["length"]) != len(role_bytes)
+                    or meta["hashes"]["sha256"] != _sha256_hex(role_bytes)
+                ):
+                    verified = False
+                    break
+            checks["delegated_bindings_verified"] = verified
+            if not verified:
+                _fail(
+                    "TUF_SNAPSHOT_DELEGATED_MISMATCH",
+                    "Snapshot metadata is not bound to the supplied delegated targets metadata.",
+                )
+
+        return TufSnapshotVerification(
+            valid=True,
+            role="snapshot",
+            reason="verified",
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufSnapshotChecks(**checks),
+            **details,
+        )
+    except _TufError as error:
+        return TufSnapshotVerification(
+            valid=False,
+            role="snapshot",
+            reason=error.code,
+            message=error.message,
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufSnapshotChecks(**checks),
+            **details,
+        )
+
+
+def verify_tuf_timestamp_metadata(
+    *,
+    root: BytesLike,
+    timestamp: BytesLike,
+    expected_root_sha256: str,
+    snapshot: Optional[BytesLike] = None,
+    previous_timestamp: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufTimestampVerification:
+    """Verify a local TUF timestamp document against a pinned root digest.
+
+    Checks root threshold/expiry, the root-configured timestamp role,
+    timestamp threshold/root binding/expiry bounds, optional previous-timestamp
+    version ``+1`` progression, and optional exact binding to a supplied
+    snapshot document.
+    """
+    checks: dict[str, Any] = {
+        "root_sha256_matches": False,
+        "root_threshold_verified": False,
+        "root_not_expired": False,
+        "timestamp_role_configured": False,
+        "timestamp_threshold_verified": False,
+        "root_binding_verified": False,
+        "timestamp_expiry_within_root": False,
+        "timestamp_expiry_within_snapshot": None,
+        "snapshot_binding_verified": None,
+        "not_expired": False,
+        "version_progression_verified": None,
+    }
+    details: dict[str, Any] = {
+        "repository_id": None,
+        "version": None,
+        "root_version": None,
+        "signed_sha256": None,
+        "expires": None,
+        "threshold": None,
+        "valid_signature_count": None,
+        "signature_checks": (),
+    }
+    root_sha = ""
+    document_sha = ""
+    try:
+        root_bytes = _to_bytes(root)
+        timestamp_bytes = _to_bytes(timestamp)
+        root_sha = _sha256_hex(root_bytes)
+        document_sha = _sha256_hex(timestamp_bytes)
+        if not isinstance(expected_root_sha256, str) or _SHA256_HEX.fullmatch(expected_root_sha256) is None:
+            _fail(
+                "TUF_ROOT_SHA256_INVALID",
+                "Expected root SHA-256 must be 64 lowercase hex characters.",
+            )
+        checks["root_sha256_matches"] = root_sha == expected_root_sha256
+        if not checks["root_sha256_matches"]:
+            _fail(
+                "TUF_ROOT_SHA256_MISMATCH",
+                "Root document does not match the expected SHA-256.",
+            )
+        now_ms = _resolve_now_ms(now)
+        root_parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+        root_signed = root_parsed.signed
+        details["repository_id"] = root_signed["signet"]["repository_id"]
+        details["root_version"] = int(float(root_signed["version"]))
+        root_verdict = _verify_tuf_threshold(
+            root_parsed.envelope,
+            root_signed,
+            root_signed["roles"]["root"],
+            "root",
+        )
+        checks["root_threshold_verified"] = root_verdict.verified
+        if not root_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF root signature threshold was not met.")
+        checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
+        if not checks["root_not_expired"]:
+            _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
+
+        timestamp_role = root_signed["roles"].get("timestamp")
+        checks["timestamp_role_configured"] = bool(timestamp_role)
+        if not timestamp_role:
+            _fail(
+                "TUF_TIMESTAMP_ROLE_NOT_CONFIGURED",
+                "Root does not configure a timestamp role.",
+            )
+
+        parsed = _parse_tuf_metadata_bytes(
+            timestamp_bytes,
+            root_signed["signet"]["repository_id"],
+            "timestamp",
+        )
+        signed = parsed.signed
+        details["version"] = int(float(signed["version"]))
+        details["signed_sha256"] = _canonical_signed_sha256(signed)
+        details["expires"] = signed["expires"]
+        checks["root_binding_verified"] = (
+            float(signed["signet"]["root_version"]) == float(root_signed["version"])
+            and signed["signet"]["root_sha256"] == root_sha
+        )
+        if not checks["root_binding_verified"]:
+            _fail(
+                "TUF_TIMESTAMP_ROOT_MISMATCH",
+                "Timestamp metadata is bound to a different root version or digest.",
+            )
+        verdict = _verify_tuf_threshold(
+            parsed.envelope,
+            signed,
+            timestamp_role,
+            "timestamp",
+            root_signed["keys"],
+        )
+        details["threshold"] = verdict.threshold
+        details["valid_signature_count"] = len(verdict.valid_key_ids)
+        details["signature_checks"] = verdict.signatures
+        checks["timestamp_threshold_verified"] = verdict.verified
+        if not verdict.verified:
+            _fail(
+                "TUF_THRESHOLD_NOT_MET",
+                "TUF timestamp signature threshold was not met.",
+            )
+        checks["not_expired"] = not _is_expired(signed["expires"], now_ms)
+        if not checks["not_expired"]:
+            _fail("TUF_METADATA_EXPIRED", "TUF timestamp metadata is expired.")
+        checks["timestamp_expiry_within_root"] = _parse_tuf_expiry(
+            signed["expires"]
+        ) <= _parse_tuf_expiry(root_signed["expires"])
+        if not checks["timestamp_expiry_within_root"]:
+            _fail(
+                "TUF_TIMESTAMP_EXPIRY_INVALID",
+                "Timestamp metadata cannot outlive its signing root.",
+            )
+
+        if snapshot is not None:
+            snapshot_bytes = _to_bytes(snapshot)
+            snapshot_parsed = _parse_tuf_metadata_bytes(
+                snapshot_bytes,
+                root_signed["signet"]["repository_id"],
+                "snapshot",
+            )
+            checks["timestamp_expiry_within_snapshot"] = _parse_tuf_expiry(
+                signed["expires"]
+            ) <= _parse_tuf_expiry(snapshot_parsed.signed["expires"])
+            if not checks["timestamp_expiry_within_snapshot"]:
+                _fail(
+                    "TUF_TIMESTAMP_EXPIRY_INVALID",
+                    "Timestamp metadata cannot outlive its bound snapshot.",
+                )
+            snapshot_meta = signed["meta"]["snapshot.json"]
+            checks["snapshot_binding_verified"] = (
+                float(snapshot_meta["version"])
+                == float(snapshot_parsed.signed["version"])
+                and float(snapshot_meta["length"]) == len(snapshot_bytes)
+                and snapshot_meta["hashes"]["sha256"] == _sha256_hex(snapshot_bytes)
+            )
+            if not checks["snapshot_binding_verified"]:
+                _fail(
+                    "TUF_TIMESTAMP_SNAPSHOT_MISMATCH",
+                    "Timestamp metadata is not bound to the supplied snapshot version, length, and digest.",
+                )
+
+        if previous_timestamp is not None:
+            previous = _parse_tuf_metadata_bytes(
+                _to_bytes(previous_timestamp),
+                root_signed["signet"]["repository_id"],
+                "timestamp",
+            )
+            checks["version_progression_verified"] = (
+                float(signed["version"]) == float(previous.signed["version"]) + 1
+            )
+            if not checks["version_progression_verified"]:
+                _fail(
+                    "TUF_VERSION_ROLLBACK",
+                    "TUF timestamp versions must advance by exactly one.",
+                )
+
+        return TufTimestampVerification(
+            valid=True,
+            role="timestamp",
+            reason="verified",
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufTimestampChecks(**checks),
+            **details,
+        )
+    except _TufError as error:
+        return TufTimestampVerification(
+            valid=False,
+            role="timestamp",
+            reason=error.code,
+            message=error.message,
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufTimestampChecks(**checks),
+            **details,
+        )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
     "TufMirrorCandidate",
@@ -3428,11 +3922,17 @@ __all__ = [
     "TufRootChecks",
     "TufRootVerification",
     "TufSignatureVerdict",
+    "TufSnapshotChecks",
+    "TufSnapshotVerification",
     "TufTargetsChecks",
     "TufTargetsVerification",
+    "TufTimestampChecks",
+    "TufTimestampVerification",
     "fetch_tuf_mirror_resource",
     "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
+    "verify_tuf_snapshot_metadata",
     "verify_tuf_targets_metadata",
+    "verify_tuf_timestamp_metadata",
 ]

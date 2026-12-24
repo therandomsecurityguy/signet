@@ -11,7 +11,9 @@ import {
   canonicalJsonString,
   runVerifyTufMirrorsCommand,
   runVerifyTufRootCommand,
+  runVerifyTufSnapshotCommand,
   runVerifyTufTargetsCommand,
+  runVerifyTufTimestampCommand,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -2747,5 +2749,317 @@ describe('TUF fetch CLI command', () => {
       ).rejects.toThrow(pattern);
     }
     expect(fetchCalls).toHaveLength(0);
+  });
+});
+
+describe('TUF snapshot/timestamp CLI verification', () => {
+  async function localFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-snapshot-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function createSnapshotChain() {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    return { rootKey, targetsKey, snapshotKey, timestampKey, root, targets, snapshot, timestamp };
+  }
+
+  it('parses and verifies snapshot and timestamp metadata', async () => {
+    expect(
+      parseArgs([
+        'verify',
+        'tuf-snapshot',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--snapshot',
+        '/tmp/snapshot.json',
+      ]),
+    ).toEqual({
+      group: 'verify',
+      action: 'tuf-snapshot',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        snapshot: '/tmp/snapshot.json',
+      },
+    });
+    expect(
+      parseArgs([
+        'verify',
+        'tuf-timestamp',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--timestamp',
+        '/tmp/timestamp.json',
+        '--snapshot',
+        '/tmp/snapshot.json',
+      ]),
+    ).toEqual({
+      group: 'verify',
+      action: 'tuf-timestamp',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        timestamp: '/tmp/timestamp.json',
+        snapshot: '/tmp/snapshot.json',
+      },
+    });
+
+    const chain = createSnapshotChain();
+    const files = await localFiles({
+      'root.json': chain.root.text,
+      'targets.json': chain.targets.text,
+      'snapshot.json': chain.snapshot.text,
+      'timestamp.json': chain.timestamp.text,
+    });
+    const snapshotLogs: string[] = [];
+    const snapshot = await runVerifyTufSnapshotCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': chain.root.document_sha256,
+        snapshot: files['snapshot.json']!,
+        targets: files['targets.json']!,
+        now: NOW,
+      },
+      { log: (line) => snapshotLogs.push(line) },
+    );
+    expect(snapshot).toMatchObject({
+      valid: true,
+      role: 'snapshot',
+      reason: 'verified',
+      version: 1,
+      checks: {
+        snapshot_role_configured: true,
+        snapshot_threshold_verified: true,
+        targets_binding_verified: true,
+        version_progression_verified: null,
+      },
+    });
+    expect(JSON.parse(snapshotLogs[0]!)).toEqual(snapshot);
+
+    const timestamp = await runVerifyTufTimestampCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': chain.root.document_sha256,
+        timestamp: files['timestamp.json']!,
+        snapshot: files['snapshot.json']!,
+        now: NOW,
+      },
+      { log: () => {} },
+    );
+    expect(timestamp).toMatchObject({
+      valid: true,
+      role: 'timestamp',
+      reason: 'verified',
+      version: 1,
+      checks: {
+        timestamp_role_configured: true,
+        timestamp_threshold_verified: true,
+        snapshot_binding_verified: true,
+        timestamp_expiry_within_snapshot: true,
+      },
+    });
+
+    const snapshotV2 = createSnapshotDocument({
+      root: chain.root,
+      targets: chain.targets,
+      version: 2,
+      snapshotKeys: [chain.snapshotKey],
+    });
+    const timestampV2 = createTimestampDocument({
+      root: chain.root,
+      snapshot: snapshotV2,
+      version: 2,
+      timestampKeys: [chain.timestampKey],
+    });
+    const v2Files = await localFiles({
+      'snapshot-v2.json': snapshotV2.text,
+      'timestamp-v2.json': timestampV2.text,
+    });
+    expect(
+      await runVerifyTufSnapshotCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': chain.root.document_sha256,
+          snapshot: v2Files['snapshot-v2.json']!,
+          'previous-snapshot': files['snapshot.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).toMatchObject({
+      valid: true,
+      version: 2,
+      checks: { version_progression_verified: true },
+    });
+    expect(
+      await runVerifyTufTimestampCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': chain.root.document_sha256,
+          timestamp: v2Files['timestamp-v2.json']!,
+          'previous-timestamp': files['timestamp.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).toMatchObject({
+      valid: true,
+      version: 2,
+      checks: { version_progression_verified: true },
+    });
+
+    const delegatedKey = generateKey('ed25519');
+    const delegated = createTargetsDocument({
+      root: chain.root,
+      targetsKeys: [delegatedKey],
+      role_name: 'skill-targets',
+      targets: {},
+    });
+    const snapshotWithDelegated = createSnapshotDocument({
+      root: chain.root,
+      targets: chain.targets,
+      version: 3,
+      snapshotKeys: [chain.snapshotKey],
+      delegated: { 'skill-targets': delegated },
+    });
+    const delegatedFiles = await localFiles({
+      'snapshot-delegated.json': snapshotWithDelegated.text,
+      'skill-targets.json': delegated.text,
+    });
+    expect(
+      await runVerifyTufSnapshotCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': chain.root.document_sha256,
+          snapshot: delegatedFiles['snapshot-delegated.json']!,
+          'delegated-role': `skill-targets=${delegatedFiles['skill-targets.json']!}`,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).toMatchObject({
+      valid: true,
+      version: 3,
+      checks: { delegated_bindings_verified: true },
+    });
+
+    const delegatedV2 = createTargetsDocument({
+      root: chain.root,
+      targetsKeys: [delegatedKey],
+      version: 2,
+      role_name: 'skill-targets',
+      targets: {},
+    });
+    const delegatedV2Files = await localFiles({ 'skill-targets-v2.json': delegatedV2.text });
+    await expect(
+      runVerifyTufSnapshotCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': chain.root.document_sha256,
+          snapshot: delegatedFiles['snapshot-delegated.json']!,
+          'delegated-role': `skill-targets=${delegatedV2Files['skill-targets-v2.json']!}`,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF snapshot verification failed: TUF_SNAPSHOT_DELEGATED_MISMATCH/);
+  });
+
+  it('reports structured failures and validates snapshot/timestamp CLI args', async () => {
+    const chain = createSnapshotChain();
+    const files = await localFiles({
+      'root.json': chain.root.text,
+      'targets.json': chain.targets.text,
+      'snapshot.json': chain.snapshot.text,
+      'timestamp.json': chain.timestamp.text,
+    });
+    const mismatchLogs: string[] = [];
+    await expect(
+      runVerifyTufSnapshotCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': '0'.repeat(64),
+          snapshot: files['snapshot.json']!,
+          now: NOW,
+        },
+        { log: (line) => mismatchLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF snapshot verification failed: TUF_ROOT_SHA256_MISMATCH/);
+    expect(JSON.parse(mismatchLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+    });
+
+    await expect(
+      runVerifyTufTimestampCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': chain.root.document_sha256,
+          timestamp: files['timestamp.json']!,
+          'previous-timestamp': files['timestamp.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF timestamp verification failed: TUF_VERSION_ROLLBACK/);
+
+    await expect(
+      runVerifyTufSnapshotCommand({ root: files['root.json']!, snapshot: files['snapshot.json']! }),
+    ).rejects.toThrow(/missing required --root-sha256/);
+    await expect(
+      runVerifyTufSnapshotCommand({
+        root: files['root.json']!,
+        'root-sha256': chain.root.document_sha256,
+        snapshot: files['snapshot.json']!,
+        targets: undefined,
+        'delegated-role': 'bad-entry',
+      }),
+    ).rejects.toThrow(/--delegated-role requires <name>=<file>/);
+    await expect(
+      runVerifyTufTimestampCommand({
+        root: files['root.json']!,
+        'root-sha256': chain.root.document_sha256,
+        snapshot: files['snapshot.json']!,
+      }),
+    ).rejects.toThrow(/missing required --timestamp/);
+    await expect(
+      runVerifyTufTimestampCommand({
+        root: files['root.json']!,
+        'root-sha256': chain.root.document_sha256,
+        timestamp: files['timestamp.json']!,
+        now: 'not-a-date',
+      }),
+    ).rejects.toThrow(/--now must be a valid UTC timestamp/);
   });
 });

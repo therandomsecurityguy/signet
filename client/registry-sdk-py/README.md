@@ -157,10 +157,16 @@ What you get:
   for delegated resolution). Parsed metadata reads fail closed when
   `Content-Digest` is missing or mismatched; no TUF writes are exposed.
 - Offline TUF verifiers — `verify_tuf_root_metadata`,
+  `verify_tuf_snapshot_metadata`, `verify_tuf_timestamp_metadata`,
   `verify_tuf_targets_metadata`, and `verify_tuf_mirrors_metadata` reproduce the
   TS SDK/CLI bounded parser and crypto semantics locally: root digest pin or
   `previous_root` anchor (required), self/old-root thresholds, dual-threshold
-  rotation, consistent-snapshot parsing/downgrade checks, expiry, root binding,
+  rotation, standalone root-bound snapshot/timestamp verification (role
+  configuration, threshold, root binding, expiry bounds, optional binding
+  checks against supplied `targets`/`delegated_roles`/`snapshot` documents
+  (structurally parsed, caller-trusted inputs), and optional
+  previous-snapshot/timestamp version `+1` progression), consistent-snapshot
+  parsing/downgrade checks, expiry, root binding,
   version progression, full snapshot/timestamp chain verification, delegated
   targets verification via `delegated_roles` (including optional
   `previous_snapshot`/`previous_timestamp` progression and

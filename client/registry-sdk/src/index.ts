@@ -25,7 +25,9 @@ export {
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
+  verifyTufSnapshotMetadata,
   verifyTufTargetsMetadata,
+  verifyTufTimestampMetadata,
 } from './tuf-verify.js';
 export type {
   TufMirrorCandidate,
@@ -40,7 +42,11 @@ export type {
   TufRootMetadataInput,
   TufRootVerification,
   TufSignatureVerdict,
+  TufSnapshotChecks,
+  TufSnapshotVerification,
   TufTargetsChecks,
   TufTargetsVerification,
+  TufTimestampChecks,
+  TufTimestampVerification,
 } from './tuf-verify.js';
 export type { paths, components } from './generated/api.js';

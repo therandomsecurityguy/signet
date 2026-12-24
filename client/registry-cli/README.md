@@ -79,6 +79,16 @@ Its first job is local-first bootstrap:
 - `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline root verification (pin/self-threshold/expiry and optional
   dual-threshold rotation/version/expiry progression)
+- `registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — offline snapshot verification against root threshold/expiry/binding,
+  root-configured snapshot role threshold, snapshot expiry bounds, optional
+  previous-snapshot progression, and optional binding checks against supplied
+  targets/delegated documents (structurally parsed, caller-trusted inputs)
+- `registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — offline timestamp verification against root threshold/expiry/binding,
+  root-configured timestamp role threshold, timestamp expiry bounds, optional
+  previous-timestamp progression, and optional binding check against a supplied
+  snapshot document (structurally parsed, caller-trusted input)
 - `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
@@ -728,11 +738,12 @@ remain API-only.
 
 ### Local TUF metadata verification and bounded mirror fetch
 
-`registry-operator verify tuf-root`, `verify tuf-targets`, and
-`verify tuf-mirrors` verify local TUF metadata files offline (no API/MCP
-request or token). They re-use the bounded `signet-root-targets-v1`
-parser/verifier and print a JSON verdict; failed verification prints the
-verdict and exits non-zero. `verify tuf-mirrors` verifies root-authorized
+`registry-operator verify tuf-root`, `verify tuf-snapshot`,
+`verify tuf-timestamp`, `verify tuf-targets`, and `verify tuf-mirrors` verify
+local TUF metadata files offline (no API/MCP request or token). They re-use
+the bounded `signet-root-targets-v1` parser/verifier and print a JSON verdict;
+failed verification prints the verdict and exits non-zero. `verify tuf-mirrors`
+verifies root-authorized
 mirrors metadata against the pinned root digest, mirrors role threshold,
 root binding, expiry bounds, and optional previous-mirrors progression/replay.
 `registry-operator tuf fetch` verifies/selects mirror candidates and downloads
@@ -745,6 +756,14 @@ registry-operator verify tuf-root \
 
 registry-operator verify tuf-root \
   --root root-v2.json --previous-root root.json
+
+registry-operator verify tuf-snapshot \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --snapshot snapshot.json --targets targets.json --previous-snapshot snapshot-v1.json
+
+registry-operator verify tuf-timestamp \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --timestamp timestamp.json --snapshot snapshot.json --previous-timestamp timestamp-v1.json
 
 registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
@@ -779,6 +798,15 @@ registry-operator tuf fetch \
 `--previous-root` it checks the previous root self-threshold, the new root
 threshold, the previous root role's threshold over the new signed bytes,
 version `+1`, non-shortened expiry, and no `consistent_snapshot` downgrade.
+`verify tuf-snapshot` requires `--root-sha256` and checks root threshold/expiry,
+the root-configured snapshot role, snapshot threshold/root binding/expiry
+bounds, optional `--previous-snapshot` version `+1` progression, optional
+`--targets` exact meta binding, and optional repeated
+`--delegated-role <name>=<file>` snapshot meta bindings. `verify
+tuf-timestamp` requires `--root-sha256` and checks root threshold/expiry, the
+root-configured timestamp role, timestamp threshold/root binding/expiry
+bounds, optional `--previous-timestamp` version `+1` progression, and optional
+`--snapshot` exact meta binding and timestamp-within-snapshot expiry bound.
 `verify tuf-targets` requires `--root-sha256` and checks root threshold/expiry,
 targets threshold under the root's targets role/keys, exact root version/digest
 binding, targets expiry within root expiry, and optional `--previous-targets`
