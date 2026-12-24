@@ -1880,6 +1880,7 @@ describe('Tool API routes', () => {
       targets_valid: false,
       snapshot_valid: false,
       timestamp_valid: false,
+      mirrors_valid: false,
     });
 
     const metadataRes = await execute('registry.get_tuf_metadata', {
@@ -1890,6 +1891,18 @@ describe('Tool API routes', () => {
     const metadataBody = (await metadataRes.json()) as Record<string, unknown>;
     expect(metadataBody['result']).toBeNull();
     expect(metadataBody['error']).toEqual({
+      code: 'TUF_METADATA_NOT_FOUND',
+      message: 'TUF metadata version was not found.',
+    });
+
+    const mirrorsRes = await execute('registry.get_tuf_metadata', {
+      repository_id: 'signet',
+      role: 'mirrors',
+    });
+    expect(mirrorsRes.status).toBe(200);
+    const mirrorsBody = (await mirrorsRes.json()) as Record<string, unknown>;
+    expect(mirrorsBody['result']).toBeNull();
+    expect(mirrorsBody['error']).toEqual({
       code: 'TUF_METADATA_NOT_FOUND',
       message: 'TUF metadata version was not found.',
     });

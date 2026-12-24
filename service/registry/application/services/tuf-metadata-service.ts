@@ -10,6 +10,7 @@ import { RegistryCoreError } from '../errors/registry-core-error.js';
 import type { RegistryService } from '../ports/registry-service.js';
 import {
   TUF_PROFILE,
+  TUF_ROLES,
   type ParsedTufMetadata,
   type TufDelegatedTargetsStatus,
   type TufDelegationRole,
@@ -86,6 +87,15 @@ type LoadedRootMetadata = {
 
 type LoadedTargetsMetadata = {
   parsed: Extract<ParsedTufMetadata, { role: 'targets' }>;
+  bytes: Uint8Array;
+  text: string;
+  details: TufMetadataDetails;
+  verdict?: TufThresholdVerdict;
+  root?: LoadedRootMetadata;
+};
+
+type LoadedMirrorsMetadata = {
+  parsed: Extract<ParsedTufMetadata, { role: 'mirrors' }>;
   bytes: Uint8Array;
   text: string;
   details: TufMetadataDetails;
@@ -271,6 +281,63 @@ export class TufMetadataService {
       await this.assertPublicationBinding(input.repository_id, parsed.signed.targets[targetPath]!);
     }
     return await this.accept(input, parsed, bytes, targetsVerdict, {
+      root_version: root.parsed.signed.version,
+      root_sha256: root.details.document_sha256,
+    });
+  }
+
+  async submitMirrors(input: TufSubmitInput): Promise<TufMetadataAccepted> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const bytes = this.documentBytes(input.document);
+    const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'mirrors');
+    if (parsed.role !== 'mirrors') throw new RegistryCoreError('TUF_STATE_INVALID', 'Mirrors metadata has the wrong role.');
+    const root = await this.verifiedRoot(input.repository_id);
+    if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const mirrorsRole = root.parsed.signed.roles.mirrors;
+    if (!mirrorsRole) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+        'Current root does not configure a mirrors role.',
+      );
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_ROOT_MISMATCH',
+        'Mirrors metadata is bound to a different root version or digest.',
+      );
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      mirrorsRole,
+      'mirrors',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    this.assertFutureExpiry(parsed.signed.expires, 'TUF_METADATA_EXPIRED', now);
+    if (this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_EXPIRY_INVALID',
+        'Mirrors metadata cannot outlive its signing root.',
+      );
+    }
+    const current = await this.currentClaim(input.repository_id, 'mirrors');
+    if (current) {
+      const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
+      if (replay) {
+        const loaded = await this.loadClaimDocument(current);
+        return { details: loaded.details, created: false };
+      }
+      if (parsed.signed.version !== this.claimVersion(current) + 1) {
+        throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Mirrors versions must advance by exactly one.');
+      }
+    }
+    return await this.accept(input, parsed, bytes, verdict, {
       root_version: root.parsed.signed.version,
       root_sha256: root.details.document_sha256,
     });
@@ -478,11 +545,13 @@ export class TufMetadataService {
     const targetsClaim = await this.currentClaim(repositoryId, 'targets');
     const snapshotClaim = await this.currentClaim(repositoryId, 'snapshot');
     const timestampClaim = await this.currentClaim(repositoryId, 'timestamp');
+    const mirrorsClaim = await this.currentClaim(repositoryId, 'mirrors');
     const delegatedClaims = await this.currentDelegatedClaims(repositoryId);
     let rootValid = false;
     let targetsValid = false;
     let snapshotValid = false;
     let timestampValid = false;
+    let mirrorsValid = false;
     let consistentSnapshot = false;
     const validDelegated = new Set<string>();
     if (rootClaim) {
@@ -541,6 +610,14 @@ export class TufMetadataService {
             }
           }
         }
+        if (mirrorsClaim && root.parsed.role === 'root' && root.parsed.signed.roles.mirrors) {
+          try {
+            await this.loadVerifiedMirrorsForRoot(root);
+            mirrorsValid = true;
+          } catch {
+            mirrorsValid = false;
+          }
+        }
         if (hasSnapshotRoles && targets && delegatedGraph && snapshotClaim) {
           try {
             const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
@@ -569,11 +646,13 @@ export class TufMetadataService {
         ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
         ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
         ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
+        ...(mirrorsClaim ? { mirrors: this.claimDetails(mirrorsClaim) } : {}),
         ...(delegatedClaims.length > 0 ? { delegated_targets: delegatedStatus() } : {}),
         root_valid: rootValid,
         targets_valid: targetsValid,
         snapshot_valid: snapshotValid,
         timestamp_valid: timestampValid,
+        mirrors_valid: mirrorsValid,
       };
     }
     return {
@@ -583,6 +662,7 @@ export class TufMetadataService {
       ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
       ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
       ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
+      ...(mirrorsClaim ? { mirrors: this.claimDetails(mirrorsClaim) } : {}),
       ...(delegatedClaims.length > 0
         ? {
             delegated_targets: [...delegatedClaims]
@@ -599,6 +679,7 @@ export class TufMetadataService {
       targets_valid: false,
       snapshot_valid: false,
       timestamp_valid: false,
+      mirrors_valid: false,
     };
   }
 
@@ -648,7 +729,7 @@ export class TufMetadataService {
     const versionText = match[1];
     const base = match[2]!;
     if (base === 'timestamp') throw invalidLayoutPath();
-    const topLevel = base === 'root' || base === 'targets' || base === 'snapshot';
+    const topLevel = base === 'root' || base === 'targets' || base === 'snapshot' || base === 'mirrors';
     if (!topLevel && !isValidTufDelegatedRoleName(base)) throw invalidLayoutPath();
     if (consistent) {
       if (versionText === undefined) {
@@ -953,6 +1034,53 @@ export class TufMetadataService {
     this.assertThreshold(verdict);
     if (this.expiryMs(parsed.signed.expires) <= this.nowMs()) {
       throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current targets metadata is expired.');
+    }
+    return { ...loaded, parsed, verdict, root };
+  }
+
+  private async loadVerifiedMirrorsForRoot(root: LoadedRootMetadata): Promise<LoadedMirrorsMetadata> {
+    if (root.parsed.role !== 'root') {
+      throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    }
+    const mirrorsRole = root.parsed.signed.roles.mirrors;
+    if (!mirrorsRole) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+        'Current root does not configure a mirrors role.',
+      );
+    }
+    const claim = await this.currentClaim(root.details.repository_id, 'mirrors');
+    if (!claim) throw new RegistryCoreError('TUF_METADATA_NOT_FOUND', 'Mirrors metadata was not found.');
+    const loaded = await this.loadClaimDocument(claim);
+    const parsed = loaded.parsed;
+    if (parsed.role !== 'mirrors') {
+      throw new RegistryCoreError('TUF_STATE_INVALID', 'Current mirrors claim has the wrong role.');
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_ROOT_MISMATCH',
+        'Current mirrors metadata is not bound to the current root.',
+      );
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      mirrorsRole,
+      'mirrors',
+      root.parsed.signed.keys,
+    );
+    this.assertThreshold(verdict);
+    if (this.expiryMs(parsed.signed.expires) <= this.nowMs()) {
+      throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current mirrors metadata is expired.');
+    }
+    if (this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
+      throw new RegistryCoreError(
+        'TUF_MIRRORS_EXPIRY_INVALID',
+        'Mirrors metadata cannot outlive its signing root.',
+      );
     }
     return { ...loaded, parsed, verdict, root };
   }
@@ -1473,17 +1601,18 @@ export class TufMetadataService {
     const signedSha = stringProp(claim, 'signed_sha256');
     const roleName = claim.properties['role_name'];
     if (
-      (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') ||
+      !(TUF_ROLES as readonly unknown[]).includes(role) ||
       typeof version !== 'number' ||
       !Number.isSafeInteger(version) ||
       (roleName !== undefined && (role !== 'targets' || typeof roleName !== 'string' || !isValidTufDelegatedRoleName(roleName)))
     ) {
       throw new RegistryCoreError('TUF_STATE_INVALID', 'TUF metadata claim is malformed.');
     }
+    const parsedRole = role as TufRole;
     const artifact = await this.readCas(documentSha, 'TUF_METADATA_NOT_FOUND');
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(artifact.bytes);
-    const parsed = parseTufMetadataDocument(text, repositoryId, role);
-    if (role === 'targets' && parsed.role === 'targets') {
+    const parsed = parseTufMetadataDocument(text, repositoryId, parsedRole);
+    if (parsedRole === 'targets' && parsed.role === 'targets') {
       if (roleName !== undefined) {
         if (parsed.signed.signet.role_name !== roleName) {
           throw new RegistryCoreError(

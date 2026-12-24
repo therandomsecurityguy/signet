@@ -54,7 +54,7 @@ _TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 _DELEGATED_ROLE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _DELEGATION_PATH_PATTERN = re.compile(r"^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$")
 _DELEGATION_PATH_HASH_PREFIX = re.compile(r"^[0-9a-f]{1,64}$")
-_TOP_LEVEL_ROLES = ("root", "targets", "snapshot", "timestamp")
+_TOP_LEVEL_ROLES = ("root", "targets", "snapshot", "timestamp", "mirrors")
 _PUBLICATION_URN_PATTERN = re.compile(r"^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$")
 _EXPIRY_PATTERN = re.compile(
     r"^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z$"
@@ -695,8 +695,11 @@ def _verify_tuf_threshold(
     role: str,
     keys: Optional[Mapping[str, Any]] = None,
 ) -> _ThresholdVerdict:
-    if role not in ("root", "targets", "snapshot", "timestamp"):
-        _fail("TUF_ROLE_INVALID", "TUF role must be root, targets, snapshot, or timestamp.")
+    if role not in ("root", "targets", "snapshot", "timestamp", "mirrors"):
+        _fail(
+            "TUF_ROLE_INVALID",
+            "TUF role must be root, targets, snapshot, timestamp, or mirrors.",
+        )
     if (
         not _is_record(envelope)
         or not isinstance(envelope.get("signatures"), list)
@@ -810,8 +813,11 @@ def _verify_tuf_threshold(
 
 
 def _assert_role(role: Any) -> None:
-    if role not in ("root", "targets", "snapshot", "timestamp"):
-        _fail("TUF_ROLE_INVALID", "TUF role must be root, targets, snapshot, or timestamp.")
+    if role not in ("root", "targets", "snapshot", "timestamp", "mirrors"):
+        _fail(
+            "TUF_ROLE_INVALID",
+            "TUF role must be root, targets, snapshot, timestamp, or mirrors.",
+        )
 
 
 def _assert_repository_id(value: Any) -> str:
@@ -964,7 +970,7 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
         "TUF_ROLE_DEFINITION_INVALID",
         "TUF root must contain a roles object.",
     )
-    role_names = ("root", "targets", "snapshot", "timestamp")
+    role_names = ("root", "targets", "snapshot", "timestamp", "mirrors")
     for role_name in roles:
         if role_name not in role_names:
             _fail(

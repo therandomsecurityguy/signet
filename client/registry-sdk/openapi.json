@@ -17340,7 +17340,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -17442,7 +17443,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -17811,7 +17813,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -17913,7 +17916,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -18487,7 +18491,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -18589,7 +18594,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -19172,7 +19178,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -19274,7 +19281,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -19857,7 +19865,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -19959,7 +19968,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -20533,7 +20543,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -20635,7 +20646,686 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "document_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "signed_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "expires": {
+                          "type": "string"
+                        },
+                        "accepted_at": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "role_name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "root_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "root_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "repository_id",
+                        "role",
+                        "version",
+                        "document_sha256",
+                        "signed_sha256",
+                        "length",
+                        "expires",
+                        "accepted_at",
+                        "actor",
+                        "request_id",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "details",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid TUF metadata or parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "tuf:write scope required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository, metadata, or target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TUF threshold, version, expiry, root-binding, or digest conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "TUF metadata exceeds the request-body byte limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "TUF is disabled or not bootstrapped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": true,
+            "name": "repositoryId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact digest-verified TUF metadata bytes (JSON document)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid TUF metadata or parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository, metadata, or target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TUF threshold, version, expiry, root-binding, or digest conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "TUF metadata exceeds the request-body byte limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "TUF is disabled or not bootstrapped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tuf/repositories/{repositoryId}/mirrors": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": true,
+            "name": "repositoryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "nullable": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "TUF metadata accepted or identically replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "repository_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "root",
+                            "targets",
+                            "snapshot",
+                            "timestamp",
+                            "mirrors"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "document_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "signed_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "expires": {
+                          "type": "string"
+                        },
+                        "accepted_at": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "role_name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "root_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "root_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "repository_id",
+                        "role",
+                        "version",
+                        "document_sha256",
+                        "signed_sha256",
+                        "length",
+                        "expires",
+                        "accepted_at",
+                        "actor",
+                        "request_id",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "details",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "TUF metadata accepted or identically replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "repository_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "root",
+                            "targets",
+                            "snapshot",
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -21212,7 +21902,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -21295,7 +21986,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -21378,7 +22070,8 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -21461,7 +22154,92 @@
                             "root",
                             "targets",
                             "snapshot",
-                            "timestamp"
+                            "timestamp",
+                            "mirrors"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "document_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "signed_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "expires": {
+                          "type": "string"
+                        },
+                        "accepted_at": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "role_name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "root_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "root_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "repository_id",
+                        "role",
+                        "version",
+                        "document_sha256",
+                        "signed_sha256",
+                        "length",
+                        "expires",
+                        "accepted_at",
+                        "actor",
+                        "request_id",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    },
+                    "mirrors": {
+                      "type": "object",
+                      "properties": {
+                        "repository_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "root",
+                            "targets",
+                            "snapshot",
+                            "timestamp",
+                            "mirrors"
                           ]
                         },
                         "version": {
@@ -21556,7 +22334,8 @@
                                   "root",
                                   "targets",
                                   "snapshot",
-                                  "timestamp"
+                                  "timestamp",
+                                  "mirrors"
                                 ]
                               },
                               "version": {
@@ -21645,6 +22424,9 @@
                     },
                     "timestamp_valid": {
                       "type": "boolean"
+                    },
+                    "mirrors_valid": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -21654,7 +22436,8 @@
                     "root_valid",
                     "targets_valid",
                     "snapshot_valid",
-                    "timestamp_valid"
+                    "timestamp_valid",
+                    "mirrors_valid"
                   ]
                 }
               }
@@ -22725,6 +23508,224 @@
       }
     },
     "/v1/tuf/repositories/{repositoryId}/timestamp/{version}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": true,
+            "name": "repositoryId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "maximum": 2147483647
+            },
+            "required": true,
+            "name": "version",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exact digest-verified TUF metadata bytes (JSON document)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "nullable": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid TUF metadata or parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository, metadata, or target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TUF threshold, version, expiry, root-binding, or digest conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "TUF metadata exceeds the request-body byte limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "TUF is disabled or not bootstrapped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tuf/repositories/{repositoryId}/mirrors/{version}": {
       "get": {
         "parameters": [
           {

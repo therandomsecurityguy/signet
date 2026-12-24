@@ -148,6 +148,14 @@ const timestampWriteRoute = createRoute({
   responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
 });
 
+const mirrorsWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/mirrors',
+  request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
 const statusRoute = createRoute({
   method: 'get',
   path: '/v1/tuf/repositories/{repositoryId}/status',
@@ -228,6 +236,20 @@ const timestampVersionRoute = createRoute({
   responses: { 200: metadataResponse(), ...readErrorResponses },
 });
 
+const mirrorsLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/mirrors',
+  request: { params: TufRepositoryParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const mirrorsVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/mirrors/{version}',
+  request: { params: TufMetadataVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
 const targetBytesRoute = createRoute({
   method: 'get',
   path: '/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}',
@@ -269,6 +291,7 @@ export function registerTufRoutes(
   app.openapi(delegatedTargetsWriteRoute, (c) => handleWrite(c, deps, 'delegated'));
   app.openapi(snapshotWriteRoute, (c) => handleWrite(c, deps, 'snapshot'));
   app.openapi(timestampWriteRoute, (c) => handleWrite(c, deps, 'timestamp'));
+  app.openapi(mirrorsWriteRoute, (c) => handleWrite(c, deps, 'mirrors'));
 
   app.openapi(statusRoute, async (c) => {
     try {
@@ -325,6 +348,15 @@ export function registerTufRoutes(
     role: 'timestamp',
     version: c.req.valid('param').version,
   }));
+  app.openapi(mirrorsLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'mirrors',
+  }));
+  app.openapi(mirrorsVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'mirrors',
+    version: c.req.valid('param').version,
+  }));
 
   app.openapi(targetBytesRoute, async (c) => {
     const { repositoryId, targetPath } = c.req.valid('param');
@@ -369,7 +401,7 @@ export function registerTufRoutes(
 async function handleWrite(
   c: Context<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
-  action: 'bootstrap' | 'root' | 'targets' | 'delegated' | 'snapshot' | 'timestamp',
+  action: 'bootstrap' | 'root' | 'targets' | 'delegated' | 'snapshot' | 'timestamp' | 'mirrors',
 ) {
   const repositoryId = c.req.param('repositoryId')!;
   const roleName = action === 'delegated' ? c.req.param('roleName')! : undefined;
@@ -404,7 +436,9 @@ async function handleWrite(
             ? await deps.tuf.submitDelegatedTargets({ ...input, role_name: roleName! })
             : action === 'snapshot'
               ? await deps.tuf.submitSnapshot(input)
-              : await deps.tuf.submitTimestamp(input);
+              : action === 'timestamp'
+                ? await deps.tuf.submitTimestamp(input)
+                : await deps.tuf.submitMirrors(input);
   } catch (err) {
     const mapped = mapTufError(err);
     await auditApiWrite({
@@ -519,6 +553,9 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       err.code === 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH' ||
       err.code === 'TUF_SNAPSHOT_EXPIRY_INVALID' ||
       err.code === 'TUF_TIMESTAMP_EXPIRY_INVALID' ||
+      err.code === 'TUF_MIRRORS_ROLE_NOT_CONFIGURED' ||
+      err.code === 'TUF_MIRRORS_ROOT_MISMATCH' ||
+      err.code === 'TUF_MIRRORS_EXPIRY_INVALID' ||
       err.code === 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE' ||
       err.code === 'TUF_DELEGATED_ROLE_NOT_AUTHORIZED' ||
       err.code === 'TUF_DELEGATED_ROLE_MISMATCH' ||

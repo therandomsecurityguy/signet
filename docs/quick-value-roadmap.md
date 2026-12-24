@@ -239,9 +239,12 @@ non-goals; see `docs/namespaces.md`.
 ## TUF-style trust metadata (delivered)
 
 The opt-in `signet-root-targets-v1` profile now supports threshold-signed root
-and targets documents plus optional paired snapshot/timestamp roles, optional
-consistent-snapshot repository filenames (version-prefixed metadata and
-hash-prefixed targets; downgrade refused), bounded delegated targets metadata
+and targets documents plus optional paired snapshot/timestamp roles and an
+optional root-authorized `mirrors` role with root-bound signed mirrors metadata
+(bounded mirror entries, `mirrors_valid` posture, root rotation invalidation),
+optional consistent-snapshot repository filenames (version-prefixed metadata
+including `mirrors.json` and hash-prefixed targets; downgrade refused), bounded
+delegated targets metadata
 (delegation keys/thresholds, path or path-hash-prefix scopes, nested roles,
 pre-order resolution, terminating semantics, and exact snapshot role-set
 bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
@@ -254,8 +257,8 @@ publication envelopes. Read-only MCP inspection tools (`registry.get_tuf_status`
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
 CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
 fail-closed `Content-Digest` verification on raw reads) are delivered over the
-same core (metadata role input accepts `root`, `targets`, `snapshot`, or
-`timestamp`, plus delegated role names), plus offline
+same core (metadata role input accepts `root`, `targets`, `snapshot`,
+`timestamp`, or `mirrors`, plus delegated role names), plus offline
 `registry-operator verify tuf-root|tuf-targets` metadata verification
 (`--delegated-role name=file`, optional `--previous-delegated-role name=file`) and
 TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
@@ -264,11 +267,13 @@ TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
 consistent-snapshot parsing/downgrade checks, expiry, root binding, version
 progression, full snapshot/timestamp chain verification, and delegated targets
 verification with optional previous-delegated version progression when
-configured; TUF writes remain API-only. Raw reads re-hash
-exact bytes locally and fail closed without a matching `Content-Digest`.
+configured; offline root parsers accept `roles.mirrors` but offline mirrors
+metadata verification is not provided. TUF writes remain API-only. Raw reads
+re-hash exact bytes locally and fail closed without a matching `Content-Digest`.
 Existing `PUBLIC_KEY` and publication verification semantics are unchanged.
-Mirrors, install protocol, online timestamp scheduling, and full updater
-interoperability remain follow-up work. See `docs/tuf-metadata.md`.
+Offline mirrors metadata verification, mirror selection, install protocol,
+online timestamp scheduling, and full updater interoperability remain follow-up
+work. See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

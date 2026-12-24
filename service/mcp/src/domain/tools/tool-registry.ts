@@ -922,7 +922,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufStatus,
         version: '1.0.0',
         description:
-          'Read-only TUF metadata posture inspection: current root, targets, and optional snapshot/timestamp details/validity for a repository. When snapshot/timestamp roles are configured, snapshot_valid requires root->targets->snapshot; timestamp_valid and target reads/verification require the full root->targets->snapshot->timestamp chain. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+          'Read-only TUF metadata posture inspection: current root, targets, and optional snapshot/timestamp/mirrors details/validity for a repository. When snapshot/timestamp roles are configured, snapshot_valid requires root->targets->snapshot; timestamp_valid and target reads/verification require the full root->targets->snapshot->timestamp chain; mirrors_valid requires a root-bound mirrors document signed by the root-configured mirrors role. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufStatusInputSchema,
         outputSchema: RegistryGetTufStatusOutputSchema,
@@ -931,7 +931,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufMetadata,
         version: '1.0.0',
         description:
-          'Read-only digest-verified TUF metadata inspection: returns the immutable metadata details and the exact CAS JSON document for root, targets, snapshot, or timestamp, optionally at an explicit version; delegated targets metadata is addressed with role targets plus role_name (for example skill-targets). Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+          'Read-only digest-verified TUF metadata inspection: returns the immutable metadata details and the exact CAS JSON document for root, targets, snapshot, timestamp, or mirrors, optionally at an explicit version; delegated targets metadata is addressed with role targets plus role_name (for example skill-targets and not a top-level role name, including mirrors). Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufMetadataInputSchema,
         outputSchema: RegistryGetTufMetadataOutputSchema,

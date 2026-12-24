@@ -143,6 +143,7 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
     const rootText = '{\n  "signed": {"_type": "root", "version": 1},\n  "signatures": []\n}';
     const targetsText = '{"signed":{"_type":"targets","version":2},"signatures":[]}';
     const delegatedText = '{"signed":{"_type":"targets","version":3,"role_name":"skill-targets"},"signatures":[]}';
+    const mirrorsText = '{"signed":{"_type":"mirrors","version":5,"mirrors":[]},"signatures":[]}';
     const targetText = '{"publication_urn":"urn:sg:skill-version:skill:demo@v1"}';
     const status = {
       repository_id: 'signet',
@@ -151,6 +152,7 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       targets_valid: true,
       snapshot_valid: true,
       timestamp_valid: true,
+      mirrors_valid: true,
     };
     const verdict = {
       repository_id: 'signet',
@@ -174,6 +176,11 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
         kind: 'raw',
         text: delegatedText,
         contentDigest: digestHeader(delegatedText),
+      },
+      'https://api.example.test/v1/tuf/repositories/signet/mirrors/5': {
+        kind: 'raw',
+        text: mirrorsText,
+        contentDigest: digestHeader(mirrorsText),
       },
       'https://api.example.test/v1/tuf/repositories/signet/target-content/skill-demo-v1.json': {
         kind: 'raw',
@@ -208,6 +215,9 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       }),
     ).toMatchObject({ text: delegatedText, contentDigest: digestHeader(delegatedText) });
     expect(
+      await client.getTufMetadata({ repositoryId: 'signet', role: 'mirrors', version: 5 }),
+    ).toMatchObject({ text: mirrorsText, contentDigest: digestHeader(mirrorsText) });
+    expect(
       await client.getTufTargetContent({ repositoryId: 'signet', targetPath: 'skill-demo-v1.json' }),
     ).toMatchObject({ text: targetText, contentDigest: digestHeader(targetText) });
     expect(
@@ -219,6 +229,7 @@ describe('HttpRegistryOperatorApiClient TUF reads', () => {
       'https://api.example.test/v1/tuf/repositories/signet/root',
       'https://api.example.test/v1/tuf/repositories/signet/targets/2',
       'https://api.example.test/v1/tuf/repositories/signet/delegated/skill-targets/3',
+      'https://api.example.test/v1/tuf/repositories/signet/mirrors/5',
       'https://api.example.test/v1/tuf/repositories/signet/target-content/skill-demo-v1.json',
       'https://api.example.test/v1/tuf/repositories/signet/verify/skill-demo-v1.json',
     ]);
@@ -277,6 +288,7 @@ describe('runTufCommand', () => {
     const targetsText = '{"signed":{"_type":"targets","version":2},"signatures":[]}';
     const snapshotText = '{"signed":{"_type":"snapshot","version":3},"signatures":[]}';
     const timestampText = '{"signed":{"_type":"timestamp","version":4},"signatures":[]}';
+    const mirrorsText = '{"signed":{"_type":"mirrors","version":5,"mirrors":[]},"signatures":[]}';
     const { calls, fetchFn } = makeFetch({
       'https://api.example.test/v1/tuf/repositories/signet/root': {
         kind: 'raw',
@@ -297,6 +309,11 @@ describe('runTufCommand', () => {
         kind: 'raw',
         text: timestampText,
         contentDigest: digestHeader(timestampText),
+      },
+      'https://api.example.test/v1/tuf/repositories/signet/mirrors/5': {
+        kind: 'raw',
+        text: mirrorsText,
+        contentDigest: digestHeader(mirrorsText),
       },
     });
     const logs: string[] = [];
@@ -324,22 +341,31 @@ describe('runTufCommand', () => {
       { 'repository-id': 'signet', role: 'timestamp' },
       { fetchFn, log: (line) => logs.push(line) },
     );
+    const mirrors = await runTufCommand(
+      cfEnv,
+      'metadata',
+      { 'repository-id': 'signet', role: 'mirrors', version: '5' },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
 
     expect(root).toEqual(JSON.parse(rootText));
     expect(targets).toEqual(JSON.parse(targetsText));
     expect(snapshot).toEqual(JSON.parse(snapshotText));
     expect(timestamp).toEqual(JSON.parse(timestampText));
+    expect(mirrors).toEqual(JSON.parse(mirrorsText));
     expect(logs.map((line) => JSON.parse(line))).toEqual([
       JSON.parse(rootText),
       JSON.parse(targetsText),
       JSON.parse(snapshotText),
       JSON.parse(timestampText),
+      JSON.parse(mirrorsText),
     ]);
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/tuf/repositories/signet/root',
       'https://api.example.test/v1/tuf/repositories/signet/targets/2',
       'https://api.example.test/v1/tuf/repositories/signet/snapshot/3',
       'https://api.example.test/v1/tuf/repositories/signet/timestamp',
+      'https://api.example.test/v1/tuf/repositories/signet/mirrors/5',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -522,7 +548,7 @@ describe('runTufCommand', () => {
       name: 'metadata invalid role',
       action: 'metadata',
       args: { 'repository-id': 'signet', role: 'mirror' },
-      message: /Usage: registry-operator tuf metadata.*--role must be one of: root, targets, snapshot, timestamp/,
+      message: /Usage: registry-operator tuf metadata.*--role must be one of: root, targets, snapshot, timestamp, mirrors/,
     },
     {
       name: 'metadata role-name requires targets',
@@ -534,6 +560,12 @@ describe('runTufCommand', () => {
       name: 'metadata role-name rejects reserved role',
       action: 'metadata',
       args: { 'repository-id': 'signet', role: 'targets', 'role-name': 'root' },
+      message: /Usage: registry-operator tuf metadata.*--role-name must be a safe delegated role name/,
+    },
+    {
+      name: 'metadata role-name rejects mirrors top-level role',
+      action: 'metadata',
+      args: { 'repository-id': 'signet', role: 'targets', 'role-name': 'mirrors' },
       message: /Usage: registry-operator tuf metadata.*--role-name must be a safe delegated role name/,
     },
     {

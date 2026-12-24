@@ -18,7 +18,7 @@ const VersionSchema = z.coerce.number().int().positive().max(2_147_483_647);
 const DelegatedRoleNameSchema = z.string()
   .regex(/^[a-z][a-z0-9_-]{0,63}$/)
   .refine(
-    (name) => !['root', 'targets', 'snapshot', 'timestamp'].includes(name),
+    (name) => !['root', 'targets', 'snapshot', 'timestamp', 'mirrors'].includes(name),
     { message: 'Delegated role name must not be a top-level role name.' },
   );
 const LayoutFilenameSchema = z.string()
@@ -31,7 +31,7 @@ const LayoutFilenameSchema = z.string()
 export const TufMetadataAcceptedSchema = z.object({
   details: z.object({
     repository_id: RepositoryIdSchema,
-    role: z.enum(['root', 'targets', 'snapshot', 'timestamp']),
+    role: z.enum(['root', 'targets', 'snapshot', 'timestamp', 'mirrors']),
     version: z.number().int().positive(),
     document_sha256: Sha256Schema,
     signed_sha256: Sha256Schema,
@@ -57,6 +57,7 @@ export const TufRepositoryStatusSchema = z.object({
   targets: TufMetadataAcceptedSchema.shape.details.optional(),
   snapshot: TufMetadataAcceptedSchema.shape.details.optional(),
   timestamp: TufMetadataAcceptedSchema.shape.details.optional(),
+  mirrors: TufMetadataAcceptedSchema.shape.details.optional(),
   delegated_targets: z.array(z.object({
     role_name: DelegatedRoleNameSchema,
     valid: z.boolean(),
@@ -66,6 +67,7 @@ export const TufRepositoryStatusSchema = z.object({
   targets_valid: z.boolean(),
   snapshot_valid: z.boolean(),
   timestamp_valid: z.boolean(),
+  mirrors_valid: z.boolean(),
 });
 
 export const TufTargetVerificationSchema = z.object({

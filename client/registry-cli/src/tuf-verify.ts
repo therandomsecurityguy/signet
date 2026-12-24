@@ -37,7 +37,7 @@ const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const TUF_DELEGATION_PATH_PATTERN = /^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$/;
 const TUF_DELEGATION_PATH_HASH_PREFIX = /^[0-9a-f]{1,64}$/;
-const TUF_TOP_LEVEL_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_TOP_LEVEL_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
 const PUBLICATION_URN_PATTERN = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/;
 const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const CANONICAL_HEX = /^[0-9a-f]+$/;
@@ -53,7 +53,7 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
 
-export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
+export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors';
 
 export type TufSignatureVerdict = {
   keyid: string;
@@ -207,6 +207,7 @@ type TufRootSigned = {
     targets: TufRoleDefinition;
     snapshot?: TufRoleDefinition;
     timestamp?: TufRoleDefinition;
+    mirrors?: TufRoleDefinition;
     [key: string]: unknown;
   };
   signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
@@ -479,8 +480,14 @@ function verifyTufThreshold(
   role: TufRole,
   keys?: Record<string, TufKey>,
 ): TufThresholdVerdict {
-  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
-    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
+  if (
+    role !== 'root' &&
+    role !== 'targets' &&
+    role !== 'snapshot' &&
+    role !== 'timestamp' &&
+    role !== 'mirrors'
+  ) {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, timestamp, or mirrors.');
   }
   if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
     fail('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
@@ -917,7 +924,7 @@ function parseRootSigned(
     'TUF_ROLE_DEFINITION_INVALID',
     'TUF root must contain a roles object.',
   );
-  const roleNames = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+  const roleNames = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
   for (const roleName of Object.keys(roles)) {
     if (!(roleNames as readonly string[]).includes(roleName)) {
       fail(
@@ -1566,8 +1573,14 @@ function assertRepositoryMatch(value: unknown, expectedRepositoryId: string): vo
 }
 
 function assertRole(role: unknown): asserts role is TufRole {
-  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
-    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
+  if (
+    role !== 'root' &&
+    role !== 'targets' &&
+    role !== 'snapshot' &&
+    role !== 'timestamp' &&
+    role !== 'mirrors'
+  ) {
+    fail('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, timestamp, or mirrors.');
   }
 }
 
@@ -2647,7 +2660,7 @@ async function readDelegatedRoleArgs(
     const filePath = entry.slice(separator + 1);
     if (
       !/^[a-z][a-z0-9_-]{0,63}$/.test(name) ||
-      ['root', 'targets', 'snapshot', 'timestamp'].includes(name)
+      ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'].includes(name)
     ) {
       throw new Error(
         `Usage: ${usage} (--${flag} name must be a safe delegated role name and not a top-level role)`,

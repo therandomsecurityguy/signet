@@ -9,6 +9,7 @@ import { RegistryCoreError } from '../errors/registry-core-error.js';
 import type {
   TufEnvelope,
   TufKey,
+  TufMirrorsSigned,
   TufRole,
   TufRoleDefinition,
   TufRootSigned,
@@ -148,7 +149,7 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
 }
 
 /**
- * Verify a root, targets, snapshot, or timestamp signature threshold over the
+ * Verify a root, targets, snapshot, timestamp, or mirrors signature threshold over the
  * exact JCS canonical signed bytes. Root keys default to root.signed.keys;
  * every non-root role MUST receive the trusted root key map as the fifth
  * argument. Unknown or unauthorized key IDs never count. An invalid
@@ -156,8 +157,8 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
  * signatures meet the threshold.
  */
 export function verifyTufThreshold(
-  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned>,
-  signed: TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned,
+  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned>,
+  signed: TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned,
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
@@ -350,8 +351,17 @@ function assertStrictEcdsaDer(signature: Buffer): void {
 }
 
 function assertRole(role: unknown): asserts role is TufRole {
-  if (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') {
-    throw new RegistryCoreError('TUF_ROLE_INVALID', 'TUF role must be root, targets, snapshot, or timestamp.');
+  if (
+    role !== 'root' &&
+    role !== 'targets' &&
+    role !== 'snapshot' &&
+    role !== 'timestamp' &&
+    role !== 'mirrors'
+  ) {
+    throw new RegistryCoreError(
+      'TUF_ROLE_INVALID',
+      'TUF role must be root, targets, snapshot, timestamp, or mirrors.',
+    );
   }
 }
 

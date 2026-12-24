@@ -4,13 +4,13 @@ export const Sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const TufRepositoryIdSchema = z.string().regex(/^[a-z][a-z0-9-]{2,62}$/);
 
-export const TufRoleSchema = z.enum(['root', 'targets', 'snapshot', 'timestamp']);
+export const TufRoleSchema = z.enum(['root', 'targets', 'snapshot', 'timestamp', 'mirrors']);
 
 export const TufDelegatedRoleNameSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_-]{0,63}$/)
   .refine(
-    (name) => !['root', 'targets', 'snapshot', 'timestamp'].includes(name),
+    (name) => !['root', 'targets', 'snapshot', 'timestamp', 'mirrors'].includes(name),
     { message: 'Delegated role name must not be a top-level role name.' },
   );
 
@@ -62,6 +62,7 @@ export const TufRepositoryStatusSchema = z.object({
   targets: TufMetadataDetailsSchema.optional(),
   snapshot: TufMetadataDetailsSchema.optional(),
   timestamp: TufMetadataDetailsSchema.optional(),
+  mirrors: TufMetadataDetailsSchema.optional(),
   delegated_targets: z
     .array(
       z.object({
@@ -75,6 +76,7 @@ export const TufRepositoryStatusSchema = z.object({
   targets_valid: z.boolean(),
   snapshot_valid: z.boolean(),
   timestamp_valid: z.boolean(),
+  mirrors_valid: z.boolean(),
 });
 
 export const TufDocumentSchema = z.record(z.string(), z.unknown());

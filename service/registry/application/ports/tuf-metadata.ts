@@ -1,7 +1,7 @@
-/** Signet's bounded TUF-style root/targets profile with snapshot/timestamp, consistent snapshots, and delegated targets. Not a full TUF repository. */
+/** Signet's bounded TUF-style root/targets profile with snapshot/timestamp, mirrors, consistent snapshots, and delegated targets. Not a full TUF repository. */
 export const TUF_PROFILE = 'signet-root-targets-v1' as const;
 export const TUF_SPEC_VERSION = '1.0.37' as const;
-export const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+export const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
 export type TufRole = (typeof TUF_ROLES)[number];
 
 export type TufKey = {
@@ -29,6 +29,7 @@ export type TufRootSigned = {
     targets: TufRoleDefinition;
     snapshot?: TufRoleDefinition;
     timestamp?: TufRoleDefinition;
+    mirrors?: TufRoleDefinition;
     [key: string]: unknown;
   };
   signet: { profile: typeof TUF_PROFILE; repository_id: string; [key: string]: unknown };
@@ -126,6 +127,32 @@ export type TufTimestampSigned = {
   [key: string]: unknown;
 };
 
+export type TufMirrorEntry = {
+  urlbase: string;
+  metapath: string;
+  targetspath: string;
+  metacontent: string[];
+  targetscontent: string[];
+  custom?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+export type TufMirrorsSigned = {
+  _type: 'mirrors';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  mirrors: TufMirrorEntry[];
+  signet: {
+    profile: typeof TUF_PROFILE;
+    repository_id: string;
+    root_version: number;
+    root_sha256: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
 export type TufSignature = {
   keyid: string;
   sig: string;
@@ -156,7 +183,8 @@ export type ParsedTufMetadata =
   | { role: 'root'; envelope: TufEnvelope<TufRootSigned>; signed: TufRootSigned }
   | { role: 'targets'; envelope: TufEnvelope<TufTargetsSigned>; signed: TufTargetsSigned }
   | { role: 'snapshot'; envelope: TufEnvelope<TufSnapshotSigned>; signed: TufSnapshotSigned }
-  | { role: 'timestamp'; envelope: TufEnvelope<TufTimestampSigned>; signed: TufTimestampSigned };
+  | { role: 'timestamp'; envelope: TufEnvelope<TufTimestampSigned>; signed: TufTimestampSigned }
+  | { role: 'mirrors'; envelope: TufEnvelope<TufMirrorsSigned>; signed: TufMirrorsSigned };
 
 export type TufMetadataDetails = {
   repository_id: string;
@@ -190,11 +218,13 @@ export type TufRepositoryStatus = {
   targets?: TufMetadataDetails;
   snapshot?: TufMetadataDetails;
   timestamp?: TufMetadataDetails;
+  mirrors?: TufMetadataDetails;
   delegated_targets?: TufDelegatedTargetsStatus[];
   root_valid: boolean;
   targets_valid: boolean;
   snapshot_valid: boolean;
   timestamp_valid: boolean;
+  mirrors_valid: boolean;
 };
 
 export type TufTargetVerification = {

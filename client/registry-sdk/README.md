@@ -124,8 +124,8 @@ custody. The client propagates its configured `apiToken` and extra headers
 (e.g. Cloudflare Access service tokens), and exposes the API's explicit
 disabled/unbootstrapped errors as `RegistryClientError`.
 
-- `getTufStatus(repositoryId)` — current root/targets plus optional snapshot/timestamp/delegated metadata details and validity posture (`consistent_snapshot`, `delegated_targets`, `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`)
-- `fetchTufMetadata(repositoryId, { role, version?, roleName? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash); roles are `root`, `targets`, `snapshot`, or `timestamp`; delegated targets metadata uses `role: 'targets'` plus `roleName`
+- `getTufStatus(repositoryId)` — current root/targets plus optional snapshot/timestamp/mirrors/delegated metadata details and validity posture (`consistent_snapshot`, `delegated_targets`, optional `mirrors`, `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`/`mirrors_valid`)
+- `fetchTufMetadata(repositoryId, { role, version?, roleName? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash); roles are `root`, `targets`, `snapshot`, `timestamp`, or `mirrors`; delegated targets metadata uses `role: 'targets'` plus `roleName`
 - `getTufMetadata(repositoryId, { role, version?, roleName? })` — parsed document; fails closed (502) when the `Content-Digest` header is missing or mismatched
 - `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified` (resolves delegated roles)
 - `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict including `targets_role` for delegated resolution (registry revocation still wins)
@@ -208,7 +208,8 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   snapshot downgrade rejection. Returns `{ valid, consistent_snapshot, reason,
   checks, ... }`; missing anchors and profile/crypto failures return
   `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than
-  throwing.
+  throwing. Offline root parsing accepts an optional `roles.mirrors`
+  definition; offline mirrors metadata verification is not provided.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

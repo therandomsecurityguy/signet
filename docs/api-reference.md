@@ -199,16 +199,24 @@ none of these read surfaces writes, rotates, or revokes keys.
 ### TUF-style root/targets metadata
 
 The opt-in `signet-root-targets-v1` profile supports threshold-signed root and
-targets documents plus optional paired `snapshot` and `timestamp` roles,
-optional `consistent_snapshot` repository filenames, bounded delegated targets
-roles, out-of-band digest-pinned bootstrap, monotonic versions, expiry/root-
-binding checks, immutable CAS-backed history, and exact frozen
-publication-envelope target binding. When a root declares snapshot/timestamp
-roles, `snapshot_valid` requires root → targets (+ active delegated graph) →
-snapshot, while `timestamp_valid` and current target reads/verification require
-the full root → targets → snapshot → timestamp chain; status reports
-`consistent_snapshot`, optional `delegated_targets`, and
-`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`. Dual-threshold
+targets documents plus optional paired `snapshot` and `timestamp` roles, an
+optional root-authorized `mirrors` role, optional `consistent_snapshot`
+repository filenames, bounded delegated targets roles, out-of-band
+digest-pinned bootstrap, monotonic versions, expiry/root-binding checks,
+immutable CAS-backed history, and exact frozen publication-envelope target
+binding. When a root declares snapshot/timestamp roles, `snapshot_valid`
+requires root → targets (+ active delegated graph) → snapshot, while
+`timestamp_valid` and current target reads/verification require the full root →
+targets → snapshot → timestamp chain; status reports `consistent_snapshot`,
+optional `delegated_targets`, `mirrors_valid`/optional `mirrors`, and
+`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`. Mirrors
+metadata is root-bound and role-signed, accepts bounded mirror entries, and
+becomes invalid after root rotation or role removal until reissued (status
+reports `mirrors_valid: false` for stale, expired, or unconfigured mirrors;
+mirrors writes reject with `TUF_MIRRORS_ROLE_NOT_CONFIGURED`,
+`TUF_MIRRORS_ROOT_MISMATCH`, `TUF_MIRRORS_EXPIRY_INVALID`,
+`TUF_MIRRORS_METADATA_INVALID`, `TUF_MIRRORS_COUNT_EXCEEDED`, or
+`TUF_MIRROR_INVALID`). Dual-threshold
 root rotation can add or remove the optional roles (removal returns to legacy
 root/targets enforcement and leaves historical claims readable but invalid);
 once enabled, `consistent_snapshot` cannot be disabled by a later root
@@ -225,7 +233,8 @@ replacement for `PUBLIC_KEY`.
 | POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp validity posture |
+| POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -236,14 +245,17 @@ replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/snapshot/{version}` | Historical snapshot bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/timestamp` | Latest exact timestamp bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/timestamp/{version}` | Historical timestamp bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/mirrors` | Latest exact mirrors bytes |
+| GET | `/v1/tuf/repositories/{repositoryId}/mirrors/{version}` | Historical mirrors bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (version-prefixed when `consistent_snapshot` is true; `timestamp.json` stays unversioned) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true; `timestamp.json` stays unversioned) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<sha256>.<targetPath>` when `consistent_snapshot` is true) |
 
 The same read-only inspection surface is exposed through MCP as
-`registry.get_tuf_status`, `registry.get_tuf_metadata` (optional `role_name`
-for delegated targets), `registry.get_tuf_target_content`, and
+`registry.get_tuf_status`, `registry.get_tuf_metadata` (all five top-level
+roles `root`/`targets`/`snapshot`/`timestamp`/`mirrors`, plus optional
+`role_name` for delegated targets), `registry.get_tuf_target_content`, and
 `registry.verify_tuf_target` (same `TUF_ENABLED`/`TUF_ROOT_BOOTSTRAP`
 configuration; disabled/unbootstrapped repositories fail explicitly; target
 content returns repository_id, target_path, signed target_sha256, byte length,
@@ -256,8 +268,9 @@ the TS/Python SDKs (`getTufStatus`/`get_tuf_status`,
 `verifyTufTarget`/`verify_tuf_target`), through the anonymous CLI commands
 `registry-operator tuf status|metadata|target-content|verify-target` (local
 argument validation, JSON output, and local `Content-Digest` verification for
-raw reads; metadata accepts `root`, `targets`, `snapshot`, or `timestamp` plus
-optional `--role-name` for delegated targets), and through the anonymous
+raw reads; metadata accepts `root`, `targets`, `snapshot`, `timestamp`, or
+`mirrors` plus optional `--role-name` for delegated targets), and through the
+anonymous
 read-only webapp page `/tuf` (local repository/role/version/delegated-role/
 target-path validation with 400 and no API call on invalid input; local
 fail-closed `Content-Digest` + JSON validation for raw reads). TUF writes stay
@@ -270,9 +283,9 @@ UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads requir
 no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
-layout and delegated-target rules, and explicit limitations (mirrors, install
-protocol, online timestamp scheduling, and full updater compatibility remain
-follow-up).
+layout and delegated-target rules, and explicit limitations (offline mirrors
+metadata verification, mirror selection/install protocol, online timestamp
+scheduling, and full updater compatibility remain follow-up).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

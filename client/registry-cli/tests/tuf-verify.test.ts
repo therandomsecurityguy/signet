@@ -124,6 +124,7 @@ function createRootDocument(input: {
   targetsKeys?: GeneratedKey[];
   snapshotKeys?: GeneratedKey[];
   timestampKeys?: GeneratedKey[];
+  mirrorsKeys?: GeneratedKey[];
   rootThreshold?: number;
   targetsThreshold?: number;
   consistent_snapshot?: boolean;
@@ -133,6 +134,7 @@ function createRootDocument(input: {
   const targetsKeys = input.targetsKeys ?? [generateKey('ecdsa')];
   const snapshotKeys = input.snapshotKeys ?? [];
   const timestampKeys = input.timestampKeys ?? [];
+  const mirrorsKeys = input.mirrorsKeys ?? [];
   const signed = {
     _type: 'root',
     spec_version: '1.0.37',
@@ -140,7 +142,7 @@ function createRootDocument(input: {
     version: input.version ?? 1,
     expires: input.expires ?? ROOT_EXPIRES,
     keys: Object.fromEntries(
-      [...input.rootKeys, ...targetsKeys, ...snapshotKeys, ...timestampKeys].map((entry) => [keyId(entry.key), entry.key]),
+      [...input.rootKeys, ...targetsKeys, ...snapshotKeys, ...timestampKeys, ...mirrorsKeys].map((entry) => [keyId(entry.key), entry.key]),
     ),
     roles: {
       root: {
@@ -156,6 +158,9 @@ function createRootDocument(input: {
         : {}),
       ...(timestampKeys.length > 0
         ? { timestamp: { keyids: timestampKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
+        : {}),
+      ...(mirrorsKeys.length > 0
+        ? { mirrors: { keyids: mirrorsKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
         : {}),
     },
     signet: { profile: 'signet-root-targets-v1', repository_id: repositoryId },
@@ -539,6 +544,30 @@ describe('verifyTufRootMetadata', () => {
         now: NOW,
       }),
     ).toMatchObject({ valid: true, role: 'root' });
+    const mirrorsRoleRoot = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [generateKey('ed25519')],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(mirrorsRoleRoot.text, 'utf8'),
+        expected_sha256: mirrorsRoleRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, role: 'root' });
+    const reusedMirrorsRoot = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [rootKey],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(reusedMirrorsRoot.text, 'utf8'),
+        expected_sha256: reusedMirrorsRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_ROLE_KEY_REUSE' });
     const unpairedRoot = JSON.parse(optionalRoleRoot.text) as {
       signed: { roles: Record<string, unknown> };
     };

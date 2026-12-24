@@ -920,9 +920,9 @@ class RegistryClient:
         version: Optional[int],
         role_name: Optional[str] = None,
     ) -> str:
-        if role not in ("root", "targets", "snapshot", "timestamp"):
+        if role not in ("root", "targets", "snapshot", "timestamp", "mirrors"):
             raise RegistryClientError(
-                "TUF role must be 'root', 'targets', 'snapshot', or 'timestamp'.",
+                "TUF role must be 'root', 'targets', 'snapshot', 'timestamp', or 'mirrors'.",
                 400,
             )
         if role_name is not None:
@@ -933,7 +933,7 @@ class RegistryClient:
             if (
                 not isinstance(role_name, str)
                 or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", role_name) is None
-                or role_name in ("root", "targets", "snapshot", "timestamp")
+                or role_name in ("root", "targets", "snapshot", "timestamp", "mirrors")
             ):
                 raise RegistryClientError(
                     "TUF role_name must be a valid delegated role name.", 400

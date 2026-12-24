@@ -416,6 +416,24 @@ describe('TUF root/targets profile validation', () => {
     sameRoleAlias.rootSigned.keys[sameRoleKeyId] = sameRoleKey;
     sameRoleAlias.rootSigned.roles.root.keyids = [computeTufKeyId(first.key), sameRoleKeyId];
     expectCode(() => parseRoot(sameRoleAlias), 'TUF_ROLE_KEY_REUSE');
+
+    const mirrorReuse = makeFixture();
+    mirrorReuse.rootSigned.roles.mirrors = {
+      keyids: [computeTufKeyId(mirrorReuse.targetsKey.key)],
+      threshold: 1,
+    };
+    expectCode(() => parseRoot(mirrorReuse), 'TUF_ROLE_KEY_REUSE');
+
+    const mirrorMissingKey = makeFixture();
+    mirrorMissingKey.rootSigned.roles.mirrors = { keyids: ['12'.repeat(32)], threshold: 1 };
+    expectCode(() => parseRoot(mirrorMissingKey), 'TUF_ROLE_KEY_UNDEFINED');
+
+    const mirrorBadThreshold = makeFixture();
+    const mirrorKey = generateKey('ed25519');
+    const mirrorKeyId = computeTufKeyId(mirrorKey.key);
+    mirrorBadThreshold.rootSigned.keys[mirrorKeyId] = mirrorKey.key;
+    mirrorBadThreshold.rootSigned.roles.mirrors = { keyids: [mirrorKeyId], threshold: 2 };
+    expectCode(() => parseRoot(mirrorBadThreshold), 'TUF_THRESHOLD_INVALID');
   });
 
   it('rejects unknown roles, incomplete snapshot/timestamp role pairs, spec/profile mismatches, and repository mismatches', () => {
@@ -757,7 +775,7 @@ describe('TUF consistent snapshots and delegated targets', () => {
     roleBound.targetsSigned.signet['role_name'] = 'skill-targets';
     expect(parseTargets(roleBound).signed.signet.role_name).toBe('skill-targets');
     expect(isValidTufDelegatedRoleName('skill-targets')).toBe(true);
-    for (const invalid of ['root', 'targets', 'snapshot', 'timestamp', 'Bad', '-bad', 'a'.repeat(65), '']) {
+    for (const invalid of ['root', 'targets', 'snapshot', 'timestamp', 'mirrors', 'Bad', '-bad', 'a'.repeat(65), '']) {
       expect(isValidTufDelegatedRoleName(invalid)).toBe(false);
     }
   });
@@ -797,6 +815,9 @@ describe('TUF consistent snapshots and delegated targets', () => {
       ['Bad', 'TUF_DELEGATION_ROLE_INVALID'],
       ['root', 'TUF_DELEGATION_ROLE_RESERVED'],
       ['targets', 'TUF_DELEGATION_ROLE_RESERVED'],
+      ['snapshot', 'TUF_DELEGATION_ROLE_RESERVED'],
+      ['timestamp', 'TUF_DELEGATION_ROLE_RESERVED'],
+      ['mirrors', 'TUF_DELEGATION_ROLE_RESERVED'],
     ] as const) {
       const { fixture, delegations } = baseDelegation();
       (delegations.roles[0] as Record<string, unknown>)['name'] = name;

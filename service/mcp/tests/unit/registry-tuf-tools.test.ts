@@ -87,6 +87,7 @@ const statusOutput = {
   targets_valid: true,
   snapshot_valid: false,
   timestamp_valid: false,
+  mirrors_valid: false,
 };
 
 const metadataDocument = {
@@ -122,7 +123,7 @@ describe('TUF tool input/output schemas', () => {
     for (const repository_id of ['signet', 'sig', 'a'.repeat(63), 'repo-1']) {
       expect(RegistryGetTufStatusInputSchema.safeParse({ repository_id }).success, repository_id).toBe(true);
     }
-    for (const role of ['root', 'targets', 'snapshot', 'timestamp']) {
+    for (const role of ['root', 'targets', 'snapshot', 'timestamp', 'mirrors']) {
       expect(
         RegistryGetTufMetadataInputSchema.safeParse({ repository_id: 'signet', role }).success,
         role,
@@ -188,6 +189,7 @@ describe('TUF tool input/output schemas', () => {
       { repository_id: 'signet', role: 'root', version: null },
       { repository_id: 'signet', role: 'root', role_name: 'skill-targets' },
       { repository_id: 'signet', role: 'targets', role_name: 'root' },
+      { repository_id: 'signet', role: 'targets', role_name: 'mirrors' },
       { repository_id: 'signet', role: 'targets', role_name: 'Bad' },
     ]) {
       expect(RegistryGetTufMetadataInputSchema.safeParse(payload).success, JSON.stringify(payload)).toBe(false);
@@ -249,6 +251,7 @@ describe('TUF tool input/output schemas', () => {
         targets_valid: false,
         snapshot_valid: false,
         timestamp_valid: false,
+        mirrors_valid: false,
       }).success,
     ).toBe(true);
     expect(
@@ -256,8 +259,10 @@ describe('TUF tool input/output schemas', () => {
         ...statusOutput,
         snapshot: { ...targetsDetails, role: 'snapshot' },
         timestamp: { ...targetsDetails, role: 'timestamp', version: 3 },
+        mirrors: { ...targetsDetails, role: 'mirrors', version: 4 },
         snapshot_valid: true,
         timestamp_valid: true,
+        mirrors_valid: true,
       }).success,
     ).toBe(true);
     expect(RegistryGetTufMetadataOutputSchema.safeParse({ details: rootDetails, document: metadataDocument }).success).toBe(true);
@@ -730,6 +735,42 @@ describe('RegistryServiceConnector TUF reads', () => {
       code: 'TUF_TIMESTAMP_METADATA_NOT_FOUND',
       status: 404,
       safeMessage: 'TUF timestamp metadata was not found.',
+    },
+    {
+      coreCode: 'TUF_MIRRORS_METADATA_INVALID',
+      code: 'TUF_MIRRORS_METADATA_INVALID',
+      status: 400,
+      safeMessage: 'TUF mirrors metadata is invalid.',
+    },
+    {
+      coreCode: 'TUF_MIRROR_INVALID',
+      code: 'TUF_MIRROR_INVALID',
+      status: 400,
+      safeMessage: 'TUF mirror entry is invalid.',
+    },
+    {
+      coreCode: 'TUF_MIRRORS_COUNT_EXCEEDED',
+      code: 'TUF_MIRRORS_COUNT_EXCEEDED',
+      status: 400,
+      safeMessage: 'TUF mirrors metadata exceeds the mirror limit.',
+    },
+    {
+      coreCode: 'TUF_MIRRORS_ROOT_MISMATCH',
+      code: 'TUF_MIRRORS_ROOT_MISMATCH',
+      status: 409,
+      safeMessage: 'TUF mirrors metadata is not bound to the current root.',
+    },
+    {
+      coreCode: 'TUF_MIRRORS_EXPIRY_INVALID',
+      code: 'TUF_MIRRORS_EXPIRY_INVALID',
+      status: 409,
+      safeMessage: 'TUF mirrors metadata has invalid expiry.',
+    },
+    {
+      coreCode: 'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+      code: 'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+      status: 409,
+      safeMessage: 'Current TUF root does not configure a mirrors role.',
     },
   ];
 

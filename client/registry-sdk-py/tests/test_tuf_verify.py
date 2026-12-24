@@ -119,6 +119,7 @@ def create_root_document(
     targets_keys: list[GeneratedKey] | None = None,
     snapshot_keys: list[GeneratedKey] | None = None,
     timestamp_keys: list[GeneratedKey] | None = None,
+    mirrors_keys: list[GeneratedKey] | None = None,
     root_threshold: int | None = None,
     targets_threshold: int | None = None,
     consistent_snapshot: bool | None = None,
@@ -127,6 +128,7 @@ def create_root_document(
     targets_keys = targets_keys if targets_keys is not None else [generate_key("ecdsa")]
     snapshot_keys = snapshot_keys or []
     timestamp_keys = timestamp_keys or []
+    mirrors_keys = mirrors_keys or []
     signed = {
         "_type": "root",
         "spec_version": "1.0.37",
@@ -138,6 +140,7 @@ def create_root_document(
             **{key_id(entry.key): entry.key for entry in targets_keys},
             **{key_id(entry.key): entry.key for entry in snapshot_keys},
             **{key_id(entry.key): entry.key for entry in timestamp_keys},
+            **{key_id(entry.key): entry.key for entry in mirrors_keys},
         },
         "roles": {
             "root": {
@@ -166,6 +169,16 @@ def create_root_document(
                     }
                 }
                 if timestamp_keys
+                else {}
+            ),
+            **(
+                {
+                    "mirrors": {
+                        "keyids": [key_id(entry.key) for entry in mirrors_keys],
+                        "threshold": 1,
+                    }
+                }
+                if mirrors_keys
                 else {}
             ),
         },
@@ -577,6 +590,29 @@ class TestVerifyTufRootMetadata:
             now=NOW,
         )
         assert optional_root_result.valid is True
+        mirrors_root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[generate_key("ed25519")],
+        )
+        mirrors_root_result = verify_tuf_root_metadata(
+            root=mirrors_root["text"],
+            expected_sha256=mirrors_root["document_sha256"],
+            now=NOW,
+        )
+        assert mirrors_root_result.valid is True
+        reused_mirrors_root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[root_key],
+        )
+        reused_mirrors_result = verify_tuf_root_metadata(
+            root=reused_mirrors_root["text"],
+            expected_sha256=reused_mirrors_root["document_sha256"],
+            now=NOW,
+        )
+        assert reused_mirrors_result.valid is False
+        assert reused_mirrors_result.reason == "TUF_ROLE_KEY_REUSE"
         unpaired_root = json.loads(optional_role_root["text"])
         del unpaired_root["signed"]["roles"]["timestamp"]
         unpaired_text = json.dumps(unpaired_root)

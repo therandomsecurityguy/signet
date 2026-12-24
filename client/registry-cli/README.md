@@ -218,8 +218,8 @@ Its first job is local-first bootstrap:
   — read-only transparency log timeline
   (`GET /v1/transparency-logs/{logId}/timeline`)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
-  root/targets/snapshot/timestamp/delegated validity posture
-- `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>] [--role-name <delegated-role>]`
+  root/targets/snapshot/timestamp/mirrors/delegated validity posture
+- `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp|mirrors [--version <n>] [--role-name <delegated-role>]`
   — digest-verified TUF metadata document (latest or explicit version;
   delegated targets use `--role targets --role-name <role>`)
 - `registry-operator tuf target-content --repository-id <id> --target-path <path>`
@@ -700,6 +700,9 @@ registry-operator tuf metadata \
 registry-operator tuf metadata \
   --repository-id signet --role targets --role-name skill-targets --version 1
 
+registry-operator tuf metadata \
+  --repository-id signet --role mirrors --version 1
+
 registry-operator tuf target-content \
   --repository-id signet --target-path skill-demo-v1.json
 
@@ -711,15 +714,17 @@ Metadata and target-content reads re-hash the exact returned bytes and fail
 closed unless the response carries a matching `Content-Digest`. `verify-target`
 prints the API verdict and exits non-zero when `valid` is false (for example
 `TUF_PUBLICATION_REVOKED` or a missing/unverified publication). TUF writes
-(`bootstrap`/`root`/`targets`/`delegated`/`snapshot`/`timestamp`) remain
-API-only.
+(`bootstrap`/`root`/`targets`/`delegated`/`snapshot`/`timestamp`/`mirrors`)
+remain API-only.
 
 ### Local TUF metadata verification
 
 `registry-operator verify tuf-root` and `verify tuf-targets` verify local TUF
 metadata files offline (no API/MCP request or token). They re-use the bounded
 `signet-root-targets-v1` parser/verifier and print a JSON verdict; failed
-verification prints the verdict and exits non-zero.
+verification prints the verdict and exits non-zero. Root parsers accept an
+optional `roles.mirrors` definition; offline mirrors metadata verification is
+not provided.
 
 ```bash
 registry-operator verify tuf-root \
