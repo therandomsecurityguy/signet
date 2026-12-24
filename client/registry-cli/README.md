@@ -108,6 +108,11 @@ Its first job is local-first bootstrap:
   fetch timeout budget; stages verified files to temporary names and renames
   into `--output-dir` only after full verification success, with rollback on
   write failure; does not delete unrelated/older files in `--output-dir`)
+- `registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded verified target fetch (syncs/verifies metadata, resolves
+  top-level/delegated target path, downloads signed length/SHA-256-verified
+  target content under a shared timeout budget, writes `--output` only on
+  success)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -810,6 +815,11 @@ registry-operator tuf fetch \
 registry-operator tuf sync-metadata \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --output-dir ./tuf-metadata
+
+registry-operator tuf fetch-target \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --target-path skill-publication.json \
+  --output skill-publication.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -845,7 +855,9 @@ expiry within the root, and optional `--previous-mirrors` version `+1` or
 byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version bytes;
 `TUF_VERSION_ROLLBACK` for skipped or rollback versions). Optional
 `--select-kind metadata|target --select-path <path>` (both required together)
-returns ordered mirror candidates with constructed URLs and matched patterns,
+returns ordered mirror candidates with constructed URLs and matched patterns
+(patterns match the requested repository-layout path, including hash-prefixed
+consistent-snapshot target filenames; segments allow up to 300 characters),
 failing with `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` when
 invalid/no mirror matches; no fetch occurs. `tuf fetch` requires `--root`,
 `--root-sha256`, `--mirrors`, `--kind metadata|target`, `--path`, and
@@ -855,6 +867,12 @@ redirect refusal, a shared timeout budget (`--timeout-ms`, 1..60000, default
 `--length`/`--sha256` verification, writing `--output` only on success. On
 failure it logs the structured result and exits non-zero without modifying the
 output file. The fetch helper does not verify TUF metadata signatures itself.
+`tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
+`--target-path`, and `--output`; it runs verified metadata sync and target
+fetch with the same optional previous-metadata flags, `--max-bytes`/
+`--timeout-ms` bounds, writes verified target bytes atomically to `--output`
+only on success, and logs a byte-stripped structured summary (including
+metadata result) with non-zero exit on failure without modifying `--output`.
 `tuf sync-metadata` requires `--root`, `--root-sha256`, `--mirrors`, and
 `--output-dir`, fetches/verifies metadata in dependency order with
 `--max-bytes` (1..16777216, default 1048576) and `--timeout-ms` (1..60000,

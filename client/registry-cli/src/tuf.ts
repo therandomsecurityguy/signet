@@ -8,9 +8,11 @@ import { sha256Hex } from './clients/verify.js';
 import {
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
+  fetchTufVerifiedTarget,
   type TufMetadataSyncResult,
   type TufMirrorTargetKind,
   type TufSyncedMetadataDocument,
+  type TufVerifiedTargetResult,
 } from './tuf-verify.js';
 
 export type TufAction =
@@ -19,7 +21,8 @@ export type TufAction =
   | 'target-content'
   | 'verify-target'
   | 'fetch'
-  | 'sync-metadata';
+  | 'sync-metadata'
+  | 'fetch-target';
 
 export type TufCliArgs = Record<string, string | boolean | string[] | undefined>;
 
@@ -58,6 +61,8 @@ const USAGE = {
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'sync-metadata':
     'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
+  'fetch-target':
+    'registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
 } as const;
 
 function readOptionalStringArg(
@@ -191,22 +196,20 @@ function redactTufSummary(summary: Record<string, unknown>): string {
   return JSON.stringify(summary, null, 2);
 }
 
-function redactTufSyncSummary(
-  result: TufMetadataSyncResult,
-  outputDir: string,
-): Record<string, unknown> {
-  const stripDocument = (
-    document: TufSyncedMetadataDocument | undefined,
-  ): Record<string, unknown> | undefined => {
-    if (document === undefined) return undefined;
-    const copy: Record<string, unknown> = { ...document };
-    delete copy['bytes'];
-    return copy;
-  };
-  const summary: Record<string, unknown> = { ...result, output_dir: outputDir };
-  const timestamp = stripDocument(result.timestamp);
-  const snapshot = stripDocument(result.snapshot);
-  const targets = stripDocument(result.targets);
+function stripTufSyncedDocument(
+  document: TufSyncedMetadataDocument | undefined,
+): Record<string, unknown> | undefined {
+  if (document === undefined) return undefined;
+  const copy: Record<string, unknown> = { ...document };
+  delete copy['bytes'];
+  return copy;
+}
+
+function redactTufSyncResult(result: TufMetadataSyncResult): Record<string, unknown> {
+  const summary: Record<string, unknown> = { ...result };
+  const timestamp = stripTufSyncedDocument(result.timestamp);
+  const snapshot = stripTufSyncedDocument(result.snapshot);
+  const targets = stripTufSyncedDocument(result.targets);
   if (timestamp !== undefined) summary['timestamp'] = timestamp;
   if (snapshot !== undefined) summary['snapshot'] = snapshot;
   if (targets !== undefined) summary['targets'] = targets;
@@ -214,10 +217,28 @@ function redactTufSyncSummary(
     summary['delegated'] = Object.fromEntries(
       Object.entries(result.delegated).map(([roleName, document]) => [
         roleName,
-        stripDocument(document),
+        stripTufSyncedDocument(document),
       ]),
     );
   }
+  return summary;
+}
+
+function redactTufSyncSummary(
+  result: TufMetadataSyncResult,
+  outputDir: string,
+): Record<string, unknown> {
+  return { ...redactTufSyncResult(result), output_dir: outputDir };
+}
+
+function redactTufVerifiedTargetSummary(
+  result: TufVerifiedTargetResult,
+  outputPath: string,
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = { ...result, output: outputPath };
+  const document = stripTufSyncedDocument(result.document);
+  if (document !== undefined) summary['document'] = document;
+  if (result.metadata !== undefined) summary['metadata'] = redactTufSyncResult(result.metadata);
   return summary;
 }
 
@@ -471,6 +492,84 @@ export async function runTufCommand(
       throw new Error(`TUF mirror fetch failed: ${result.reason}`);
     }
     await writeTufOutputFile(outputPath, result.bytes);
+    log(redactTufSummary(summary));
+    return summary;
+  }
+
+  if (action === 'fetch-target') {
+    const usage = USAGE['fetch-target'];
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
+    }
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const targetPath = requireStringArg(args, 'target-path', usage);
+    const outputPath = requireStringArg(args, 'output', usage);
+    const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
+    const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', usage);
+    const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', usage);
+    const previousTimestampPath = readOptionalStringArg(args, 'previous-timestamp', usage);
+    const previousDelegatedRoles = await readPreviousDelegatedRoleArgs(args, usage);
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const now = readOptionalNowArg(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const previousMirrors =
+      previousMirrorsPath !== undefined
+        ? await readTufFetchInputFile(previousMirrorsPath, 'previous-mirrors')
+        : undefined;
+    const previousTargets =
+      previousTargetsPath !== undefined
+        ? await readTufFetchInputFile(previousTargetsPath, 'previous-targets')
+        : undefined;
+    const previousSnapshot =
+      previousSnapshotPath !== undefined
+        ? await readTufFetchInputFile(previousSnapshotPath, 'previous-snapshot')
+        : undefined;
+    const previousTimestamp =
+      previousTimestampPath !== undefined
+        ? await readTufFetchInputFile(previousTimestampPath, 'previous-timestamp')
+        : undefined;
+
+    const result = await fetchTufVerifiedTarget({
+      root,
+      mirrors,
+      expected_root_sha256: expectedRootSha256,
+      target_path: targetPath,
+      ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
+      ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
+      ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
+      ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
+      ...(previousDelegatedRoles !== undefined
+        ? { previous_delegated_roles: previousDelegatedRoles }
+        : {}),
+      ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+      ...(now !== undefined ? { now } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    });
+    const summary = redactTufVerifiedTargetSummary(result, outputPath);
+    if (!result.valid || result.document === undefined) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF verified target fetch failed: ${result.reason}`);
+    }
+    try {
+      await writeTufOutputFile(outputPath, result.document.bytes);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      log(redactTufSummary({ ...summary, write_error: detail }));
+      throw new Error(`Unable to write --output file ${outputPath}: ${detail}`, { cause: error });
+    }
     log(redactTufSummary(summary));
     return summary;
   }

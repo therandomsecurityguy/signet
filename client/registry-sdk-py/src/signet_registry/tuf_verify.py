@@ -363,6 +363,26 @@ class TufMetadataSyncResult:
 
 
 @dataclass(frozen=True)
+class TufVerifiedTargetResult:
+    valid: bool
+    reason: str
+    root_sha256: str
+    target_path: str
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    root_version: Optional[int] = None
+    repository_id: Optional[str] = None
+    consistent_snapshot: Optional[bool] = None
+    targets_role: Optional[str] = None
+    targets_version: Optional[int] = None
+    target_sha256: Optional[str] = None
+    length: Optional[int] = None
+    failed_path: Optional[str] = None
+    document: Optional[TufSyncedMetadataDocument] = None
+    metadata: Optional[TufMetadataSyncResult] = None
+
+
+@dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
     document_sha256: str
@@ -2858,7 +2878,7 @@ def _validate_mirror_selection_path(value: Any) -> str:
         or len(segments) > 16
         or any(
             len(segment) == 0
-            or len(segment) > 200
+            or len(segment) > 300
             or segment in (".", "..")
             or re.fullmatch(r"[A-Za-z0-9._-]+", segment) is None
             for segment in segments
@@ -4295,6 +4315,272 @@ def fetch_tuf_verified_metadata(
     )
 
 
+
+def _tuf_delegation_role_matches_path(role_def: Mapping[str, Any], target_path: str) -> bool:
+    paths = role_def.get("paths")
+    if paths is not None:
+        return any(_mirror_pattern_matches(pattern, target_path) for pattern in paths)
+    prefixes = role_def.get("path_hash_prefixes")
+    if prefixes is not None:
+        digest = _sha256_hex(target_path)
+        return any(digest.startswith(prefix) for prefix in prefixes)
+    return False
+
+
+def _resolve_verified_tuf_target(
+    *,
+    targets: _ParsedMetadata,
+    delegated: Mapping[str, _ParsedMetadata],
+    target_path: str,
+) -> tuple[dict[str, Any], str, int]:
+    top_signed = targets.signed
+    top_targets = top_signed["targets"]
+    if target_path in top_targets:
+        return top_targets[target_path], "targets", int(float(top_signed["version"]))
+    visited: set[str] = set()
+
+    def search(
+        delegations: Optional[Mapping[str, Any]], depth: int
+    ) -> Optional[Union[tuple[dict[str, Any], str, int], str]]:
+        if not delegations:
+            return None
+        if depth >= TUF_METADATA_LIMITS["max_delegation_depth"]:
+            _fail(
+                "TUF_DELEGATION_DEPTH_EXCEEDED",
+                f"TUF delegation depth exceeds the limit of {TUF_METADATA_LIMITS['max_delegation_depth']}.",
+            )
+        for role_def in delegations["roles"]:
+            if not _tuf_delegation_role_matches_path(role_def, target_path):
+                continue
+            name = role_def["name"]
+            if name in visited:
+                continue
+            role = delegated.get(name)
+            if role is None:
+                _fail(
+                    "TUF_DELEGATED_METADATA_NOT_FOUND",
+                    f"Delegated targets metadata was not found for role {name}.",
+                )
+            visited.add(name)
+            role_signed = role.signed
+            if target_path in role_signed["targets"]:
+                return (
+                    role_signed["targets"][target_path],
+                    name,
+                    int(float(role_signed["version"])),
+                )
+            nested = search(role_signed.get("delegations"), depth + 1)
+            if nested == "terminated":
+                return "terminated"
+            if nested:
+                return nested
+            if role_def.get("terminating"):
+                return "terminated"
+        return None
+
+    found = search(top_signed.get("delegations"), 0)
+    if not found or found == "terminated":
+        _fail(
+            "TUF_TARGET_NOT_FOUND",
+            "Target path is not present in current targets metadata.",
+        )
+    assert isinstance(found, tuple)
+    return found
+
+
+def fetch_tuf_verified_target(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    target_path: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    previous_targets: Optional[BytesLike] = None,
+    previous_snapshot: Optional[BytesLike] = None,
+    previous_timestamp: Optional[BytesLike] = None,
+    previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+) -> TufVerifiedTargetResult:
+    """Sync verified metadata and fetch one verified target content resource.
+
+    Verifies the pinned root and metadata bundle first (see
+    ``fetch_tuf_verified_metadata``), resolves ``target_path`` through
+    top-level targets or pre-order delegated targets with terminating and
+    path-scope semantics, then downloads the hash-prefixed target filename
+    (consistent snapshots) or plain target path (legacy) through verified
+    mirrors with signed length/SHA-256 checks. Root rotation/update,
+    installation state, persisted client state, and publication
+    revocation/verification checks are not performed.
+    """
+    target_path_text = target_path if isinstance(target_path, str) else ""
+    try:
+        _assert_target_path(target_path)
+    except _TufError as error:
+        return TufVerifiedTargetResult(
+            valid=False,
+            reason=error.code,
+            message=error.message,
+            root_sha256="",
+            target_path=target_path_text,
+        )
+
+    started = time.monotonic()
+    metadata = fetch_tuf_verified_metadata(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        previous_mirrors=previous_mirrors,
+        previous_targets=previous_targets,
+        previous_snapshot=previous_snapshot,
+        previous_timestamp=previous_timestamp,
+        previous_delegated_roles=previous_delegated_roles,
+        repository_id=repository_id,
+        now=now,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+    )
+    metadata_context: dict[str, Any] = {
+        "root_sha256": metadata.root_sha256,
+        "root_version": metadata.root_version,
+        "repository_id": metadata.repository_id,
+        "consistent_snapshot": metadata.consistent_snapshot,
+    }
+
+    def fail(
+        reason: str,
+        message: Optional[str] = None,
+        failed_path: Optional[str] = None,
+        attempts: Optional[Sequence[TufMirrorFetchAttempt]] = None,
+        target_fields: Optional[dict[str, Any]] = None,
+    ) -> TufVerifiedTargetResult:
+        return TufVerifiedTargetResult(
+            valid=False,
+            reason=reason,
+            message=message,
+            failed_path=failed_path,
+            target_path=target_path_text,
+            attempts=tuple(attempts if attempts is not None else metadata.attempts),
+            metadata=metadata,
+            **metadata_context,
+            **(target_fields or {}),
+        )
+
+    if not metadata.valid:
+        return fail(metadata.reason, metadata.message, metadata.failed_path)
+    if metadata.repository_id is None or metadata.targets is None:
+        return fail(
+            "TUF_STATE_INVALID",
+            "Verified TUF metadata bundle is missing targets metadata.",
+        )
+    repo_id = metadata.repository_id
+    try:
+        targets_parsed = _parse_tuf_metadata_bytes(
+            metadata.targets.bytes,
+            repo_id,
+            "targets",
+        )
+        delegated_parsed = {
+            role_name: _parse_tuf_metadata_bytes(
+                document.bytes,
+                repo_id,
+                "targets",
+            )
+            for role_name, document in (metadata.delegated or {}).items()
+        }
+        target_record, targets_role, targets_version = _resolve_verified_tuf_target(
+            targets=targets_parsed,
+            delegated=delegated_parsed,
+            target_path=target_path,
+        )
+    except _TufError as error:
+        return fail(error.code, error.message)
+
+    target_sha256 = target_record["hashes"]["sha256"]
+    target_length = int(float(target_record["length"]))
+    target_filename = (
+        f"{target_sha256}.{target_path}"
+        if metadata.consistent_snapshot
+        else target_path
+    )
+    target_fields = {
+        "targets_role": targets_role,
+        "targets_version": targets_version,
+        "target_sha256": target_sha256,
+        "length": target_length,
+    }
+    resolved_timeout_ms = 10_000 if timeout_ms is None else int(timeout_ms)
+    remaining = resolved_timeout_ms / 1000.0 - (time.monotonic() - started)
+    if remaining <= 0:
+        return fail(
+            "TUF_TARGET_FETCH_TIMEOUT",
+            "Verified target fetch timed out before downloading target content.",
+            target_filename,
+            metadata.attempts,
+            target_fields,
+        )
+    effective_max_bytes = 1024 * 1024 if max_bytes is None else int(max_bytes)
+    if target_length > effective_max_bytes:
+        return fail(
+            "TUF_MIRROR_FETCH_TOO_LARGE",
+            f"Target content length {target_length} exceeds maxBytes {effective_max_bytes}.",
+            target_filename,
+            metadata.attempts,
+            target_fields,
+        )
+    fetched = fetch_tuf_mirror_resource(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        kind="target",
+        path=target_filename,
+        previous_mirrors=previous_mirrors,
+        repository_id=repository_id,
+        now=now,
+        expected_length=target_length,
+        expected_sha256=target_sha256,
+        max_bytes=effective_max_bytes,
+        timeout_ms=min(
+            60_000,
+            max(1, int(math.ceil(remaining * 1000.0))),
+        ),
+    )
+    attempts = tuple(list(metadata.attempts) + list(fetched.attempts))
+    if (
+        not fetched.valid
+        or not fetched.fetched
+        or fetched.url is None
+        or fetched.sha256 is None
+        or fetched.length is None
+    ):
+        return fail(
+            fetched.reason,
+            fetched.message,
+            target_filename,
+            attempts,
+            target_fields,
+        )
+    return TufVerifiedTargetResult(
+        valid=True,
+        reason="fetched",
+        target_path=target_path_text,
+        attempts=attempts,
+        document=TufSyncedMetadataDocument(
+            path=target_filename,
+            url=fetched.url,
+            sha256=fetched.sha256,
+            length=fetched.length,
+            attempts=tuple(fetched.attempts),
+            bytes=fetched.bytes,
+        ),
+        metadata=metadata,
+        **metadata_context,
+        **target_fields,
+    )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
     "TufMirrorCandidate",
@@ -4314,7 +4600,9 @@ __all__ = [
     "TufTargetsVerification",
     "TufTimestampChecks",
     "TufTimestampVerification",
+    "TufVerifiedTargetResult",
     "fetch_tuf_mirror_resource",
+    "fetch_tuf_verified_target",
     "fetch_tuf_verified_metadata",
     "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",

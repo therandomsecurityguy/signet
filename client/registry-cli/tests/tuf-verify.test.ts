@@ -3368,3 +3368,287 @@ describe('TUF sync-metadata CLI command', () => {
     }
   });
 });
+
+describe('TUF fetch-target CLI command', () => {
+  const targetEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  async function localTargetFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-target-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function createTargetCliRepository(targetPath = 'skill-publication.json') {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const targetContent = '{"frozen":"publication-envelope"}';
+    const targetBytes = Buffer.from(targetContent, 'utf8');
+    const targetSha = sha256Hex(targetBytes);
+    const targetEntry = {
+      ...makeTarget(),
+      length: targetBytes.byteLength,
+      hashes: { sha256: targetSha },
+    };
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: { [targetPath]: targetEntry },
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    return {
+      rootKey,
+      targetsKey,
+      snapshotKey,
+      timestampKey,
+      mirrorsKey,
+      targetPath,
+      targetContent,
+      targetSha,
+      targetFilename: `${targetSha}.${targetPath}`,
+      root,
+      targets,
+      snapshot,
+      timestamp,
+      mirrors,
+    };
+  }
+
+  it('fetches and verifies a target into an output file', async () => {
+    const repo = createTargetCliRepository();
+    const files = await localTargetFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-target-out-'));
+    tempDirs.push(outDir);
+    const outputPath = path.join(outDir, 'target.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': repo.timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': repo.snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': repo.targets.text,
+      [`https://mirror.example.test/targets/${repo.targetFilename}`]: repo.targetContent,
+    };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      targetEnv,
+      'fetch-target',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'target-path': repo.targetPath,
+        output: outputPath,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'fetched',
+      target_path: repo.targetPath,
+      targets_role: 'targets',
+      targets_version: 1,
+      target_sha256: repo.targetSha,
+      length: Buffer.byteLength(repo.targetContent),
+      output: outputPath,
+      document: {
+        path: repo.targetFilename,
+        url: `https://mirror.example.test/targets/${repo.targetFilename}`,
+      },
+      metadata: { valid: true, reason: 'synced' },
+    });
+    expect(result).not.toHaveProperty('bytes');
+    expect(result['document']).not.toHaveProperty('bytes');
+    expect(result['metadata']).not.toHaveProperty('bytes');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(calls).toEqual([
+      'https://mirror.example.test/meta/timestamp.json',
+      'https://mirror.example.test/meta/1.snapshot.json',
+      'https://mirror.example.test/meta/1.targets.json',
+      `https://mirror.example.test/targets/${repo.targetFilename}`,
+    ]);
+    expect(await readFile(outputPath, 'utf8')).toBe(repo.targetContent);
+  });
+
+  it('fetches a long consistent-snapshot target path', async () => {
+    const longPath = `${'a'.repeat(195)}.json`;
+    expect(longPath).toHaveLength(200);
+    const repo = createTargetCliRepository(longPath);
+    const files = await localTargetFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-target-long-'));
+    tempDirs.push(outDir);
+    const outputPath = path.join(outDir, 'long.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': repo.timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': repo.snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': repo.targets.text,
+      [`https://mirror.example.test/targets/${repo.targetFilename}`]: repo.targetContent,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const result = await runTufCommand(
+      targetEnv,
+      'fetch-target',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'target-path': longPath,
+        output: outputPath,
+        now: NOW,
+      },
+      { fetchFn, log: () => {} },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      target_path: longPath,
+      document: { path: `${repo.targetSha}.${longPath}` },
+    });
+    expect(await readFile(outputPath, 'utf8')).toBe(repo.targetContent);
+  });
+
+  it('fails closed without writing output and validates fetch-target usage', async () => {
+    const repo = createTargetCliRepository();
+    const files = await localTargetFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-target-fail-'));
+    tempDirs.push(outDir);
+    const outputPath = path.join(outDir, 'target.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': repo.timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': repo.snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': repo.targets.text,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    await expect(
+      runTufCommand(
+        targetEnv,
+        'fetch-target',
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'target-path': 'skill-missing.json',
+          output: outputPath,
+          now: NOW,
+        },
+        { fetchFn, log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF verified target fetch failed: TUF_TARGET_NOT_FOUND/);
+    expect(JSON.parse(logs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_TARGET_NOT_FOUND',
+      target_path: 'skill-missing.json',
+      output: outputPath,
+      metadata: { valid: true },
+    });
+    await expect(readFile(outputPath, 'utf8')).rejects.toThrow();
+
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'target-path': repo.targetPath,
+      output: outputPath,
+      now: NOW,
+    };
+    const usageCases: Array<[Record<string, string | undefined>, RegExp]> = [
+      [{ ...baseArgs, root: undefined }, /missing required --root/],
+      [{ ...baseArgs, 'root-sha256': undefined }, /missing required --root-sha256/],
+      [{ ...baseArgs, mirrors: undefined }, /missing required --mirrors/],
+      [{ ...baseArgs, 'target-path': undefined }, /missing required --target-path/],
+      [{ ...baseArgs, output: undefined }, /missing required --output/],
+      [{ ...baseArgs, 'max-bytes': '0' }, /--max-bytes must be between 1 and 16777216/],
+      [{ ...baseArgs, 'timeout-ms': '60001' }, /--timeout-ms must be between 1 and 60000/],
+      [{ ...baseArgs, 'previous-delegated-role': 'bad-entry' }, /--previous-delegated-role requires <name>=<file>/],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(targetEnv, 'fetch-target', args as Record<string, string>, {
+          fetchFn,
+          log: () => {},
+        }),
+        pattern.source,
+      ).rejects.toThrow(pattern);
+    }
+
+    await expect(
+      runTufCommand(
+        targetEnv,
+        'fetch-target',
+        { ...baseArgs, 'target-path': '../skill.json' },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF verified target fetch failed: TUF_TARGET_PATH_INVALID/);
+  });
+});

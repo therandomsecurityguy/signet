@@ -247,7 +247,11 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   candidates (`mirror_index`, `urlbase`, `path_prefix`, constructed `url`,
   `matched_pattern`, optional `custom`) for a safe relative metadata/target
   `path`, with `*`/`?` content-pattern matching and URL construction from
-  `urlbase` plus `metapath`/`targetspath`. Invalid requests fail
+  `urlbase` plus `metapath`/`targetspath`. Patterns match the requested
+  repository-layout path (metadata filenames or target filenames, including the
+  `<sha256>.` prefix for consistent-snapshot targets); selection paths allow
+  1-16 segments up to 300 characters each (covering 265-character hash-prefixed
+  target filenames). Invalid requests fail
   `TUF_MIRROR_SELECTION_INVALID`; no match fails `TUF_MIRROR_NOT_FOUND`; failed
   metadata verification propagates its reason with empty candidates. No
   network requests or downloads.
@@ -288,8 +292,33 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   repository_id, consistent_snapshot, timestamp?, snapshot?, targets?,
   delegated?, verification, attempts }`, where each document carries `path`,
   `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation,
-  target-content installation, client state persistence, and timestamp
-  scheduling are not performed.
+  multi-target installation/install state, client state persistence, and
+  timestamp scheduling are not performed.
+- `fetchTufVerifiedTarget({ root, mirrors, expectedRootSha256, targetPath, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
+  runs `fetchTufVerifiedMetadata` first, validates the safe single-segment
+  target path (`TUF_TARGET_PATH_INVALID`), resolves it through top-level
+  targets or pre-order delegated targets (path glob/hash-prefix scopes,
+  terminating semantics, cycle/depth bounds; not found fails
+  `TUF_TARGET_NOT_FOUND`), then downloads the hash-prefixed
+  `<sha256>.<targetPath>` filename for consistent snapshots (plain
+  `<targetPath>` for legacy roots) through the bounded mirror fetch path using
+  signed target length/SHA-256 checks. The shared timeout budget spans metadata
+  sync and target download (exhausted before target download fails
+  `TUF_TARGET_FETCH_TIMEOUT`); target content larger than `maxBytes` fails
+  `TUF_MIRROR_FETCH_TOO_LARGE`. Metadata/target fetch and oversized-target
+  failures carry `failed_path`, metadata context, and aggregate attempts;
+  path-validation and target-resolution failures leave `failed_path` unset.
+  A target download timeout inside mirror fetch reports
+  `TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT` attempt;
+  `TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is already
+  exhausted before target download starts. Success returns
+  `{ valid, reason: 'fetched',
+  root_sha256, root_version, repository_id, consistent_snapshot, target_path,
+  targets_role, targets_version, target_sha256, length, document, metadata,
+  attempts }`, where `document` carries `path`, `url`, `sha256`, `length`,
+  `attempts`, and verified `bytes`. Only signed target digest/length are
+  verified; registry publication verification/revocation and multi-target
+  installation/client state remain separate.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

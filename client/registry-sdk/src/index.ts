@@ -23,6 +23,7 @@ export type {
 export {
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
+  fetchTufVerifiedTarget,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -52,5 +53,8 @@ export type {
   TufTargetsVerification,
   TufTimestampChecks,
   TufTimestampVerification,
+  TufVerifiedTargetDocument,
+  TufVerifiedTargetInput,
+  TufVerifiedTargetResult,
 } from './tuf-verify.js';
 export type { paths, components } from './generated/api.js';

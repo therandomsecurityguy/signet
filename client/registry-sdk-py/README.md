@@ -14,10 +14,15 @@ from signet_registry import (
     verify_detached_signature,
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
+    fetch_tuf_mirror_resource,
+    fetch_tuf_verified_metadata,
+    fetch_tuf_verified_target,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
+    verify_tuf_snapshot_metadata,
     verify_tuf_targets_metadata,
+    verify_tuf_timestamp_metadata,
 )
 
 client = RegistryClient("http://localhost:3100")
@@ -143,6 +148,16 @@ synced = fetch_tuf_verified_metadata(
     now=datetime.now(timezone.utc),
 )
 assert synced.valid
+target = fetch_tuf_verified_target(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    target_path="skill-publication.json",
+    max_bytes=4 * 1024 * 1024,
+    timeout_ms=10_000,
+    now=datetime.now(timezone.utc),
+)
+assert target.valid
 ```
 
 What you get:
@@ -228,9 +243,26 @@ What you get:
   invalid options fail `TUF_METADATA_SYNC_INVALID`; fetch and
   timestamp/snapshot/legacy-targets verification failures fail closed with
   `failed_path`/`attempts`, and final full-chain verification failures attach
-  `verification` without `failed_path`. Root rotation/update, target-content
-  installation, client state persistence, and timestamp scheduling are not
-  performed.
+  `verification` without `failed_path`. Root rotation/update, multi-target
+  installation/install state, client state persistence, and timestamp
+  scheduling are not performed.
+- Bounded verified target fetch — `fetch_tuf_verified_target(...)` runs
+  verified metadata sync, resolves a safe single-segment `target_path` through
+  top-level or pre-order delegated targets (paths/hash prefixes, terminating
+  semantics, cycle/depth bounds), and downloads hash-prefixed consistent or
+  plain legacy target filenames through verified mirrors using signed
+  length/SHA-256 checks under a shared metadata-sync + target timeout.
+  Returns `TufVerifiedTargetResult` with `targets_role`, `targets_version`,
+  `target_sha256`, `length`, verified `document` (`TufSyncedMetadataDocument`),
+  `metadata`, and aggregate `attempts`. Invalid paths fail
+  `TUF_TARGET_PATH_INVALID`, missing targets `TUF_TARGET_NOT_FOUND`, oversized
+  targets `TUF_MIRROR_FETCH_TOO_LARGE`, and metadata/target fetch failures
+  carry `failed_path`; path-validation and target-resolution failures leave
+  `failed_path` unset. Mirror-fetch timeout attempts report
+  `TUF_MIRROR_FETCH_FAILED` with `TUF_MIRROR_FETCH_TIMEOUT`;
+  `TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is exhausted
+  before target download starts. Publication verification/revocation and
+  multi-target installation/client state are not performed.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing
