@@ -243,7 +243,8 @@ and targets documents plus optional paired snapshot/timestamp roles and an
 optional root-authorized `mirrors` role with root-bound signed mirrors metadata
 (bounded mirror entries, `mirrors_valid` posture, root rotation invalidation),
 optional consistent-snapshot repository filenames (version-prefixed metadata
-including `mirrors.json` and hash-prefixed targets; downgrade refused), bounded
+including timestamp copies and `mirrors.json`, and hash-prefixed targets;
+downgrade refused), bounded
 delegated targets metadata
 (delegation keys/thresholds, path or path-hash-prefix scopes, nested roles,
 pre-order resolution, terminating semantics, and exact snapshot role-set
