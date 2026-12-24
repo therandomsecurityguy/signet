@@ -3,9 +3,14 @@ import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } fr
 import { describe, expect, it } from 'vitest';
 
 import {
+  TufVerificationError,
+  createTufClientState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
   fetchTufVerifiedTarget,
+  parseTufClientState,
+  serializeTufClientState,
+  tufClientStatePreviousInputs,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -3716,6 +3721,337 @@ describe('fetchTufVerifiedMetadata', () => {
     ]);
     expect(result.attempts.some((attempt) => attempt.reason === 'TUF_MIRROR_FETCH_DIGEST_MISMATCH')).toBe(true);
   });
+
+  it('creates, serializes, and parses client state and previous inputs', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true, withDelegated: true });
+    const base = 'https://mirror.example.test/meta/';
+    const { fetchFn } = makeRouteFetch({
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+      [`${base}2.skill-targets.json`]: repo.delegated!.text,
+    });
+    const sync = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(sync.valid).toBe(true);
+    const state = createTufClientState(sync);
+    expect(state).toMatchObject({
+      state_version: 1,
+      repository_id: REPOSITORY_ID,
+      root_sha256: repo.root.document_sha256,
+      root_version: 1,
+      consistent_snapshot: true,
+      timestamp: { version: 1, sha256: repo.timestamp!.document_sha256 },
+      snapshot: { version: 1, sha256: repo.snapshot!.document_sha256 },
+      targets: { version: 1, sha256: repo.targets.document_sha256 },
+      delegated: {
+        'skill-targets': { version: 2, sha256: repo.delegated!.document_sha256 },
+      },
+    });
+    const serialized = serializeTufClientState(state);
+    expect(serialized.endsWith('\n')).toBe(true);
+    expect(parseTufClientState(serialized)).toEqual(state);
+    expect(parseTufClientState(Buffer.from(serialized, 'utf8'))).toEqual(state);
+    const previous = tufClientStatePreviousInputs(state);
+    expect(Buffer.from(previous.previousTargets).toString('utf8')).toBe(repo.targets.text);
+    expect(Buffer.from(previous.previousTimestamp!).toString('utf8')).toBe(repo.timestamp!.text);
+    expect(Buffer.from(previous.previousSnapshot!).toString('utf8')).toBe(repo.snapshot!.text);
+    expect(
+      Buffer.from(previous.previousDelegatedRoles!['skill-targets']!).toString('utf8'),
+    ).toBe(repo.delegated!.text);
+
+    const legacyRepo = createSyncRepository({ consistentSnapshot: false, withChain: false });
+    const legacyFetch = makeRouteFetch({
+      [`${base}targets.json`]: legacyRepo.targets.text,
+    });
+    const legacySync = await fetchTufVerifiedMetadata({
+      root: legacyRepo.root.text,
+      mirrors: legacyRepo.mirrors.text,
+      expectedRootSha256: legacyRepo.root.document_sha256,
+      now: NOW,
+      fetchFn: legacyFetch.fetchFn,
+    });
+    const legacyState = createTufClientState(legacySync);
+    expect(legacyState.consistent_snapshot).toBe(false);
+    expect(legacyState.timestamp).toBeUndefined();
+    expect(legacyState.snapshot).toBeUndefined();
+    expect(legacyState.delegated).toBeUndefined();
+    expect(parseTufClientState(serializeTufClientState(legacyState))).toEqual(legacyState);
+    expect(tufClientStatePreviousInputs(legacyState)).not.toHaveProperty('previousTimestamp');
+
+    const legacyChainRepo = createSyncRepository({
+      consistentSnapshot: false,
+      withChain: true,
+      withDelegated: true,
+    });
+    const legacyChainFetch = makeRouteFetch({
+      [`${base}timestamp.json`]: legacyChainRepo.timestamp!.text,
+      [`${base}snapshot.json`]: legacyChainRepo.snapshot!.text,
+      [`${base}targets.json`]: legacyChainRepo.targets.text,
+      [`${base}skill-targets.json`]: legacyChainRepo.delegated!.text,
+    });
+    const legacyChainSync = await fetchTufVerifiedMetadata({
+      root: legacyChainRepo.root.text,
+      mirrors: legacyChainRepo.mirrors.text,
+      expectedRootSha256: legacyChainRepo.root.document_sha256,
+      now: NOW,
+      fetchFn: legacyChainFetch.fetchFn,
+    });
+    expect(legacyChainSync.valid).toBe(true);
+    const legacyChainState = createTufClientState(legacyChainSync);
+    expect(legacyChainState.consistent_snapshot).toBe(false);
+    expect(legacyChainState.timestamp).toMatchObject({ version: 1 });
+    expect(legacyChainState.snapshot).toMatchObject({ version: 1 });
+    expect(legacyChainState.delegated).toMatchObject({
+      'skill-targets': { version: 2 },
+    });
+    expect(parseTufClientState(serializeTufClientState(legacyChainState))).toEqual(
+      legacyChainState,
+    );
+    expect(tufClientStatePreviousInputs(legacyChainState)).toHaveProperty('previousTimestamp');
+
+    const legacyChainNoDelegatedRepo = createSyncRepository({
+      consistentSnapshot: false,
+      withChain: true,
+    });
+    const legacyChainNoDelegatedFetch = makeRouteFetch({
+      [`${base}timestamp.json`]: legacyChainNoDelegatedRepo.timestamp!.text,
+      [`${base}snapshot.json`]: legacyChainNoDelegatedRepo.snapshot!.text,
+      [`${base}targets.json`]: legacyChainNoDelegatedRepo.targets.text,
+    });
+    const legacyChainNoDelegatedSync = await fetchTufVerifiedMetadata({
+      root: legacyChainNoDelegatedRepo.root.text,
+      mirrors: legacyChainNoDelegatedRepo.mirrors.text,
+      expectedRootSha256: legacyChainNoDelegatedRepo.root.document_sha256,
+      now: NOW,
+      fetchFn: legacyChainNoDelegatedFetch.fetchFn,
+    });
+    expect(legacyChainNoDelegatedSync.valid).toBe(true);
+    const legacyChainNoDelegatedState = createTufClientState(legacyChainNoDelegatedSync);
+    expect(legacyChainNoDelegatedState.consistent_snapshot).toBe(false);
+    expect(legacyChainNoDelegatedState.timestamp).toBeDefined();
+    expect(legacyChainNoDelegatedState.snapshot).toBeDefined();
+    expect(legacyChainNoDelegatedState.delegated).toBeUndefined();
+    expect(
+      parseTufClientState(serializeTufClientState(legacyChainNoDelegatedState)),
+    ).toEqual(legacyChainNoDelegatedState);
+  });
+
+  it('rejects malformed or tampered client state documents', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true });
+    const base = 'https://mirror.example.test/meta/';
+    const { fetchFn } = makeRouteFetch({
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+    });
+    const sync = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    const state = createTufClientState(sync);
+    const expectInvalid = (fn: () => unknown) => {
+      let thrown: unknown;
+      try {
+        fn();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(TufVerificationError);
+      expect(thrown).toMatchObject({ code: 'TUF_CLIENT_STATE_INVALID' });
+    };
+
+    const cloneState = (): Record<string, unknown> =>
+      JSON.parse(serializeTufClientState(state)) as Record<string, unknown>;
+    const updateEntry = (
+      stateDocument: Record<string, unknown>,
+      key: string,
+      mutate: (signed: Record<string, unknown>) => void,
+    ): void => {
+      const entry = stateDocument[key] as Record<string, unknown>;
+      const parsed = JSON.parse(entry['text'] as string) as {
+        signed: Record<string, unknown>;
+      };
+      mutate(parsed.signed);
+      const text = JSON.stringify(parsed, null, 2);
+      const bytes = Buffer.from(text, 'utf8');
+      entry['text'] = text;
+      entry['length'] = bytes.byteLength;
+      entry['sha256'] = sha256Hex(bytes);
+    };
+
+    expectInvalid(() => createTufClientState({ ...sync, valid: false }));
+    expectInvalid(() => createTufClientState(null as unknown as typeof sync));
+    expectInvalid(() =>
+      createTufClientState({
+        ...sync,
+        targets: {
+          ...sync.targets!,
+          bytes: new Uint8Array(Buffer.from('{}', 'utf8')),
+        },
+      }),
+    );
+    expectInvalid(() => parseTufClientState('{not-json'));
+    expectInvalid(() => parseTufClientState(null as unknown as string));
+    expectInvalid(() => parseTufClientState(123 as unknown as string));
+    expectInvalid(() => parseTufClientState(new Uint8Array([0xff])));
+    const tampered = cloneState();
+    (tampered['targets'] as Record<string, unknown>)['sha256'] = '0'.repeat(64);
+    expectInvalid(() => parseTufClientState(JSON.stringify(tampered)));
+    const missingSnapshot = cloneState();
+    delete missingSnapshot['snapshot'];
+    expectInvalid(() => parseTufClientState(JSON.stringify(missingSnapshot)));
+    const missingTimestamp = cloneState();
+    delete missingTimestamp['timestamp'];
+    expectInvalid(() => parseTufClientState(JSON.stringify(missingTimestamp)));
+    const extraField = cloneState();
+    extraField['unexpected'] = true;
+    expectInvalid(() => parseTufClientState(JSON.stringify(extraField)));
+    const badBinding = cloneState();
+    const snapshotEntry = badBinding['snapshot'] as Record<string, unknown>;
+    snapshotEntry['version'] = 2;
+    expectInvalid(() => parseTufClientState(JSON.stringify(badBinding)));
+    for (const field of ['timestamp', 'snapshot', 'delegated']) {
+      const nullField = cloneState();
+      nullField[field] = null;
+      expectInvalid(() => parseTufClientState(JSON.stringify(nullField)));
+    }
+    const hugeRootVersion = cloneState();
+    hugeRootVersion['root_version'] = 9007199254740992;
+    expectInvalid(() => parseTufClientState(JSON.stringify(hugeRootVersion)));
+    const rootContextMismatch = cloneState();
+    rootContextMismatch['root_sha256'] = '0'.repeat(64);
+    expectInvalid(() => parseTufClientState(JSON.stringify(rootContextMismatch)));
+    const unsupportedEntryField = cloneState();
+    (unsupportedEntryField['targets'] as Record<string, unknown>)['unexpected'] = true;
+    expectInvalid(() => parseTufClientState(JSON.stringify(unsupportedEntryField)));
+    const lengthMismatch = cloneState();
+    lengthMismatch['targets'] = {
+      ...(lengthMismatch['targets'] as Record<string, unknown>),
+      length: ((lengthMismatch['targets'] as Record<string, unknown>)['length'] as number) + 1,
+    };
+    expectInvalid(() => parseTufClientState(JSON.stringify(lengthMismatch)));
+    const timestampSnapshotMismatch = cloneState();
+    updateEntry(timestampSnapshotMismatch, 'timestamp', (signed) => {
+      (signed['meta'] as Record<string, Record<string, unknown>>)['snapshot.json']!['version'] = 2;
+    });
+    expectInvalid(() => parseTufClientState(JSON.stringify(timestampSnapshotMismatch)));
+    const snapshotTargetsMismatch = cloneState();
+    updateEntry(snapshotTargetsMismatch, 'snapshot', (signed) => {
+      (signed['meta'] as Record<string, Record<string, unknown>>)['targets.json']!['version'] = 2;
+    });
+    expectInvalid(() => parseTufClientState(JSON.stringify(snapshotTargetsMismatch)));
+    const timestampAfterSnapshot = cloneState();
+    updateEntry(timestampAfterSnapshot, 'timestamp', (signed) => {
+      signed['expires'] = '2035-01-01T00:00:00Z';
+    });
+    (timestampAfterSnapshot['timestamp'] as Record<string, unknown>)['expires'] =
+      '2035-01-01T00:00:00Z';
+    expectInvalid(() => parseTufClientState(JSON.stringify(timestampAfterSnapshot)));
+  });
+
+  it('rejects tampered delegated bindings and active role sets', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true, withDelegated: true });
+    const base = 'https://mirror.example.test/meta/';
+    const { fetchFn } = makeRouteFetch({
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+      [`${base}2.skill-targets.json`]: repo.delegated!.text,
+    });
+    const sync = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    const state = createTufClientState(sync);
+    const cloneState = (): Record<string, unknown> =>
+      JSON.parse(serializeTufClientState(state)) as Record<string, unknown>;
+    const updateEntry = (
+      stateDocument: Record<string, unknown>,
+      key: 'targets' | 'snapshot' | 'timestamp' | 'delegated',
+      mutate: (signed: Record<string, unknown>) => void,
+    ): void => {
+      const entry =
+        key === 'delegated'
+          ? (
+              (stateDocument['delegated'] as Record<string, Record<string, unknown>>)[
+                'skill-targets'
+              ] as Record<string, unknown>
+            )
+          : (stateDocument[key] as Record<string, unknown>);
+      const parsed = JSON.parse(entry['text'] as string) as {
+        signed: Record<string, unknown>;
+      };
+      mutate(parsed.signed);
+      const text = JSON.stringify(parsed, null, 2);
+      const bytes = Buffer.from(text, 'utf8');
+      entry['text'] = text;
+      entry['length'] = bytes.byteLength;
+      entry['sha256'] = sha256Hex(bytes);
+    };
+    const expectInvalid = (stateDocument: Record<string, unknown>) => {
+      let thrown: unknown;
+      try {
+        parseTufClientState(JSON.stringify(stateDocument));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(TufVerificationError);
+      expect(thrown).toMatchObject({ code: 'TUF_CLIENT_STATE_INVALID' });
+    };
+
+    const snapshotDelegatedMismatch = cloneState();
+    updateEntry(snapshotDelegatedMismatch, 'snapshot', (signed) => {
+      const meta = signed['meta'] as Record<string, Record<string, unknown>>;
+      meta['skill-targets.json']!['version'] = 3;
+    });
+    expectInvalid(snapshotDelegatedMismatch);
+
+    const delegatedRoleNameMismatch = cloneState();
+    updateEntry(delegatedRoleNameMismatch, 'delegated', (signed) => {
+      const signet = signed['signet'] as Record<string, unknown>;
+      signet['role_name'] = 'other-role';
+    });
+    expectInvalid(delegatedRoleNameMismatch);
+
+    const topLevelTargetsRoleName = cloneState();
+    updateEntry(topLevelTargetsRoleName, 'targets', (signed) => {
+      const signet = signed['signet'] as Record<string, unknown>;
+      signet['role_name'] = 'skill-targets';
+    });
+    expectInvalid(topLevelTargetsRoleName);
+
+    const delegatedRootMismatch = cloneState();
+    updateEntry(delegatedRootMismatch, 'delegated', (signed) => {
+      const signet = signed['signet'] as Record<string, unknown>;
+      signet['root_sha256'] = '0'.repeat(64);
+    });
+    expectInvalid(delegatedRootMismatch);
+
+    const inactiveDelegatedRole = cloneState();
+    updateEntry(inactiveDelegatedRole, 'targets', (signed) => {
+      delete signed['delegations'];
+    });
+    expectInvalid(inactiveDelegatedRole);
+
+    const delegatedWithoutChain = cloneState();
+    delete delegatedWithoutChain['timestamp'];
+    delete delegatedWithoutChain['snapshot'];
+    delegatedWithoutChain['consistent_snapshot'] = false;
+    expectInvalid(delegatedWithoutChain);
+  });
+
 });
 
 describe('fetchTufVerifiedTarget', () => {

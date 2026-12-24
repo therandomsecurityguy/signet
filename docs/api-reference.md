@@ -284,8 +284,8 @@ no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (root
-rotation/update, multi-target installation/install state, client state
-persistence, and a complete install/update protocol, online timestamp
+rotation/update, multi-target installation/install state, authenticated
+client state custody, and a complete install/update protocol, online timestamp
 scheduling, and full updater compatibility remain follow-up). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
@@ -307,7 +307,13 @@ and verifies timestamp/snapshot/targets/delegated metadata in dependency order
 under a shared fetch timeout budget, and verified target fetch
 (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`, `registry-operator tuf
 fetch-target`) resolves top-level/delegated targets and downloads verified
-target content with signed length/SHA-256 checks.
+target content with signed length/SHA-256 checks; bounded local client state
+persistence is available through SDK state helpers (`createTufClientState`/
+`parseTufClientState`/`serializeTufClientState`/`tufClientStatePreviousInputs`
+and Python `create_tuf_client_state`/`parse_tuf_client_state`/
+`serialize_tuf_client_state`/`tuf_client_state_previous_inputs`) and CLI
+`--state <file>` on `tuf sync-metadata`/`tuf fetch-target` (caller-managed
+local cache, structural validation only, atomic write only on success).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

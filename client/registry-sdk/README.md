@@ -292,8 +292,9 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   repository_id, consistent_snapshot, timestamp?, snapshot?, targets?,
   delegated?, verification, attempts }`, where each document carries `path`,
   `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation,
-  multi-target installation/install state, client state persistence, and
-  timestamp scheduling are not performed.
+  multi-target installation/install state, and timestamp scheduling are not
+  performed; the verified result can be persisted locally with
+  `createTufClientState`.
 - `fetchTufVerifiedTarget({ root, mirrors, expectedRootSha256, targetPath, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
   runs `fetchTufVerifiedMetadata` first, validates the safe single-segment
   target path (`TUF_TARGET_PATH_INVALID`), resolves it through top-level
@@ -318,7 +319,31 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   attempts }`, where `document` carries `path`, `url`, `sha256`, `length`,
   `attempts`, and verified `bytes`. Only signed target digest/length are
   verified; registry publication verification/revocation and multi-target
-  installation/client state remain separate.
+  installation remain separate. `result.metadata` can be persisted locally with
+  `createTufClientState`.
+- `createTufClientState(metadata)`, `serializeTufClientState(state)`, `parseTufClientState(document)`, and `tufClientStatePreviousInputs(state)`
+  persist and restore bounded local TUF client state from a successful
+  `TufMetadataSyncResult` (`state_version: 1`, `repository_id`, `root_sha256`,
+  `root_version`, `consistent_snapshot`, optional `timestamp`/`snapshot`,
+  `targets`, and optional sorted `delegated` role entries with `version`,
+  `sha256`, `length`, `expires`, and UTF-8 `text`). Parsing/serializing
+  validates strict schema/allowed fields, safe-integer/document
+  length/SHA-256/expiry/version consistency, top-level vs delegated `role_name`,
+  root-context binding of every embedded document, timestamp/snapshot pairing
+  (both or neither; consistent-snapshot states require both; delegated roles
+  require both), timestamp expires-within-snapshot order, snapshot
+  targets/delegated meta bindings, timestamp snapshot binding, and active
+  delegation-declaration role set match; chain-enabled legacy-layout bundles
+  (`consistent_snapshot: false` with snapshot/timestamp/delegated metadata) are
+  supported. Validation failures throw `TufVerificationError` with code
+  `TUF_CLIENT_STATE_INVALID`. `tufClientStatePreviousInputs` returns
+  `{ previousTargets, previousSnapshot?, previousTimestamp?,
+  previousDelegatedRoles? }` suitable for passing to
+  `fetchTufVerifiedMetadata`/`fetchTufVerifiedTarget`. State is caller-managed
+  local cache (not cryptographically authenticated): parsing is structural
+  and does not re-verify metadata signatures or root trust, and previous
+  inputs remain caller-trusted progression hints. It does not include mirrors
+  metadata, install state, or root rotation state.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

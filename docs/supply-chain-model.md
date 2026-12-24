@@ -310,11 +310,14 @@ Honest boundaries:
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
   `fetch_tuf_verified_metadata`), and bounded verified target fetch
   (`registry-operator tuf fetch-target`, `fetchTufVerifiedTarget`/
-  `fetch_tuf_verified_target`; no TUF writes outside the API). It does not
+  `fetch_tuf_verified_target`), and bounded local TUF client state persistence
+  (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
+  `tuf fetch-target`; caller-managed local state, structural validation only,
+  atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Root
-  rotation/update, multi-target installation/install state, client state
-  persistence, a complete install/update protocol, online timestamp scheduling,
-  and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
+  rotation/update, multi-target installation/install state, authenticated
+  client state custody, a complete install/update protocol, online timestamp
+  scheduling, and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,

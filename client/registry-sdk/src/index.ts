@@ -21,10 +21,15 @@ export type {
   ProvenanceSignatureVerdict,
 } from './verify.js';
 export {
+  TufVerificationError,
+  createTufClientState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
   fetchTufVerifiedTarget,
+  parseTufClientState,
   selectTufMirrorCandidates,
+  serializeTufClientState,
+  tufClientStatePreviousInputs,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufSnapshotMetadata,
@@ -32,6 +37,9 @@ export {
   verifyTufTimestampMetadata,
 } from './tuf-verify.js';
 export type {
+  TufClientState,
+  TufClientStateEntry,
+  TufClientStatePreviousInputs,
   TufMirrorCandidate,
   TufMirrorFetchAttempt,
   TufMirrorFetchInput,

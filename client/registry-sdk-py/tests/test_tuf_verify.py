@@ -16,6 +16,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from signet_registry import (
+    TufClientState,
+    TufClientStateEntry,
+    TufClientStateError,
     TufMetadataSyncResult,
     TufMirrorCandidate,
     TufMirrorFetchAttempt,
@@ -27,10 +30,14 @@ from signet_registry import (
     TufTimestampChecks,
     TufTimestampVerification,
     TufVerifiedTargetResult,
+    create_tuf_client_state,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
     fetch_tuf_verified_target,
+    parse_tuf_client_state,
     select_tuf_mirror_candidates,
+    serialize_tuf_client_state,
+    tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_snapshot_metadata,
@@ -3937,6 +3944,342 @@ class TestFetchTufVerifiedMetadata:
                 attempt.reason == "TUF_MIRROR_FETCH_DIGEST_MISMATCH"
                 for attempt in result.attempts
             )
+
+    def test_creates_serializes_and_parses_client_state(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_sync_repository(
+                base_url, consistent_snapshot=True, with_delegated=True
+            )
+            self.set_chain_routes(routes, repo)
+            sync = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert sync.valid is True
+            state = create_tuf_client_state(sync)
+            assert isinstance(state, TufClientState)
+            assert state.state_version == 1
+            assert state.repository_id == REPOSITORY_ID
+            assert state.root_sha256 == repo["root"]["document_sha256"]
+            assert state.root_version == 1
+            assert state.consistent_snapshot is True
+            assert isinstance(state.targets, TufClientStateEntry)
+            assert state.timestamp is not None and state.timestamp.version == 1
+            assert state.snapshot is not None and state.snapshot.version == 1
+            assert state.targets.version == 1
+            assert state.delegated is not None
+            assert state.delegated["skill-targets"].version == 2
+            serialized = serialize_tuf_client_state(state)
+            assert serialized.endswith("\n")
+            assert parse_tuf_client_state(serialized) == state
+            assert parse_tuf_client_state(serialized.encode("utf-8")) == state
+            previous = tuf_client_state_previous_inputs(state)
+            assert previous["previous_targets"] == repo["targets"]["text"].encode("utf-8")
+            assert previous["previous_timestamp"] == repo["timestamp"]["text"].encode("utf-8")
+            assert previous["previous_snapshot"] == repo["snapshot"]["text"].encode("utf-8")
+            assert (
+                previous["previous_delegated_roles"]["skill-targets"]
+                == repo["delegated"]["text"].encode("utf-8")
+            )
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            legacy_repo = self.create_sync_repository(
+                base_url, consistent_snapshot=False, with_chain=False
+            )
+            routes["/m/meta/targets.json"] = (
+                200,
+                {},
+                legacy_repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            legacy_sync = fetch_tuf_verified_metadata(
+                root=legacy_repo["root"]["text"],
+                mirrors=legacy_repo["mirrors"]["text"],
+                expected_root_sha256=legacy_repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            legacy_state = create_tuf_client_state(legacy_sync)
+            assert legacy_state.consistent_snapshot is False
+            assert legacy_state.timestamp is None
+            assert legacy_state.snapshot is None
+            assert legacy_state.delegated is None
+            assert parse_tuf_client_state(serialize_tuf_client_state(legacy_state)) == legacy_state
+            assert "previous_timestamp" not in tuf_client_state_previous_inputs(legacy_state)
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            legacy_chain_repo = self.create_sync_repository(
+                base_url,
+                consistent_snapshot=False,
+                with_chain=True,
+                with_delegated=True,
+            )
+            routes["/m/meta/timestamp.json"] = (
+                200,
+                {},
+                legacy_chain_repo["timestamp"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/snapshot.json"] = (
+                200,
+                {},
+                legacy_chain_repo["snapshot"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/targets.json"] = (
+                200,
+                {},
+                legacy_chain_repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/skill-targets.json"] = (
+                200,
+                {},
+                legacy_chain_repo["delegated"]["text"].encode("utf-8"),
+                0.0,
+            )
+            legacy_chain_sync = fetch_tuf_verified_metadata(
+                root=legacy_chain_repo["root"]["text"],
+                mirrors=legacy_chain_repo["mirrors"]["text"],
+                expected_root_sha256=legacy_chain_repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert legacy_chain_sync.valid is True
+            legacy_chain_state = create_tuf_client_state(legacy_chain_sync)
+            assert legacy_chain_state.consistent_snapshot is False
+            assert legacy_chain_state.timestamp is not None
+            assert legacy_chain_state.snapshot is not None
+            assert legacy_chain_state.delegated is not None
+            assert legacy_chain_state.delegated["skill-targets"].version == 2
+            assert (
+                parse_tuf_client_state(serialize_tuf_client_state(legacy_chain_state))
+                == legacy_chain_state
+            )
+            assert "previous_timestamp" in tuf_client_state_previous_inputs(legacy_chain_state)
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            legacy_chain_no_delegated_repo = self.create_sync_repository(
+                base_url, consistent_snapshot=False, with_chain=True
+            )
+            routes["/m/meta/timestamp.json"] = (
+                200,
+                {},
+                legacy_chain_no_delegated_repo["timestamp"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/snapshot.json"] = (
+                200,
+                {},
+                legacy_chain_no_delegated_repo["snapshot"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/targets.json"] = (
+                200,
+                {},
+                legacy_chain_no_delegated_repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            legacy_chain_no_delegated_sync = fetch_tuf_verified_metadata(
+                root=legacy_chain_no_delegated_repo["root"]["text"],
+                mirrors=legacy_chain_no_delegated_repo["mirrors"]["text"],
+                expected_root_sha256=legacy_chain_no_delegated_repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert legacy_chain_no_delegated_sync.valid is True
+            legacy_chain_no_delegated_state = create_tuf_client_state(
+                legacy_chain_no_delegated_sync
+            )
+            assert legacy_chain_no_delegated_state.consistent_snapshot is False
+            assert legacy_chain_no_delegated_state.timestamp is not None
+            assert legacy_chain_no_delegated_state.snapshot is not None
+            assert legacy_chain_no_delegated_state.delegated is None
+            assert (
+                parse_tuf_client_state(
+                    serialize_tuf_client_state(legacy_chain_no_delegated_state)
+                )
+                == legacy_chain_no_delegated_state
+            )
+
+        with pytest.raises(TufClientStateError):
+            create_tuf_client_state(TufMetadataSyncResult(valid=False, reason="x", root_sha256=""))
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state("{not-json")
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(b"\xff")
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(123)  # type: ignore[arg-type]
+        payload = json.loads(serialized)
+        payload["targets"]["sha256"] = "0" * 64
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        del payload["snapshot"]
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        payload["unexpected"] = True
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        payload["snapshot"]["version"] = 2
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        del payload["timestamp"]
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        for field in ("timestamp", "snapshot", "delegated"):
+            payload = json.loads(serialized)
+            payload[field] = None
+            with pytest.raises(TufClientStateError):
+                parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        payload["root_version"] = 10**100
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(
+                serialized.replace('"root_version": 1', '"root_version": NaN', 1)
+            )
+        payload = json.loads(serialized)
+        payload["root_sha256"] = "0" * 64
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        payload["targets"]["unexpected"] = True
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+        payload = json.loads(serialized)
+        payload["targets"]["length"] += 1
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        import signet_registry as package
+
+        for name in (
+            "TufClientState",
+            "TufClientStateEntry",
+            "TufClientStateError",
+            "create_tuf_client_state",
+            "parse_tuf_client_state",
+            "serialize_tuf_client_state",
+            "tuf_client_state_previous_inputs",
+        ):
+            assert name in package.__all__
+
+
+    def test_client_state_rejects_tampered_bindings_and_redelegation_mismatch(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_sync_repository(
+                base_url, consistent_snapshot=True, with_delegated=True
+            )
+            self.set_chain_routes(routes, repo)
+            sync = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert sync.valid is True
+            serialized = serialize_tuf_client_state(create_tuf_client_state(sync))
+
+        def clone() -> dict[str, Any]:
+            return json.loads(serialized)
+
+        def update_entry(
+            document: dict[str, Any],
+            key: str,
+            mutate: Any,
+        ) -> None:
+            entry = (
+                document["delegated"]["skill-targets"]
+                if key == "delegated"
+                else document[key]
+            )
+            parsed = json.loads(entry["text"])
+            mutate(parsed["signed"])
+            text = json.dumps(parsed, indent=2)
+            content = text.encode("utf-8")
+            entry["text"] = text
+            entry["length"] = len(content)
+            entry["sha256"] = hashlib.sha256(content).hexdigest()
+
+        for case in ("timestamp_snapshot", "snapshot_targets", "timestamp_expiry"):
+            payload = clone()
+            if case == "timestamp_snapshot":
+                update_entry(
+                    payload,
+                    "timestamp",
+                    lambda signed: signed["meta"]["snapshot.json"].__setitem__("version", 2),
+                )
+            elif case == "snapshot_targets":
+                update_entry(
+                    payload,
+                    "snapshot",
+                    lambda signed: signed["meta"]["targets.json"].__setitem__("version", 2),
+                )
+            else:
+                def mutate_timestamp(signed: dict[str, Any]) -> None:
+                    signed["expires"] = "2035-01-01T00:00:00Z"
+                update_entry(payload, "timestamp", mutate_timestamp)
+                payload["timestamp"]["expires"] = "2035-01-01T00:00:00Z"
+            with pytest.raises(TufClientStateError):
+                parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        update_entry(
+            payload,
+            "snapshot",
+            lambda signed: signed["meta"]["skill-targets.json"].__setitem__("version", 3),
+        )
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        update_entry(
+            payload,
+            "delegated",
+            lambda signed: signed["signet"].__setitem__("role_name", "other-role"),
+        )
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        update_entry(
+            payload,
+            "targets",
+            lambda signed: signed["signet"].__setitem__("role_name", "skill-targets"),
+        )
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        update_entry(
+            payload,
+            "delegated",
+            lambda signed: signed["signet"].__setitem__("root_sha256", "0" * 64),
+        )
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        update_entry(payload, "targets", lambda signed: signed.pop("delegations", None))
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
+        payload = clone()
+        del payload["timestamp"]
+        del payload["snapshot"]
+        payload["consistent_snapshot"] = False
+        with pytest.raises(TufClientStateError):
+            parse_tuf_client_state(json.dumps(payload))
+
 
 class TestFetchTufVerifiedTarget:
     @staticmethod

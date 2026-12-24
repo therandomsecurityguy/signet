@@ -55,6 +55,13 @@ TUF_METADATA_LIMITS = {
     "max_mirrors": 64,
     "max_mirror_path_patterns": 64,
 }
+TUF_CLIENT_STATE_LIMITS = {
+    "max_depth": 32,
+    "max_nodes": 8192,
+    "max_object_fields": 8192,
+    "max_array_items": 2048,
+    "max_json_string_characters": 8 * 1024 * 1024,
+}
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _CANONICAL_HEX_SIGNATURE = re.compile(r"^[0-9a-f]{2,144}$")
@@ -382,6 +389,38 @@ class TufVerifiedTargetResult:
     metadata: Optional[TufMetadataSyncResult] = None
 
 
+class TufClientStateError(ValueError):
+    """Raised when a persisted TUF client state document is invalid."""
+
+    code = "TUF_CLIENT_STATE_INVALID"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class TufClientStateEntry:
+    version: int
+    sha256: str
+    length: int
+    expires: str
+    text: str
+
+
+@dataclass(frozen=True)
+class TufClientState:
+    state_version: int
+    repository_id: str
+    root_sha256: str
+    root_version: int
+    consistent_snapshot: bool
+    targets: TufClientStateEntry
+    timestamp: Optional[TufClientStateEntry] = None
+    snapshot: Optional[TufClientStateEntry] = None
+    delegated: Optional[Mapping[str, TufClientStateEntry]] = None
+
+
 @dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
@@ -459,9 +498,12 @@ def _is_record(value: Any) -> bool:
 def _is_safe_integer(value: Any) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
-    if not math.isfinite(float(value)):
+    try:
+        numeric = float(value)
+    except (OverflowError, ValueError):
         return False
-    numeric = float(value)
+    if not math.isfinite(numeric):
+        return False
     return numeric.is_integer() and abs(numeric) <= _MAX_SAFE_INTEGER
 
 
@@ -593,7 +635,10 @@ def _parse_js_number(value: str) -> float:
     return number
 
 
-def _validate_string(value: str) -> None:
+def _validate_string(
+    value: str,
+    max_characters: int = TUF_METADATA_LIMITS["max_json_string_characters"],
+) -> None:
     try:
         utf16 = value.encode("utf-16-be")
     except UnicodeEncodeError as error:
@@ -601,42 +646,52 @@ def _validate_string(value: str) -> None:
             "TUF_DOCUMENT_ENCODING_INVALID",
             "TUF JSON contains an unpaired Unicode surrogate.",
         ) from error
-    if len(utf16) // 2 > TUF_METADATA_LIMITS["max_json_string_characters"]:
+    if len(utf16) // 2 > max_characters:
         _fail(
             "TUF_DOCUMENT_LIMIT_EXCEEDED",
             "TUF metadata contains an excessively long JSON string.",
         )
 
 
-def _validate_json_limits(value: Any, depth: int, state: dict[str, int]) -> None:
+def _validate_json_limits(
+    value: Any,
+    depth: int,
+    state: dict[str, int],
+    limits: Optional[dict[str, int]] = None,
+) -> None:
+    active_limits = limits if limits is not None else TUF_METADATA_LIMITS
     state["nodes"] += 1
-    if state["nodes"] > TUF_METADATA_LIMITS["max_nodes"]:
+    if state["nodes"] > active_limits["max_nodes"]:
         _fail("TUF_DOCUMENT_LIMIT_EXCEEDED", "TUF metadata exceeds the JSON value count limit.")
-    if depth > TUF_METADATA_LIMITS["max_depth"]:
+    if depth > active_limits["max_depth"]:
         _fail("TUF_DOCUMENT_DEPTH_EXCEEDED", "TUF metadata exceeds the JSON nesting depth limit.")
     if isinstance(value, dict):
         state["object_fields"] += len(value)
-        if state["object_fields"] > TUF_METADATA_LIMITS["max_object_fields"]:
+        if state["object_fields"] > active_limits["max_object_fields"]:
             _fail(
                 "TUF_DOCUMENT_LIMIT_EXCEEDED",
                 "TUF metadata exceeds the JSON object field count limit.",
             )
         for key, child in value.items():
             if isinstance(key, str):
-                _validate_string(key)
-            _validate_json_limits(child, depth + 1, state)
+                _validate_string(key, active_limits["max_json_string_characters"])
+            _validate_json_limits(child, depth + 1, state, active_limits)
     elif isinstance(value, list):
         state["array_items"] += len(value)
-        if state["array_items"] > TUF_METADATA_LIMITS["max_array_items"]:
+        if state["array_items"] > active_limits["max_array_items"]:
             _fail("TUF_DOCUMENT_LIMIT_EXCEEDED", "TUF metadata exceeds the JSON array item limit.")
         for item in value:
-            _validate_json_limits(item, depth + 1, state)
+            _validate_json_limits(item, depth + 1, state, active_limits)
     elif isinstance(value, str):
-        _validate_string(value)
+        _validate_string(value, active_limits["max_json_string_characters"])
     elif value is None or isinstance(value, bool):
         return
     elif isinstance(value, (int, float)):
-        if not math.isfinite(float(value)):
+        try:
+            finite = math.isfinite(float(value))
+        except (OverflowError, ValueError):
+            finite = False
+        if not finite:
             _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
     else:
         _fail("TUF_DOCUMENT_JSON_INVALID", "TUF metadata is not valid JSON.")
@@ -3982,8 +4037,9 @@ def fetch_tuf_verified_metadata(
     delegated targets role) in dependency order using the supplied verified
     mirrors metadata. Legacy root/targets repositories fetch unversioned
     ``targets.json``. The shared timeout budget bounds the whole operation.
-    Root rotation, target-content installation, client state persistence, and
-    online timestamp scheduling are not performed.
+    Root rotation, target-content installation, and online timestamp
+    scheduling are not performed; the verified result can be persisted locally
+    with ``create_tuf_client_state``.
     """
     root_verification = verify_tuf_root_metadata(
         root=root,
@@ -4412,8 +4468,9 @@ def fetch_tuf_verified_target(
     path-scope semantics, then downloads the hash-prefixed target filename
     (consistent snapshots) or plain target path (legacy) through verified
     mirrors with signed length/SHA-256 checks. Root rotation/update,
-    installation state, persisted client state, and publication
-    revocation/verification checks are not performed.
+    installation state, and publication revocation/verification checks are
+    not performed; ``result.metadata`` can be persisted locally with
+    ``create_tuf_client_state``.
     """
     target_path_text = target_path if isinstance(target_path, str) else ""
     try:
@@ -4581,7 +4638,443 @@ def fetch_tuf_verified_target(
     )
 
 
+
+
+def _invalid_client_state(message: str) -> None:
+    raise TufClientStateError(message)
+
+
+def _parse_client_state_json(document: str) -> Any:
+    try:
+        parsed = json.loads(
+            document,
+            object_pairs_hook=_strict_pairs,
+            parse_constant=_reject_constant,
+            parse_int=_parse_js_number,
+            parse_float=_parse_js_number,
+        )
+    except _TufError as error:
+        raise TufClientStateError(f"TUF client state is invalid: {error.message}")
+    except RecursionError:
+        raise TufClientStateError("TUF client state exceeds JSON nesting limits.")
+    except (json.JSONDecodeError, ValueError, OverflowError):
+        raise TufClientStateError("TUF client state must be valid JSON.")
+    try:
+        _validate_json_limits(
+            parsed,
+            0,
+            {"nodes": 0, "object_fields": 0, "array_items": 0},
+            TUF_CLIENT_STATE_LIMITS,
+        )
+    except _TufError as error:
+        raise TufClientStateError(f"TUF client state is invalid: {error.message}")
+    return parsed
+
+
+def _validate_client_state_entry(
+    value: Any,
+    *,
+    label: str,
+    repository_id: str,
+    role: str,
+    root_version: int,
+    root_sha256: str,
+    role_name: Optional[str] = None,
+) -> TufClientStateEntry:
+    if not isinstance(value, dict):
+        _invalid_client_state(f"{label} must be an object.")
+    allowed = {"version", "sha256", "length", "expires", "text"}
+    if any(key not in allowed for key in value):
+        _invalid_client_state(f"{label} contains an unsupported field.")
+    version = value.get("version")
+    sha256 = value.get("sha256")
+    length = value.get("length")
+    expires = value.get("expires")
+    text = value.get("text")
+    if not _is_positive_safe_integer(version):
+        _invalid_client_state(f"{label}.version must be a positive integer.")
+    if not isinstance(sha256, str) or _SHA256_HEX.fullmatch(sha256) is None:
+        _invalid_client_state(f"{label}.sha256 must be 64 lowercase hex characters.")
+    if not _is_safe_integer(length) or float(length) < 0:
+        _invalid_client_state(f"{label}.length must be a non-negative integer.")
+    if not isinstance(expires, str) or not isinstance(text, str):
+        _invalid_client_state(f"{label} must contain expires and text strings.")
+    try:
+        content = text.encode("utf-8")
+    except UnicodeEncodeError:
+        _invalid_client_state(f"{label}.text must be valid UTF-8.")
+    if len(content) != int(length) or _sha256_hex(content) != sha256:
+        _invalid_client_state(f"{label} text does not match its recorded length/SHA-256.")
+    try:
+        parsed = _parse_tuf_metadata_bytes(content, repository_id, role)
+    except _TufError as error:
+        _invalid_client_state(f"{label} metadata is invalid: {error.code}.")
+    signed = parsed.signed
+    if int(float(signed["version"])) != int(version) or signed["expires"] != expires:
+        _invalid_client_state(f"{label} version/expires does not match its metadata.")
+    signet = signed.get("signet")
+    if (
+        not isinstance(signet, dict)
+        or int(float(signet.get("root_version", 0))) != root_version
+        or signet.get("root_sha256") != root_sha256
+    ):
+        _invalid_client_state(f"{label} metadata root binding does not match state root context.")
+    if role == "targets":
+        declared_role = signet.get("role_name")
+        if role_name is None:
+            if declared_role is not None:
+                _invalid_client_state(
+                    f"{label} top-level targets must not declare role_name."
+                )
+        elif declared_role != role_name:
+            _invalid_client_state(
+                f"{label} delegated role_name does not match its state key."
+            )
+    return TufClientStateEntry(
+        version=int(version),
+        sha256=sha256,
+        length=int(length),
+        expires=expires,
+        text=text,
+    )
+
+
+def _collect_delegation_role_names(parsed: _ParsedMetadata, names: set[str]) -> None:
+    delegations = parsed.signed.get("delegations")
+    if not isinstance(delegations, dict):
+        return
+    roles = delegations.get("roles")
+    if not isinstance(roles, list):
+        return
+    for role in roles:
+        if isinstance(role, dict) and isinstance(role.get("name"), str):
+            names.add(role["name"])
+
+
+def _validate_client_state_value(value: Any) -> TufClientState:
+    if not isinstance(value, dict):
+        _invalid_client_state("TUF client state must be a JSON object.")
+    allowed = {
+        "state_version",
+        "repository_id",
+        "root_sha256",
+        "root_version",
+        "consistent_snapshot",
+        "timestamp",
+        "snapshot",
+        "targets",
+        "delegated",
+    }
+    if any(key not in allowed for key in value):
+        _invalid_client_state("TUF client state contains an unsupported field.")
+    if value.get("state_version") != 1 or isinstance(value.get("state_version"), bool):
+        _invalid_client_state("TUF client state.state_version must be 1.")
+    repository_id = value.get("repository_id")
+    if (
+        not isinstance(repository_id, str)
+        or _REPOSITORY_ID_PATTERN.fullmatch(repository_id) is None
+    ):
+        _invalid_client_state("TUF client state.repository_id is invalid.")
+    root_sha256 = value.get("root_sha256")
+    if not isinstance(root_sha256, str) or _SHA256_HEX.fullmatch(root_sha256) is None:
+        _invalid_client_state("TUF client state.root_sha256 is invalid.")
+    root_version_raw = value.get("root_version")
+    if not _is_positive_safe_integer(root_version_raw):
+        _invalid_client_state("TUF client state.root_version must be a positive integer.")
+    root_version = int(root_version_raw)
+    consistent_snapshot = value.get("consistent_snapshot")
+    if not isinstance(consistent_snapshot, bool):
+        _invalid_client_state("TUF client state.consistent_snapshot must be a boolean.")
+    targets = _validate_client_state_entry(
+        value.get("targets"),
+        label="targets",
+        repository_id=repository_id,
+        role="targets",
+        root_version=root_version,
+        root_sha256=root_sha256,
+    )
+    has_timestamp = "timestamp" in value
+    has_snapshot = "snapshot" in value
+    has_delegated = "delegated" in value
+    if consistent_snapshot and (not has_timestamp or not has_snapshot):
+        _invalid_client_state(
+            "Consistent-snapshot TUF client state must contain timestamp and snapshot entries."
+        )
+    if has_timestamp != has_snapshot:
+        _invalid_client_state(
+            "TUF client state timestamp and snapshot entries must be present together."
+        )
+    snapshot = (
+        _validate_client_state_entry(
+            value.get("snapshot"),
+            label="snapshot",
+            repository_id=repository_id,
+            role="snapshot",
+            root_version=root_version,
+            root_sha256=root_sha256,
+        )
+        if has_snapshot
+        else None
+    )
+    timestamp = (
+        _validate_client_state_entry(
+            value.get("timestamp"),
+            label="timestamp",
+            repository_id=repository_id,
+            role="timestamp",
+            root_version=root_version,
+            root_sha256=root_sha256,
+        )
+        if has_timestamp
+        else None
+    )
+    delegated: Optional[dict[str, TufClientStateEntry]] = None
+    if has_delegated:
+        raw_delegated = value.get("delegated")
+        if not isinstance(raw_delegated, dict):
+            _invalid_client_state("TUF client state.delegated must be an object.")
+        entries: dict[str, TufClientStateEntry] = {}
+        for role_name in sorted(raw_delegated):
+            if not _is_valid_delegated_role_name(role_name):
+                _invalid_client_state(
+                    "TUF client state.delegated contains an invalid role name."
+                )
+            entries[role_name] = _validate_client_state_entry(
+                raw_delegated[role_name],
+                label=f"delegated.{role_name}",
+                repository_id=repository_id,
+                role="targets",
+                root_version=root_version,
+                root_sha256=root_sha256,
+                role_name=role_name,
+            )
+        if entries:
+            delegated = entries
+    if delegated is not None and not has_snapshot:
+        _invalid_client_state(
+            "TUF client state delegated roles require timestamp and snapshot entries."
+        )
+
+    targets_bytes = targets.text.encode("utf-8")
+    targets_parsed = _parse_tuf_metadata_bytes(targets_bytes, repository_id, "targets")
+    delegated_introduced_names: set[str] = set()
+    _collect_delegation_role_names(targets_parsed, delegated_introduced_names)
+    for entry in (delegated or {}).values():
+        parsed = _parse_tuf_metadata_bytes(
+            entry.text.encode("utf-8"), repository_id, "targets"
+        )
+        _collect_delegation_role_names(parsed, delegated_introduced_names)
+    expected_delegated_names = sorted(delegated_introduced_names)
+    actual_delegated_names = sorted((delegated or {}).keys())
+    if expected_delegated_names != actual_delegated_names:
+        _invalid_client_state(
+            "TUF client state delegated roles do not match active delegation declarations."
+        )
+
+    if snapshot is not None:
+        snapshot_bytes = snapshot.text.encode("utf-8")
+        snapshot_parsed = _parse_tuf_metadata_bytes(
+            snapshot_bytes, repository_id, "snapshot"
+        )
+        targets_meta = snapshot_parsed.signed["meta"]["targets.json"]
+        if (
+            float(targets_meta["version"]) != float(targets_parsed.signed["version"])
+            or int(float(targets_meta["length"])) != targets.length
+            or targets_meta["hashes"]["sha256"] != targets.sha256
+        ):
+            _invalid_client_state("TUF client state snapshot is not bound to targets.")
+        delegated_entries = delegated or {}
+        expected_meta_keys = sorted(
+            ["targets.json"]
+            + [f"{role_name}.json" for role_name in delegated_entries]
+        )
+        actual_meta_keys = sorted(snapshot_parsed.signed["meta"])
+        if expected_meta_keys != actual_meta_keys:
+            _invalid_client_state(
+                "TUF client state snapshot meta must match state delegated roles."
+            )
+        for role_name, entry in delegated_entries.items():
+            meta = snapshot_parsed.signed["meta"].get(f"{role_name}.json")
+            if (
+                meta is None
+                or int(float(meta["version"])) != entry.version
+                or int(float(meta["length"])) != entry.length
+                or meta["hashes"]["sha256"] != entry.sha256
+            ):
+                _invalid_client_state(
+                    f"TUF client state snapshot is not bound to delegated role {role_name}."
+                )
+    if timestamp is not None and snapshot is not None:
+        timestamp_bytes = timestamp.text.encode("utf-8")
+        timestamp_parsed = _parse_tuf_metadata_bytes(
+            timestamp_bytes, repository_id, "timestamp"
+        )
+        snapshot_meta = timestamp_parsed.signed["meta"]["snapshot.json"]
+        if (
+            int(float(snapshot_meta["version"])) != snapshot.version
+            or int(float(snapshot_meta["length"])) != snapshot.length
+            or snapshot_meta["hashes"]["sha256"] != snapshot.sha256
+        ):
+            _invalid_client_state("TUF client state timestamp is not bound to snapshot.")
+        if timestamp.expires > snapshot.expires:
+            _invalid_client_state("TUF client state timestamp expires after snapshot.")
+    return TufClientState(
+        state_version=1,
+        repository_id=repository_id,
+        root_sha256=root_sha256,
+        root_version=root_version,
+        consistent_snapshot=consistent_snapshot,
+        targets=targets,
+        timestamp=timestamp,
+        snapshot=snapshot,
+        delegated=delegated,
+    )
+
+
+def _client_state_entry_payload(entry: TufClientStateEntry) -> dict[str, Any]:
+    if not isinstance(entry, TufClientStateEntry):
+        _invalid_client_state("TUF client state entry is invalid.")
+    return {
+        "version": entry.version,
+        "sha256": entry.sha256,
+        "length": entry.length,
+        "expires": entry.expires,
+        "text": entry.text,
+    }
+
+
+def _client_state_payload(state: TufClientState) -> dict[str, Any]:
+    if not isinstance(state, TufClientState):
+        _invalid_client_state("TUF client state is invalid.")
+    payload: dict[str, Any] = {
+        "state_version": state.state_version,
+        "repository_id": state.repository_id,
+        "root_sha256": state.root_sha256,
+        "root_version": state.root_version,
+        "consistent_snapshot": state.consistent_snapshot,
+    }
+    if state.timestamp is not None:
+        payload["timestamp"] = _client_state_entry_payload(state.timestamp)
+    if state.snapshot is not None:
+        payload["snapshot"] = _client_state_entry_payload(state.snapshot)
+    payload["targets"] = _client_state_entry_payload(state.targets)
+    if state.delegated is not None:
+        if not isinstance(state.delegated, Mapping):
+            _invalid_client_state("TUF client state.delegated must be an object.")
+        payload["delegated"] = {
+            role_name: _client_state_entry_payload(entry)
+            for role_name, entry in sorted(state.delegated.items())
+        }
+    return payload
+
+
+def create_tuf_client_state(metadata: TufMetadataSyncResult) -> TufClientState:
+    """Create a serializable client state from a successful verified metadata sync."""
+    if (
+        not isinstance(metadata, TufMetadataSyncResult)
+        or not metadata.valid
+        or metadata.repository_id is None
+        or metadata.root_version is None
+        or metadata.targets is None
+        or metadata.consistent_snapshot is None
+    ):
+        _invalid_client_state(
+            "A successful verified metadata sync result is required to create TUF client state."
+        )
+    if metadata.delegated is not None and not isinstance(metadata.delegated, Mapping):
+        _invalid_client_state("delegated metadata must be a mapping.")
+    repository_id = metadata.repository_id
+
+    def entry_from_document(
+        document: TufSyncedMetadataDocument, role: str
+    ) -> dict[str, Any]:
+        if (
+            not isinstance(document, TufSyncedMetadataDocument)
+            or not isinstance(document.bytes, (bytes, bytearray))
+        ):
+            _invalid_client_state(f"{role} metadata document is invalid.")
+        document_bytes = bytes(document.bytes)
+        try:
+            parsed = _parse_tuf_metadata_bytes(document_bytes, repository_id, role)
+        except _TufError as error:
+            _invalid_client_state(f"{role} metadata is invalid: {error.code}.")
+        try:
+            text = document_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            _invalid_client_state(f"{role} metadata must be valid UTF-8.")
+        return {
+            "version": int(float(parsed.signed["version"])),
+            "sha256": document.sha256,
+            "length": document.length,
+            "expires": parsed.signed["expires"],
+            "text": text,
+        }
+
+    payload: dict[str, Any] = {
+        "state_version": 1,
+        "repository_id": repository_id,
+        "root_sha256": metadata.root_sha256,
+        "root_version": metadata.root_version,
+        "consistent_snapshot": metadata.consistent_snapshot,
+    }
+    if metadata.timestamp is not None:
+        payload["timestamp"] = entry_from_document(metadata.timestamp, "timestamp")
+    if metadata.snapshot is not None:
+        payload["snapshot"] = entry_from_document(metadata.snapshot, "snapshot")
+    payload["targets"] = entry_from_document(metadata.targets, "targets")
+    if metadata.delegated:
+        payload["delegated"] = {
+            role_name: entry_from_document(metadata.delegated[role_name], "targets")
+            for role_name in sorted(metadata.delegated)
+        }
+    return _validate_client_state_value(payload)
+
+
+def serialize_tuf_client_state(state: TufClientState) -> str:
+    """Validate and serialize a TUF client state document deterministically."""
+    normalized = _validate_client_state_value(_client_state_payload(state))
+    return json.dumps(_client_state_payload(normalized), indent=2, ensure_ascii=False) + "\n"
+
+
+def parse_tuf_client_state(document: BytesLike) -> TufClientState:
+    """Parse and validate a persisted TUF client state document."""
+    if isinstance(document, str):
+        text = document
+    elif isinstance(document, (bytes, bytearray)):
+        try:
+            text = bytes(document).decode("utf-8")
+        except UnicodeDecodeError:
+            raise TufClientStateError("TUF client state document must be valid UTF-8.")
+    else:
+        raise TufClientStateError(
+            "TUF client state document must be bytes or valid UTF-8 text."
+        )
+    parsed = _parse_client_state_json(text)
+    return _validate_client_state_value(parsed)
+
+
+def tuf_client_state_previous_inputs(state: TufClientState) -> dict[str, Any]:
+    """Return structurally validated previous metadata bytes for progression inputs."""
+    normalized = _validate_client_state_value(_client_state_payload(state))
+    result: dict[str, Any] = {
+        "previous_targets": normalized.targets.text.encode("utf-8")
+    }
+    if normalized.snapshot is not None:
+        result["previous_snapshot"] = normalized.snapshot.text.encode("utf-8")
+    if normalized.timestamp is not None:
+        result["previous_timestamp"] = normalized.timestamp.text.encode("utf-8")
+    if normalized.delegated:
+        result["previous_delegated_roles"] = {
+            role_name: entry.text.encode("utf-8")
+            for role_name, entry in normalized.delegated.items()
+        }
+    return result
+
+
 __all__ = [
+    "TufClientState",
+    "TufClientStateEntry",
+    "TufClientStateError",
     "TufDelegatedRoleSummary",
     "TufMirrorCandidate",
     "TufMirrorFetchAttempt",
@@ -4601,13 +5094,17 @@ __all__ = [
     "TufTimestampChecks",
     "TufTimestampVerification",
     "TufVerifiedTargetResult",
+    "create_tuf_client_state",
     "fetch_tuf_mirror_resource",
     "fetch_tuf_verified_target",
     "fetch_tuf_verified_metadata",
+    "parse_tuf_client_state",
     "select_tuf_mirror_candidates",
+    "serialize_tuf_client_state",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_snapshot_metadata",
     "verify_tuf_targets_metadata",
+    "tuf_client_state_previous_inputs",
     "verify_tuf_timestamp_metadata",
 ]
