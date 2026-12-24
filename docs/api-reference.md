@@ -286,11 +286,16 @@ no principal. Raw metadata responses are digest-verified and carry
 layout and delegated-target rules, and explicit limitations (multi-file
 install/update protocol, automatic metadata-signature verification during
 fetch, online timestamp scheduling, and full updater compatibility remain
-follow-up). Offline CLI/SDK verification covers root, targets, and mirrors
-metadata, including `registry-operator verify tuf-mirrors` and
-`verifyTufMirrorsMetadata`/`verify_tuf_mirrors_metadata` with pinned root,
-mirrors role threshold/binding/expiry, and optional previous-mirrors
-progression; `selectTufMirrorCandidates`/`select_tuf_mirror_candidates` and
+follow-up). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+mirrors metadata, including standalone snapshot/timestamp verification
+(`registry-operator verify tuf-snapshot|tuf-timestamp`,
+`verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
+`verifyTufTimestampMetadata`/`verify_tuf_timestamp_metadata` with optional
+binding checks against supplied targets/delegated/snapshot documents
+(structurally parsed caller-trusted inputs) and previous-version progression),
+and mirrors verification with pinned root, mirrors role
+threshold/binding/expiry, and optional previous-mirrors progression;
+`selectTufMirrorCandidates`/`select_tuf_mirror_candidates` and
 `--select-kind metadata|target --select-path <path>` resolve ordered mirror
 candidate URLs offline, and bounded single-resource mirror fetch
 (`fetchTufMirrorResource`/`fetch_tuf_mirror_resource`, `registry-operator tuf

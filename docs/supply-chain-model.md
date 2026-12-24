@@ -298,11 +298,13 @@ Honest boundaries:
   full root→targets→snapshot→timestamp chain enforcement for target reads when
   those roles are configured, and signed allowlisting of exact frozen
   publication envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces
-  and offline root/targets/snapshot/timestamp/delegated/mirrors metadata
-  verification via `registry-operator verify tuf-root|tuf-targets|tuf-mirrors`
+  and offline root/snapshot/timestamp/targets/delegated/mirrors metadata
+  verification via `registry-operator verify
+  tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors`
   (`--delegated-role name=file`, optional `--previous-delegated-role name=file`,
   optional `--previous-mirrors file`) and TypeScript/Python SDK verifier
-  helpers plus offline mirror candidate selection and bounded single-resource
+  helpers (including standalone snapshot/timestamp verification) plus offline
+  mirror candidate selection and bounded single-resource
   mirror fetch (`registry-operator tuf fetch`, `fetchTufMirrorResource`/
   `fetch_tuf_mirror_resource`; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. A multi-file

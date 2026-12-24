@@ -260,15 +260,21 @@ CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
 fail-closed `Content-Digest` verification on raw reads) are delivered over the
 same core (metadata role input accepts `root`, `targets`, `snapshot`,
 `timestamp`, or `mirrors`, plus delegated role names), plus offline
-`registry-operator verify tuf-root|tuf-targets|tuf-mirrors` metadata verification
-(`--delegated-role name=file`, optional `--previous-delegated-role name=file`,
-optional `--previous-mirrors file`, optional `--select-kind metadata|target
---select-path <path>`) and TypeScript/Python SDK verifier helpers
-(`verifyTufRootMetadata`/`verifyTufTargetsMetadata`/`verifyTufMirrorsMetadata`,
-`verify_tuf_root_metadata`/`verify_tuf_targets_metadata`/
+`registry-operator verify tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors`
+metadata verification (`--delegated-role name=file`, optional
+`--previous-delegated-role name=file`, optional `--previous-mirrors file`,
+optional `--select-kind metadata|target --select-path <path>`) and
+TypeScript/Python SDK verifier helpers
+(`verifyTufRootMetadata`/`verifyTufSnapshotMetadata`/
+`verifyTufTimestampMetadata`/`verifyTufTargetsMetadata`/`verifyTufMirrorsMetadata`,
+`verify_tuf_root_metadata`/`verify_tuf_snapshot_metadata`/
+`verify_tuf_timestamp_metadata`/`verify_tuf_targets_metadata`/
 `verify_tuf_mirrors_metadata`, plus
 `selectTufMirrorCandidates`/`select_tuf_mirror_candidates`) for root pins,
-self/old-root thresholds, consistent-snapshot parsing/downgrade checks, expiry,
+self/old-root thresholds, standalone root-bound snapshot/timestamp
+verification (optional binding checks against supplied targets/delegated/snapshot
+documents and previous-version progression), consistent-snapshot
+parsing/downgrade checks, expiry,
 root binding, version progression, full snapshot/timestamp chain verification,
 delegated targets verification with optional previous-delegated version
 progression, mirrors metadata verification with optional previous-mirrors

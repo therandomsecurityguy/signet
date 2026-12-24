@@ -20,11 +20,17 @@ from signet_registry import (
     TufMirrorFetchAttempt,
     TufMirrorFetchResult,
     TufMirrorsChecks,
+    TufSnapshotChecks,
+    TufSnapshotVerification,
+    TufTimestampChecks,
+    TufTimestampVerification,
     fetch_tuf_mirror_resource,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
+    verify_tuf_snapshot_metadata,
     verify_tuf_targets_metadata,
+    verify_tuf_timestamp_metadata,
 )
 from signet_registry.tuf_verify import _canonical_json
 
@@ -2920,3 +2926,508 @@ class TestFetchTufMirrorResource:
             assert result.valid is True
             assert result.fetched is True
             assert result.bytes == body
+
+
+class TestVerifyTufSnapshotMetadata:
+    @staticmethod
+    def create_snapshot_repository(*, root_expires: str = ROOT_EXPIRES):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
+        root = create_root_document(
+            expires=root_expires,
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key],
+            timestamp_keys=[timestamp_key],
+        )
+        targets = create_targets_document(root=root, targets_keys=[targets_key])
+        snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+        )
+        timestamp = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+        )
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "snapshot_key": snapshot_key,
+            "timestamp_key": timestamp_key,
+            "root": root,
+            "targets": targets,
+            "snapshot": snapshot,
+            "timestamp": timestamp,
+        }
+
+    def test_verifies_pinned_snapshot_and_optional_bindings(self):
+        repo = self.create_snapshot_repository()
+
+        def verify(**overrides):
+            kwargs = {
+                "root": repo["root"]["text"],
+                "snapshot": repo["snapshot"]["text"],
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_snapshot_metadata(**kwargs)
+
+        import signet_registry as package
+
+        for name in (
+            "TufSnapshotChecks",
+            "TufSnapshotVerification",
+            "TufTimestampChecks",
+            "TufTimestampVerification",
+        ):
+            assert name in package.__all__
+
+        result = verify()
+        assert isinstance(result, TufSnapshotVerification)
+        assert isinstance(result.checks, TufSnapshotChecks)
+        assert result.valid is True
+        assert result.role == "snapshot"
+        assert result.reason == "verified"
+        assert result.repository_id == REPOSITORY_ID
+        assert result.version == 1
+        assert result.root_version == 1
+        assert result.root_sha256 == repo["root"]["document_sha256"]
+        assert result.document_sha256 == repo["snapshot"]["document_sha256"]
+        assert result.threshold == 1
+        assert result.valid_signature_count == 1
+        assert result.checks.root_sha256_matches is True
+        assert result.checks.root_threshold_verified is True
+        assert result.checks.root_not_expired is True
+        assert result.checks.snapshot_role_configured is True
+        assert result.checks.snapshot_threshold_verified is True
+        assert result.checks.root_binding_verified is True
+        assert result.checks.snapshot_expiry_within_root is True
+        assert result.checks.not_expired is True
+        assert result.checks.version_progression_verified is None
+        assert result.checks.targets_binding_verified is None
+        assert result.checks.delegated_bindings_verified is None
+
+        bound = verify(targets=repo["targets"]["text"])
+        assert bound.valid is True
+        assert bound.checks.targets_binding_verified is True
+
+        other_targets = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["targets_key"]],
+            version=2,
+        )
+        mismatch = verify(targets=other_targets["text"])
+        assert mismatch.valid is False
+        assert mismatch.reason == "TUF_SNAPSHOT_TARGETS_MISMATCH"
+        assert mismatch.checks.targets_binding_verified is False
+
+        delegated_key = generate_key("ed25519")
+        delegated = create_targets_document(
+            root=repo["root"],
+            targets_keys=[delegated_key],
+            role_name="skill-targets",
+            targets={},
+        )
+        snapshot_v2 = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            version=2,
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"skill-targets": delegated},
+        )
+        progressed = verify(
+            snapshot=snapshot_v2["text"],
+            previous_snapshot=repo["snapshot"]["text"],
+            delegated_roles={"skill-targets": delegated["text"]},
+        )
+        assert progressed.valid is True
+        assert progressed.version == 2
+        assert progressed.checks.version_progression_verified is True
+        assert progressed.checks.delegated_bindings_verified is True
+
+        delegated_v2 = create_targets_document(
+            root=repo["root"],
+            targets_keys=[delegated_key],
+            version=2,
+            role_name="skill-targets",
+            targets={},
+        )
+        bad_delegated = verify(
+            snapshot=snapshot_v2["text"],
+            delegated_roles={"skill-targets": delegated_v2["text"]},
+        )
+        assert bad_delegated.valid is False
+        assert bad_delegated.reason == "TUF_SNAPSHOT_DELEGATED_MISMATCH"
+        assert bad_delegated.checks.delegated_bindings_verified is False
+
+        rollback = verify(previous_snapshot=repo["snapshot"]["text"])
+        assert rollback.valid is False
+        assert rollback.reason == "TUF_VERSION_ROLLBACK"
+        assert rollback.checks.version_progression_verified is False
+
+        empty = verify(delegated_roles={})
+        assert empty.valid is True
+        assert empty.checks.delegated_bindings_verified is None
+
+        reserved = verify(delegated_roles={"targets": repo["targets"]["text"]})
+        assert reserved.valid is False
+        assert reserved.reason == "TUF_DELEGATION_ROLE_INVALID"
+
+        mismatched_role = create_targets_document(
+            root=repo["root"],
+            targets_keys=[delegated_key],
+            role_name="other-role",
+            targets={},
+        )
+        snapshot_mismatched_role = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            version=3,
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"skill-targets": mismatched_role},
+        )
+        role_mismatch = verify(
+            snapshot=snapshot_mismatched_role["text"],
+            delegated_roles={"skill-targets": mismatched_role["text"]},
+        )
+        assert role_mismatch.valid is False
+        assert role_mismatch.reason == "TUF_DELEGATED_ROLE_MISMATCH"
+        assert role_mismatch.checks.delegated_bindings_verified is False
+
+        role_named_targets = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["targets_key"]],
+            role_name="skill-targets",
+        )
+        targets_role_mismatch = verify(targets=role_named_targets["text"])
+        assert targets_role_mismatch.valid is False
+        assert targets_role_mismatch.reason == "TUF_TARGETS_ROLE_MISMATCH"
+        assert targets_role_mismatch.checks.targets_binding_verified is False
+
+    def test_fails_closed_for_role_binding_threshold_expiry_and_pin_failures(self):
+        repo = self.create_snapshot_repository()
+
+        def verify(**overrides):
+            kwargs = {
+                "root": repo["root"]["text"],
+                "snapshot": repo["snapshot"]["text"],
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_snapshot_metadata(**kwargs)
+
+        bad_pin = verify(expected_root_sha256="0" * 64)
+        assert bad_pin.valid is False
+        assert bad_pin.reason == "TUF_ROOT_SHA256_MISMATCH"
+        assert verify(expected_root_sha256="bad").reason == "TUF_ROOT_SHA256_INVALID"
+
+        expired_root_repo = self.create_snapshot_repository(
+            root_expires="2020-01-01T00:00:00Z"
+        )
+        expired_root = verify_tuf_snapshot_metadata(
+            root=expired_root_repo["root"]["text"],
+            snapshot=expired_root_repo["snapshot"]["text"],
+            expected_root_sha256=expired_root_repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert expired_root.valid is False
+        assert expired_root.reason == "TUF_ROOT_EXPIRED"
+
+        legacy_root = create_root_document(
+            root_keys=[generate_key("ed25519")],
+            targets_keys=[generate_key("ecdsa")],
+        )
+        missing_role = verify_tuf_snapshot_metadata(
+            root=legacy_root["text"],
+            snapshot=repo["snapshot"]["text"],
+            expected_root_sha256=legacy_root["document_sha256"],
+            now=NOW,
+        )
+        assert missing_role.valid is False
+        assert missing_role.reason == "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED"
+        assert missing_role.checks.snapshot_role_configured is False
+
+        wrong_signer = verify(
+            snapshot=create_snapshot_document(
+                root=repo["root"],
+                targets=repo["targets"],
+                snapshot_keys=[repo["snapshot_key"]],
+                signers=[generate_key("ed25519")],
+            )["text"]
+        )
+        assert wrong_signer.reason == "TUF_THRESHOLD_NOT_MET"
+
+        wrong_root = verify(
+            snapshot=create_snapshot_document(
+                root=repo["root"],
+                targets=repo["targets"],
+                snapshot_keys=[repo["snapshot_key"]],
+                root_version=2,
+            )["text"]
+        )
+        assert wrong_root.reason == "TUF_SNAPSHOT_ROOT_MISMATCH"
+
+        expired = verify(
+            snapshot=create_snapshot_document(
+                root=repo["root"],
+                targets=repo["targets"],
+                snapshot_keys=[repo["snapshot_key"]],
+                expires="2020-01-01T00:00:00Z",
+            )["text"]
+        )
+        assert expired.reason == "TUF_METADATA_EXPIRED"
+
+        short_root = self.create_snapshot_repository(
+            root_expires="2034-03-01T00:00:00Z"
+        )
+        outlives = verify_tuf_snapshot_metadata(
+            root=short_root["root"]["text"],
+            snapshot=short_root["snapshot"]["text"],
+            expected_root_sha256=short_root["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert outlives.valid is False
+        assert outlives.reason == "TUF_SNAPSHOT_EXPIRY_INVALID"
+        assert outlives.checks.snapshot_expiry_within_root is False
+
+
+class TestVerifyTufTimestampMetadata:
+    @staticmethod
+    def create_timestamp_repository():
+        root_key = generate_key("ecdsa")
+        targets_key = generate_key("ed25519")
+        snapshot_key = generate_key("ecdsa")
+        timestamp_key = generate_key("ed25519")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key],
+            timestamp_keys=[timestamp_key],
+        )
+        targets = create_targets_document(root=root, targets_keys=[targets_key])
+        snapshot = create_snapshot_document(
+            root=root,
+            targets=targets,
+            snapshot_keys=[snapshot_key],
+        )
+        timestamp = create_timestamp_document(
+            root=root,
+            snapshot=snapshot,
+            timestamp_keys=[timestamp_key],
+        )
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "snapshot_key": snapshot_key,
+            "timestamp_key": timestamp_key,
+            "root": root,
+            "targets": targets,
+            "snapshot": snapshot,
+            "timestamp": timestamp,
+        }
+
+    def test_verifies_pinned_timestamp_and_optional_snapshot_binding(self):
+        repo = self.create_timestamp_repository()
+
+        def verify(**overrides):
+            kwargs = {
+                "root": repo["root"]["text"],
+                "timestamp": repo["timestamp"]["text"],
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_timestamp_metadata(**kwargs)
+
+        result = verify()
+        assert isinstance(result, TufTimestampVerification)
+        assert isinstance(result.checks, TufTimestampChecks)
+        assert result.valid is True
+        assert result.role == "timestamp"
+        assert result.reason == "verified"
+        assert result.repository_id == REPOSITORY_ID
+        assert result.version == 1
+        assert result.root_version == 1
+        assert result.root_sha256 == repo["root"]["document_sha256"]
+        assert result.document_sha256 == repo["timestamp"]["document_sha256"]
+        assert result.threshold == 1
+        assert result.valid_signature_count == 1
+        assert result.checks.root_sha256_matches is True
+        assert result.checks.root_threshold_verified is True
+        assert result.checks.root_not_expired is True
+        assert result.checks.timestamp_role_configured is True
+        assert result.checks.timestamp_threshold_verified is True
+        assert result.checks.root_binding_verified is True
+        assert result.checks.timestamp_expiry_within_root is True
+        assert result.checks.timestamp_expiry_within_snapshot is None
+        assert result.checks.snapshot_binding_verified is None
+        assert result.checks.not_expired is True
+        assert result.checks.version_progression_verified is None
+
+        bound = verify(snapshot=repo["snapshot"]["text"])
+        assert bound.valid is True
+        assert bound.checks.timestamp_expiry_within_snapshot is True
+        assert bound.checks.snapshot_binding_verified is True
+
+        other_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            version=2,
+            snapshot_keys=[repo["snapshot_key"]],
+        )
+        mismatch = verify(snapshot=other_snapshot["text"])
+        assert mismatch.valid is False
+        assert mismatch.reason == "TUF_TIMESTAMP_SNAPSHOT_MISMATCH"
+        assert mismatch.checks.snapshot_binding_verified is False
+
+        early_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            snapshot_keys=[repo["snapshot_key"]],
+            expires="2033-12-01T00:00:00Z",
+        )
+        early_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=early_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        outlives = verify(
+            timestamp=early_timestamp["text"],
+            snapshot=early_snapshot["text"],
+        )
+        assert outlives.valid is False
+        assert outlives.reason == "TUF_TIMESTAMP_EXPIRY_INVALID"
+        assert outlives.checks.timestamp_expiry_within_snapshot is False
+
+        timestamp_v2 = create_timestamp_document(
+            root=repo["root"],
+            snapshot=repo["snapshot"],
+            version=2,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        progressed = verify(
+            timestamp=timestamp_v2["text"],
+            previous_timestamp=repo["timestamp"]["text"],
+        )
+        assert progressed.valid is True
+        assert progressed.version == 2
+        assert progressed.checks.version_progression_verified is True
+
+        rollback = verify(previous_timestamp=repo["timestamp"]["text"])
+        assert rollback.valid is False
+        assert rollback.reason == "TUF_VERSION_ROLLBACK"
+        assert rollback.checks.version_progression_verified is False
+
+    def test_fails_closed_for_role_binding_threshold_expiry_and_pin_failures(self):
+        repo = self.create_timestamp_repository()
+
+        def verify(**overrides):
+            kwargs = {
+                "root": repo["root"]["text"],
+                "timestamp": repo["timestamp"]["text"],
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_timestamp_metadata(**kwargs)
+
+        bad_pin = verify(expected_root_sha256="0" * 64)
+        assert bad_pin.reason == "TUF_ROOT_SHA256_MISMATCH"
+        assert verify(expected_root_sha256="bad").reason == "TUF_ROOT_SHA256_INVALID"
+
+        expired_root_repo = self.create_timestamp_repository()
+        expired_root = create_root_document(
+            expires="2020-01-01T00:00:00Z",
+            root_keys=[expired_root_repo["root_key"]],
+            targets_keys=[expired_root_repo["targets_key"]],
+            snapshot_keys=[expired_root_repo["snapshot_key"]],
+            timestamp_keys=[expired_root_repo["timestamp_key"]],
+        )
+        expired_root_result = verify_tuf_timestamp_metadata(
+            root=expired_root["text"],
+            timestamp=expired_root_repo["timestamp"]["text"],
+            expected_root_sha256=expired_root["document_sha256"],
+            now=NOW,
+        )
+        assert expired_root_result.valid is False
+        assert expired_root_result.reason == "TUF_ROOT_EXPIRED"
+
+        short_root = create_root_document(
+            expires="2033-12-15T00:00:00Z",
+            root_keys=[expired_root_repo["root_key"]],
+            targets_keys=[expired_root_repo["targets_key"]],
+            snapshot_keys=[expired_root_repo["snapshot_key"]],
+            timestamp_keys=[expired_root_repo["timestamp_key"]],
+        )
+        short_targets = create_targets_document(
+            root=short_root, targets_keys=[expired_root_repo["targets_key"]]
+        )
+        short_snapshot = create_snapshot_document(
+            root=short_root,
+            targets=short_targets,
+            snapshot_keys=[expired_root_repo["snapshot_key"]],
+        )
+        short_timestamp = create_timestamp_document(
+            root=short_root,
+            snapshot=short_snapshot,
+            timestamp_keys=[expired_root_repo["timestamp_key"]],
+        )
+        outlives_root = verify_tuf_timestamp_metadata(
+            root=short_root["text"],
+            timestamp=short_timestamp["text"],
+            expected_root_sha256=short_root["document_sha256"],
+            now=NOW,
+        )
+        assert outlives_root.valid is False
+        assert outlives_root.reason == "TUF_TIMESTAMP_EXPIRY_INVALID"
+        assert outlives_root.checks.timestamp_expiry_within_root is False
+
+        legacy_root = create_root_document(
+            root_keys=[generate_key("ed25519")],
+            targets_keys=[generate_key("ed25519")],
+        )
+        missing_role = verify_tuf_timestamp_metadata(
+            root=legacy_root["text"],
+            timestamp=repo["timestamp"]["text"],
+            expected_root_sha256=legacy_root["document_sha256"],
+            now=NOW,
+        )
+        assert missing_role.valid is False
+        assert missing_role.reason == "TUF_TIMESTAMP_ROLE_NOT_CONFIGURED"
+        assert missing_role.checks.timestamp_role_configured is False
+
+        wrong_signer = verify(
+            timestamp=create_timestamp_document(
+                root=repo["root"],
+                snapshot=repo["snapshot"],
+                timestamp_keys=[repo["timestamp_key"]],
+                signers=[generate_key("ed25519")],
+            )["text"]
+        )
+        assert wrong_signer.reason == "TUF_THRESHOLD_NOT_MET"
+
+        wrong_root = verify(
+            timestamp=create_timestamp_document(
+                root=repo["root"],
+                snapshot=repo["snapshot"],
+                timestamp_keys=[repo["timestamp_key"]],
+                root_sha256="0" * 64,
+            )["text"]
+        )
+        assert wrong_root.reason == "TUF_TIMESTAMP_ROOT_MISMATCH"
+
+        expired = verify(
+            timestamp=create_timestamp_document(
+                root=repo["root"],
+                snapshot=repo["snapshot"],
+                timestamp_keys=[repo["timestamp_key"]],
+                expires="2020-01-01T00:00:00Z",
+            )["text"]
+        )
+        assert expired.reason == "TUF_METADATA_EXPIRED"
