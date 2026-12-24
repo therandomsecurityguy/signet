@@ -21,13 +21,13 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
-const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
 const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
   metadata:
-    'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>] [--role-name <delegated-role>]',
+    'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp|mirrors [--version <n>] [--role-name <delegated-role>]',
   'target-content':
     'registry-operator tuf target-content --repository-id <id> --target-path <path>',
   'verify-target':

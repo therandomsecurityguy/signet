@@ -125,7 +125,7 @@ import {
 } from './views.js';
 
 const require = createRequire(import.meta.url);
-const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
 const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const TUF_REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TUF_TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
@@ -1643,7 +1643,7 @@ codeVerifier,
     let role: TufRole | undefined;
     if (values.role) {
       if (!(TUF_ROLES as readonly string[]).includes(values.role)) {
-        errors.push('Role must be one of: root, targets, snapshot, timestamp.');
+        errors.push('Role must be one of: root, targets, snapshot, timestamp, mirrors.');
       } else {
         role = values.role as TufRole;
       }

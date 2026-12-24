@@ -252,6 +252,42 @@ export function mapTufReadError(
         httpStatus: 409,
         safeMessage: 'Top-level TUF targets metadata must not declare a delegated role.',
       });
+    case 'TUF_MIRRORS_METADATA_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufMirrorsMetadataInvalid,
+        httpStatus: 400,
+        safeMessage: 'TUF mirrors metadata is invalid.',
+      });
+    case 'TUF_MIRROR_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufMirrorInvalid,
+        httpStatus: 400,
+        safeMessage: 'TUF mirror entry is invalid.',
+      });
+    case 'TUF_MIRRORS_COUNT_EXCEEDED':
+      return new DomainError({
+        code: ErrorCode.TufMirrorsCountExceeded,
+        httpStatus: 400,
+        safeMessage: 'TUF mirrors metadata exceeds the mirror limit.',
+      });
+    case 'TUF_MIRRORS_ROOT_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufMirrorsRootMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF mirrors metadata is not bound to the current root.',
+      });
+    case 'TUF_MIRRORS_EXPIRY_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufMirrorsExpiryInvalid,
+        httpStatus: 409,
+        safeMessage: 'TUF mirrors metadata has invalid expiry.',
+      });
+    case 'TUF_MIRRORS_ROLE_NOT_CONFIGURED':
+      return new DomainError({
+        code: ErrorCode.TufMirrorsRoleNotConfigured,
+        httpStatus: 409,
+        safeMessage: 'Current TUF root does not configure a mirrors role.',
+      });
     default:
       return null;
   }

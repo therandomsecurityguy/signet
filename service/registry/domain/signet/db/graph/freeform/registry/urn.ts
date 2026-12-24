@@ -141,7 +141,7 @@ export function tufRepositoryUrn(repository_id: string): TufRepositoryUrn {
 
 export function tufMetadataUrn(
   repository_id: string,
-  role: 'root' | 'targets' | 'snapshot' | 'timestamp',
+  role: 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors',
   version: number,
   role_name?: string,
 ): TufMetadataUrn {

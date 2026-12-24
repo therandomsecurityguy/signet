@@ -299,14 +299,15 @@ API-only.
   job by exact `job_id`; missing jobs return `REVALIDATION_JOB_NOT_FOUND`; no
   writes or job execution
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
-  snapshot/timestamp/delegated posture (current metadata details,
-  `consistent_snapshot`, `delegated_targets`, and
-  `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a
-  repository; disabled or unbootstrapped repositories fail explicitly
+  snapshot/timestamp/mirrors/delegated posture (current metadata details,
+  `consistent_snapshot`, `delegated_targets`, optional `mirrors`, and
+  `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`/`mirrors_valid`)
+  for a repository; disabled or unbootstrapped repositories fail explicitly
 - `registry.get_tuf_metadata` — read-only digest-verified TUF `root`, `targets`,
-  `snapshot`, or `timestamp` metadata details plus the exact JSON document
-  (latest or explicit version); delegated targets metadata uses `role:
-  "targets"` with optional `role_name`; disabled/unbootstrapped fail explicitly
+  `snapshot`, `timestamp`, or `mirrors` metadata details plus the exact JSON
+  document (latest or explicit version); delegated targets metadata uses
+  `role: "targets"` with optional `role_name`; disabled/unbootstrapped fail
+  explicitly
 - `registry.get_tuf_target_content` — read-only digest-verified TUF target
   content for one safe single-segment `target_path`: repository_id,
   target_path, signed `target_sha256`, byte `length`, and parsed JSON document

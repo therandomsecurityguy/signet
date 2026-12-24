@@ -119,8 +119,8 @@ What you get:
   `ARTIFACT_NOT_FOUND` for missing artifacts; no writes).
 - `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
   `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
-  `digest_verified`; roles `root`, `targets`, `snapshot`, or `timestamp`, plus
-  delegated targets via `role="targets", role_name=...`),
+  `digest_verified`; roles `root`, `targets`, `snapshot`, `timestamp`, or
+  `mirrors`, plus delegated targets via `role="targets", role_name=...`),
   `fetch_tuf_target_content`, and `verify_tuf_target` (includes `targets_role`
   for delegated resolution). Parsed metadata reads fail closed when
   `Content-Digest` is missing or mismatched; no TUF writes are exposed.
@@ -134,7 +134,9 @@ What you get:
   `previous_snapshot`/`previous_timestamp` progression and
   `previous_delegated_roles` version `+1` progression or identical replay for
   still-active roles, reported as
-  `checks.delegated_version_progression_verified`) when configured.
+  `checks.delegated_version_progression_verified`) when configured. Offline
+  root parsing accepts an optional `roles.mirrors` definition; offline mirrors
+  metadata verification is not provided.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

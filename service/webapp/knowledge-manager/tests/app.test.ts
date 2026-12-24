@@ -2652,6 +2652,7 @@ function makeRegistryApiClient(overrides?: Partial<RegistryApiClient>): Registry
       targets_valid: false,
       snapshot_valid: false,
       timestamp_valid: false,
+      mirrors_valid: false,
     }),
     fetchTufMetadata: async (repositoryId, input) => ({
       repository_id: repositoryId,

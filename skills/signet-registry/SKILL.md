@@ -171,11 +171,13 @@ Verify the publication before relying on the artifact.
   durable job records (missing jobs return `REVALIDATION_JOB_NOT_FOUND`). No
   writes, job execution, or automatic recertification.
 - TUF metadata (read-only): `registry.get_tuf_status` reports root/targets
-  plus optional snapshot/timestamp/delegated posture
-  (`consistent_snapshot`, `delegated_targets`, and validity);
-  `registry.get_tuf_metadata` returns digest-verified details and the exact
-  JSON document for `root`, `targets`, `snapshot`, or `timestamp` (delegated
-  targets metadata uses `role: "targets"` plus optional `role_name`);
+  plus optional snapshot/timestamp/mirrors/delegated posture
+  (`consistent_snapshot`, `delegated_targets`, optional `mirrors`, and
+  validity including `mirrors_valid`); `registry.get_tuf_metadata` returns
+  digest-verified details and the exact JSON document for `root`, `targets`,
+  `snapshot`, `timestamp`, or `mirrors` (delegated targets metadata uses
+  `role: "targets"` plus optional `role_name`; `mirrors` is reserved from
+  delegated role names);
   `registry.get_tuf_target_content` returns digest-verified target content
   (repository_id, target_path, signed target_sha256, byte length, parsed JSON
   document; obeying path scopes/terminating delegation rules; missing targets

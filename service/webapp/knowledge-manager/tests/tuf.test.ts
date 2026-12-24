@@ -108,6 +108,7 @@ const statusFixture: TufRepositoryStatus = {
   targets_valid: true,
   snapshot_valid: false,
   timestamp_valid: false,
+  mirrors_valid: false,
 };
 
 const verificationFixture: TufTargetVerification = {
@@ -246,8 +247,14 @@ describe('HttpRegistryApiClient TUF reads', () => {
 
     const latest = await client.fetchTufMetadata('signet', { role: 'root' });
     const versioned = await client.fetchTufMetadata('signet', { role: 'targets', version: 2 });
+    const mirrors = await client.fetchTufMetadata('signet', { role: 'mirrors', version: 4 });
 
     expect(latest).toEqual(metadataFetchFixture);
+    expect(mirrors).toMatchObject({
+      repository_id: 'signet',
+      role: 'mirrors',
+      digest_verified: true,
+    });
     expect(versioned).toMatchObject({
       repository_id: 'signet',
       role: 'targets',
@@ -259,6 +266,7 @@ describe('HttpRegistryApiClient TUF reads', () => {
     expect(seen.map((entry) => entry.url)).toEqual([
       `${apiOrigin}/v1/tuf/repositories/signet/root`,
       `${apiOrigin}/v1/tuf/repositories/signet/targets/2`,
+      `${apiOrigin}/v1/tuf/repositories/signet/mirrors/4`,
     ]);
     for (const entry of seen) {
       expect(entry.method).toBe('GET');
@@ -464,12 +472,13 @@ describe('GET /tuf', () => {
     expect(html).toContain('<option value="targets">targets</option>');
     expect(html).toContain('<option value="snapshot">snapshot</option>');
     expect(html).toContain('<option value="timestamp">timestamp</option>');
+    expect(html).toContain('<option value="mirrors">mirrors</option>');
     expect(html).toContain('name="version"');
     expect(html).toContain('type="number" min="1" max="2147483647" step="1"');
     expect(html).toContain('name="target_path"');
     expect(html).toContain('type="text" maxlength="200"');
     expect(html).toContain('Inspect TUF repository');
-    expect(html).toContain('no bootstrap, root rotation, or targets/snapshot/timestamp publication controls');
+    expect(html).toContain('no bootstrap, root rotation, or targets/snapshot/timestamp/mirrors publication controls');
     expect(html).toContain('fail closed on mismatch or invalid JSON');
     expect(html).not.toContain('<h2>TUF repository status</h2>');
     expect(html).not.toContain('<h2>Metadata document');
@@ -508,6 +517,7 @@ describe('GET /tuf', () => {
     for (const query of [
       'role=root&role_name=skill-targets',
       'role=targets&role_name=root',
+      'role=targets&role_name=mirrors',
       'role=targets&role_name=Bad',
     ]) {
       const invalid = await app.request(`/tuf?repository_id=signet&${query}`);
@@ -552,6 +562,7 @@ describe('GET /tuf', () => {
     expect(html).toContain('targets_valid');
     expect(html).toContain('snapshot_valid');
     expect(html).toContain('timestamp_valid');
+    expect(html).toContain('mirrors_valid');
     expect(html).toContain('id="tuf-metadata-status-table"');
     expect(html).toContain('<span class="chip">root</span>');
     expect(html).toContain('<span class="chip">targets</span>');
@@ -685,6 +696,7 @@ describe('GET /tuf', () => {
         targets_valid: false,
         snapshot_valid: false,
         timestamp_valid: false,
+        mirrors_valid: false,
       }),
       verifyTarget: async (repositoryId, targetPath) => ({
         repository_id: repositoryId,
@@ -711,6 +723,47 @@ describe('GET /tuf', () => {
     expect(invalidVerifyHtml).toContain('target digest mismatch');
     expect(invalidVerifyHtml).toContain('No artifact digest checks recorded.');
     expect(invalidVerifyHtml).not.toContain('id="tuf-artifact-digest-checks-table"');
+  });
+
+  it('fetches and renders mirrors metadata and mirrors status posture', async () => {
+    const mirrorsDetails: TufMetadataDetails = {
+      ...targetsDetails,
+      role: 'mirrors',
+      version: 3,
+      document_sha256: 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
+      signed_sha256: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+    };
+    const { app, calls } = makeTufApp({
+      getStatus: async () => ({
+        ...statusFixture,
+        mirrors: mirrorsDetails,
+        mirrors_valid: true,
+      }),
+      getMetadata: async (repositoryId, input) => ({
+        ...metadataFetchFixture,
+        repository_id: repositoryId,
+        role: input.role,
+        document: { signed: { _type: 'mirrors', version: 3, mirrors: [] }, signatures: [] },
+      }),
+    });
+
+    const statusRes = await app.request('/tuf?repository_id=signet');
+    expect(statusRes.status).toBe(200);
+    const statusHtml = await statusRes.text();
+    expect(statusHtml).toContain('mirrors_valid');
+    expect(statusHtml).toContain('<span class="chip">mirrors</span>');
+    expect(statusHtml).toContain('<code>3</code>');
+    expect(statusHtml).toContain('ffffffffffff…');
+
+    const metadataRes = await app.request('/tuf?repository_id=signet&role=mirrors');
+    expect(metadataRes.status).toBe(200);
+    const metadataHtml = await metadataRes.text();
+    expect(calls.metadata).toEqual([
+      { repositoryId: 'signet', input: { role: 'mirrors' } },
+    ]);
+    expect(metadataHtml).toContain('<option value="mirrors" selected>mirrors</option>');
+    expect(metadataHtml).toContain('Metadata document <code>mirrors</code>');
+    expect(metadataHtml).toContain('&quot;_type&quot;: &quot;mirrors&quot;');
   });
 
   it('escapes hostile status, metadata, target, and verification values', async () => {
@@ -787,7 +840,7 @@ describe('GET /tuf', () => {
     const badRole = await app.request('/tuf?repository_id=signet&role=bogus');
     expect(badRole.status).toBe(400);
     expect(await badRole.text()).toContain(
-      'Role must be one of: root, targets, snapshot, timestamp.',
+      'Role must be one of: root, targets, snapshot, timestamp, mirrors.',
     );
 
     const badRoleWithVersion = await app.request(
@@ -796,7 +849,7 @@ describe('GET /tuf', () => {
     expect(badRoleWithVersion.status).toBe(400);
     const badRoleWithVersionHtml = await badRoleWithVersion.text();
     expect(badRoleWithVersionHtml).toContain(
-      'Role must be one of: root, targets, snapshot, timestamp.',
+      'Role must be one of: root, targets, snapshot, timestamp, mirrors.',
     );
     expect(badRoleWithVersionHtml).not.toContain(
       'Role is required when version is specified.',
@@ -844,7 +897,7 @@ describe('GET /tuf', () => {
     expect(html).toContain(
       'Repository id must be 3-63 lowercase letters, digits, or dashes and start with a letter.',
     );
-    expect(html).toContain('Role must be one of: root, targets, snapshot, timestamp.');
+    expect(html).toContain('Role must be one of: root, targets, snapshot, timestamp, mirrors.');
     expect(html).toContain('Version must be an integer between 1 and 2147483647.');
     expect(html).toContain('Target path must be one safe single-segment relative path.');
     expect(html).toContain('value="&lt;script&gt;alert(1)&lt;/script&gt;"');

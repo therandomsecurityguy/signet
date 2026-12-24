@@ -790,7 +790,7 @@ export type GovernanceEventPage = {
   latest_position: number | null;
 };
 
-export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp';
+export type TufRole = 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors';
 
 export type TufMetadataDetails = {
   repository_id: string;
@@ -824,11 +824,13 @@ export type TufRepositoryStatus = {
   targets?: TufMetadataDetails;
   snapshot?: TufMetadataDetails;
   timestamp?: TufMetadataDetails;
+  mirrors?: TufMetadataDetails;
   delegated_targets?: TufDelegatedTargetsStatus[];
   root_valid: boolean;
   targets_valid: boolean;
   snapshot_valid: boolean;
   timestamp_valid: boolean;
+  mirrors_valid: boolean;
 };
 
 export type TufTargetVerification = {

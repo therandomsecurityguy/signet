@@ -312,7 +312,7 @@ export type RegistryOperatorApiClient = {
   getTufStatus(repositoryId: string): Promise<Record<string, unknown>>;
   getTufMetadata(input: {
     repositoryId: string;
-    role: 'root' | 'targets' | 'snapshot' | 'timestamp';
+    role: 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors';
     version?: number;
     roleName?: string;
   }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }>;
@@ -1365,7 +1365,7 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
 
   async getTufMetadata(input: {
     repositoryId: string;
-    role: 'root' | 'targets' | 'snapshot' | 'timestamp';
+    role: 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors';
     version?: number;
     roleName?: string;
   }): Promise<{ bytes: Uint8Array; text: string; contentDigest?: string }> {

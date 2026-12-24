@@ -3492,7 +3492,7 @@ function renderTufOptionalCode(value: number | undefined): string {
 }
 
 function renderTufStatusPanel(status: TufRepositoryStatus): string {
-  const roles = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+  const roles = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
   const details = roles
     .map((role) => status[role])
     .filter((entry): entry is TufMetadataDetails => entry !== undefined);
@@ -3541,6 +3541,7 @@ function renderTufStatusPanel(status: TufRepositoryStatus): string {
       ${kvRow('targets_valid', renderTufValidityBadge(status.targets_valid))}
       ${kvRow('snapshot_valid', renderTufValidityBadge(status.snapshot_valid))}
       ${kvRow('timestamp_valid', renderTufValidityBadge(status.timestamp_valid))}
+      ${kvRow('mirrors_valid', renderTufValidityBadge(status.mirrors_valid))}
     </div>
     <h3>Accepted metadata</h3>
     ${detailsTable}
@@ -3656,14 +3657,15 @@ export function renderTuf(input: {
 }) {
   const values = input.values ?? {};
   const selectedRole =
-    values.role && ['root', 'targets', 'snapshot', 'timestamp'].includes(values.role)
+    values.role &&
+    ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'].includes(values.role)
       ? values.role
       : '';
   const form = `
     <section class="panel">
       <h2>Read-only TUF inspection</h2>
       <p class="hero-sub">Inspect TUF repository status, raw metadata documents, signed target content, and target verification verdicts through the anonymous TUF GET routes.</p>
-      <p class="muted">Read-only: no bootstrap, root rotation, or targets/snapshot/timestamp publication controls are exposed; TUF writes remain API-only. Raw metadata and target reads are verified locally against required Content-Digest headers and fail closed on mismatch or invalid JSON.</p>
+      <p class="muted">Read-only: no bootstrap, root rotation, or targets/snapshot/timestamp/mirrors publication controls are exposed; TUF writes remain API-only. Raw metadata and target reads are verified locally against required Content-Digest headers and fail closed on mismatch or invalid JSON.</p>
       <form method="get" action="/tuf">
         <label for="tuf-repository-id">Repository ID (3-63 lowercase letters, digits, or dashes, starting with a letter)</label>
         <input id="tuf-repository-id" name="repository_id" type="text" maxlength="63" value="${escapeHtml(
@@ -3678,6 +3680,7 @@ export function renderTuf(input: {
               ['targets', 'targets'],
               ['snapshot', 'snapshot'],
               ['timestamp', 'timestamp'],
+              ['mirrors', 'mirrors'],
             ],
             selectedRole,
           )}

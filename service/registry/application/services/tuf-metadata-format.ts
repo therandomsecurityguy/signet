@@ -11,6 +11,8 @@ import {
   type TufEnvelope,
   type TufKey,
   type TufMetaFileEntry,
+  type TufMirrorEntry,
+  type TufMirrorsSigned,
   type TufRole,
   type TufRoleDefinition,
   type TufRootSigned,
@@ -47,6 +49,8 @@ export const TUF_METADATA_LIMITS = {
   max_delegation_path_patterns: 64,
   max_delegation_path_hash_prefixes: 64,
   max_snapshot_meta_entries: 65,
+  max_mirrors: 64,
+  max_mirror_path_patterns: 64,
 } as const;
 
 export const TUF_METADATA_ERROR_CODES = {
@@ -122,6 +126,12 @@ export const TUF_METADATA_ERROR_CODES = {
   SNAPSHOT_ROLE_SET_MISMATCH: 'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
   SNAPSHOT_DELEGATED_MISMATCH: 'TUF_SNAPSHOT_DELEGATED_MISMATCH',
   TARGETS_ROLE_MISMATCH: 'TUF_TARGETS_ROLE_MISMATCH',
+  MIRRORS_METADATA_INVALID: 'TUF_MIRRORS_METADATA_INVALID',
+  MIRROR_INVALID: 'TUF_MIRROR_INVALID',
+  MIRRORS_COUNT_EXCEEDED: 'TUF_MIRRORS_COUNT_EXCEEDED',
+  MIRRORS_ROOT_MISMATCH: 'TUF_MIRRORS_ROOT_MISMATCH',
+  MIRRORS_EXPIRY_INVALID: 'TUF_MIRRORS_EXPIRY_INVALID',
+  MIRRORS_ROLE_NOT_CONFIGURED: 'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
   LAYOUT_PATH_INVALID: 'TUF_LAYOUT_PATH_INVALID',
 } as const;
 
@@ -171,6 +181,11 @@ export function parseTufMetadataDocument(
 export function parseTufMetadataDocument(
   document: string,
   expectedRepositoryId: string,
+  expectedRole: 'mirrors',
+): Extract<ParsedTufMetadata, { role: 'mirrors' }>;
+export function parseTufMetadataDocument(
+  document: string,
+  expectedRepositoryId: string,
   expectedRole: TufRole,
 ): ParsedTufMetadata;
 export function parseTufMetadataDocument(
@@ -203,6 +218,11 @@ export function parseTufMetadataBytes(
   expectedRepositoryId: string,
   expectedRole: 'timestamp',
 ): Extract<ParsedTufMetadata, { role: 'timestamp' }>;
+export function parseTufMetadataBytes(
+  document: Uint8Array,
+  expectedRepositoryId: string,
+  expectedRole: 'mirrors',
+): Extract<ParsedTufMetadata, { role: 'mirrors' }>;
 export function parseTufMetadataBytes(
   document: Uint8Array,
   expectedRepositoryId: string,
@@ -255,17 +275,23 @@ function parseDecodedTufMetadata(
       envelope: envelope as unknown as TufEnvelope<TufSnapshotSigned>,
       signed: parseSnapshotSigned(signed, expectedRepositoryId),
     };
-  } else {
+  } else if (expectedRole === 'timestamp') {
     parsedMetadata = {
       role: 'timestamp',
       envelope: envelope as unknown as TufEnvelope<TufTimestampSigned>,
       signed: parseTimestampSigned(signed, expectedRepositoryId),
     };
+  } else {
+    parsedMetadata = {
+      role: 'mirrors',
+      envelope: envelope as unknown as TufEnvelope<TufMirrorsSigned>,
+      signed: parseMirrorsSigned(signed, expectedRepositoryId),
+    };
   }
 
   const signatures = parseSignatures(rawSignatures, knownKeys);
   const typedEnvelope = parsedMetadata.envelope as TufEnvelope<
-    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned
+    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned
   >;
   typedEnvelope.signatures = signatures;
   // Keep envelope.signed and the discriminator's signed view on the same object.
@@ -576,10 +602,196 @@ function parseTimestampSigned(value: Record<string, unknown>, expectedRepository
   } as TufTimestampSigned;
 }
 
+function parseMirrorsSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): TufMirrorsSigned {
+  parseBaseSigned(value, 'mirrors');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'mirrors',
+    TUF_METADATA_ERROR_CODES.MIRRORS_METADATA_INVALID,
+    'Mirrors',
+  );
+  const rawMirrors = value['mirrors'];
+  if (!Array.isArray(rawMirrors) || rawMirrors.length === 0) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.MIRRORS_METADATA_INVALID,
+      'TUF mirrors metadata must contain a nonempty mirrors array.',
+    );
+  }
+  if (rawMirrors.length > TUF_METADATA_LIMITS.max_mirrors) {
+    throw new RegistryCoreError(
+      TUF_METADATA_ERROR_CODES.MIRRORS_COUNT_EXCEEDED,
+      `At most ${TUF_METADATA_LIMITS.max_mirrors} mirrors are allowed.`,
+    );
+  }
+  const mirrors = rawMirrors.map((rawMirror, index) => parseMirrorEntry(rawMirror, index));
+  return {
+    ...value,
+    mirrors,
+    signet,
+  } as TufMirrorsSigned;
+}
+
+function parseMirrorEntry(value: unknown, index: number): TufMirrorEntry {
+  const code = TUF_METADATA_ERROR_CODES.MIRROR_INVALID;
+  const label = `TUF mirror ${index}`;
+  const mirror = requireRecord(value, code, `${label} must be an object.`);
+  const urlbase = mirror['urlbase'];
+  if (
+    typeof urlbase !== 'string' ||
+    urlbase.length === 0 ||
+    urlbase.length > 2000 ||
+    urlbase.trim() !== urlbase ||
+    /\s/.test(urlbase) ||
+    urlbase.includes('?') ||
+    urlbase.includes('#') ||
+    urlbase.includes('\\')
+  ) {
+    throw new RegistryCoreError(
+      code,
+      `${label} urlbase must be a bounded absolute URL string without whitespace, query, fragment, or backslash.`,
+    );
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(urlbase);
+  } catch {
+    throw new RegistryCoreError(code, `${label} urlbase must be a valid URL.`);
+  }
+  const schemePrefix = `${parsedUrl.protocol}//`;
+  const authority = urlbase.slice(schemePrefix.length).split('/')[0] ?? '';
+  if (
+    !urlbase.toLowerCase().startsWith(schemePrefix) ||
+    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+    parsedUrl.username !== '' ||
+    parsedUrl.password !== '' ||
+    authority.includes('@')
+  ) {
+    throw new RegistryCoreError(
+      code,
+      `${label} urlbase must be an http(s) URL without credentials, query, or fragment.`,
+    );
+  }
+  const metapath = parseMirrorPathPrefix(mirror['metapath'], `${label} metapath`);
+  const targetspath = parseMirrorPathPrefix(mirror['targetspath'], `${label} targetspath`);
+  const metacontent = parseMirrorContentPatterns(mirror['metacontent'], `${label} metacontent`);
+  const targetscontent = parseMirrorContentPatterns(
+    mirror['targetscontent'],
+    `${label} targetscontent`,
+  );
+  if (metacontent.length === 0 && targetscontent.length === 0) {
+    throw new RegistryCoreError(
+      code,
+      `${label} must declare at least one metacontent or targetscontent pattern.`,
+    );
+  }
+  const custom = Object.prototype.hasOwnProperty.call(mirror, 'custom')
+    ? requireRecord(mirror['custom'], code, `${label} custom must be an object when present.`)
+    : undefined;
+  return {
+    ...mirror,
+    urlbase,
+    metapath,
+    targetspath,
+    metacontent,
+    targetscontent,
+    ...(custom !== undefined ? { custom } : {}),
+  } as TufMirrorEntry;
+}
+
+function parseMirrorPathPrefix(value: unknown, label: string): string {
+  const code = TUF_METADATA_ERROR_CODES.MIRROR_INVALID;
+  if (typeof value !== 'string' || value.length > 200 || value.includes('\\')) {
+    throw new RegistryCoreError(
+      code,
+      `${label} must be a bounded relative path prefix (at most 200 characters).`,
+    );
+  }
+  if (value === '') return value;
+  if (value.startsWith('/')) {
+    throw new RegistryCoreError(code, `${label} must be relative.`);
+  }
+  const segments = value.split('/');
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    if (segment === '') {
+      if (index !== segments.length - 1) {
+        throw new RegistryCoreError(code, `${label} must not contain empty path segments.`);
+      }
+      continue;
+    }
+    if (
+      segment === '.' ||
+      segment === '..' ||
+      !/^[A-Za-z0-9._-]+$/.test(segment)
+    ) {
+      throw new RegistryCoreError(
+        code,
+        `${label} segments must be safe relative path segments.`,
+      );
+    }
+  }
+  return value;
+}
+
+function parseMirrorContentPatterns(value: unknown, label: string): string[] {
+  const code = TUF_METADATA_ERROR_CODES.MIRROR_INVALID;
+  if (
+    !Array.isArray(value) ||
+    value.length > TUF_METADATA_LIMITS.max_mirror_path_patterns
+  ) {
+    throw new RegistryCoreError(
+      code,
+      `${label} must be an array of at most ${TUF_METADATA_LIMITS.max_mirror_path_patterns} patterns.`,
+    );
+  }
+  const patterns: string[] = [];
+  const seen = new Set<string>();
+  for (const pattern of value) {
+    if (
+      typeof pattern !== 'string' ||
+      pattern.length === 0 ||
+      pattern.length > 200 ||
+      pattern.startsWith('/') ||
+      pattern.endsWith('/') ||
+      pattern.includes('\\')
+    ) {
+      throw new RegistryCoreError(
+        code,
+        `${label} patterns must be bounded relative path patterns.`,
+      );
+    }
+    const segments = pattern.split('/');
+    if (
+      segments.some(
+        (segment) =>
+          segment.length === 0 ||
+          segment === '.' ||
+          segment === '..' ||
+          !/^[A-Za-z0-9*?._-]+$/.test(segment),
+      )
+    ) {
+      throw new RegistryCoreError(
+        code,
+        `${label} patterns must contain safe relative path segments with optional * or ? globs.`,
+      );
+    }
+    if (seen.has(pattern)) {
+      throw new RegistryCoreError(code, `${label} patterns must be unique.`);
+    }
+    seen.add(pattern);
+    patterns.push(pattern);
+  }
+  return patterns;
+}
+
 function parseRootBoundSignet(
   value: unknown,
   expectedRepositoryId: string,
-  role: 'targets' | 'snapshot' | 'timestamp',
+  role: 'targets' | 'snapshot' | 'timestamp' | 'mirrors',
   invalidCode: string,
   label: string,
 ): { profile: typeof TUF_PROFILE; repository_id: string; root_version: number; root_sha256: string; [key: string]: unknown } {
@@ -996,7 +1208,7 @@ function invalidExpiry(message = 'TUF expiry must be a valid UTC timestamp in YY
 
 function assertRole(role: unknown): asserts role is TufRole {
   if (!(TUF_ROLES as readonly unknown[]).includes(role)) {
-    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_INVALID, 'TUF role must be root, targets, snapshot, or timestamp.');
+    throw new RegistryCoreError(TUF_METADATA_ERROR_CODES.ROLE_INVALID, 'TUF role must be root, targets, snapshot, timestamp, or mirrors.');
   }
 }
 

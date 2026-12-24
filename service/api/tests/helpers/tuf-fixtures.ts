@@ -3,6 +3,8 @@ import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:cryp
 import type {
   TufDelegations,
   TufEnvelope,
+  TufMirrorEntry,
+  TufMirrorsSigned,
   TufKey,
   TufMetaFileEntry,
   TufRootSigned,
@@ -21,6 +23,7 @@ export const TUF_ROOT_EXPIRES = '2099-01-02T03:04:05Z';
 export const TUF_TARGET_EXPIRES = '2099-01-01T00:00:00Z';
 export const TUF_SNAPSHOT_EXPIRES = '2098-06-01T00:00:00Z';
 export const TUF_TIMESTAMP_EXPIRES = '2098-01-01T00:00:00Z';
+export const TUF_MIRRORS_EXPIRES = '2098-02-01T00:00:00Z';
 
 export type TufTestKey = {
   key: TufKey;
@@ -76,6 +79,8 @@ export function createRootDocument(input: {
   snapshot_threshold?: number;
   timestamp_keys?: TufTestKey[];
   timestamp_threshold?: number;
+  mirrors_keys?: TufTestKey[];
+  mirrors_threshold?: number;
   consistent_snapshot?: boolean;
   signers?: TufTestKey[];
 }): TufTestDocument<TufRootSigned> {
@@ -87,7 +92,14 @@ export function createRootDocument(input: {
   }
   const snapshotKeys = input.snapshot_keys;
   const timestampKeys = input.timestamp_keys;
-  const allKeys = [...rootKeys, ...targetsKeys, ...(snapshotKeys ?? []), ...(timestampKeys ?? [])];
+  const mirrorsKeys = input.mirrors_keys;
+  const allKeys = [
+    ...rootKeys,
+    ...targetsKeys,
+    ...(snapshotKeys ?? []),
+    ...(timestampKeys ?? []),
+    ...(mirrorsKeys ?? []),
+  ];
   const signed: TufRootSigned = {
     _type: 'root',
     spec_version: TUF_SPEC_VERSION,
@@ -117,6 +129,14 @@ export function createRootDocument(input: {
             timestamp: {
               keyids: timestampKeys.map((entry) => entry.keyid),
               threshold: input.timestamp_threshold ?? 1,
+            },
+          }
+        : {}),
+      ...(mirrorsKeys
+        ? {
+            mirrors: {
+              keyids: mirrorsKeys.map((entry) => entry.keyid),
+              threshold: input.mirrors_threshold ?? 1,
             },
           }
         : {}),
@@ -255,6 +275,45 @@ export function createTimestampDocument(input: {
   });
 }
 
+export function createMirrorEntry(overrides: Partial<TufMirrorEntry> = {}): TufMirrorEntry {
+  return {
+    urlbase: 'https://mirror.example.test/signet',
+    metapath: 'metadata/',
+    targetspath: 'targets/',
+    metacontent: ['*.json'],
+    targetscontent: ['*'],
+    ...overrides,
+  };
+}
+
+export function createMirrorsDocument(input: {
+  root: TufTestDocument<TufRootSigned>;
+  mirrors_keys: TufTestKey[];
+  version?: number;
+  expires?: string;
+  mirrors?: TufMirrorEntry[];
+  signers?: TufTestKey[];
+  root_binding?: { root_version: number; root_sha256: string };
+}): TufTestDocument<TufMirrorsSigned> {
+  const signed: TufMirrorsSigned = {
+    _type: 'mirrors',
+    spec_version: TUF_SPEC_VERSION,
+    version: input.version ?? 1,
+    expires: input.expires ?? TUF_MIRRORS_EXPIRES,
+    mirrors: input.mirrors ?? [createMirrorEntry()],
+    signet: {
+      profile: TUF_PROFILE,
+      repository_id: input.root.signed.signet.repository_id,
+      root_version: input.root_binding?.root_version ?? input.root.signed.version,
+      root_sha256: input.root_binding?.root_sha256 ?? input.root.document_sha256,
+    },
+  };
+  return serializeTufMetadata({
+    signed,
+    signatures: (input.signers ?? input.mirrors_keys).map((entry) => tufSignature(entry, signed)),
+  });
+}
+
 export function createPublicationTarget(input: {
   repository_id: string;
   publication_urn: string;
@@ -311,4 +370,23 @@ export function createTufRepositoryWithSnapshotRoles(
   const snapshot = createSnapshotDocument({ root, targets, snapshot_keys: [snapshotKey] });
   const timestamp = createTimestampDocument({ root, snapshot, timestamp_keys: [timestampKey] });
   return { rootKey, targetsKey, snapshotKey, timestampKey, root, targets, snapshot, timestamp };
+}
+
+export function createTufRepositoryWithMirrorsRoles(
+  repository_id = TUF_REPOSITORY_ID,
+  options: { consistent_snapshot?: boolean } = {},
+) {
+  const rootKey = createTufKey();
+  const targetsKey = createTufKey();
+  const mirrorsKey = createTufKey();
+  const root = createRootDocument({
+    repository_id,
+    root_keys: [rootKey],
+    targets_keys: [targetsKey],
+    mirrors_keys: [mirrorsKey],
+    ...(options.consistent_snapshot !== undefined ? { consistent_snapshot: options.consistent_snapshot } : {}),
+  });
+  const targets = createTargetsDocument({ root, targets_keys: [targetsKey] });
+  const mirrors = createMirrorsDocument({ root, mirrors_keys: [mirrorsKey] });
+  return { rootKey, targetsKey, mirrorsKey, root, targets, mirrors };
 }

@@ -20,6 +20,8 @@ import { TUF_METADATA_LIMITS } from '../../../registry/application/services/tuf-
 import {
   TUF_REPOSITORY_ID,
   TUF_ROOT_EXPIRES,
+  createMirrorEntry,
+  createMirrorsDocument,
   createPublicationTarget,
   createRootDocument,
   createSnapshotDocument,
@@ -27,6 +29,7 @@ import {
   createTimestampDocument,
   createTufKey,
   createTufRepository,
+  createTufRepositoryWithMirrorsRoles,
   createTufRepositoryWithSnapshotRoles,
   sha256Text,
   type TufTestDocument,
@@ -36,9 +39,10 @@ const tempDirs: string[] = [];
 const dbProviders: DbProvider[] = [];
 const PUBLICATION_TARGET_PATH = 'skill-publication.json';
 const ROTATED_ROOT_EXPIRES = '2099-01-03T03:04:05Z';
+const ROTATED_TWICE_ROOT_EXPIRES = '2099-01-04T03:04:05Z';
 
 type TestApp = ReturnType<typeof buildApp>;
-type TufWriteAction = 'bootstrap' | 'root' | 'targets' | 'snapshot' | 'timestamp';
+type TufWriteAction = 'bootstrap' | 'root' | 'targets' | 'snapshot' | 'timestamp' | 'mirrors';
 
 afterEach(async () => {
   for (const provider of dbProviders.splice(0).reverse()) await provider.close();
@@ -2211,5 +2215,469 @@ describe('TUF root/targets HTTP integration', () => {
     await expectStatus(validTargets, 201, 'submit valid targets after rejected bindings');
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/root`, fixture.root.text);
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/targets`, fixture.targets.text);
+  });
+
+  it('accepts root-bound mirrors metadata with replay, version progression, raw/layout reads, and status', async () => {
+    const fixture = createTufRepositoryWithMirrorsRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+
+    const initialStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(initialStatus, 200, 'initial mirrors status');
+    const initialStatusBody = await initialStatus.json() as Record<string, unknown>;
+    expect(initialStatusBody).toMatchObject({ root_valid: true, mirrors_valid: false });
+    expect(initialStatusBody).not.toHaveProperty('mirrors');
+
+    const first = fixture.mirrors;
+    const firstResponse = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, first.text);
+    await expectStatus(firstResponse, 201, 'submit mirrors v1');
+    await expect(firstResponse.json()).resolves.toMatchObject({
+      created: true,
+      details: {
+        repository_id: TUF_REPOSITORY_ID,
+        role: 'mirrors',
+        version: 1,
+        document_sha256: first.document_sha256,
+        root_version: 1,
+        root_sha256: fixture.root.document_sha256,
+        valid_signature_count: 1,
+        threshold: 1,
+      },
+    });
+
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors`, first.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, first.text);
+    const layout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/mirrors.json`,
+    );
+    await expectStatus(layout, 200, 'legacy mirrors layout read');
+    expect(layout.headers.get('x-signet-tuf-filename')).toBe('mirrors.json');
+    expect(layout.headers.get('content-digest')).toBe(contentDigest(first.text));
+    expect(await layout.text()).toBe(first.text);
+    await expectHttpError(
+      await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.mirrors.json`,
+      ),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(status, 200, 'mirrors status');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      mirrors_valid: true,
+      mirrors: { role: 'mirrors', version: 1, document_sha256: first.document_sha256 },
+    });
+
+    const replay = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, first.text);
+    await expectStatus(replay, 200, 'identical mirrors replay');
+    await expect(replay.json()).resolves.toMatchObject({
+      created: false,
+      details: { document_sha256: first.document_sha256, version: 1 },
+    });
+
+    const conflicting = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 1,
+      mirrors: [createMirrorEntry({ urlbase: 'https://other-mirror.example.test' })],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, conflicting.text),
+      409,
+      'TUF_VERSION_CONFLICT',
+    );
+
+    const skipped = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 3,
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, skipped.text),
+      409,
+      'TUF_VERSION_ROLLBACK',
+    );
+
+    const second = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 2,
+      mirrors: [
+        createMirrorEntry({
+          urlbase: 'https://cdn.example.test',
+          metapath: '',
+          targetspath: 'repo/targets/',
+          metacontent: ['root.json', '*.targets.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'us-east' },
+        }),
+        createMirrorEntry({
+          urlbase: 'http://mirror-2.example.test',
+          targetspath: '',
+          targetscontent: ['skill-*'],
+        }),
+      ],
+    });
+    const secondResponse = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, second.text);
+    await expectStatus(secondResponse, 201, 'submit mirrors v2');
+    await expect(secondResponse.json()).resolves.toMatchObject({
+      created: true,
+      details: { role: 'mirrors', version: 2, root_version: 1 },
+    });
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors`, second.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, first.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/2`, second.text);
+    const finalStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(finalStatus, 200, 'updated mirrors status');
+    await expect(finalStatus.json()).resolves.toMatchObject({
+      mirrors_valid: true,
+      mirrors: { role: 'mirrors', version: 2, document_sha256: second.document_sha256 },
+    });
+  });
+
+  it('enforces the root-configured mirrors threshold', async () => {
+    const rootKey = createTufKey();
+    const targetsKey = createTufKey();
+    const mirrorKeyA = createTufKey();
+    const mirrorKeyB = createTufKey();
+    const root = createRootDocument({
+      repository_id: TUF_REPOSITORY_ID,
+      root_keys: [rootKey],
+      targets_keys: [targetsKey],
+      mirrors_keys: [mirrorKeyA, mirrorKeyB],
+      mirrors_threshold: 2,
+    });
+    const { app, deps } = await buildTufApp({ root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-threshold-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, root, writer.token);
+
+    const underThreshold = createMirrorsDocument({
+      root,
+      mirrors_keys: [mirrorKeyA, mirrorKeyB],
+      signers: [mirrorKeyA],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, underThreshold.text),
+      409,
+      'TUF_THRESHOLD_NOT_MET',
+    );
+
+    const accepted = createMirrorsDocument({
+      root,
+      mirrors_keys: [mirrorKeyA, mirrorKeyB],
+    });
+    const acceptedResponse = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, accepted.text);
+    await expectStatus(acceptedResponse, 201, 'submit mirrors meeting threshold 2');
+    await expect(acceptedResponse.json()).resolves.toMatchObject({
+      created: true,
+      details: {
+        role: 'mirrors',
+        version: 1,
+        valid_signature_count: 2,
+        threshold: 2,
+      },
+    });
+  });
+
+  it('serves version-prefixed mirrors layout filenames when consistent_snapshot is enabled', async () => {
+    const fixture = createTufRepositoryWithMirrorsRoles(TUF_REPOSITORY_ID, {
+      consistent_snapshot: true,
+    });
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-consistent-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, fixture.mirrors.text),
+      201,
+      'submit mirrors under consistent snapshot root',
+    );
+    const layout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.mirrors.json`,
+    );
+    await expectStatus(layout, 200, 'consistent mirrors layout read');
+    expect(layout.headers.get('x-signet-tuf-filename')).toBe('1.mirrors.json');
+    expect(layout.headers.get('content-digest')).toBe(contentDigest(fixture.mirrors.text));
+    expect(await layout.text()).toBe(fixture.mirrors.text);
+    await expectHttpError(
+      await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/mirrors.json`,
+      ),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors`, fixture.mirrors.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, fixture.mirrors.text);
+  });
+
+  it('rejects mirrors metadata without a configured role, with a wrong signer, mismatched root binding, or invalid expiry/mirrors', async () => {
+    const legacy = createTufRepository();
+    const legacyApp = await buildTufApp({ root: legacy.root });
+    const legacyWriter = await createScopedKey(legacyApp.deps, 'tuf-mirrors-legacy-writer', ['tuf:write']);
+    await bootstrap(legacyApp.app, TUF_REPOSITORY_ID, legacy.root, legacyWriter.token);
+    const unconfigured = createMirrorsDocument({
+      root: legacy.root,
+      mirrors_keys: [createTufKey()],
+    });
+    await expectHttpError(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'mirrors', legacyWriter.token, unconfigured.text),
+      409,
+      'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+    );
+    const legacyStatus = await legacyApp.app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(legacyStatus, 200, 'status without mirrors role');
+    const legacyStatusBody = await legacyStatus.json() as Record<string, unknown>;
+    expect(legacyStatusBody).toMatchObject({ mirrors_valid: false });
+    expect(legacyStatusBody).not.toHaveProperty('mirrors');
+    await expectHttpError(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'delegated/mirrors' as TufWriteAction, legacyWriter.token, legacy.targets.text),
+      400,
+      'VALIDATION_ERROR',
+    );
+
+    const fixture = createTufRepositoryWithMirrorsRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-invalid-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+
+    const wrongSigner = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      signers: [fixture.targetsKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, wrongSigner.text),
+      409,
+      'TUF_THRESHOLD_NOT_MET',
+    );
+
+    for (const root_binding of [
+      { root_version: 2, root_sha256: fixture.root.document_sha256 },
+      { root_version: 1, root_sha256: '00'.repeat(32) },
+    ]) {
+      const wrongRoot = createMirrorsDocument({
+        root: fixture.root,
+        mirrors_keys: [fixture.mirrorsKey],
+        root_binding,
+      });
+      await expectHttpError(
+        await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, wrongRoot.text),
+        409,
+        'TUF_MIRRORS_ROOT_MISMATCH',
+      );
+    }
+
+    const outlivesRoot = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      expires: ROTATED_ROOT_EXPIRES,
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, outlivesRoot.text),
+      409,
+      'TUF_MIRRORS_EXPIRY_INVALID',
+    );
+
+    const expired = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      expires: '2000-01-01T00:00:00Z',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, expired.text),
+      409,
+      'TUF_METADATA_EXPIRED',
+    );
+
+    const emptyMirrors = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      mirrors: [],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, emptyMirrors.text),
+      400,
+      'TUF_MIRRORS_METADATA_INVALID',
+    );
+
+    const tooManyMirrors = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      mirrors: Array.from({ length: TUF_METADATA_LIMITS.max_mirrors + 1 }, (_, index) =>
+        createMirrorEntry({ urlbase: `https://mirror-${index}.example.test` })),
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, tooManyMirrors.text),
+      400,
+      'TUF_MIRRORS_COUNT_EXCEEDED',
+    );
+
+    const invalidEntries = [
+      { urlbase: 'ftp://mirror.example.test' },
+      { urlbase: 'https://user:pass@mirror.example.test' },
+      { urlbase: 'https://mirror.example.test/?token=secret' },
+      { urlbase: 'https://mirror.example.test/?' },
+      { urlbase: 'https://mirror.example.test/#fragment' },
+      { urlbase: 'https://mirror.example.test/#' },
+      { urlbase: 'https://@mirror.example.test' },
+      { urlbase: 'https:mirror.example.test' },
+      { urlbase: 'https://mirror.example.test\\evil' },
+      { metapath: '../escape' },
+      { metapath: '/absolute' },
+      { targetspath: 'bad segment' },
+      { metacontent: [] as string[], targetscontent: [] as string[] },
+      { metacontent: ['/absolute'] },
+      { targetscontent: ['../escape'] },
+      { targetscontent: ['dupe', 'dupe'] },
+      { targetscontent: ['bad segment'] },
+    ];
+    for (const override of invalidEntries) {
+      const invalid = createMirrorsDocument({
+        root: fixture.root,
+        mirrors_keys: [fixture.mirrorsKey],
+        mirrors: [createMirrorEntry(override)],
+      });
+      await expectHttpError(
+        await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, invalid.text),
+        400,
+        'TUF_MIRROR_INVALID',
+      );
+    }
+    const invalidCustom = createMirrorsDocument({
+      root: fixture.root,
+      mirrors_keys: [fixture.mirrorsKey],
+      mirrors: [{ ...createMirrorEntry(), custom: 'not-an-object' as unknown as Record<string, unknown> }],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, invalidCustom.text),
+      400,
+      'TUF_MIRROR_INVALID',
+    );
+
+    // No rejected mirrors document allocated version 1.
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, fixture.mirrors.text);
+    await expectStatus(accepted, 201, 'submit valid mirrors after rejected inputs');
+    await expect(accepted.json()).resolves.toMatchObject({
+      created: true,
+      details: { role: 'mirrors', version: 1 },
+    });
+  });
+
+  it('invalidates mirrors metadata on root rotation until reissued under the new root', async () => {
+    const fixture = createTufRepositoryWithMirrorsRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-rotation-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    const first = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, fixture.mirrors.text);
+    await expectStatus(first, 201, 'submit mirrors under root v1');
+
+    const newRootKey = createTufKey();
+    const rotatedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [newRootKey],
+      targets_keys: [fixture.targetsKey],
+      mirrors_keys: [fixture.mirrorsKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    const rotation = await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, rotatedRoot.text);
+    await expectStatus(rotation, 201, 'rotate root with existing mirrors role');
+
+    const staleStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(staleStatus, 200, 'status after root rotation with stale mirrors');
+    await expect(staleStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      mirrors_valid: false,
+      mirrors: { role: 'mirrors', version: 1, root_version: 1 },
+    });
+
+    const staleV2 = createMirrorsDocument({
+      root: rotatedRoot,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 2,
+      root_binding: { root_version: 1, root_sha256: fixture.root.document_sha256 },
+    });
+    // Signed for the new root but declaring the old root binding must fail closed.
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, staleV2.text),
+      409,
+      'TUF_MIRRORS_ROOT_MISMATCH',
+    );
+
+    const reissued = createMirrorsDocument({
+      root: rotatedRoot,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 2,
+    });
+    const reissuedResponse = await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, reissued.text);
+    await expectStatus(reissuedResponse, 201, 'reissue mirrors under root v2');
+    await expect(reissuedResponse.json()).resolves.toMatchObject({
+      details: { role: 'mirrors', version: 2, root_version: 2, root_sha256: rotatedRoot.document_sha256 },
+    });
+    const currentStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(currentStatus, 200, 'status after mirrors reissue');
+    await expect(currentStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      mirrors_valid: true,
+      mirrors: { role: 'mirrors', version: 2, root_version: 2 },
+    });
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, fixture.mirrors.text);
+
+    const nextRootKey = createTufKey();
+    const rootWithoutMirrors = createRootDocument({
+      version: 3,
+      expires: ROTATED_TWICE_ROOT_EXPIRES,
+      root_keys: [nextRootKey],
+      targets_keys: [fixture.targetsKey],
+      signers: [newRootKey, nextRootKey],
+    });
+    const roleRemoval = await postTuf(app, TUF_REPOSITORY_ID, 'root', writer.token, rootWithoutMirrors.text);
+    await expectStatus(roleRemoval, 201, 'rotate root to remove mirrors role');
+    const noRoleStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(noRoleStatus, 200, 'status after mirrors role removal');
+    await expect(noRoleStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      mirrors_valid: false,
+      mirrors: { role: 'mirrors', version: 2, root_version: 2 },
+    });
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, fixture.mirrors.text);
+    const afterRoleRemoval = createMirrorsDocument({
+      root: rootWithoutMirrors,
+      mirrors_keys: [fixture.mirrorsKey],
+      version: 3,
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, afterRoleRemoval.text),
+      409,
+      'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+    );
+  });
+
+  it('reports mirrors_valid false after accepted mirrors metadata expires', async () => {
+    const fixture = createTufRepositoryWithMirrorsRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-mirrors-expiry-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, fixture.mirrors.text),
+      201,
+      'submit mirrors before expiry clock advance',
+    );
+    const liveStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(liveStatus, 200, 'mirrors status before expiry');
+    await expect(liveStatus.json()).resolves.toMatchObject({ root_valid: true, mirrors_valid: true });
+
+    const clock = deps.tuf as unknown as { deps: { config: { now?: () => Date } } };
+    clock.deps.config.now = () => new Date('2098-03-01T00:00:00Z');
+    const expiredStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(expiredStatus, 200, 'mirrors status after expiry');
+    await expect(expiredStatus.json()).resolves.toMatchObject({
+      root_valid: true,
+      mirrors_valid: false,
+      mirrors: { role: 'mirrors', version: 1 },
+    });
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/mirrors/1`, fixture.mirrors.text);
   });
 });
