@@ -102,6 +102,12 @@ Its first job is local-first bootstrap:
   — bounded single-resource download from verified mirror candidates (redirect
   refusal, size/timeout caps, optional expected length/SHA-256, output written
   only on success)
+- `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded verified metadata bundle sync (fetches/verifies timestamp,
+  snapshot, targets, and snapshot-bound delegated metadata under one shared
+  fetch timeout budget; stages verified files to temporary names and renames
+  into `--output-dir` only after full verification success, with rollback on
+  write failure; does not delete unrelated/older files in `--output-dir`)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -749,6 +755,14 @@ root binding, expiry bounds, and optional previous-mirrors progression/replay.
 `registry-operator tuf fetch` verifies/selects mirror candidates and downloads
 one resource to a local output file (no API/MCP token; bounded redirect
 refusal, size/timeout caps, and optional expected length/SHA-256).
+`registry-operator tuf sync-metadata` verifies the pinned root and runs bounded
+verified metadata bundle sync, staging verified timestamp/snapshot/targets/
+delegated documents to temporary files and renaming them into `--output-dir`
+only after full verification success, with best-effort rollback of files
+written/backed up on write failure (no API/MCP token; one shared fetch timeout
+budget; optional previous-metadata progression inputs; does not delete
+unrelated/older files; no root rotation/update, target-content install, or
+client state persistence).
 
 ```bash
 registry-operator verify tuf-root \
@@ -792,6 +806,10 @@ registry-operator tuf fetch \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --kind metadata --path 2.targets.json \
   --output 2.targets.json --sha256 <64-hex-sha256>
+
+registry-operator tuf sync-metadata \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --output-dir ./tuf-metadata
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -837,6 +855,16 @@ redirect refusal, a shared timeout budget (`--timeout-ms`, 1..60000, default
 `--length`/`--sha256` verification, writing `--output` only on success. On
 failure it logs the structured result and exits non-zero without modifying the
 output file. The fetch helper does not verify TUF metadata signatures itself.
+`tuf sync-metadata` requires `--root`, `--root-sha256`, `--mirrors`, and
+`--output-dir`, fetches/verifies metadata in dependency order with
+`--max-bytes` (1..16777216, default 1048576) and `--timeout-ms` (1..60000,
+default 10000, shared across all document fetch attempts), and writes verified
+documents to `--output-dir` using repository-layout filenames only on full
+success. Write failures log the structured summary with `write_error`, clean up
+staged files, and roll back files written/backed up by that run; unrelated or
+older-generation files already in `--output-dir` are not deleted. On sync
+failure it logs the structured result and exits non-zero without writing
+metadata files.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 

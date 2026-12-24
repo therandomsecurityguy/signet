@@ -130,6 +130,19 @@ fetched = fetch_tuf_mirror_resource(
 )
 assert fetched.valid
 # Verify fetched.bytes with verify_tuf_*_metadata before trusting metadata.
+synced = fetch_tuf_verified_metadata(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    previous_targets=previous_targets_bytes,
+    previous_snapshot=previous_snapshot_bytes,
+    previous_timestamp=previous_timestamp_bytes,
+    previous_delegated_roles={"skill-targets": previous_delegated_role_bytes},
+    max_bytes=1024 * 1024,
+    timeout_ms=10_000,
+    now=datetime.now(timezone.utc),
+)
+assert synced.valid
 ```
 
 What you get:
@@ -197,6 +210,27 @@ What you get:
   `TUF_MIRROR_FETCH_INVALID`, exhausted candidates fail
   `TUF_MIRROR_FETCH_FAILED`, and success reason is `fetched`. The helper does
   not verify TUF metadata signatures itself.
+- Bounded verified metadata bundle sync — `fetch_tuf_verified_metadata(...)`
+  verifies the pinned root, then fetches+verifies `timestamp.json` → snapshot
+  → targets → snapshot-bound delegated roles in dependency order through
+  verified mirrors using consistent-snapshot versioned filenames (or legacy
+  unversioned `targets.json`), with optional previous-metadata progression
+  inputs and one shared fetch-attempt timeout budget (expired budget before a
+  document fetch or final verification fails `TUF_METADATA_SYNC_TIMEOUT`;
+  crypto/selection overhead outside fetch calls is not separately metered);
+  signed snapshot/targets/delegated length/SHA-256 metadata are forwarded as
+  expected fetch checks so corrupt mirror bytes fail over before final chain
+  verification. Returns `TufMetadataSyncResult` with
+  verified `timestamp`/`snapshot`/`targets`/`delegated` `TufSyncedMetadataDocument`
+  entries (`path`, `url`, `sha256`, `length`, `attempts`, `bytes`), aggregate
+  `attempts`, and full-chain `verification`. Consistent roots without paired
+  snapshot/timestamp roles fail `TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES`;
+  invalid options fail `TUF_METADATA_SYNC_INVALID`; fetch and
+  timestamp/snapshot/legacy-targets verification failures fail closed with
+  `failed_path`/`attempts`, and final full-chain verification failures attach
+  `verification` without `failed_path`. Root rotation/update, target-content
+  installation, client state persistence, and timestamp scheduling are not
+  performed.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

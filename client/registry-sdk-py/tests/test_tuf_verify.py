@@ -16,15 +16,18 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from signet_registry import (
+    TufMetadataSyncResult,
     TufMirrorCandidate,
     TufMirrorFetchAttempt,
     TufMirrorFetchResult,
     TufMirrorsChecks,
     TufSnapshotChecks,
     TufSnapshotVerification,
+    TufSyncedMetadataDocument,
     TufTimestampChecks,
     TufTimestampVerification,
     fetch_tuf_mirror_resource,
+    fetch_tuf_verified_metadata,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -3431,3 +3434,504 @@ class TestVerifyTufTimestampMetadata:
             )["text"]
         )
         assert expired.reason == "TUF_METADATA_EXPIRED"
+
+
+class TestFetchTufVerifiedMetadata:
+    @staticmethod
+    def create_sync_repository(
+        base_url: str,
+        *,
+        consistent_snapshot: bool = True,
+        with_chain: bool = True,
+        with_delegated: bool = False,
+    ) -> dict[str, Any]:
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
+        mirrors_key = generate_key("ed25519")
+        delegated_key = generate_key("ed25519")
+        delegated_key_id = key_id(delegated_key.key)
+        root = create_root_document(
+            consistent_snapshot=True if consistent_snapshot else None,
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            snapshot_keys=[snapshot_key] if with_chain else None,
+            timestamp_keys=[timestamp_key] if with_chain else None,
+            mirrors_keys=[mirrors_key],
+        )
+        delegations = (
+            {
+                "keys": {delegated_key_id: delegated_key.key},
+                "roles": [
+                    {
+                        "name": "skill-targets",
+                        "keyids": [delegated_key_id],
+                        "threshold": 1,
+                        "terminating": False,
+                        "paths": ["skill-*.json"],
+                    }
+                ],
+            }
+            if with_delegated
+            else None
+        )
+        targets = create_targets_document(
+            root=root,
+            targets_keys=[targets_key],
+            targets={} if with_delegated else None,
+            delegations=delegations,
+        )
+        delegated = (
+            create_targets_document(
+                root=root,
+                targets_keys=[delegated_key],
+                version=2,
+                role_name="skill-targets",
+                targets={"skill-publication.json": make_target()},
+            )
+            if with_delegated
+            else None
+        )
+        snapshot = (
+            create_snapshot_document(
+                root=root,
+                targets=targets,
+                snapshot_keys=[snapshot_key],
+                delegated={"skill-targets": delegated} if delegated is not None else None,
+            )
+            if with_chain
+            else None
+        )
+        timestamp = (
+            create_timestamp_document(
+                root=root,
+                snapshot=snapshot,
+                timestamp_keys=[timestamp_key],
+            )
+            if with_chain and snapshot is not None
+            else None
+        )
+        mirrors = create_mirrors_document(
+            root=root,
+            mirrors_keys=[mirrors_key],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase=f"{base_url}/m",
+                    metapath="meta/",
+                    targetspath="targets/",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                )
+            ],
+        )
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "snapshot_key": snapshot_key,
+            "timestamp_key": timestamp_key,
+            "mirrors_key": mirrors_key,
+            "delegated_key": delegated_key,
+            "root": root,
+            "targets": targets,
+            "delegated": delegated,
+            "snapshot": snapshot,
+            "timestamp": timestamp,
+            "mirrors": mirrors,
+        }
+
+    @staticmethod
+    def set_chain_routes(routes: dict[str, tuple[Any, ...]], repo: dict[str, Any]) -> None:
+        positions = {
+            "timestamp": "/m/meta/timestamp.json",
+            "snapshot": "/m/meta/1.snapshot.json" if repo["snapshot"] else None,
+            "targets": "/m/meta/1.targets.json",
+        }
+        for key, path in positions.items():
+            if path is not None:
+                routes[path] = (200, {}, repo[key]["text"].encode("utf-8"), 0.0)
+
+        delegated = repo.get("delegated")
+        if delegated is not None:
+            routes["/m/meta/2.skill-targets.json"] = (
+                200,
+                {},
+                delegated["text"].encode("utf-8"),
+                0.0,
+            )
+
+    def test_fetches_and_verifies_consistent_snapshot_bundle_with_delegated_role(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(
+                base_url, consistent_snapshot=True, with_delegated=True
+            )
+            self.set_chain_routes(routes, repo)
+            routes["/m/meta/timestamp.json"] = (
+                200,
+                {},
+                repo["timestamp"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/1.snapshot.json"] = (
+                200,
+                {},
+                repo["snapshot"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/1.targets.json"] = (
+                200,
+                {},
+                repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/2.skill-targets.json"] = (
+                200,
+                {},
+                repo["delegated"]["text"].encode("utf-8"),
+                0.0,
+            )
+            result = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert isinstance(result, TufMetadataSyncResult)
+            assert result.valid is True
+            assert result.reason == "synced"
+            assert result.root_sha256 == repo["root"]["document_sha256"]
+            assert result.root_version == 1
+            assert result.repository_id == REPOSITORY_ID
+            assert result.consistent_snapshot is True
+            assert isinstance(result.timestamp, TufSyncedMetadataDocument)
+            assert result.timestamp.path == "timestamp.json"
+            assert result.timestamp.url == f"{base_url}/m/meta/timestamp.json"
+            assert result.timestamp.sha256 == repo["timestamp"]["document_sha256"]
+            assert result.timestamp.bytes == repo["timestamp"]["text"].encode("utf-8")
+            assert result.snapshot is not None
+            assert result.snapshot.path == "1.snapshot.json"
+            assert result.snapshot.sha256 == repo["snapshot"]["document_sha256"]
+            assert result.targets is not None
+            assert result.targets.path == "1.targets.json"
+            assert result.targets.sha256 == repo["targets"]["document_sha256"]
+            assert result.delegated is not None
+            assert result.delegated["skill-targets"].path == "2.skill-targets.json"
+            assert (
+                result.delegated["skill-targets"].sha256
+                == repo["delegated"]["document_sha256"]
+            )
+            assert result.verification is not None
+            assert result.verification.valid is True
+            assert len(result.verification.delegated_roles) == 1
+            assert result.verification.delegated_roles[0].role_name == "skill-targets"
+            assert result.verification.delegated_roles[0].version == 2
+            assert len(result.attempts) == 4
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/1.snapshot.json",
+                "/m/meta/1.targets.json",
+                "/m/meta/2.skill-targets.json",
+            ]
+
+    def test_syncs_legacy_targets_and_checks_previous_progression(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(
+                base_url, consistent_snapshot=False, with_chain=False
+            )
+            targets_v1 = create_targets_document(
+                root=repo["root"], targets_keys=[repo["targets_key"]], version=1
+            )
+            targets_v2 = create_targets_document(
+                root=repo["root"], targets_keys=[repo["targets_key"]], version=2
+            )
+            routes["/m/meta/targets.json"] = (
+                200,
+                {},
+                targets_v2["text"].encode("utf-8"),
+                0.0,
+            )
+            result = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                previous_targets=targets_v1["text"],
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.reason == "synced"
+            assert result.consistent_snapshot is False
+            assert result.timestamp is None
+            assert result.snapshot is None
+            assert result.delegated is None
+            assert result.targets is not None
+            assert result.targets.path == "targets.json"
+            assert result.verification is not None
+            assert result.verification.valid is True
+            assert result.verification.version == 2
+            assert hits == ["/m/meta/targets.json"]
+
+            rollback = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                previous_targets=targets_v2["text"],
+                now=NOW,
+            )
+            assert rollback.valid is False
+            assert rollback.reason == "TUF_VERSION_ROLLBACK"
+            assert rollback.verification is not None
+            assert rollback.verification.reason == "TUF_VERSION_ROLLBACK"
+
+    def test_fails_closed_for_root_options_fetch_tamper_progression_and_timeout(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(base_url, consistent_snapshot=True)
+            no_chain = self.create_sync_repository(
+                base_url, consistent_snapshot=True, with_chain=False
+            )
+            self.set_chain_routes(routes, repo)
+
+            def run(**overrides):
+                kwargs = {
+                    "root": repo["root"]["text"],
+                    "mirrors": repo["mirrors"]["text"],
+                    "expected_root_sha256": repo["root"]["document_sha256"],
+                    "now": NOW,
+                }
+                kwargs.update(overrides)
+                return fetch_tuf_verified_metadata(**kwargs)
+
+            bad_root = run(expected_root_sha256="0" * 64)
+            assert bad_root.valid is False
+            assert bad_root.reason == "TUF_ROOT_SHA256_MISMATCH"
+            assert bad_root.attempts == ()
+            assert hits == []
+
+            invalid_options = run(max_bytes=0)
+            assert invalid_options.valid is False
+            assert invalid_options.reason == "TUF_METADATA_SYNC_INVALID"
+            assert hits == []
+            assert run(timeout_ms=60_001).reason == "TUF_METADATA_SYNC_INVALID"
+            assert hits == []
+
+            no_chain_result = fetch_tuf_verified_metadata(
+                root=no_chain["root"]["text"],
+                mirrors=no_chain["mirrors"]["text"],
+                expected_root_sha256=no_chain["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert no_chain_result.valid is False
+            assert no_chain_result.reason == "TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES"
+            assert hits == []
+
+            rollback = run(previous_timestamp=repo["timestamp"]["text"])
+            assert rollback.valid is False
+            assert rollback.reason == "TUF_VERSION_ROLLBACK"
+            assert rollback.failed_path == "timestamp.json"
+
+            hits.clear()
+            success = run()
+            assert success.valid is True
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/1.snapshot.json",
+                "/m/meta/1.targets.json",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(base_url, consistent_snapshot=True)
+            self.set_chain_routes(routes, repo)
+            del routes["/m/meta/1.targets.json"]
+            missing = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert missing.valid is False
+            assert missing.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert missing.failed_path == "1.targets.json"
+            assert missing.timestamp is None
+            assert [attempt.reason for attempt in missing.attempts] == [
+                "fetched",
+                "fetched",
+                "TUF_MIRROR_FETCH_HTTP_STATUS",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_sync_repository(base_url, consistent_snapshot=True)
+            self.set_chain_routes(routes, repo)
+            tampered_text = repo["targets"]["text"].replace(
+                '"version": 1', '"version": 2'
+            )
+            assert len(tampered_text.encode("utf-8")) == len(
+                repo["targets"]["text"].encode("utf-8")
+            )
+            routes["/m/meta/1.targets.json"] = (
+                200,
+                {},
+                tampered_text.encode("utf-8"),
+                0.0,
+            )
+            tampered_result = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert tampered_result.valid is False
+            assert tampered_result.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert tampered_result.failed_path == "1.targets.json"
+            assert tampered_result.verification is None
+            assert [attempt.reason for attempt in tampered_result.attempts] == [
+                "fetched",
+                "fetched",
+                "TUF_MIRROR_FETCH_DIGEST_MISMATCH",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_sync_repository(base_url, consistent_snapshot=True)
+            self.set_chain_routes(routes, repo)
+            routes["/m/meta/timestamp.json"] = (
+                200,
+                {},
+                repo["timestamp"]["text"].encode("utf-8"),
+                0.3,
+            )
+            timeout = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                timeout_ms=30,
+                now=NOW,
+            )
+            assert timeout.valid is False
+            assert timeout.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert timeout.failed_path == "timestamp.json"
+            assert timeout.attempts[0].reason == "TUF_MIRROR_FETCH_TIMEOUT"
+
+        import signet_registry as package
+
+        for name in ("TufMetadataSyncResult", "TufSyncedMetadataDocument"):
+            assert name in package.__all__
+        assert "fetch_tuf_verified_metadata" in package.__all__
+
+    def test_syncs_chain_enabled_legacy_layout(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(
+                base_url, consistent_snapshot=False, with_chain=True
+            )
+            routes["/m/meta/timestamp.json"] = (
+                200,
+                {},
+                repo["timestamp"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/snapshot.json"] = (
+                200,
+                {},
+                repo["snapshot"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/targets.json"] = (
+                200,
+                {},
+                repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            result = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.consistent_snapshot is False
+            assert result.timestamp is not None
+            assert result.timestamp.path == "timestamp.json"
+            assert result.snapshot is not None
+            assert result.snapshot.path == "snapshot.json"
+            assert result.targets is not None
+            assert result.targets.path == "targets.json"
+            assert hits == [
+                "/m/meta/timestamp.json",
+                "/m/meta/snapshot.json",
+                "/m/meta/targets.json",
+            ]
+
+    def test_uses_signed_digests_for_mirror_failover(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_sync_repository(base_url, consistent_snapshot=True)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/a",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    ),
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/b",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    ),
+                ],
+            )
+            tampered_text = repo["targets"]["text"].replace(
+                '"version": 1', '"version": 2'
+            )
+            routes["/a/meta/timestamp.json"] = (
+                200,
+                {},
+                repo["timestamp"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/a/meta/1.snapshot.json"] = (
+                200,
+                {},
+                repo["snapshot"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/a/meta/1.targets.json"] = (
+                200,
+                {},
+                tampered_text.encode("utf-8"),
+                0.0,
+            )
+            routes["/b/meta/1.targets.json"] = (
+                200,
+                {},
+                repo["targets"]["text"].encode("utf-8"),
+                0.0,
+            )
+            result = fetch_tuf_verified_metadata(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.targets is not None
+            assert result.targets.url == f"{base_url}/b/meta/1.targets.json"
+            assert hits == [
+                "/a/meta/timestamp.json",
+                "/a/meta/1.snapshot.json",
+                "/a/meta/1.targets.json",
+                "/b/meta/1.targets.json",
+            ]
+            assert any(
+                attempt.reason == "TUF_MIRROR_FETCH_DIGEST_MISMATCH"
+                for attempt in result.attempts
+            )

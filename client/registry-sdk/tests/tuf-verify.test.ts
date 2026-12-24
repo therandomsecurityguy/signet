@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   fetchTufMirrorResource,
+  fetchTufVerifiedMetadata,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -3282,5 +3283,436 @@ describe('verifyTufTimestampMetadata', () => {
         expires: '2020-01-01T00:00:00Z',
       }).text }),
     ).toMatchObject({ valid: false, reason: 'TUF_METADATA_EXPIRED' });
+  });
+});
+
+describe('fetchTufVerifiedMetadata', () => {
+  const createSyncRepository = (input: {
+    consistentSnapshot?: boolean;
+    withChain?: boolean;
+    withDelegated?: boolean;
+  } = {}) => {
+    const consistentSnapshot = input.consistentSnapshot ?? true;
+    const withChain = input.withChain ?? true;
+    const withDelegated = input.withDelegated ?? false;
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const delegatedKey = generateKey('ed25519');
+    const delegatedKeyId = keyId(delegatedKey.key);
+    const root = createRootDocument({
+      ...(consistentSnapshot ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      ...(withChain
+        ? { snapshotKeys: [snapshotKey], timestampKeys: [timestampKey] }
+        : {}),
+      mirrorsKeys: [mirrorsKey],
+    });
+    const delegations = withDelegated
+      ? {
+          keys: { [delegatedKeyId]: delegatedKey.key },
+          roles: [
+            {
+              name: 'skill-targets',
+              keyids: [delegatedKeyId],
+              threshold: 1,
+              terminating: false,
+              paths: ['skill-*.json'],
+            },
+          ],
+        }
+      : undefined;
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      ...(withDelegated ? { targets: {}, delegations } : {}),
+    });
+    const delegated = withDelegated
+      ? createTargetsDocument({
+          root,
+          targetsKeys: [delegatedKey],
+          version: 2,
+          targets: { 'skill-publication.json': makeTarget() },
+          role_name: 'skill-targets',
+        })
+      : undefined;
+    const snapshot = withChain
+      ? createSnapshotDocument({
+          root,
+          targets,
+          snapshotKeys: [snapshotKey],
+          ...(delegated !== undefined ? { delegated: { 'skill-targets': delegated } } : {}),
+        })
+      : undefined;
+    const timestamp =
+      withChain && snapshot !== undefined
+        ? createTimestampDocument({
+            root,
+            snapshot,
+            timestampKeys: [timestampKey],
+          })
+        : undefined;
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    return {
+      rootKey,
+      targetsKey,
+      snapshotKey,
+      timestampKey,
+      mirrorsKey,
+      delegatedKey,
+      root,
+      targets,
+      delegated,
+      snapshot,
+      timestamp,
+      mirrors,
+    };
+  };
+
+  const makeRouteFetch = (routes: Record<string, string>) => {
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL
+          ? input.toString()
+          : typeof input === 'string'
+            ? input
+            : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    return { calls, fetchFn };
+  };
+
+  it('fetches and verifies a consistent-snapshot metadata bundle with delegated roles', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true, withDelegated: true });
+    const base = 'https://mirror.example.test/meta/';
+    const { calls, fetchFn } = makeRouteFetch({
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+      [`${base}2.skill-targets.json`]: repo.delegated!.text,
+    });
+    const result = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'synced',
+      root_sha256: repo.root.document_sha256,
+      root_version: 1,
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: true,
+      timestamp: {
+        path: 'timestamp.json',
+        url: `${base}timestamp.json`,
+        sha256: repo.timestamp!.document_sha256,
+        length: Buffer.byteLength(repo.timestamp!.text, 'utf8'),
+      },
+      snapshot: {
+        path: '1.snapshot.json',
+        url: `${base}1.snapshot.json`,
+        sha256: repo.snapshot!.document_sha256,
+      },
+      targets: {
+        path: '1.targets.json',
+        url: `${base}1.targets.json`,
+        sha256: repo.targets.document_sha256,
+      },
+      delegated: {
+        'skill-targets': {
+          path: '2.skill-targets.json',
+          url: `${base}2.skill-targets.json`,
+          sha256: repo.delegated!.document_sha256,
+        },
+      },
+      verification: {
+        valid: true,
+        reason: 'verified',
+        checks: {
+          delegated_roles_verified: true,
+          snapshot_targets_binding_verified: true,
+        },
+      },
+    });
+    expect(calls).toEqual([
+      `${base}timestamp.json`,
+      `${base}1.snapshot.json`,
+      `${base}1.targets.json`,
+      `${base}2.skill-targets.json`,
+    ]);
+    expect(result.attempts).toHaveLength(4);
+    expect(Buffer.from(result.timestamp!.bytes).toString('utf8')).toBe(repo.timestamp!.text);
+    expect(Buffer.from(result.snapshot!.bytes).toString('utf8')).toBe(repo.snapshot!.text);
+    expect(Buffer.from(result.targets!.bytes).toString('utf8')).toBe(repo.targets.text);
+    expect(Buffer.from(result.delegated!['skill-targets']!.bytes).toString('utf8')).toBe(
+      repo.delegated!.text,
+    );
+    expect(result.verification?.delegated_roles).toMatchObject([
+      { role_name: 'skill-targets', version: 2 },
+    ]);
+  });
+
+  it('falls back to unversioned layout for legacy roots and checks progression', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: false, withChain: false });
+    const base = 'https://mirror.example.test/meta/';
+    const targetsV2 = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      version: 2,
+    });
+    const { calls, fetchFn } = makeRouteFetch({ [`${base}targets.json`]: targetsV2.text });
+    const result = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      previousTargets: repo.targets.text,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'synced',
+      consistent_snapshot: false,
+      targets: {
+        path: 'targets.json',
+        url: `${base}targets.json`,
+        sha256: targetsV2.document_sha256,
+      },
+      verification: { valid: true, version: 2 },
+    });
+    expect(result.timestamp).toBeUndefined();
+    expect(result.snapshot).toBeUndefined();
+    expect(result.delegated).toBeUndefined();
+    expect(calls).toEqual([`${base}targets.json`]);
+
+    const rollback = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      previousTargets: targetsV2.text,
+      now: NOW,
+      fetchFn,
+    });
+    expect(rollback).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      verification: { valid: false, reason: 'TUF_VERSION_ROLLBACK' },
+    });
+  });
+
+  it('fails closed for root/options/fetch/tamper/progression errors', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true });
+    const base = 'https://mirror.example.test/meta/';
+    const validRoutes = {
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+    };
+    const fetchOnce = async (
+      overrides: Partial<Parameters<typeof fetchTufVerifiedMetadata>[0]> = {},
+      routes: Record<string, string> = validRoutes,
+    ) => {
+      const mock = makeRouteFetch(routes);
+      const result = await fetchTufVerifiedMetadata({
+        root: repo.root.text,
+        mirrors: repo.mirrors.text,
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        fetchFn: mock.fetchFn,
+        ...overrides,
+      });
+      return { result, calls: mock.calls };
+    };
+
+    expect((await fetchOnce({ expectedRootSha256: '0'.repeat(64) })).result).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+      attempts: [],
+    });
+    expect((await fetchOnce({ expectedRootSha256: '0'.repeat(64), maxBytes: 0 })).result).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+    });
+    expect((await fetchOnce({ maxBytes: 0 })).result).toMatchObject({
+      valid: false,
+      reason: 'TUF_METADATA_SYNC_INVALID',
+      attempts: [],
+    });
+    expect((await fetchOnce({ timeoutMs: 60_001 })).result).toMatchObject({
+      valid: false,
+      reason: 'TUF_METADATA_SYNC_INVALID',
+    });
+
+    const noChain = createSyncRepository({ consistentSnapshot: true, withChain: false });
+    const noChainRun = await fetchOnce(
+      { root: noChain.root.text, mirrors: noChain.mirrors.text, expectedRootSha256: noChain.root.document_sha256 },
+    );
+    expect(noChainRun.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES',
+      attempts: [],
+    });
+
+    const missingTargets = await fetchOnce(
+      {},
+      {
+        [`${base}timestamp.json`]: repo.timestamp!.text,
+        [`${base}1.snapshot.json`]: repo.snapshot!.text,
+      },
+    );
+    expect(missingTargets.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '1.targets.json',
+      attempts: [
+        { reason: 'fetched', http_status: 200 },
+        { reason: 'fetched', http_status: 200 },
+        { reason: 'TUF_MIRROR_FETCH_HTTP_STATUS', http_status: 404 },
+      ],
+    });
+    expect(missingTargets.result.timestamp).toBeUndefined();
+
+    const tamperedTargets = repo.targets.text.replace('"version": 1', '"version": 2');
+    expect(Buffer.byteLength(tamperedTargets, 'utf8')).toBe(
+      Buffer.byteLength(repo.targets.text, 'utf8'),
+    );
+    const tampered = await fetchOnce(
+      {},
+      { ...validRoutes, [`${base}1.targets.json`]: tamperedTargets },
+    );
+    expect(tampered.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '1.targets.json',
+      attempts: [
+        { reason: 'fetched' },
+        { reason: 'fetched' },
+        { reason: 'TUF_MIRROR_FETCH_DIGEST_MISMATCH' },
+      ],
+    });
+    expect(tampered.result.verification).toBeUndefined();
+
+    const rollbackTimestamp = await fetchOnce({ previousTimestamp: repo.timestamp!.text });
+    expect(rollbackTimestamp.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      failed_path: 'timestamp.json',
+    });
+
+    const hanging: typeof fetch = () => new Promise(() => {});
+    const timeout = await fetchOnce({ timeoutMs: 20, fetchFn: hanging });
+    expect(timeout.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: 'timestamp.json',
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
+    });
+  });
+
+  it('syncs chain-enabled legacy layout with unversioned snapshot/targets filenames', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: false, withChain: true });
+    const base = 'https://mirror.example.test/meta/';
+    const { calls, fetchFn } = makeRouteFetch({
+      [`${base}timestamp.json`]: repo.timestamp!.text,
+      [`${base}snapshot.json`]: repo.snapshot!.text,
+      [`${base}targets.json`]: repo.targets.text,
+    });
+    const result = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'synced',
+      consistent_snapshot: false,
+      timestamp: { path: 'timestamp.json' },
+      snapshot: { path: 'snapshot.json', url: `${base}snapshot.json` },
+      targets: { path: 'targets.json', url: `${base}targets.json` },
+      verification: { valid: true },
+    });
+    expect(calls).toEqual([
+      `${base}timestamp.json`,
+      `${base}snapshot.json`,
+      `${base}targets.json`,
+    ]);
+  });
+
+  it('uses signed snapshot/targets digests for mirror failover', async () => {
+    const repo = createSyncRepository({ consistentSnapshot: true });
+    const mirrors = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const tamperedTargets = repo.targets.text.replace('"version": 1', '"version": 2');
+    const { calls, fetchFn } = makeRouteFetch({
+      'https://mirror-a.example.test/meta/timestamp.json': repo.timestamp!.text,
+      'https://mirror-a.example.test/meta/1.snapshot.json': repo.snapshot!.text,
+      'https://mirror-a.example.test/meta/1.targets.json': tamperedTargets,
+      'https://mirror-b.example.test/meta/1.targets.json': repo.targets.text,
+    });
+    const result = await fetchTufVerifiedMetadata({
+      root: repo.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'synced',
+      targets: {
+        url: 'https://mirror-b.example.test/meta/1.targets.json',
+        sha256: repo.targets.document_sha256,
+      },
+      verification: { valid: true },
+    });
+    expect(calls).toEqual([
+      'https://mirror-a.example.test/meta/timestamp.json',
+      'https://mirror-a.example.test/meta/1.snapshot.json',
+      'https://mirror-a.example.test/meta/1.targets.json',
+      'https://mirror-b.example.test/meta/1.targets.json',
+    ]);
+    expect(result.attempts.some((attempt) => attempt.reason === 'TUF_MIRROR_FETCH_DIGEST_MISMATCH')).toBe(true);
   });
 });

@@ -3521,10 +3521,10 @@ export async function fetchTufMirrorResource(
   }
 
   const attempts: TufMirrorFetchAttempt[] = [];
-  const deadline = Date.now() + fetchOptions.timeoutMs;
+  const deadline = performance.now() + fetchOptions.timeoutMs;
   for (let index = 0; index < selection.candidates.length; index += 1) {
     const candidate = selection.candidates[index]!;
-    const remaining = deadline - Date.now();
+    const remaining = deadline - performance.now();
     if (index > 0 && remaining <= 0) break;
     const outcome = await fetchTufMirrorCandidate({
       candidate,
@@ -4013,4 +4013,382 @@ export function verifyTufTimestampMetadata(input: {
     }
     throw error;
   }
+}
+
+export type TufSyncedMetadataDocument = {
+  path: string;
+  url: string;
+  sha256: string;
+  length: number;
+  attempts: TufMirrorFetchAttempt[];
+  bytes: Uint8Array;
+};
+
+export type TufMetadataSyncResult = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+  root_sha256: string;
+  root_version?: number;
+  repository_id?: string;
+  consistent_snapshot?: boolean;
+  failed_path?: string;
+  timestamp?: TufSyncedMetadataDocument;
+  snapshot?: TufSyncedMetadataDocument;
+  targets?: TufSyncedMetadataDocument;
+  delegated?: Record<string, TufSyncedMetadataDocument>;
+  verification?: TufTargetsVerification;
+  attempts: TufMirrorFetchAttempt[];
+};
+
+export type TufMetadataSyncInput = {
+  root: Uint8Array | string;
+  mirrors: Uint8Array | string;
+  expectedRootSha256: string;
+  previousMirrors?: Uint8Array | string;
+  previousTargets?: Uint8Array | string;
+  previousSnapshot?: Uint8Array | string;
+  previousTimestamp?: Uint8Array | string;
+  previousDelegatedRoles?: Record<string, Uint8Array | string>;
+  repositoryId?: string;
+  now?: Date | number | string;
+  maxBytes?: number;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+};
+
+export async function fetchTufVerifiedMetadata(
+  input: TufMetadataSyncInput,
+): Promise<TufMetadataSyncResult> {
+  const rootVerification = verifyTufRootMetadata({
+    root: input.root,
+    expectedSha256: input.expectedRootSha256,
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  const base: TufMetadataSyncResult = {
+    valid: false,
+    reason: rootVerification.reason,
+    root_sha256: rootVerification.document_sha256,
+    ...(rootVerification.message !== undefined ? { message: rootVerification.message } : {}),
+    ...(rootVerification.version !== undefined ? { root_version: rootVerification.version } : {}),
+    ...(rootVerification.repository_id !== undefined
+      ? { repository_id: rootVerification.repository_id }
+      : {}),
+    consistent_snapshot: rootVerification.consistent_snapshot,
+    attempts: [],
+  };
+  if (!rootVerification.valid) return base;
+
+  const rootBytes = toTufBytes(input.root);
+  const root = parseRootMetadataBytes(rootBytes, input.repositoryId);
+  const fetchOptions = validateTufMirrorFetchOptions({
+    ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  if (!fetchOptions.ok) {
+    return {
+      ...base,
+      reason: 'TUF_METADATA_SYNC_INVALID',
+      message: fetchOptions.message,
+    };
+  }
+  const fetchFn = input.fetchFn ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    return {
+      ...base,
+      reason: 'TUF_METADATA_SYNC_INVALID',
+      message: 'TUF metadata sync requires a fetch implementation.',
+    };
+  }
+
+  const attempts: TufMirrorFetchAttempt[] = [];
+  const deadline = performance.now() + fetchOptions.timeoutMs;
+  const fail = (
+    reason: string,
+    message?: string,
+    failedPath?: string,
+  ): TufMetadataSyncResult => ({
+    ...base,
+    valid: false,
+    reason,
+    ...(message !== undefined ? { message } : {}),
+    ...(failedPath !== undefined ? { failed_path: failedPath } : {}),
+    attempts,
+  });
+
+  const fetchDocument = async (
+    path: string,
+    expected?: { length: number; sha256: string },
+  ): Promise<
+    | { ok: true; document: TufSyncedMetadataDocument }
+    | { ok: false; failure: TufMetadataSyncResult }
+  > => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) {
+      return {
+        ok: false,
+        failure: fail(
+          'TUF_METADATA_SYNC_TIMEOUT',
+          `Metadata sync timed out before fetching ${path}.`,
+          path,
+        ),
+      };
+    }
+    const fetchTimeoutMs = Math.min(
+      fetchOptions.timeoutMs,
+      Math.max(1, Math.ceil(remaining)),
+    );
+    const fetched = await fetchTufMirrorResource({
+      root: input.root,
+      mirrors: input.mirrors,
+      expectedRootSha256: input.expectedRootSha256,
+      kind: 'metadata',
+      path,
+      ...(input.previousMirrors !== undefined ? { previousMirrors: input.previousMirrors } : {}),
+      ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(expected !== undefined
+        ? { expectedLength: expected.length, expectedSha256: expected.sha256 }
+        : {}),
+      maxBytes: fetchOptions.maxBytes,
+      timeoutMs: fetchTimeoutMs,
+      fetchFn,
+    });
+    attempts.push(...fetched.attempts);
+    if (
+      !fetched.valid ||
+      !fetched.fetched ||
+      fetched.url === undefined ||
+      fetched.sha256 === undefined ||
+      fetched.length === undefined
+    ) {
+      return {
+        ok: false,
+        failure: fail(
+          fetched.reason,
+          fetched.message ?? `Failed to fetch metadata ${path}.`,
+          path,
+        ),
+      };
+    }
+    return {
+      ok: true,
+      document: {
+        path,
+        url: fetched.url,
+        sha256: fetched.sha256,
+        length: fetched.length,
+        attempts: [...fetched.attempts],
+        bytes: fetched.bytes,
+      },
+    };
+  };
+
+  const hasChainRoles = Boolean(root.signed.roles.snapshot && root.signed.roles.timestamp);
+  if (!hasChainRoles) {
+    if (rootVerification.consistent_snapshot) {
+      return fail(
+        'TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES',
+        'Consistent-snapshot roots require paired snapshot and timestamp roles for metadata sync.',
+      );
+    }
+    const targets = await fetchDocument('targets.json');
+    if (!targets.ok) return targets.failure;
+    if (performance.now() >= deadline) {
+      return fail(
+        'TUF_METADATA_SYNC_TIMEOUT',
+        'Metadata sync timed out before verifying targets.json.',
+        targets.document.path,
+      );
+    }
+    const verification = verifyTufTargetsMetadata({
+      root: input.root,
+      targets: targets.document.bytes,
+      expectedRootSha256: input.expectedRootSha256,
+      ...(input.previousTargets !== undefined ? { previousTargets: input.previousTargets } : {}),
+      ...(input.previousSnapshot !== undefined ? { previousSnapshot: input.previousSnapshot } : {}),
+      ...(input.previousTimestamp !== undefined
+        ? { previousTimestamp: input.previousTimestamp }
+        : {}),
+      ...(input.previousDelegatedRoles !== undefined
+        ? { previousDelegatedRoles: input.previousDelegatedRoles }
+        : {}),
+      ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+    });
+    if (!verification.valid) {
+      return {
+        ...fail(
+          verification.reason,
+          verification.message ?? 'Targets metadata verification failed.',
+          targets.document.path,
+        ),
+        verification,
+      };
+    }
+    return {
+      ...base,
+      valid: true,
+      reason: 'synced',
+      targets: targets.document,
+      verification,
+      attempts,
+    };
+  }
+
+  const timestamp = await fetchDocument('timestamp.json');
+  if (!timestamp.ok) return timestamp.failure;
+  const timestampInitial = verifyTufTimestampMetadata({
+    root: input.root,
+    timestamp: timestamp.document.bytes,
+    expectedRootSha256: input.expectedRootSha256,
+    ...(input.previousTimestamp !== undefined
+      ? { previousTimestamp: input.previousTimestamp }
+      : {}),
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  if (!timestampInitial.valid) {
+    return fail(
+      timestampInitial.reason,
+      timestampInitial.message ?? 'Timestamp metadata verification failed.',
+      timestamp.document.path,
+    );
+  }
+  const repositoryId = root.signed.signet.repository_id;
+  const parsedTimestamp = parseTufMetadataBytes(
+    timestamp.document.bytes,
+    repositoryId,
+    'timestamp',
+  ) as ParsedTimestamp;
+  const snapshotMeta = parsedTimestamp.signed.meta['snapshot.json'];
+  const snapshotPath = rootVerification.consistent_snapshot
+    ? `${snapshotMeta.version}.snapshot.json`
+    : 'snapshot.json';
+  const snapshot = await fetchDocument(snapshotPath, {
+    length: snapshotMeta.length,
+    sha256: snapshotMeta.hashes.sha256,
+  });
+  if (!snapshot.ok) return snapshot.failure;
+  const snapshotVerification = verifyTufSnapshotMetadata({
+    root: input.root,
+    snapshot: snapshot.document.bytes,
+    expectedRootSha256: input.expectedRootSha256,
+    ...(input.previousSnapshot !== undefined ? { previousSnapshot: input.previousSnapshot } : {}),
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  if (!snapshotVerification.valid) {
+    return fail(
+      snapshotVerification.reason,
+      snapshotVerification.message ?? 'Snapshot metadata verification failed.',
+      snapshot.document.path,
+    );
+  }
+  const timestampBound = verifyTufTimestampMetadata({
+    root: input.root,
+    timestamp: timestamp.document.bytes,
+    snapshot: snapshot.document.bytes,
+    expectedRootSha256: input.expectedRootSha256,
+    ...(input.previousTimestamp !== undefined
+      ? { previousTimestamp: input.previousTimestamp }
+      : {}),
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  if (!timestampBound.valid) {
+    return fail(
+      timestampBound.reason,
+      timestampBound.message ?? 'Timestamp metadata verification failed.',
+      timestamp.document.path,
+    );
+  }
+
+  const parsedSnapshot = parseTufMetadataBytes(
+    snapshot.document.bytes,
+    repositoryId,
+    'snapshot',
+  ) as ParsedSnapshot;
+  const targetsMeta = parsedSnapshot.signed.meta['targets.json'];
+  const targetsPath = rootVerification.consistent_snapshot
+    ? `${targetsMeta.version}.targets.json`
+    : 'targets.json';
+  const targets = await fetchDocument(targetsPath, {
+    length: targetsMeta.length,
+    sha256: targetsMeta.hashes.sha256,
+  });
+  if (!targets.ok) return targets.failure;
+
+  const delegatedEntries = Object.entries(parsedSnapshot.signed.meta)
+    .filter(([name]) => name !== 'targets.json')
+    .map(([name, meta]) => ({
+      roleName: name.slice(0, -'.json'.length),
+      version: meta.version,
+      length: meta.length,
+      sha256: meta.hashes.sha256,
+    }))
+    .sort((left, right) =>
+      left.roleName < right.roleName ? -1 : left.roleName > right.roleName ? 1 : 0,
+    );
+  const delegated: Record<string, TufSyncedMetadataDocument> = {};
+  const delegatedBytes: Record<string, Uint8Array> = {};
+  for (const entry of delegatedEntries) {
+    const path = rootVerification.consistent_snapshot
+      ? `${entry.version}.${entry.roleName}.json`
+      : `${entry.roleName}.json`;
+    const fetched = await fetchDocument(path, {
+      length: entry.length,
+      sha256: entry.sha256,
+    });
+    if (!fetched.ok) return fetched.failure;
+    delegated[entry.roleName] = fetched.document;
+    delegatedBytes[entry.roleName] = fetched.document.bytes;
+  }
+
+  if (performance.now() >= deadline) {
+    return fail(
+      'TUF_METADATA_SYNC_TIMEOUT',
+      'Metadata sync timed out before verifying the metadata bundle.',
+      targets.document.path,
+    );
+  }
+  const verification = verifyTufTargetsMetadata({
+    root: input.root,
+    targets: targets.document.bytes,
+    snapshot: snapshot.document.bytes,
+    timestamp: timestamp.document.bytes,
+    expectedRootSha256: input.expectedRootSha256,
+    ...(input.previousTargets !== undefined ? { previousTargets: input.previousTargets } : {}),
+    ...(input.previousSnapshot !== undefined ? { previousSnapshot: input.previousSnapshot } : {}),
+    ...(input.previousTimestamp !== undefined
+      ? { previousTimestamp: input.previousTimestamp }
+      : {}),
+    ...(Object.keys(delegatedBytes).length > 0 ? { delegatedRoles: delegatedBytes } : {}),
+    ...(input.previousDelegatedRoles !== undefined
+      ? { previousDelegatedRoles: input.previousDelegatedRoles }
+      : {}),
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  if (!verification.valid) {
+    return {
+      ...fail(
+        verification.reason,
+        verification.message ?? 'Metadata bundle verification failed.',
+      ),
+      verification,
+    };
+  }
+  return {
+    ...base,
+    valid: true,
+    reason: 'synced',
+    timestamp: timestamp.document,
+    snapshot: snapshot.document,
+    targets: targets.document,
+    ...(Object.keys(delegated).length > 0 ? { delegated } : {}),
+    verification,
+    attempts,
+  };
 }

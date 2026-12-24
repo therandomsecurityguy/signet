@@ -154,6 +154,29 @@ describe('tuf CLI parsing', () => {
         output: '/tmp/out.json',
       },
     });
+    expect(
+      parseArgs([
+        'tuf',
+        'sync-metadata',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--mirrors',
+        '/tmp/mirrors.json',
+        '--output-dir',
+        '/tmp/tuf-meta',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'sync-metadata',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        mirrors: '/tmp/mirrors.json',
+        'output-dir': '/tmp/tuf-meta',
+      },
+    });
   });
 
   it('rejects unknown or missing tuf actions', () => {

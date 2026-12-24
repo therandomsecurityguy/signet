@@ -335,6 +335,34 @@ class TufMirrorFetchResult:
 
 
 @dataclass(frozen=True)
+class TufSyncedMetadataDocument:
+    path: str
+    url: str
+    sha256: str
+    length: int
+    attempts: Sequence[TufMirrorFetchAttempt]
+    bytes: bytes
+
+
+@dataclass(frozen=True)
+class TufMetadataSyncResult:
+    valid: bool
+    reason: str
+    root_sha256: str
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    root_version: Optional[int] = None
+    repository_id: Optional[str] = None
+    consistent_snapshot: Optional[bool] = None
+    failed_path: Optional[str] = None
+    timestamp: Optional[TufSyncedMetadataDocument] = None
+    snapshot: Optional[TufSyncedMetadataDocument] = None
+    targets: Optional[TufSyncedMetadataDocument] = None
+    delegated: Optional[Mapping[str, TufSyncedMetadataDocument]] = None
+    verification: Optional[TufTargetsVerification] = None
+
+
+@dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
     document_sha256: str
@@ -3911,6 +3939,362 @@ def verify_tuf_timestamp_metadata(
         )
 
 
+
+def fetch_tuf_verified_metadata(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    previous_targets: Optional[BytesLike] = None,
+    previous_snapshot: Optional[BytesLike] = None,
+    previous_timestamp: Optional[BytesLike] = None,
+    previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+) -> TufMetadataSyncResult:
+    """Fetch and verify a repository metadata bundle from verified mirrors.
+
+    Verifies the pinned root first, then fetches and verifies the current
+    ``timestamp``/``snapshot``/``targets`` documents (and every snapshot-bound
+    delegated targets role) in dependency order using the supplied verified
+    mirrors metadata. Legacy root/targets repositories fetch unversioned
+    ``targets.json``. The shared timeout budget bounds the whole operation.
+    Root rotation, target-content installation, client state persistence, and
+    online timestamp scheduling are not performed.
+    """
+    root_verification = verify_tuf_root_metadata(
+        root=root,
+        expected_sha256=expected_root_sha256,
+        repository_id=repository_id,
+        now=now,
+    )
+    base_kwargs: dict[str, Any] = {
+        "root_sha256": root_verification.document_sha256,
+        "root_version": root_verification.version,
+        "repository_id": root_verification.repository_id,
+        "consistent_snapshot": root_verification.consistent_snapshot,
+    }
+    if not root_verification.valid:
+        return TufMetadataSyncResult(
+            valid=False,
+            reason=root_verification.reason,
+            message=root_verification.message,
+            **base_kwargs,
+        )
+
+    root_bytes = _to_bytes(root)
+    root_parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+    root_signed = root_parsed.signed
+    (
+        option_error,
+        _,
+        _,
+        resolved_max_bytes,
+        resolved_timeout_ms,
+    ) = _validate_tuf_mirror_fetch_options(
+        expected_sha256=None,
+        expected_length=None,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+    )
+    if option_error is not None:
+        return TufMetadataSyncResult(
+            valid=False,
+            reason="TUF_METADATA_SYNC_INVALID",
+            message=option_error,
+            **base_kwargs,
+        )
+
+    attempts: list[TufMirrorFetchAttempt] = []
+    deadline = time.monotonic() + resolved_timeout_ms / 1000.0
+
+    def fail(
+        reason: str,
+        message: Optional[str] = None,
+        failed_path: Optional[str] = None,
+        verification: Optional[TufTargetsVerification] = None,
+    ) -> TufMetadataSyncResult:
+        return TufMetadataSyncResult(
+            valid=False,
+            reason=reason,
+            message=message,
+            failed_path=failed_path,
+            verification=verification,
+            attempts=tuple(attempts),
+            **base_kwargs,
+        )
+
+    def fetch_document(
+        path: str,
+        expected_length: Optional[int] = None,
+        expected_sha256: Optional[str] = None,
+    ) -> tuple[Optional[TufSyncedMetadataDocument], Optional[TufMetadataSyncResult]]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return (
+                None,
+                fail(
+                    "TUF_METADATA_SYNC_TIMEOUT",
+                    f"Metadata sync timed out before fetching {path}.",
+                    path,
+                ),
+            )
+        attempt_timeout_ms = min(
+            resolved_timeout_ms,
+            max(1, int(math.ceil(remaining * 1000.0))),
+        )
+        fetched = fetch_tuf_mirror_resource(
+            root=root,
+            mirrors=mirrors,
+            expected_root_sha256=expected_root_sha256,
+            kind="metadata",
+            path=path,
+            previous_mirrors=previous_mirrors,
+            repository_id=repository_id,
+            now=now,
+            expected_length=expected_length,
+            expected_sha256=expected_sha256,
+            max_bytes=resolved_max_bytes,
+            timeout_ms=attempt_timeout_ms,
+        )
+        attempts.extend(fetched.attempts)
+        if (
+            not fetched.valid
+            or not fetched.fetched
+            or fetched.url is None
+            or fetched.sha256 is None
+            or fetched.length is None
+        ):
+            return (
+                None,
+                fail(
+                    fetched.reason,
+                    fetched.message or f"Failed to fetch metadata {path}.",
+                    path,
+                ),
+            )
+        return (
+            TufSyncedMetadataDocument(
+                path=path,
+                url=fetched.url,
+                sha256=fetched.sha256,
+                length=fetched.length,
+                attempts=tuple(fetched.attempts),
+                bytes=fetched.bytes,
+            ),
+            None,
+        )
+
+    roles = root_signed["roles"]
+    has_chain_roles = bool(roles.get("snapshot") and roles.get("timestamp"))
+    if not has_chain_roles:
+        if root_verification.consistent_snapshot:
+            return fail(
+                "TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES",
+                "Consistent-snapshot roots require paired snapshot and timestamp roles for metadata sync.",
+            )
+        targets_doc, targets_failure = fetch_document("targets.json")
+        if targets_failure is not None:
+            return targets_failure
+        assert targets_doc is not None
+        if time.monotonic() >= deadline:
+            return fail(
+                "TUF_METADATA_SYNC_TIMEOUT",
+                "Metadata sync timed out before verifying targets.json.",
+                targets_doc.path,
+            )
+        verification = verify_tuf_targets_metadata(
+            root=root,
+            targets=targets_doc.bytes,
+            expected_root_sha256=expected_root_sha256,
+            previous_targets=previous_targets,
+            previous_snapshot=previous_snapshot,
+            previous_timestamp=previous_timestamp,
+            previous_delegated_roles=previous_delegated_roles,
+            repository_id=repository_id,
+            now=now,
+        )
+        if not verification.valid:
+            return fail(
+                verification.reason,
+                verification.message or "Targets metadata verification failed.",
+                targets_doc.path,
+                verification=verification,
+            )
+        return TufMetadataSyncResult(
+            valid=True,
+            reason="synced",
+            targets=targets_doc,
+            verification=verification,
+            attempts=tuple(attempts),
+            **base_kwargs,
+        )
+
+    timestamp_doc, timestamp_failure = fetch_document("timestamp.json")
+    if timestamp_failure is not None:
+        return timestamp_failure
+    assert timestamp_doc is not None
+    timestamp_initial = verify_tuf_timestamp_metadata(
+        root=root,
+        timestamp=timestamp_doc.bytes,
+        expected_root_sha256=expected_root_sha256,
+        previous_timestamp=previous_timestamp,
+        repository_id=repository_id,
+        now=now,
+    )
+    if not timestamp_initial.valid:
+        return fail(
+            timestamp_initial.reason,
+            timestamp_initial.message or "Timestamp metadata verification failed.",
+            timestamp_doc.path,
+        )
+    repo_id = root_signed["signet"]["repository_id"]
+    parsed_timestamp = _parse_tuf_metadata_bytes(
+        timestamp_doc.bytes,
+        repo_id,
+        "timestamp",
+    )
+    snapshot_meta = parsed_timestamp.signed["meta"]["snapshot.json"]
+    snapshot_version = int(float(snapshot_meta["version"]))
+    snapshot_path = (
+        f"{snapshot_version}.snapshot.json"
+        if root_verification.consistent_snapshot
+        else "snapshot.json"
+    )
+    snapshot_doc, snapshot_failure = fetch_document(
+        snapshot_path,
+        int(float(snapshot_meta["length"])),
+        snapshot_meta["hashes"]["sha256"],
+    )
+    if snapshot_failure is not None:
+        return snapshot_failure
+    assert snapshot_doc is not None
+    snapshot_verification = verify_tuf_snapshot_metadata(
+        root=root,
+        snapshot=snapshot_doc.bytes,
+        expected_root_sha256=expected_root_sha256,
+        previous_snapshot=previous_snapshot,
+        repository_id=repository_id,
+        now=now,
+    )
+    if not snapshot_verification.valid:
+        return fail(
+            snapshot_verification.reason,
+            snapshot_verification.message or "Snapshot metadata verification failed.",
+            snapshot_doc.path,
+        )
+    timestamp_bound = verify_tuf_timestamp_metadata(
+        root=root,
+        timestamp=timestamp_doc.bytes,
+        snapshot=snapshot_doc.bytes,
+        expected_root_sha256=expected_root_sha256,
+        previous_timestamp=previous_timestamp,
+        repository_id=repository_id,
+        now=now,
+    )
+    if not timestamp_bound.valid:
+        return fail(
+            timestamp_bound.reason,
+            timestamp_bound.message or "Timestamp metadata verification failed.",
+            timestamp_doc.path,
+        )
+
+    parsed_snapshot = _parse_tuf_metadata_bytes(
+        snapshot_doc.bytes,
+        repo_id,
+        "snapshot",
+    )
+    snapshot_entries = parsed_snapshot.signed["meta"]
+    targets_meta = snapshot_entries["targets.json"]
+    targets_version = int(float(targets_meta["version"]))
+    targets_path = (
+        f"{targets_version}.targets.json"
+        if root_verification.consistent_snapshot
+        else "targets.json"
+    )
+    targets_doc, targets_failure = fetch_document(
+        targets_path,
+        int(float(targets_meta["length"])),
+        targets_meta["hashes"]["sha256"],
+    )
+    if targets_failure is not None:
+        return targets_failure
+    assert targets_doc is not None
+
+    delegated_entries = sorted(
+        (
+            (
+                name[:-5],
+                int(float(meta["version"])),
+                int(float(meta["length"])),
+                meta["hashes"]["sha256"],
+            )
+            for name, meta in snapshot_entries.items()
+            if name != "targets.json"
+        ),
+        key=lambda entry: entry[0],
+    )
+    delegated_docs: dict[str, TufSyncedMetadataDocument] = {}
+    delegated_bytes: dict[str, bytes] = {}
+    for role_name, version, expected_length, expected_sha256 in delegated_entries:
+        path = (
+            f"{version}.{role_name}.json"
+            if root_verification.consistent_snapshot
+            else f"{role_name}.json"
+        )
+        delegated_doc, delegated_failure = fetch_document(
+            path,
+            expected_length,
+            expected_sha256,
+        )
+        if delegated_failure is not None:
+            return delegated_failure
+        assert delegated_doc is not None
+        delegated_docs[role_name] = delegated_doc
+        delegated_bytes[role_name] = delegated_doc.bytes
+
+    if time.monotonic() >= deadline:
+        return fail(
+            "TUF_METADATA_SYNC_TIMEOUT",
+            "Metadata sync timed out before verifying the metadata bundle.",
+            targets_doc.path,
+        )
+    verification = verify_tuf_targets_metadata(
+        root=root,
+        targets=targets_doc.bytes,
+        snapshot=snapshot_doc.bytes,
+        timestamp=timestamp_doc.bytes,
+        expected_root_sha256=expected_root_sha256,
+        previous_targets=previous_targets,
+        previous_snapshot=previous_snapshot,
+        previous_timestamp=previous_timestamp,
+        delegated_roles=delegated_bytes or None,
+        previous_delegated_roles=previous_delegated_roles,
+        repository_id=repository_id,
+        now=now,
+    )
+    if not verification.valid:
+        return fail(
+            verification.reason,
+            verification.message or "Metadata bundle verification failed.",
+            verification=verification,
+        )
+    return TufMetadataSyncResult(
+        valid=True,
+        reason="synced",
+        timestamp=timestamp_doc,
+        snapshot=snapshot_doc,
+        targets=targets_doc,
+        delegated=delegated_docs or None,
+        verification=verification,
+        attempts=tuple(attempts),
+        **base_kwargs,
+    )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
     "TufMirrorCandidate",
@@ -3918,6 +4302,8 @@ __all__ = [
     "TufMirrorFetchResult",
     "TufMirrorSelectionResult",
     "TufMirrorsChecks",
+    "TufMetadataSyncResult",
+    "TufSyncedMetadataDocument",
     "TufMirrorsVerification",
     "TufRootChecks",
     "TufRootVerification",
@@ -3929,6 +4315,7 @@ __all__ = [
     "TufTimestampChecks",
     "TufTimestampVerification",
     "fetch_tuf_mirror_resource",
+    "fetch_tuf_verified_metadata",
     "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
