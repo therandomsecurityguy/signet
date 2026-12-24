@@ -233,6 +233,19 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `TUF_MIRROR_SELECTION_INVALID`; no match fails `TUF_MIRROR_NOT_FOUND`; failed
   metadata verification propagates its reason with empty candidates. No
   network requests or downloads.
+- `fetchTufMirrorResource({ root, mirrors, expectedRootSha256, kind, path, previousMirrors?, repositoryId?, now?, expectedSha256?, expectedLength?, maxBytes?, timeoutMs?, fetchFn? })`
+  verifies mirrors metadata/selects candidates offline first, then fetches one
+  metadata or target resource from matching mirrors in declared priority order
+  within one shared timeout budget (default 10,000 ms; 1..60,000). Requests use
+  `GET` with no credentials/auth headers; redirects (3xx) and non-200
+  responses are refused; bodies are streamed under `maxBytes` (default 1 MiB;
+  1..16 MiB) with timeout cancellation; optional `expectedLength` and
+  `expectedSha256` checks fail closed and allow failover to the next mirror.
+  Returns `{ valid, reason, fetched, url, sha256, length, attempts, bytes }`
+  (selection failures propagate with empty candidates/attempts; invalid fetch
+  options fail `TUF_MIRROR_FETCH_INVALID`; exhausted candidates fail
+  `TUF_MIRROR_FETCH_FAILED`; success reason is `fetched`). The fetch helper
+  does not verify TUF metadata signatures itself.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

@@ -1,11 +1,12 @@
 import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseArgs, runCli } from '../src/operator.js';
+import { runTufCommand } from '../src/tuf.js';
 import {
   canonicalJsonString,
   runVerifyTufMirrorsCommand,
@@ -2512,5 +2513,239 @@ describe('TUF mirrors CLI verification', () => {
       path: '/invalid',
       candidates: [],
     });
+  });
+});
+
+describe('TUF fetch CLI command', () => {
+  const cliEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  async function localFetchFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-fetch-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function createFetchMirrorsRepository() {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test/',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'a' },
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'b' },
+        }),
+      ],
+    });
+    return { rootKey, targetsKey, mirrorsKey, root, mirrors };
+  }
+
+  it('fetches a mirrored resource through verified candidates and writes output', async () => {
+    const repo = createFetchMirrorsRepository();
+    const files = await localFetchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-fetch-out-'));
+    tempDirs.push(outDir);
+    const outputPath = path.join(outDir, '2.targets.json');
+    const content = '{"signed":{"_type":"targets","version":2},"signatures":[]}\n';
+    const contentSha256 = sha256Hex(Buffer.from(content, 'utf8'));
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      calls.push({ url, ...(init !== undefined ? { init } : {}) });
+      if (url.includes('mirror-a.example.test')) {
+        return new Response('missing', { status: 404 });
+      }
+      return new Response(content, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      cliEnv,
+      'fetch',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        kind: 'metadata',
+        path: '2.targets.json',
+        output: outputPath,
+        sha256: contentSha256,
+        length: String(Buffer.byteLength(content)),
+        'max-bytes': '1024',
+        'timeout-ms': '5000',
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'fetched',
+      fetched: true,
+      kind: 'metadata',
+      path: '2.targets.json',
+      url: 'https://mirror-b.example.test/meta/2.targets.json',
+      sha256: contentSha256,
+      length: Buffer.byteLength(content),
+      output: outputPath,
+      attempts: [
+        {
+          mirror_index: 0,
+          url: 'https://mirror-a.example.test/meta/2.targets.json',
+          reason: 'TUF_MIRROR_FETCH_HTTP_STATUS',
+          http_status: 404,
+        },
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/meta/2.targets.json',
+          reason: 'fetched',
+          http_status: 200,
+        },
+      ],
+    });
+    expect(result).not.toHaveProperty('bytes');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(await readFile(outputPath, 'utf8')).toBe(content);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.init?.method).toBe('GET');
+      expect(call.init?.redirect).toBe('manual');
+      expect(call.init?.credentials).toBe('omit');
+    }
+  });
+
+  it('fails closed without writing output and validates fetch usage locally', async () => {
+    const repo = createFetchMirrorsRepository();
+    const files = await localFetchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-fetch-fail-'));
+    tempDirs.push(outDir);
+    const outputPath = path.join(outDir, 'out.json');
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      kind: 'metadata',
+      path: '2.targets.json',
+      output: outputPath,
+      now: NOW,
+    };
+    const logs: string[] = [];
+    const fetchCalls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      fetchCalls.push(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://evil.example.test/x' },
+      });
+    };
+    await expect(
+      runTufCommand(cliEnv, 'fetch', baseArgs, {
+        fetchFn,
+        log: (line) => logs.push(line),
+      }),
+    ).rejects.toThrow(/TUF mirror fetch failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(fetchCalls).toHaveLength(2);
+    expect(JSON.parse(logs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      fetched: false,
+      output: outputPath,
+      attempts: [
+        { mirror_index: 0, reason: 'TUF_MIRROR_FETCH_REDIRECT', http_status: 302 },
+        { mirror_index: 1, reason: 'TUF_MIRROR_FETCH_REDIRECT', http_status: 302 },
+      ],
+    });
+    await expect(readFile(outputPath, 'utf8')).rejects.toThrow();
+
+    const preservedPath = path.join(outDir, 'preserved.json');
+    await writeFile(preservedPath, 'existing-output', 'utf8');
+    await expect(
+      runTufCommand(cliEnv, 'fetch', { ...baseArgs, output: preservedPath }, {
+        fetchFn,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/TUF mirror fetch failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(await readFile(preservedPath, 'utf8')).toBe('existing-output');
+
+    fetchCalls.length = 0;
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'fetch',
+        { ...baseArgs, path: '../targets.json' },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirror fetch failed: TUF_MIRROR_SELECTION_INVALID/);
+    expect(fetchCalls).toHaveLength(0);
+
+    const usageCases: Array<[Record<string, string | undefined>, RegExp]> = [
+      [{ ...baseArgs, root: undefined }, /missing required --root/],
+      [{ ...baseArgs, 'root-sha256': undefined }, /missing required --root-sha256/],
+      [{ ...baseArgs, mirrors: undefined }, /missing required --mirrors/],
+      [{ ...baseArgs, kind: undefined }, /missing required --kind/],
+      [{ ...baseArgs, kind: 'bogus' }, /--kind must be metadata or target/],
+      [{ ...baseArgs, path: undefined }, /missing required --path/],
+      [{ ...baseArgs, output: undefined }, /missing required --output/],
+      [{ ...baseArgs, sha256: 'bad' }, /--sha256 must be 64 lowercase hex characters/],
+      [{ ...baseArgs, length: '-1' }, /--length must be an integer/],
+      [{ ...baseArgs, length: '2000000' }, /--length must be between 0 and 1048576/],
+      [
+        { ...baseArgs, 'max-bytes': '10', length: '11' },
+        /--length must be between 0 and 10/,
+      ],
+      [{ ...baseArgs, 'max-bytes': '0' }, /--max-bytes must be between 1 and 16777216/],
+      [{ ...baseArgs, 'timeout-ms': '60001' }, /--timeout-ms must be between 1 and 60000/],
+      [{ ...baseArgs, 'repository-id': 'Bad_ID' }, /--repository-id must be/],
+      [{ ...baseArgs, now: 'not-a-date' }, /--now must be a valid UTC timestamp/],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(cliEnv, 'fetch', args as Record<string, string>, {
+          fetchFn,
+          log: () => {},
+        }),
+        pattern.source,
+      ).rejects.toThrow(pattern);
+    }
+    expect(fetchCalls).toHaveLength(0);
   });
 });

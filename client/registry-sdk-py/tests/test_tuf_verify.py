@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import socket
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Iterator
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -12,7 +17,10 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from signet_registry import (
     TufMirrorCandidate,
+    TufMirrorFetchAttempt,
+    TufMirrorFetchResult,
     TufMirrorsChecks,
+    fetch_tuf_mirror_resource,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -2135,6 +2143,95 @@ class TestVerifyTufMirrorsMetadata:
         assert verify(rotated_root, reissued).version == 2
 
 
+
+@contextlib.contextmanager
+def local_mirror_server(
+    routes: dict[str, tuple[Any, ...]]
+) -> Iterator[tuple[str, list[str]]]:
+    hits: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            hits.append(self.path)
+            spec = routes.get(self.path, (404, {}, b"", 0.0))
+            status, headers, body, delay = spec[:4]
+            body_delay = spec[4] if len(spec) > 4 else 0.0
+            if delay:
+                time.sleep(delay)
+            self.send_response(status)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            if "Content-Length" not in headers:
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body_delay:
+                time.sleep(body_delay)
+            if body:
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", hits
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def create_fetch_repository(
+    base_url: str,
+    *,
+    metapath: str = "meta/",
+    targetspath: str = "targets/",
+) -> dict[str, Any]:
+    root_key = generate_key("ed25519")
+    targets_key = generate_key("ecdsa")
+    mirrors_key = generate_key("ed25519")
+    root = create_root_document(
+        root_keys=[root_key],
+        targets_keys=[targets_key],
+        mirrors_keys=[mirrors_key],
+    )
+    mirrors = create_mirrors_document(
+        root=root,
+        mirrors_keys=[mirrors_key],
+        mirrors=[
+            make_mirror_entry(
+                urlbase=f"{base_url}/a",
+                metapath=metapath,
+                targetspath=targetspath,
+                metacontent=["*.json"],
+                targetscontent=["skill-*.json"],
+                custom={"region": "a"},
+            ),
+            make_mirror_entry(
+                urlbase=f"{base_url}/b",
+                metapath=metapath,
+                targetspath=targetspath,
+                metacontent=["*.json"],
+                targetscontent=["*.json"],
+                custom={"region": "b"},
+            ),
+        ],
+    )
+    return {
+        "root_key": root_key,
+        "targets_key": targets_key,
+        "mirrors_key": mirrors_key,
+        "root": root,
+        "mirrors": mirrors,
+    }
+
+
 class TestSelectTufMirrorCandidates:
     @staticmethod
     def create_selection_repository():
@@ -2399,3 +2496,427 @@ class TestSelectTufMirrorCandidates:
         assert precedence.kind == "bogus"
         assert precedence.path == "/invalid"
         assert precedence.candidates == ()
+
+
+class TestFetchTufMirrorResource:
+    def test_fetches_verified_candidates_in_order_and_checks_digest_and_length(self):
+        content = b'{"signed":{"_type":"targets","version":2},"signatures":[]}'
+        digest = hashlib.sha256(content).hexdigest()
+        routes = {
+            "/a/meta/2.targets.json": (404, {"Content-Type": "text/plain"}, b"missing", 0.0),
+            "/b/meta/2.targets.json": (200, {"Content-Type": "application/json"}, content, 0.0),
+            "/a/targets/skill-a.json": (200, {"Content-Type": "application/json"}, b'{"target":true}', 0.0),
+        }
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = create_fetch_repository(base_url)
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="2.targets.json",
+                expected_sha256=digest,
+                expected_length=len(content),
+                now=NOW,
+            )
+            assert hits == ["/a/meta/2.targets.json", "/b/meta/2.targets.json"]
+            assert result.valid is True
+            assert result.reason == "fetched"
+            assert result.fetched is True
+            assert result.kind == "metadata"
+            assert result.path == "2.targets.json"
+            assert result.url == f"{base_url}/b/meta/2.targets.json"
+            assert result.sha256 == digest
+            assert result.length == len(content)
+            assert result.bytes == content
+            assert result.message is None
+            assert result.checks.root_binding_verified is True
+            assert result.checks.mirrors_threshold_verified is True
+            assert result.checks.not_expired is True
+            assert result.attempts == (
+                TufMirrorFetchAttempt(
+                    mirror_index=0,
+                    url=f"{base_url}/a/meta/2.targets.json",
+                    reason="TUF_MIRROR_FETCH_HTTP_STATUS",
+                    http_status=404,
+                    message="Mirror returned HTTP 404.",
+                ),
+                TufMirrorFetchAttempt(
+                    mirror_index=1,
+                    url=f"{base_url}/b/meta/2.targets.json",
+                    reason="fetched",
+                    http_status=200,
+                ),
+            )
+            assert isinstance(result, TufMirrorFetchResult)
+
+            target = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="target",
+                path="skill-a.json",
+                now=NOW,
+            )
+            assert target.valid is True
+            assert target.fetched is True
+            assert target.url == f"{base_url}/a/targets/skill-a.json"
+            assert target.bytes == b'{"target":true}'
+            assert target.attempts == (
+                TufMirrorFetchAttempt(
+                    mirror_index=0,
+                    url=f"{base_url}/a/targets/skill-a.json",
+                    reason="fetched",
+                    http_status=200,
+                ),
+            )
+
+    def test_refuses_redirects_and_classifies_http_and_network_failures(self):
+        routes = {
+            "/a/meta/2.targets.json": (
+                302,
+                {"Location": "/elsewhere"},
+                b"",
+                0.0,
+            ),
+            "/elsewhere": (200, {}, b"should-not-be-fetched", 0.0),
+        }
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/a",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="2.targets.json",
+                now=NOW,
+            )
+            assert hits == ["/a/meta/2.targets.json"]
+            assert result.valid is False
+            assert result.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert result.fetched is False
+            assert result.bytes == b""
+            assert result.attempts == (
+                TufMirrorFetchAttempt(
+                    mirror_index=0,
+                    url=f"{base_url}/a/meta/2.targets.json",
+                    reason="TUF_MIRROR_FETCH_REDIRECT",
+                    http_status=302,
+                    message="Mirror redirect refused (HTTP 302).",
+                ),
+            )
+
+        with local_mirror_server(
+            {"/a/meta/2.targets.json": (503, {}, b"nope", 0.0)}
+        ) as (base_url, _hits):
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/a",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+            failed = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="2.targets.json",
+                now=NOW,
+            )
+            assert failed.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert failed.attempts[0].reason == "TUF_MIRROR_FETCH_HTTP_STATUS"
+            assert failed.attempts[0].http_status == 503
+
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        unused_port = probe.getsockname()[1]
+        probe.close()
+        base_url = f"http://127.0.0.1:{unused_port}"
+        repo = create_fetch_repository(base_url)
+        mirrors = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase=f"{base_url}/a",
+                    metapath="meta/",
+                    targetspath="targets/",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                )
+            ],
+        )
+        network = fetch_tuf_mirror_resource(
+            root=repo["root"]["text"],
+            mirrors=mirrors["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            kind="metadata",
+            path="2.targets.json",
+            now=NOW,
+        )
+        assert network.reason == "TUF_MIRROR_FETCH_FAILED"
+        assert network.attempts[0].reason == "TUF_MIRROR_FETCH_NETWORK"
+
+    def test_enforces_size_caps_digest_length_and_option_bounds(self):
+        content = b"0123456789"
+        digest = hashlib.sha256(content).hexdigest()
+        routes = {
+            "/b/meta/targets.json": (200, {}, content, 0.0),
+            "/b/meta/declared-large.json": (
+                200,
+                {"Content-Length": "100"},
+                b"abc",
+                0.0,
+            ),
+        }
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/b",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+
+            def run(path: str = "targets.json", **overrides: Any):
+                kwargs = {
+                    "root": repo["root"]["text"],
+                    "mirrors": mirrors["text"],
+                    "expected_root_sha256": repo["root"]["document_sha256"],
+                    "kind": "metadata",
+                    "path": path,
+                    "now": NOW,
+                }
+                kwargs.update(overrides)
+                return fetch_tuf_mirror_resource(**kwargs)
+
+            assert run(max_bytes=5).attempts[0].reason == "TUF_MIRROR_FETCH_TOO_LARGE"
+            assert (
+                run("declared-large.json", max_bytes=5).attempts[0].reason
+                == "TUF_MIRROR_FETCH_TOO_LARGE"
+            )
+            assert (
+                run(expected_length=9).attempts[0].reason
+                == "TUF_MIRROR_FETCH_LENGTH_MISMATCH"
+            )
+            assert (
+                run(expected_sha256="0" * 64).attempts[0].reason
+                == "TUF_MIRROR_FETCH_DIGEST_MISMATCH"
+            )
+            success = run(
+                expected_sha256=digest,
+                expected_length=len(content),
+                max_bytes=len(content),
+            )
+            assert success.valid is True
+            assert success.fetched is True
+            assert success.sha256 == digest
+            assert success.length == len(content)
+            assert success.bytes == content
+
+            hits.clear()
+            for overrides in [
+                {"max_bytes": 0},
+                {"max_bytes": 16 * 1024 * 1024 + 1},
+                {"timeout_ms": 0},
+                {"timeout_ms": 60_001},
+                {"expected_sha256": "not-hex"},
+                {"expected_length": -1},
+                {"expected_length": 6, "max_bytes": 5},
+            ]:
+                invalid = run(**overrides)
+                assert invalid.valid is False, overrides
+                assert invalid.reason == "TUF_MIRROR_FETCH_INVALID", overrides
+                assert invalid.fetched is False
+                assert invalid.attempts == ()
+                assert invalid.bytes == b""
+            assert hits == []
+
+            wrong_signer = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["targets_key"]],
+            )
+            precedence = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=wrong_signer["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="targets.json",
+                max_bytes=0,
+                now=NOW,
+            )
+            assert precedence.valid is False
+            assert precedence.reason == "TUF_THRESHOLD_NOT_MET"
+            assert precedence.candidates == ()
+            assert precedence.attempts == ()
+            assert hits == []
+
+    def test_bounds_the_whole_fetch_operation_with_a_timeout(self):
+        routes = {
+            "/b/meta/targets.json": (200, {}, b"slow", 0.3),
+        }
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/b",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="targets.json",
+                timeout_ms=30,
+                now=NOW,
+            )
+            assert result.valid is False
+            assert result.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert result.fetched is False
+            assert result.bytes == b""
+            assert result.attempts[0].reason == "TUF_MIRROR_FETCH_TIMEOUT"
+            assert result.attempts[0].message == "Mirror fetch timed out."
+
+    def test_rejects_truncated_declared_bodies_and_fails_over(self):
+        truncated = b"abc"
+        full = b"full-content"
+        routes = {
+            "/a/meta/truncated.json": (
+                200,
+                {"Content-Length": "100"},
+                truncated,
+                0.0,
+            ),
+            "/b/meta/truncated.json": (200, {}, full, 0.0),
+        }
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = create_fetch_repository(base_url)
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="truncated.json",
+                now=NOW,
+            )
+            assert hits == ["/a/meta/truncated.json", "/b/meta/truncated.json"]
+            assert result.valid is True
+            assert result.fetched is True
+            assert result.url == f"{base_url}/b/meta/truncated.json"
+            assert result.bytes == full
+            assert result.attempts[0].reason == "TUF_MIRROR_FETCH_NETWORK"
+            assert "ended after 3 of 100 bytes" in (result.attempts[0].message or "")
+            assert result.attempts[1].reason == "fetched"
+
+    def test_enforces_shared_deadline_across_delayed_headers_and_body(self):
+        routes = {
+            "/b/meta/slow-body.json": (
+                200,
+                {},
+                b"slow-body",
+                0.4,
+                0.4,
+            ),
+        }
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/b",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+            started = time.monotonic()
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="slow-body.json",
+                timeout_ms=500,
+                now=NOW,
+            )
+            elapsed = time.monotonic() - started
+            assert result.valid is False
+            assert result.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert result.fetched is False
+            assert result.bytes == b""
+            assert result.attempts[0].reason == "TUF_MIRROR_FETCH_TIMEOUT"
+            assert elapsed < 0.75
+
+    def test_ignores_environment_proxies(self, monkeypatch):
+        body = b"direct"
+        routes = {"/b/meta/direct.json": (200, {}, body, 0.0)}
+        with local_mirror_server(routes) as (base_url, _hits):
+            monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+            monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+            repo = create_fetch_repository(base_url)
+            mirrors = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[
+                    make_mirror_entry(
+                        urlbase=f"{base_url}/b",
+                        metapath="meta/",
+                        targetspath="targets/",
+                        metacontent=["*.json"],
+                        targetscontent=["*.json"],
+                    )
+                ],
+            )
+            result = fetch_tuf_mirror_resource(
+                root=repo["root"]["text"],
+                mirrors=mirrors["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                kind="metadata",
+                path="direct.json",
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.fetched is True
+            assert result.bytes == body

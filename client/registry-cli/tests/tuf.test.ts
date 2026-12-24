@@ -75,7 +75,7 @@ const cfEnv: Env = {
 };
 
 describe('tuf CLI parsing', () => {
-  it('accepts all read-only tuf actions', () => {
+  it('accepts tuf actions', () => {
     expect(parseArgs(['tuf', 'status', '--repository-id', 'signet'])).toEqual({
       group: 'tuf',
       action: 'status',
@@ -124,6 +124,35 @@ describe('tuf CLI parsing', () => {
       group: 'tuf',
       action: 'verify-target',
       args: { 'repository-id': 'signet', 'target-path': 'skill-demo-v1.json' },
+    });
+    expect(
+      parseArgs([
+        'tuf',
+        'fetch',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--mirrors',
+        '/tmp/mirrors.json',
+        '--kind',
+        'metadata',
+        '--path',
+        '2.targets.json',
+        '--output',
+        '/tmp/out.json',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'fetch',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        mirrors: '/tmp/mirrors.json',
+        kind: 'metadata',
+        path: '2.targets.json',
+        output: '/tmp/out.json',
+      },
     });
   });
 

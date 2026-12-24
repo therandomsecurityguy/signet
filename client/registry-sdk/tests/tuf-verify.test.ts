@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } fr
 import { describe, expect, it } from 'vitest';
 
 import {
+  fetchTufMirrorResource,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -2373,6 +2374,430 @@ describe('selectTufMirrorCandidates', () => {
       kind: 'bogus',
       path: '/invalid',
       candidates: [],
+    });
+  });
+});
+
+describe('fetchTufMirrorResource', () => {
+  const createFetchRepository = () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test/signet/',
+          metapath: 'metadata/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['skill-*.json'],
+          custom: { region: 'a' },
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: 'repo/meta/',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'b' },
+        }),
+      ],
+    });
+    return { rootKey, targetsKey, mirrorsKey, root, mirrors };
+  };
+
+  const makeMockFetch = (
+    responder: (url: string, init?: RequestInit) => Response | Promise<Response>,
+  ) => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchFn: typeof fetch = async (input, init) => {
+      const url =
+        input instanceof URL
+          ? input.toString()
+          : typeof input === 'string'
+            ? input
+            : input.url;
+      calls.push({ url, ...(init !== undefined ? { init } : {}) });
+      return await responder(url, init);
+    };
+    return { calls, fetchFn };
+  };
+
+  it('fetches verified candidates in order, falls back, and verifies digest/length', async () => {
+    const repo = createFetchRepository();
+    const content = '{"signed":{"_type":"targets","version":2},"signatures":[]}';
+    const bytes = Buffer.from(content, 'utf8');
+    const digest = sha256Hex(bytes);
+    const { calls, fetchFn } = makeMockFetch((url) => {
+      if (url.includes('mirror-a.example.test')) {
+        return new Response('missing', { status: 404 });
+      }
+      return new Response(content, {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const result = await fetchTufMirrorResource({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      kind: 'metadata',
+      path: '2.targets.json',
+      expectedSha256: digest,
+      expectedLength: bytes.byteLength,
+      now: NOW,
+      fetchFn,
+    });
+
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'fetched',
+      fetched: true,
+      kind: 'metadata',
+      path: '2.targets.json',
+      url: 'https://mirror-b.example.test/repo/meta/2.targets.json',
+      sha256: digest,
+      length: bytes.byteLength,
+      checks: {
+        root_binding_verified: true,
+        mirrors_threshold_verified: true,
+        not_expired: true,
+      },
+      attempts: [
+        {
+          mirror_index: 0,
+          url: 'https://mirror-a.example.test/signet/metadata/2.targets.json',
+          reason: 'TUF_MIRROR_FETCH_HTTP_STATUS',
+          http_status: 404,
+          message: 'Mirror returned HTTP 404.',
+        },
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/repo/meta/2.targets.json',
+          reason: 'fetched',
+          http_status: 200,
+        },
+      ],
+    });
+    expect(Buffer.from(result.bytes).toString('utf8')).toBe(content);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.init?.method).toBe('GET');
+      expect(call.init?.redirect).toBe('manual');
+      expect(call.init?.credentials).toBe('omit');
+      expect(call.init?.headers).toBeUndefined();
+      expect(call.init?.signal).toBeInstanceOf(AbortSignal);
+    }
+
+    const targetFetch = makeMockFetch(() => new Response('{"target":true}', { status: 200 }));
+    const targetResult = await fetchTufMirrorResource({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      kind: 'target',
+      path: 'skill-a.json',
+      now: NOW,
+      fetchFn: targetFetch.fetchFn,
+    });
+    expect(targetResult).toMatchObject({
+      valid: true,
+      fetched: true,
+      url: 'https://mirror-a.example.test/signet/targets/skill-a.json',
+      attempts: [
+        {
+          mirror_index: 0,
+          reason: 'fetched',
+          http_status: 200,
+        },
+      ],
+    });
+  });
+
+  it('refuses redirects, non-200 responses, and network failures closed', async () => {
+    const repo = createFetchRepository();
+    const mirrors = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const call = async (responder: (url: string, init?: RequestInit) => Response | Promise<Response>) => {
+      const mock = makeMockFetch(responder);
+      const result = await fetchTufMirrorResource({
+        root: repo.root.text,
+        mirrors: mirrors.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: '2.targets.json',
+        now: NOW,
+        fetchFn: mock.fetchFn,
+      });
+      return { result, calls: mock.calls };
+    };
+
+    const redirect = await call(
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://evil.example.test/x' },
+        }),
+    );
+    expect(redirect.calls).toHaveLength(1);
+    expect(redirect.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      fetched: false,
+      attempts: [
+        {
+          mirror_index: 0,
+          reason: 'TUF_MIRROR_FETCH_REDIRECT',
+          http_status: 302,
+          message: 'Mirror redirect refused (HTTP 302).',
+        },
+      ],
+    });
+    expect(redirect.result.bytes.byteLength).toBe(0);
+
+    const httpError = await call(() => new Response('nope', { status: 503 }));
+    expect(httpError.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_HTTP_STATUS', http_status: 503 }],
+    });
+
+    const network = await call(() => {
+      throw new Error('connect ECONNREFUSED');
+    });
+    expect(network.result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      attempts: [
+        {
+          reason: 'TUF_MIRROR_FETCH_NETWORK',
+          message: 'connect ECONNREFUSED',
+        },
+      ],
+    });
+  });
+
+  it('enforces response size caps, digest/length checks, and fetch option bounds', async () => {
+    const repo = createFetchRepository();
+    const content = '0123456789';
+    const digest = sha256Hex(content);
+    const mirrors = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const run = async (
+      overrides: Partial<Parameters<typeof fetchTufMirrorResource>[0]> = {},
+      response: Response = new Response(content, { status: 200 }),
+    ) => {
+      const mock = makeMockFetch(() => response);
+      const result = await fetchTufMirrorResource({
+        root: repo.root.text,
+        mirrors: mirrors.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        now: NOW,
+        fetchFn: mock.fetchFn,
+        ...overrides,
+      });
+      return { result, calls: mock.calls };
+    };
+
+    expect((await run({ maxBytes: 5 })).result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_TOO_LARGE' }],
+    });
+    const declaredLarge = new Response('abc', {
+      status: 200,
+      headers: { 'content-length': '100' },
+    });
+    expect((await run({ maxBytes: 5 }, declaredLarge)).result.attempts[0]).toMatchObject({
+      reason: 'TUF_MIRROR_FETCH_TOO_LARGE',
+    });
+    expect((await run({ expectedLength: 9 })).result.attempts[0]).toMatchObject({
+      reason: 'TUF_MIRROR_FETCH_LENGTH_MISMATCH',
+    });
+    expect((await run({ expectedSha256: '0'.repeat(64) })).result.attempts[0]).toMatchObject({
+      reason: 'TUF_MIRROR_FETCH_DIGEST_MISMATCH',
+    });
+    expect(
+      (
+        await run({
+          expectedSha256: digest,
+          expectedLength: content.length,
+          maxBytes: content.length,
+        })
+      ).result,
+    ).toMatchObject({ valid: true, fetched: true, sha256: digest, length: content.length });
+
+    for (const overrides of [
+      { maxBytes: 0 },
+      { maxBytes: 16 * 1024 * 1024 + 1 },
+      { timeoutMs: 0 },
+      { timeoutMs: 60_001 },
+      { expectedSha256: 'not-hex' },
+      { expectedLength: -1 },
+      { expectedLength: 6, maxBytes: 5 },
+    ]) {
+      const { result, calls } = await run(overrides);
+      expect(result, JSON.stringify(overrides)).toMatchObject({
+        valid: false,
+        reason: 'TUF_MIRROR_FETCH_INVALID',
+        fetched: false,
+        attempts: [],
+      });
+      expect(calls).toHaveLength(0);
+    }
+
+    const wrongSigner = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.targetsKey],
+    });
+    const precedence = makeMockFetch(() => new Response(content, { status: 200 }));
+    expect(
+      await fetchTufMirrorResource({
+        root: repo.root.text,
+        mirrors: wrongSigner.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        maxBytes: 0,
+        now: NOW,
+        fetchFn: precedence.fetchFn,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      fetched: false,
+      candidates: [],
+      attempts: [],
+    });
+    expect(precedence.calls).toHaveLength(0);
+  });
+
+  it('bounds the whole fetch operation with a timeout', async () => {
+    const repo = createFetchRepository();
+    const mirrors = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(new Error('aborted'));
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+          once: true,
+        });
+      });
+    const result = await fetchTufMirrorResource({
+      root: repo.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      kind: 'metadata',
+      path: 'targets.json',
+      timeoutMs: 20,
+      now: NOW,
+      fetchFn: hanging,
+    });
+    expect(result).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      fetched: false,
+      attempts: [
+        {
+          mirror_index: 0,
+          reason: 'TUF_MIRROR_FETCH_TIMEOUT',
+          message: 'Mirror fetch timed out.',
+        },
+      ],
+    });
+    expect(result.bytes.byteLength).toBe(0);
+
+    const stalledBody: typeof fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('partial'));
+          },
+        }),
+        { status: 200 },
+      );
+    const bodyTimeout = await fetchTufMirrorResource({
+      root: repo.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      kind: 'metadata',
+      path: 'targets.json',
+      timeoutMs: 20,
+      now: NOW,
+      fetchFn: stalledBody,
+    });
+    expect(bodyTimeout).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      fetched: false,
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
+    });
+    expect(bodyTimeout.bytes.byteLength).toBe(0);
+
+    // Even an injected fetch implementation that ignores AbortSignal cannot
+    // hold the bounded operation past timeoutMs.
+    const ignoresSignal: typeof fetch = () => new Promise(() => {});
+    const ignoredSignalTimeout = await fetchTufMirrorResource({
+      root: repo.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      kind: 'metadata',
+      path: 'targets.json',
+      timeoutMs: 20,
+      now: NOW,
+      fetchFn: ignoresSignal,
+    });
+    expect(ignoredSignalTimeout).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      fetched: false,
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
     });
   });
 });

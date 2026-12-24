@@ -88,6 +88,10 @@ Its first job is local-first bootstrap:
   root-configured mirrors role threshold, mirrors expiry bounds, optional
   previous-mirrors progression or byte-identical replay, and optional ordered
   mirror candidate selection/URL resolution without fetching
+- `registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded single-resource download from verified mirror candidates (redirect
+  refusal, size/timeout caps, optional expected length/SHA-256, output written
+  only on success)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -722,7 +726,7 @@ prints the API verdict and exits non-zero when `valid` is false (for example
 (`bootstrap`/`root`/`targets`/`delegated`/`snapshot`/`timestamp`/`mirrors`)
 remain API-only.
 
-### Local TUF metadata verification
+### Local TUF metadata verification and bounded mirror fetch
 
 `registry-operator verify tuf-root`, `verify tuf-targets`, and
 `verify tuf-mirrors` verify local TUF metadata files offline (no API/MCP
@@ -731,6 +735,9 @@ parser/verifier and print a JSON verdict; failed verification prints the
 verdict and exits non-zero. `verify tuf-mirrors` verifies root-authorized
 mirrors metadata against the pinned root digest, mirrors role threshold,
 root binding, expiry bounds, and optional previous-mirrors progression/replay.
+`registry-operator tuf fetch` verifies/selects mirror candidates and downloads
+one resource to a local output file (no API/MCP token; bounded redirect
+refusal, size/timeout caps, and optional expected length/SHA-256).
 
 ```bash
 registry-operator verify tuf-root \
@@ -761,6 +768,11 @@ registry-operator verify tuf-mirrors \
 registry-operator verify tuf-mirrors \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --select-kind metadata --select-path 2.targets.json
+
+registry-operator tuf fetch \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --kind metadata --path 2.targets.json \
+  --output 2.targets.json --sha256 <64-hex-sha256>
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -789,9 +801,16 @@ byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version bytes;
 `--select-kind metadata|target --select-path <path>` (both required together)
 returns ordered mirror candidates with constructed URLs and matched patterns,
 failing with `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` when
-invalid/no mirror matches; no fetch occurs. Optional
-`--repository-id` pins the repository and `--now` supplies a deterministic
-`YYYY-MM-DDTHH:MM:SSZ` clock.
+invalid/no mirror matches; no fetch occurs. `tuf fetch` requires `--root`,
+`--root-sha256`, `--mirrors`, `--kind metadata|target`, `--path`, and
+`--output`; it verifies/selects mirror candidates, fetches the resource with
+redirect refusal, a shared timeout budget (`--timeout-ms`, 1..60000, default
+10000), a byte cap (`--max-bytes`, 1..16777216, default 1048576), and optional
+`--length`/`--sha256` verification, writing `--output` only on success. On
+failure it logs the structured result and exits non-zero without modifying the
+output file. The fetch helper does not verify TUF metadata signatures itself.
+Optional `--repository-id` pins the repository and `--now` supplies a
+deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 
 ### Install / use as a CLI
 
