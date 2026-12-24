@@ -85,6 +85,36 @@ const detailsFixture: TransparencyLogDetails = {
   ],
 };
 
+const emptyCheckpointChain: TransparencyLogVerification['checkpoint_chain'] = {
+  status: 'empty',
+  verified: false,
+  total_checkpoints: 0,
+  body_bindings_verified: false,
+  checkpoint_signatures_verified: null,
+  consistency_links_verified: true,
+  entries: [],
+  links: [],
+};
+
+const verifiedCheckpointChain: TransparencyLogVerification['checkpoint_chain'] = {
+  status: 'verified',
+  verified: true,
+  total_checkpoints: 1,
+  body_bindings_verified: true,
+  checkpoint_signatures_verified: true,
+  consistency_links_verified: true,
+  entries: [
+    {
+      checkpoint_artifact_urn: currentCheckpoint.checkpoint_artifact_urn,
+      tree_size: currentCheckpoint.tree_size,
+      root_hash: currentCheckpoint.root_hash,
+      body_binding_verified: true,
+      checkpoint_signature_verified: true,
+    },
+  ],
+  links: [],
+};
+
 const verificationFixture: TransparencyLogVerification = {
   transparency_log: {
     transparency_log: detailsFixture.transparency_log,
@@ -110,6 +140,7 @@ const verificationFixture: TransparencyLogVerification = {
       verification_status: 'verified',
     },
   ],
+  checkpoint_chain: verifiedCheckpointChain,
   checkpoint_history: [currentCheckpoint],
   observations: [{ observation_artifact_urn: 'urn:sg:artifact:sha256:observation' }],
   disagreements: [
@@ -537,6 +568,10 @@ describe('GET /transparency', () => {
     expect(html).toContain('id="transparency-witness-checks-table"');
     expect(html).toContain('Trusted witness');
     expect(html).toContain('Note cosignature');
+    expect(html).toContain('Checkpoint chain');
+    expect(html).toContain('id="transparency-checkpoint-chain-entries-table"');
+    expect(html).toContain('Body binding verified');
+    expect(html).toContain('No checkpoint transitions recorded.');
     expect(html).toContain('id="transparency-checkpoint-history-table"');
     expect(html).toContain('Append-only');
     expect(html).toContain('id="transparency-disagreements-table"');
@@ -647,6 +682,16 @@ describe('GET /transparency', () => {
             verification_status: 'missing_key',
           },
         ],
+        checkpoint_chain: {
+          status: 'empty',
+          verified: false,
+          total_checkpoints: 0,
+          body_bindings_verified: false,
+          checkpoint_signatures_verified: null,
+          consistency_links_verified: true,
+          entries: [],
+          links: [],
+        },
         checkpoint_history: [],
         disagreements: [],
       }),
@@ -664,6 +709,8 @@ describe('GET /transparency', () => {
     expect(html).toContain(
       '<span class="kv-key">Witness quorum satisfied</span><div class="kv-value"><span class="muted">—</span></div>',
     );
+    expect(html).toContain('No checkpoints in chain.');
+    expect(html).toContain('No checkpoint transitions recorded.');
     expect(html).toContain('No checkpoint history recorded.');
     expect(html).toContain('No disagreements recorded.');
   });
@@ -693,6 +740,7 @@ describe('GET /transparency', () => {
         witness_quorum_required: 0,
         witness_quorum_met: false,
         witness_checks: [],
+        checkpoint_chain: emptyCheckpointChain,
         checkpoint_history: [],
         observations: [],
         disagreements: [],
@@ -714,6 +762,7 @@ describe('GET /transparency', () => {
     expect(emptySelectedHtml).toContain('No current checkpoint recorded.');
     expect(emptySelectedHtml).toContain('No witnesses attached.');
     expect(emptySelectedHtml).toContain('No witness checks recorded.');
+    expect(emptySelectedHtml).toContain('No checkpoints in chain.');
     expect(emptySelectedHtml).toContain('No checkpoint history recorded.');
     expect(emptySelectedHtml).toContain('No disagreements recorded.');
     expect(emptySelectedHtml).toContain('No transparency events recorded.');

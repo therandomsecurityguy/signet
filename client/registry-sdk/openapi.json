@@ -25999,6 +25999,131 @@
                     "trusted_checkpoint_key_resolved": {
                       "type": "boolean"
                     },
+                    "checkpoint_chain": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "verified",
+                            "empty",
+                            "missing_checkpoint_key",
+                            "checkpoint_invalid",
+                            "consistency_failure"
+                          ]
+                        },
+                        "verified": {
+                          "type": "boolean"
+                        },
+                        "total_checkpoints": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "body_bindings_verified": {
+                          "type": "boolean"
+                        },
+                        "checkpoint_signatures_verified": {
+                          "type": "boolean",
+                          "nullable": true
+                        },
+                        "consistency_links_verified": {
+                          "type": "boolean"
+                        },
+                        "entries": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "checkpoint_artifact_urn": {
+                                "type": "string"
+                              },
+                              "tree_size": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "root_hash": {
+                                "type": "string"
+                              },
+                              "body_binding_verified": {
+                                "type": "boolean"
+                              },
+                              "checkpoint_signature_verified": {
+                                "type": "boolean",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "checkpoint_artifact_urn",
+                              "tree_size",
+                              "root_hash",
+                              "body_binding_verified",
+                              "checkpoint_signature_verified"
+                            ]
+                          }
+                        },
+                        "links": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "from_checkpoint_artifact_urn": {
+                                "type": "string"
+                              },
+                              "to_checkpoint_artifact_urn": {
+                                "type": "string"
+                              },
+                              "from_tree_size": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "to_tree_size": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "relation": {
+                                "type": "string",
+                                "enum": [
+                                  "same_tree_size",
+                                  "growth"
+                                ]
+                              },
+                              "root_consistent": {
+                                "type": "boolean"
+                              },
+                              "consistency_proof_artifact_urn": {
+                                "type": "string"
+                              },
+                              "consistency_proof_verified": {
+                                "type": "boolean",
+                                "nullable": true
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "from_checkpoint_artifact_urn",
+                              "to_checkpoint_artifact_urn",
+                              "from_tree_size",
+                              "to_tree_size",
+                              "relation",
+                              "root_consistent",
+                              "consistency_proof_verified"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "verified",
+                        "total_checkpoints",
+                        "body_bindings_verified",
+                        "checkpoint_signatures_verified",
+                        "consistency_links_verified",
+                        "entries",
+                        "links"
+                      ]
+                    },
                     "witness_quorum_required": {
                       "type": "number"
                     },
@@ -26322,6 +26447,7 @@
                     "checkpoint_signature_valid",
                     "checkpoint_consistency_verified",
                     "trusted_checkpoint_key_resolved",
+                    "checkpoint_chain",
                     "witness_quorum_required",
                     "witness_quorum_met",
                     "witness_checks",

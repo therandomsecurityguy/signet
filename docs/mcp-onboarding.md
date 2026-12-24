@@ -277,9 +277,11 @@ API-only.
 - `registry.get_transparency_log_verification` — read-only verification
   verdict for one transparency log: checkpoint signature/consistency checks,
   trusted checkpoint key resolution, distinct-witness quorum and per-witness
-  checks, checkpoint history, observations, deduped disagreements, gossip
-  events, and `verification_status`; missing logs return
-  `TRANSPARENCY_LOG_NOT_FOUND`; no writes
+  checks, read-time `checkpoint_chain` analysis (body bindings, per-checkpoint
+  signature verification, adjacent same-size root checks, and linked CAS
+  consistency-proof verification for growth links), checkpoint history,
+  observations, deduped disagreements, gossip events, and `verification_status`;
+  missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
 - `registry.get_transparency_log_timeline` — read-only chronological timeline
   for one transparency log (`checkpoint`, `observation`,
   `witness_attestation`, `gossip`, `disagreement`) with related URNs; missing

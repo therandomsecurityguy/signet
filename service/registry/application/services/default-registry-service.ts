@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createPublicKey, randomUUID, verify as verifySignature } from 'node:crypto';
 
-import { CasIntegrityError, type ArtifactStore } from '../../domain/signet/db/graph/freeform/registry/artifact-store.js';
+import { CasIntegrityError, type ArtifactStore, type GetArtifactResult } from '../../domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { GraphNode, GraphStore } from '../../domain/signet/db/graph/freeform/registry/graph-store.js';
 import {
   agentUrn,
@@ -3145,6 +3145,12 @@ export class DefaultRegistryService implements RegistryService {
     const checkpoint = log.current_checkpoint;
     const checkpointKeyRef = stringOrUndefined(log.transparency_log.properties['checkpoint_key_ref']);
     const checkpointKey = checkpointKeyRef ? await this.resolveTrustedPublicKeyMaterial(checkpointKeyRef) : null;
+    const checkpointChain = await this.analyzeTransparencyCheckpointChain({
+      log_id: input.log_id,
+      origin: stringOrUndefined(log.transparency_log.properties['origin']) ?? '',
+      checkpoints: log.checkpoints,
+      checkpointKey,
+    });
     if (!checkpoint) {
       return {
         transparency_log: log,
@@ -3154,6 +3160,7 @@ export class DefaultRegistryService implements RegistryService {
         witness_quorum_required: numberOrUndefined(log.transparency_log.properties['witness_quorum']) ?? 0,
         witness_quorum_met: false,
         witness_checks: [],
+        checkpoint_chain: checkpointChain,
         checkpoint_history: log.checkpoints,
         observations: [],
         disagreements: [],
@@ -3195,6 +3202,7 @@ export class DefaultRegistryService implements RegistryService {
       witness_quorum_required: quorum,
       witness_quorum_met: witnessQuorumMet,
       witness_checks: witnessChecks,
+      checkpoint_chain: checkpointChain,
       checkpoint_history: log.checkpoints,
       observations,
       disagreements,
@@ -3211,6 +3219,236 @@ export class DefaultRegistryService implements RegistryService {
               ? 'witness_quorum_unmet'
               : 'verified',
     };
+  }
+
+  private async analyzeTransparencyCheckpointChain(input: {
+    log_id: string;
+    origin: string;
+    checkpoints: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails[];
+    checkpointKey: { key_urn: string; algorithm: string; public_key_pem: string } | null;
+  }): Promise<import('../ports/registry-service.js').RegistryTransparencyCheckpointChain> {
+    const ordered = [...input.checkpoints].sort(
+      (left, right) =>
+        left.tree_size - right.tree_size ||
+        (left.occurred_at ?? '').localeCompare(right.occurred_at ?? '') ||
+        left.checkpoint_artifact_urn.localeCompare(right.checkpoint_artifact_urn),
+    );
+    const entries = ordered.map((checkpoint) => {
+      const fields = parseCheckpointBody(checkpoint.checkpoint_body);
+      const bodyBindingVerified = Boolean(
+        fields &&
+          fields.origin === input.origin &&
+          fields.tree_size === checkpoint.tree_size &&
+          fields.root_hash === checkpoint.root_hash,
+      );
+      const signatureVerified = input.checkpointKey
+        ? verifyDetachedSignatureBytes({
+            algorithm: input.checkpointKey.algorithm,
+            public_key_pem: input.checkpointKey.public_key_pem,
+            message: checkpoint.checkpoint_body,
+            signature: checkpoint.checkpoint_signature,
+          })
+        : null;
+      return {
+        checkpoint_artifact_urn: checkpoint.checkpoint_artifact_urn,
+        tree_size: checkpoint.tree_size,
+        root_hash: checkpoint.root_hash,
+        body_binding_verified: bodyBindingVerified,
+        checkpoint_signature_verified: signatureVerified,
+      };
+    });
+    const links: import('../ports/registry-service.js').RegistryTransparencyCheckpointChainLink[] = [];
+    for (let index = 1; index < ordered.length; index += 1) {
+      const previous = ordered[index - 1]!;
+      const current = ordered[index]!;
+      if (current.tree_size === previous.tree_size) {
+        const rootConsistent = previous.root_hash === current.root_hash;
+        links.push({
+          from_checkpoint_artifact_urn: previous.checkpoint_artifact_urn,
+          to_checkpoint_artifact_urn: current.checkpoint_artifact_urn,
+          from_tree_size: previous.tree_size,
+          to_tree_size: current.tree_size,
+          relation: 'same_tree_size',
+          root_consistent: rootConsistent,
+          consistency_proof_verified: null,
+          ...(rootConsistent
+            ? {}
+            : { reason: 'Same-size checkpoints have different root hashes.' }),
+        });
+        continue;
+      }
+      const proof = await this.verifyCheckpointConsistencyProofArtifact({
+        log_id: input.log_id,
+        previous,
+        current,
+      });
+      links.push({
+        from_checkpoint_artifact_urn: previous.checkpoint_artifact_urn,
+        to_checkpoint_artifact_urn: current.checkpoint_artifact_urn,
+        from_tree_size: previous.tree_size,
+        to_tree_size: current.tree_size,
+        relation: 'growth',
+        root_consistent: proof.verified,
+        ...(proof.artifact_urn
+          ? { consistency_proof_artifact_urn: proof.artifact_urn }
+          : {}),
+        consistency_proof_verified: proof.verified,
+        ...(proof.reason ? { reason: proof.reason } : {}),
+      });
+    }
+    const totalCheckpoints = entries.length;
+    const bodyBindingsVerified =
+      totalCheckpoints > 0 && entries.every((entry) => entry.body_binding_verified);
+    const checkpointSignaturesVerified = input.checkpointKey
+      ? totalCheckpoints > 0 &&
+        entries.every((entry) => entry.checkpoint_signature_verified === true)
+      : null;
+    const consistencyLinksVerified = links.every((link) =>
+      link.relation === 'same_tree_size'
+        ? link.root_consistent
+        : link.consistency_proof_verified === true,
+    );
+    let status: import('../ports/registry-service.js').RegistryTransparencyCheckpointChain['status'];
+    if (totalCheckpoints === 0) {
+      status = 'empty';
+    } else if (
+      !bodyBindingsVerified ||
+      entries.some((entry) => entry.checkpoint_signature_verified === false)
+    ) {
+      status = 'checkpoint_invalid';
+    } else if (!consistencyLinksVerified) {
+      status = 'consistency_failure';
+    } else if (!input.checkpointKey) {
+      status = 'missing_checkpoint_key';
+    } else {
+      status = 'verified';
+    }
+    return {
+      status,
+      verified: status === 'verified',
+      total_checkpoints: totalCheckpoints,
+      body_bindings_verified: bodyBindingsVerified,
+      checkpoint_signatures_verified: checkpointSignaturesVerified,
+      consistency_links_verified: consistencyLinksVerified,
+      entries,
+      links,
+    };
+  }
+
+  private async verifyCheckpointConsistencyProofArtifact(input: {
+    log_id: string;
+    previous: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails;
+    current: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails;
+  }): Promise<{ verified: boolean; artifact_urn?: string; reason?: string }> {
+    const edges = await this.deps.graph.listEdgesFrom(
+      input.current.checkpoint_artifact_urn,
+      'sg:hasConsistencyProof',
+    );
+    const proofNodes: Array<{ urn: string; properties: Record<string, unknown> }> = [];
+    for (const edge of [...edges].sort((left, right) => left.to_urn.localeCompare(right.to_urn))) {
+      const node = await this.deps.graph.getNode(edge.to_urn);
+      if (!node || node.entity_type !== 'ARTIFACT') {
+        return {
+          verified: false,
+          reason: 'Consistency proof link target is missing or not an artifact.',
+        };
+      }
+      proofNodes.push({ urn: node.urn, properties: node.properties });
+    }
+    if (proofNodes.length === 0) {
+      return {
+        verified: false,
+        reason: 'No consistency proof artifact is linked to the checkpoint.',
+      };
+    }
+    if (proofNodes.length > 1) {
+      return {
+        verified: false,
+        reason: 'Multiple consistency proof artifacts are linked to the checkpoint.',
+      };
+    }
+    const proofNode = proofNodes[0]!;
+    if (proofNode.properties['governance_role'] !== 'transparency_consistency_proof') {
+      return {
+        artifact_urn: proofNode.urn,
+        verified: false,
+        reason: 'Consistency proof artifact role is invalid.',
+      };
+    }
+    const sha256 =
+      stringOrUndefined(proofNode.properties['sha256']) ?? parseArtifactSha256(proofNode.urn);
+    if (!sha256 || proofNode.urn !== artifactUrn(sha256)) {
+      return {
+        artifact_urn: proofNode.urn,
+        verified: false,
+        reason: 'Consistency proof artifact identity is invalid.',
+      };
+    }
+    let stored: GetArtifactResult | null;
+    try {
+      stored = await this.deps.cas.getBySha256(sha256);
+    } catch {
+      return {
+        artifact_urn: proofNode.urn,
+        verified: false,
+        reason: 'Consistency proof artifact bytes could not be read.',
+      };
+    }
+    if (!stored || !stored.digest_verified || stored.computed_sha256 !== sha256) {
+      return {
+        artifact_urn: proofNode.urn,
+        verified: false,
+        reason: 'Consistency proof artifact bytes are missing or do not match their digest.',
+      };
+    }
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(stored.bytes);
+      const decoded: unknown = JSON.parse(text);
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+        throw new Error('Consistency proof artifact must be a JSON object.');
+      }
+      const record = decoded as Record<string, unknown>;
+      const proofHashes = record['proof_hashes'];
+      if (
+        record['log_id'] !== input.log_id ||
+        record['previous_tree_size'] !== input.previous.tree_size ||
+        record['previous_root_hash'] !== input.previous.root_hash ||
+        record['new_tree_size'] !== input.current.tree_size ||
+        record['new_root_hash'] !== input.current.root_hash ||
+        !Array.isArray(proofHashes) ||
+        proofHashes.length > 10_000 ||
+        !proofHashes.every(
+          (value) => typeof value === 'string' && value.length > 0 && value.length <= 2_000,
+        )
+      ) {
+        return {
+          artifact_urn: proofNode.urn,
+          verified: false,
+          reason: 'Consistency proof artifact does not bind the adjacent checkpoints.',
+        };
+      }
+      const verified = verifyRfc6962ConsistencyProof({
+        old_tree_size: input.previous.tree_size,
+        new_tree_size: input.current.tree_size,
+        old_root_hash: input.previous.root_hash,
+        new_root_hash: input.current.root_hash,
+        proof_hashes: proofHashes as string[],
+      });
+      if (!verified) {
+        return {
+          artifact_urn: proofNode.urn,
+          verified: false,
+          reason: 'Consistency proof does not verify the transition between adjacent checkpoints.',
+        };
+      }
+      return { artifact_urn: proofNode.urn, verified: true };
+    } catch {
+      return {
+        artifact_urn: proofNode.urn,
+        verified: false,
+        reason: 'Consistency proof artifact is unreadable or invalid.',
+      };
+    }
   }
 
   async getTransparencyLogTimeline(input: { log_id: string }): Promise<{ events: import('../ports/registry-service.js').RegistryTransparencyTimelineEvent[] } | null> {
