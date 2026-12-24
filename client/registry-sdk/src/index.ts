@@ -20,8 +20,14 @@ export type {
   ProvenanceSignatureCheck,
   ProvenanceSignatureVerdict,
 } from './verify.js';
-export { verifyTufRootMetadata, verifyTufTargetsMetadata } from './tuf-verify.js';
+export {
+  verifyTufMirrorsMetadata,
+  verifyTufRootMetadata,
+  verifyTufTargetsMetadata,
+} from './tuf-verify.js';
 export type {
+  TufMirrorsChecks,
+  TufMirrorsVerification,
   TufRootChecks,
   TufRootMetadataInput,
   TufRootVerification,

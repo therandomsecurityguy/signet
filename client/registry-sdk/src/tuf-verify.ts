@@ -26,6 +26,8 @@ const TUF_METADATA_LIMITS = {
   max_delegation_path_patterns: 64,
   max_delegation_path_hash_prefixes: 64,
   max_snapshot_meta_entries: 65,
+  max_mirrors: 64,
+  max_mirror_path_patterns: 64,
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -130,6 +132,37 @@ export type TufRootVerification = {
   valid_signature_count?: number;
   signature_checks?: TufSignatureVerdict[];
   checks: TufRootChecks;
+};
+
+export type TufMirrorsChecks = {
+  root_sha256_matches: boolean;
+  root_threshold_verified: boolean;
+  root_not_expired: boolean;
+  mirrors_role_configured: boolean;
+  mirrors_threshold_verified: boolean;
+  root_binding_verified: boolean;
+  mirrors_expiry_within_root: boolean;
+  not_expired: boolean;
+  version_progression_verified: boolean | null;
+};
+
+export type TufMirrorsVerification = {
+  valid: boolean;
+  role: 'mirrors';
+  reason: string;
+  message?: string;
+  repository_id?: string;
+  version?: number;
+  root_version?: number;
+  root_sha256: string;
+  document_sha256: string;
+  signed_sha256?: string;
+  expires?: string;
+  threshold?: number;
+  valid_signature_count?: number;
+  signature_checks?: TufSignatureVerdict[];
+  mirror_count?: number;
+  checks: TufMirrorsChecks;
 };
 
 export type TufTargetsVerification = {
@@ -330,7 +363,38 @@ type ParsedTimestamp = {
   signed: TufTimestampSigned;
 };
 
-type ParsedTufMetadata = ParsedRoot | ParsedTargets | ParsedSnapshot | ParsedTimestamp;
+type TufMirrorEntry = {
+  urlbase: string;
+  metapath: string;
+  targetspath: string;
+  metacontent: string[];
+  targetscontent: string[];
+  custom?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+type TufMirrorsSigned = {
+  _type: 'mirrors';
+  spec_version: typeof TUF_SPEC_VERSION;
+  version: number;
+  expires: string;
+  mirrors: TufMirrorEntry[];
+  signet: TufRootBoundSignet;
+  [key: string]: unknown;
+};
+
+type ParsedMirrors = {
+  role: 'mirrors';
+  envelope: TufEnvelope<TufMirrorsSigned>;
+  signed: TufMirrorsSigned;
+};
+
+type ParsedTufMetadata =
+  | ParsedRoot
+  | ParsedTargets
+  | ParsedSnapshot
+  | ParsedTimestamp
+  | ParsedMirrors;
 
 type TufParsedKeyMaterial = {
   keyid: string;
@@ -473,8 +537,15 @@ function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffer {
 }
 
 function verifyTufThreshold(
-  envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned>,
-  signed: TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned,
+  envelope: TufEnvelope<
+    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned
+  >,
+  signed:
+    | TufRootSigned
+    | TufTargetsSigned
+    | TufSnapshotSigned
+    | TufTimestampSigned
+    | TufMirrorsSigned,
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
@@ -834,17 +905,23 @@ function parseParsedTufMetadata(
       envelope: envelope as unknown as TufEnvelope<TufSnapshotSigned>,
       signed: parseSnapshotSigned(signed, expectedRepositoryId),
     };
-  } else {
+  } else if (expectedRole === 'timestamp') {
     parsedMetadata = {
       role: 'timestamp',
       envelope: envelope as unknown as TufEnvelope<TufTimestampSigned>,
       signed: parseTimestampSigned(signed, expectedRepositoryId),
     };
+  } else {
+    parsedMetadata = {
+      role: 'mirrors',
+      envelope: envelope as unknown as TufEnvelope<TufMirrorsSigned>,
+      signed: parseMirrorsSigned(signed, expectedRepositoryId),
+    };
   }
 
   const signatures = parseSignatures(rawSignatures, knownKeys);
   const typedEnvelope = parsedMetadata.envelope as TufEnvelope<
-    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned
+    TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned
   >;
   typedEnvelope.signatures = signatures;
   typedEnvelope.signed = parsedMetadata.signed;
@@ -1154,6 +1231,169 @@ function parseTimestampSigned(
     'TUF timestamp',
   );
   return { ...value, meta: { 'snapshot.json': entry }, signet } as TufTimestampSigned;
+}
+
+function parseMirrorsSigned(
+  value: Record<string, unknown>,
+  expectedRepositoryId: string,
+): TufMirrorsSigned {
+  parseBaseSigned(value, 'mirrors');
+  const signet = parseRootBoundSignet(
+    value['signet'],
+    expectedRepositoryId,
+    'TUF_MIRRORS_METADATA_INVALID',
+    'Mirrors',
+  );
+  const rawMirrors = value['mirrors'];
+  if (!Array.isArray(rawMirrors) || rawMirrors.length === 0) {
+    fail(
+      'TUF_MIRRORS_METADATA_INVALID',
+      'TUF mirrors metadata must contain a nonempty mirrors array.',
+    );
+  }
+  if (rawMirrors.length > TUF_METADATA_LIMITS.max_mirrors) {
+    fail(
+      'TUF_MIRRORS_COUNT_EXCEEDED',
+      `At most ${TUF_METADATA_LIMITS.max_mirrors} mirrors are allowed.`,
+    );
+  }
+  const mirrors = rawMirrors.map((rawMirror, index) => parseMirrorEntry(rawMirror, index));
+  return { ...value, mirrors, signet } as TufMirrorsSigned;
+}
+
+function parseMirrorEntry(value: unknown, index: number): TufMirrorEntry {
+  const code = 'TUF_MIRROR_INVALID';
+  const label = `TUF mirror ${index}`;
+  const mirror = requireRecord(value, code, `${label} must be an object.`);
+  const urlbase = mirror['urlbase'];
+  if (
+    typeof urlbase !== 'string' ||
+    urlbase.length === 0 ||
+    urlbase.length > 2000 ||
+    urlbase.trim() !== urlbase ||
+    /\s/.test(urlbase) ||
+    urlbase.includes('?') ||
+    urlbase.includes('#') ||
+    urlbase.includes('\\')
+  ) {
+    fail(
+      code,
+      `${label} urlbase must be a bounded absolute URL string without whitespace, query, fragment, or backslash.`,
+    );
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(urlbase);
+  } catch {
+    fail(code, `${label} urlbase must be a valid URL.`);
+  }
+  const schemePrefix = `${parsedUrl.protocol}//`;
+  const authority = urlbase.slice(schemePrefix.length).split('/')[0] ?? '';
+  if (
+    !urlbase.toLowerCase().startsWith(schemePrefix) ||
+    authority.length === 0 ||
+    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+    parsedUrl.username !== '' ||
+    parsedUrl.password !== '' ||
+    authority.includes('@')
+  ) {
+    fail(
+      code,
+      `${label} urlbase must be an http(s) URL without credentials, query, or fragment.`,
+    );
+  }
+  const metapath = parseMirrorPathPrefix(mirror['metapath'], `${label} metapath`);
+  const targetspath = parseMirrorPathPrefix(mirror['targetspath'], `${label} targetspath`);
+  const metacontent = parseMirrorContentPatterns(mirror['metacontent'], `${label} metacontent`);
+  const targetscontent = parseMirrorContentPatterns(
+    mirror['targetscontent'],
+    `${label} targetscontent`,
+  );
+  if (metacontent.length === 0 && targetscontent.length === 0) {
+    fail(code, `${label} must declare at least one metacontent or targetscontent pattern.`);
+  }
+  const custom = Object.prototype.hasOwnProperty.call(mirror, 'custom')
+    ? requireRecord(mirror['custom'], code, `${label} custom must be an object when present.`)
+    : undefined;
+  return {
+    ...mirror,
+    urlbase,
+    metapath,
+    targetspath,
+    metacontent,
+    targetscontent,
+    ...(custom !== undefined ? { custom } : {}),
+  } as TufMirrorEntry;
+}
+
+function parseMirrorPathPrefix(value: unknown, label: string): string {
+  const code = 'TUF_MIRROR_INVALID';
+  if (typeof value !== 'string' || value.length > 200 || value.includes('\\')) {
+    fail(code, `${label} must be a bounded relative path prefix (at most 200 characters).`);
+  }
+  if (value === '') return value;
+  if (value.startsWith('/')) {
+    fail(code, `${label} must be relative.`);
+  }
+  const segments = value.split('/');
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]!;
+    if (segment === '') {
+      if (index !== segments.length - 1) {
+        fail(code, `${label} must not contain empty path segments.`);
+      }
+      continue;
+    }
+    if (segment === '.' || segment === '..' || !/^[A-Za-z0-9._-]+$/.test(segment)) {
+      fail(code, `${label} segments must be safe relative path segments.`);
+    }
+  }
+  return value;
+}
+
+function parseMirrorContentPatterns(value: unknown, label: string): string[] {
+  const code = 'TUF_MIRROR_INVALID';
+  if (!Array.isArray(value) || value.length > TUF_METADATA_LIMITS.max_mirror_path_patterns) {
+    fail(
+      code,
+      `${label} must be an array of at most ${TUF_METADATA_LIMITS.max_mirror_path_patterns} patterns.`,
+    );
+  }
+  const patterns: string[] = [];
+  const seen = new Set<string>();
+  for (const pattern of value) {
+    if (
+      typeof pattern !== 'string' ||
+      pattern.length === 0 ||
+      pattern.length > 200 ||
+      pattern.startsWith('/') ||
+      pattern.endsWith('/') ||
+      pattern.includes('\\')
+    ) {
+      fail(code, `${label} patterns must be bounded relative path patterns.`);
+    }
+    const segments = pattern.split('/');
+    if (
+      segments.some(
+        (segment) =>
+          segment.length === 0 ||
+          segment === '.' ||
+          segment === '..' ||
+          !/^[A-Za-z0-9*?._-]+$/.test(segment),
+      )
+    ) {
+      fail(
+        code,
+        `${label} patterns must contain safe relative path segments with optional * or ? globs.`,
+      );
+    }
+    if (seen.has(pattern)) {
+      fail(code, `${label} patterns must be unique.`);
+    }
+    seen.add(pattern);
+    patterns.push(pattern);
+  }
+  return patterns;
 }
 
 function parseRootBoundSignet(
@@ -2567,6 +2807,167 @@ export function verifyTufTargetsMetadata(input: {
         if (!result.checks.timestamp_version_progression_verified) {
           fail('TUF_VERSION_ROLLBACK', 'TUF timestamp versions must advance by exactly one.');
         }
+      }
+    }
+
+    result.valid = true;
+    result.reason = 'verified';
+    return result;
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      result.reason = error.code;
+      result.message = error.message;
+      return result;
+    }
+    throw error;
+  }
+}
+
+export function verifyTufMirrorsMetadata(input: {
+  root: Uint8Array | string;
+  mirrors: Uint8Array | string;
+  expectedRootSha256: string;
+  previousMirrors?: Uint8Array | string;
+  repositoryId?: string;
+  now?: Date | number | string;
+}): TufMirrorsVerification {
+  const result: TufMirrorsVerification = {
+    valid: false,
+    role: 'mirrors',
+    reason: 'TUF_VERIFICATION_FAILED',
+    root_sha256: '',
+    document_sha256: '',
+    checks: {
+      root_sha256_matches: false,
+      root_threshold_verified: false,
+      root_not_expired: false,
+      mirrors_role_configured: false,
+      mirrors_threshold_verified: false,
+      root_binding_verified: false,
+      mirrors_expiry_within_root: false,
+      not_expired: false,
+      version_progression_verified: null,
+    },
+  };
+  try {
+    const rootBytes = toTufBytes(input.root);
+    const mirrorsBytes = toTufBytes(input.mirrors);
+    const rootSha = sha256Hex(rootBytes);
+    const documentSha = sha256Hex(mirrorsBytes);
+    result.root_sha256 = rootSha;
+    result.document_sha256 = documentSha;
+
+    if (!SHA256_HEX.test(input.expectedRootSha256)) {
+      fail(
+        'TUF_ROOT_SHA256_INVALID',
+        'Expected root SHA-256 must be 64 lowercase hex characters.',
+      );
+    }
+    result.checks.root_sha256_matches = rootSha === input.expectedRootSha256;
+    if (!result.checks.root_sha256_matches) {
+      fail(
+        'TUF_ROOT_SHA256_MISMATCH',
+        'Root document does not match the expected SHA-256.',
+      );
+    }
+
+    const nowMs = resolveNowMs(input.now);
+    const root = parseRootMetadataBytes(rootBytes, input.repositoryId);
+    result.repository_id = root.signed.signet.repository_id;
+    result.root_version = root.signed.version;
+
+    const rootVerdict = verifyTufThreshold(
+      root.envelope,
+      root.signed,
+      root.signed.roles.root,
+      'root',
+    );
+    result.checks.root_threshold_verified = rootVerdict.verified;
+    if (!rootVerdict.verified) {
+      fail('TUF_THRESHOLD_NOT_MET', 'TUF root signature threshold was not met.');
+    }
+    result.checks.root_not_expired = !isTufMetadataExpired(root.signed.expires, nowMs);
+    if (!result.checks.root_not_expired) {
+      fail('TUF_ROOT_EXPIRED', 'The TUF root metadata is expired.');
+    }
+
+    const mirrorsRole = root.signed.roles.mirrors;
+    result.checks.mirrors_role_configured = mirrorsRole !== undefined;
+    if (!mirrorsRole) {
+      fail(
+        'TUF_MIRRORS_ROLE_NOT_CONFIGURED',
+        'Current TUF root does not configure a mirrors role.',
+      );
+    }
+
+    const parsed = parseTufMetadataBytes(
+      mirrorsBytes,
+      root.signed.signet.repository_id,
+      'mirrors',
+    ) as ParsedMirrors;
+    result.version = parsed.signed.version;
+    result.signed_sha256 = canonicalSignedSha256(parsed.signed);
+    result.expires = parsed.signed.expires;
+    result.mirror_count = parsed.signed.mirrors.length;
+
+    result.checks.root_binding_verified =
+      parsed.signed.signet.root_version === root.signed.version &&
+      parsed.signed.signet.root_sha256 === rootSha;
+    if (!result.checks.root_binding_verified) {
+      fail(
+        'TUF_MIRRORS_ROOT_MISMATCH',
+        'Mirrors metadata is bound to a different root version or digest.',
+      );
+    }
+
+    const mirrorsVerdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      mirrorsRole,
+      'mirrors',
+      root.signed.keys,
+    );
+    result.threshold = mirrorsVerdict.threshold;
+    result.valid_signature_count = mirrorsVerdict.valid_key_ids.length;
+    result.signature_checks = mirrorsVerdict.signatures;
+    result.checks.mirrors_threshold_verified = mirrorsVerdict.verified;
+    if (!mirrorsVerdict.verified) {
+      fail('TUF_THRESHOLD_NOT_MET', 'TUF mirrors signature threshold was not met.');
+    }
+
+    result.checks.not_expired = !isTufMetadataExpired(parsed.signed.expires, nowMs);
+    if (!result.checks.not_expired) {
+      fail('TUF_METADATA_EXPIRED', 'TUF mirrors metadata is expired.');
+    }
+    result.checks.mirrors_expiry_within_root =
+      expiryMs(parsed.signed.expires) <= expiryMs(root.signed.expires);
+    if (!result.checks.mirrors_expiry_within_root) {
+      fail(
+        'TUF_MIRRORS_EXPIRY_INVALID',
+        'Mirrors metadata cannot outlive its signing root.',
+      );
+    }
+
+    if (input.previousMirrors !== undefined) {
+      const previousBytes = toTufBytes(input.previousMirrors);
+      const previousSha = sha256Hex(previousBytes);
+      const previous = parseTufMetadataBytes(
+        previousBytes,
+        root.signed.signet.repository_id,
+        'mirrors',
+      ) as ParsedMirrors;
+      const unchangedReplay =
+        parsed.signed.version === previous.signed.version && documentSha === previousSha;
+      result.checks.version_progression_verified =
+        unchangedReplay || parsed.signed.version === previous.signed.version + 1;
+      if (!result.checks.version_progression_verified) {
+        if (parsed.signed.version === previous.signed.version) {
+          fail(
+            'TUF_VERSION_CONFLICT',
+            'A different TUF mirrors metadata document already owns this version.',
+          );
+        }
+        fail('TUF_VERSION_ROLLBACK', 'TUF mirrors versions must advance by exactly one.');
       }
     }
 

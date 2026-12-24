@@ -83,6 +83,10 @@ Its first job is local-first bootstrap:
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
   snapshot/timestamp chain verification when configured
+- `registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — offline mirrors verification against root threshold/expiry/binding,
+  root-configured mirrors role threshold, mirrors expiry bounds, and optional
+  previous-mirrors progression or byte-identical replay
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -719,12 +723,13 @@ remain API-only.
 
 ### Local TUF metadata verification
 
-`registry-operator verify tuf-root` and `verify tuf-targets` verify local TUF
-metadata files offline (no API/MCP request or token). They re-use the bounded
-`signet-root-targets-v1` parser/verifier and print a JSON verdict; failed
-verification prints the verdict and exits non-zero. Root parsers accept an
-optional `roles.mirrors` definition; offline mirrors metadata verification is
-not provided.
+`registry-operator verify tuf-root`, `verify tuf-targets`, and
+`verify tuf-mirrors` verify local TUF metadata files offline (no API/MCP
+request or token). They re-use the bounded `signet-root-targets-v1`
+parser/verifier and print a JSON verdict; failed verification prints the
+verdict and exits non-zero. `verify tuf-mirrors` verifies root-authorized
+mirrors metadata against the pinned root digest, mirrors role threshold,
+root binding, expiry bounds, and optional previous-mirrors progression/replay.
 
 ```bash
 registry-operator verify tuf-root \
@@ -747,6 +752,10 @@ registry-operator verify tuf-targets \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
   --delegated-role skill-targets=skill-targets.json \
   --previous-delegated-role skill-targets=skill-targets-v1.json
+
+registry-operator verify tuf-mirrors \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --previous-mirrors mirrors-v1.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -766,8 +775,14 @@ bindings. Optional repeated `--previous-delegated-role <name>=<file>` inputs
 require active delegated roles to advance by exactly one version or replay
 identical bytes (otherwise `TUF_VERSION_ROLLBACK`) and report
 `checks.delegated_version_progression_verified`; removed roles are ignored.
-Optional `--repository-id` pins the repository and `--now` supplies a
-deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
+`verify tuf-mirrors` requires `--root`, `--root-sha256`, and `--mirrors`; it
+verifies root threshold/expiry, the root-configured mirrors role, mirrors
+threshold under the root role/keys, exact root version/digest binding, mirrors
+expiry within the root, and optional `--previous-mirrors` version `+1` or
+byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version bytes;
+`TUF_VERSION_ROLLBACK` for skipped or rollback versions). Optional
+`--repository-id` pins the repository and `--now` supplies a deterministic
+`YYYY-MM-DDTHH:MM:SSZ` clock.
 
 ### Install / use as a CLI
 
