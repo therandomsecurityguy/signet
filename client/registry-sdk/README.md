@@ -172,6 +172,7 @@ import {
   verifyDetachedSignature,
   verifyEnvelopeSignatures,
   verifyRfc6962InclusionProof,
+  selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
@@ -223,6 +224,15 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `version_progression_verified`). `previousMirrors` is parsed as a
   caller-trusted local version hint and is not re-authenticated against the
   pinned root.
+- `selectTufMirrorCandidates({ root, mirrors, expectedRootSha256, kind, path, previousMirrors?, repositoryId?, now? })`
+  verifies mirrors metadata offline and returns ordered matching mirror
+  candidates (`mirror_index`, `urlbase`, `path_prefix`, constructed `url`,
+  `matched_pattern`, optional `custom`) for a safe relative metadata/target
+  `path`, with `*`/`?` content-pattern matching and URL construction from
+  `urlbase` plus `metapath`/`targetspath`. Invalid requests fail
+  `TUF_MIRROR_SELECTION_INVALID`; no match fails `TUF_MIRROR_NOT_FOUND`; failed
+  metadata verification propagates its reason with empty candidates. No
+  network requests or downloads.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

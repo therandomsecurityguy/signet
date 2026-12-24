@@ -51,9 +51,10 @@ readable, and reissuing binds it to the current root.
   (one list may be empty). Writes fail closed with
   `TUF_MIRRORS_ROLE_NOT_CONFIGURED`, `TUF_MIRRORS_ROOT_MISMATCH`,
   `TUF_MIRRORS_EXPIRY_INVALID`, `TUF_MIRRORS_METADATA_INVALID`,
-  `TUF_MIRRORS_COUNT_EXCEEDED`, or `TUF_MIRROR_INVALID`. This profile records and
-  serves mirrors metadata only; it does not fetch mirrors or implement client
-  mirror selection.
+  `TUF_MIRRORS_COUNT_EXCEEDED`, or `TUF_MIRROR_INVALID`. Client SDK/CLI helpers
+  verify mirrors metadata against a pinned root and resolve ordered mirror
+  candidates/URLs for metadata or target paths without network access; they do
+  not fetch/download mirrors or implement an install/update protocol.
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -150,7 +151,8 @@ readable, and reissuing binds it to the current root.
   delegated targets verification with repeated `--delegated-role <name>=<file>`
   inputs plus optional repeated `--previous-delegated-role <name>=<file>`
   progression inputs, and root-authorized mirrors metadata verification with
-  optional `--previous-mirrors <file>` progression.
+  optional `--previous-mirrors <file>` progression and optional
+  `--select-kind metadata|target --select-path <path>` candidate selection.
 - Offline SDK helpers in TypeScript (`verifyTufRootMetadata`,
   `verifyTufTargetsMetadata`, and `verifyTufMirrorsMetadata`) and Python
   (`verify_tuf_root_metadata`, `verify_tuf_targets_metadata`, and
@@ -162,15 +164,18 @@ readable, and reissuing binds it to the current root.
   `previousDelegatedRoles`/`previous_delegated_roles`, and mirrors metadata
   verification against a pinned root (root threshold/expiry, root-configured
   mirrors role, mirrors threshold/root binding/expiry bounds, and optional
-  previous mirrors progression with byte-identical replay). Root parsers accept
-  an optional `roles.mirrors` definition.
+  previous mirrors progression with byte-identical replay), plus deterministic
+  offline mirror candidate selection (`selectTufMirrorCandidates`/
+  `select_tuf_mirror_candidates`) returning ordered candidates and constructed
+  metadata/target URLs without fetching. Root parsers accept an optional
+  `roles.mirrors` definition.
 
 ## What is not implemented
 
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- an install/update client protocol, mirror selection/downloading, or an online
+- mirror fetching/downloading, an install/update client protocol, or an online
   timestamp signer/scheduler;
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
@@ -356,6 +361,7 @@ semantics:
 
 ```ts
 import {
+  selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
@@ -392,11 +398,22 @@ const mirrorsVerdict = verifyTufMirrorsMetadata({
   previousMirrors: previousMirrorsBytes,
   now: new Date(),
 });
+
+const mirrorSelection = selectTufMirrorCandidates({
+  root: rootBytes,
+  mirrors: mirrorsBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  kind: 'metadata', // or 'target'
+  path: '2.targets.json',
+  previousMirrors: previousMirrorsBytes,
+  now: new Date(),
+});
 ```
 
 ```python
 from datetime import datetime, timezone
 from signet_registry import (
+    select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
@@ -430,6 +447,15 @@ mirrors_verdict = verify_tuf_mirrors_metadata(
     mirrors=mirrors_bytes,
     expected_root_sha256="<64-hex-root-sha256>",
     # Optional previous mirrors document for version progression/replay checks:
+    previous_mirrors=previous_mirrors_bytes,
+    now=datetime.now(timezone.utc),
+)
+mirror_selection = select_tuf_mirror_candidates(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    kind="metadata",  # or "target"
+    path="2.targets.json",
     previous_mirrors=previous_mirrors_bytes,
     now=datetime.now(timezone.utc),
 )
@@ -489,7 +515,22 @@ Mirrors verdicts report `mirror_count` and checks including
 `TUF_MIRRORS_ROLE_NOT_CONFIGURED`; mirrors-specific malformed documents fail
 with `TUF_MIRRORS_METADATA_INVALID`, `TUF_MIRRORS_COUNT_EXCEEDED`, or
 `TUF_MIRROR_INVALID`, while shared envelope/base validation failures retain
-their generic `TUF_*` codes. Chain checks are reported under the same
+their generic `TUF_*` codes. Mirror selection
+(`selectTufMirrorCandidates`/`select_tuf_mirror_candidates`) runs full
+root-pinned mirrors verification, then validates `kind` (`metadata` or
+`target`) and a bounded safe relative `path` (1-16 segments; no absolute path,
+traversal, whitespace, or backslash). It returns matching mirrors in declared
+priority order with `mirror_index`, `urlbase`, `path_prefix` (`metapath` for
+metadata, `targetspath` for target), constructed `url`, `matched_pattern`, and
+optional `custom`. `metacontent`/`targetscontent` use bounded segment-scoped `*` (any run within
+a segment) and `?` (one character within a segment) globs (wildcards never
+cross `/`), matched without regex backtracking, with at most one candidate per
+mirror (the first matching pattern). The CLI prevalidates `--select-kind`/
+`--select-path` pairing and kind syntax as usage errors before reading files,
+then uses the same verify-first selection. Invalid selection requests fail
+`TUF_MIRROR_SELECTION_INVALID`; no matching mirror fails `TUF_MIRROR_NOT_FOUND`;
+failed metadata verification propagates its reason with empty candidates.
+Selection performs no network requests or downloads. Chain checks are reported under the same
 `checks` object (`snapshot_*`/`timestamp_*` fields, `null` for legacy roots)
 with optional snapshot/timestamp document details. Both accept repository
 pinning and `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC
@@ -537,6 +578,11 @@ registry-operator verify tuf-targets \
 registry-operator verify tuf-mirrors \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --previous-mirrors mirrors-v1.json
+
+# Select ordered mirror candidates for a metadata or target path (offline; no fetch).
+registry-operator verify tuf-mirrors \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --select-kind metadata --select-path 2.targets.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -563,7 +609,11 @@ registry-operator verify tuf-mirrors \
   mirrors non-expiry and expiry within root expiry, and optional
   `--previous-mirrors` progression (version `+1` or byte-identical replay;
   conflicting same-version bytes fail `TUF_VERSION_CONFLICT`, skipped or
-  rollback versions fail `TUF_VERSION_ROLLBACK`).
+  rollback versions fail `TUF_VERSION_ROLLBACK`). Optional
+  `--select-kind metadata|target --select-path <path>` (both required together)
+  selects ordered mirror candidates for that path and reports
+  `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` on invalid/no-match
+  requests; selection does not fetch or download anything.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -745,7 +795,7 @@ target entry.
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints, root-authorized mirrors metadata, bounded delegated targets,
   offline chain/delegation verification (including optional previous-delegated
-  version progression), offline mirrors metadata verification (including
-  optional previous-mirrors progression), and consistent-snapshot downgrade
-  checks are implemented. Mirror selection and install/update client protocols
-  remain follow-up work.
+  version progression), offline mirrors metadata verification and candidate
+  selection (including optional previous-mirrors progression), and
+  consistent-snapshot downgrade checks are implemented. Mirror fetching/
+  downloading and install/update client protocols remain follow-up work.
