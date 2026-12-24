@@ -298,7 +298,7 @@ Honest boundaries:
   those roles are configured, and signed allowlisting of exact frozen
   publication envelopes, with read-only HTTP/MCP/SDK/CLI inspection surfaces
   and offline root/targets/snapshot/timestamp/delegated metadata verification
-  via `registry-operator verify tuf-root|tuf-targets [--delegated-role name=file]`
+  via `registry-operator verify tuf-root|tuf-targets [--delegated-role name=file] [--previous-delegated-role name=file]`
   and TypeScript/Python SDK verifier helpers (no TUF writes outside the API).
   It does not replace `PUBLIC_KEY` or existing publication verification.
   Mirrors, install protocol, online timestamp scheduling, and

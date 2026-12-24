@@ -1560,3 +1560,166 @@ class TestVerifyTufConsistentSnapshotsAndDelegation:
         assert cycle_result.valid is False
         assert cycle_result.reason == "TUF_DELEGATION_CYCLE"
         assert cycle_result.checks.delegated_roles_verified is False
+
+    def test_previous_delegated_role_progression(self):
+        repo = self._delegated_repository()
+        updated_delegated = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={"skill-publication.json": make_target()},
+            role_name="skill-targets",
+            version=2,
+        )
+        updated_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"skill-targets": updated_delegated},
+        )
+        updated_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=updated_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+
+        def verify_updated(**overrides: Any) -> Any:
+            kwargs: dict[str, Any] = {
+                "root": repo["root"]["text"],
+                "targets": repo["targets"]["text"],
+                "snapshot": updated_snapshot["text"],
+                "timestamp": updated_timestamp["text"],
+                "delegated_roles": {"skill-targets": updated_delegated["text"]},
+                "previous_delegated_roles": {"skill-targets": repo["delegated"]["text"]},
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_targets_metadata(**kwargs)
+
+        verified = verify_updated()
+        assert verified.valid is True
+        assert verified.reason == "verified"
+        assert verified.checks.delegated_roles_verified is True
+        assert verified.checks.delegated_version_progression_verified is True
+
+        without_previous = verify_updated(previous_delegated_roles=None)
+        assert without_previous.valid is True
+        assert without_previous.checks.delegated_version_progression_verified is None
+
+        unchanged_replay = verify_updated(
+            previous_delegated_roles={"skill-targets": updated_delegated["text"]}
+        )
+        assert unchanged_replay.valid is True
+        assert unchanged_replay.checks.delegated_roles_verified is True
+        assert unchanged_replay.checks.delegated_version_progression_verified is True
+
+        equivocating_delegated = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={},
+            role_name="skill-targets",
+            version=2,
+        )
+        equivocation = verify_updated(
+            previous_delegated_roles={"skill-targets": equivocating_delegated["text"]}
+        )
+        assert equivocation.valid is False
+        assert equivocation.reason == "TUF_VERSION_ROLLBACK"
+        assert equivocation.checks.delegated_roles_verified is True
+        assert equivocation.checks.delegated_version_progression_verified is False
+        assert len(equivocation.delegated_roles) == 1
+        assert equivocation.delegated_roles[0].version == 2
+
+        skipped_delegated = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={"skill-publication.json": make_target()},
+            role_name="skill-targets",
+            version=3,
+        )
+        skipped_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=repo["targets"],
+            snapshot_keys=[repo["snapshot_key"]],
+            delegated={"skill-targets": skipped_delegated},
+        )
+        skipped_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=skipped_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        skipped = verify_tuf_targets_metadata(
+            root=repo["root"]["text"],
+            targets=repo["targets"]["text"],
+            snapshot=skipped_snapshot["text"],
+            timestamp=skipped_timestamp["text"],
+            delegated_roles={"skill-targets": skipped_delegated["text"]},
+            previous_delegated_roles={"skill-targets": repo["delegated"]["text"]},
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert skipped.valid is False
+        assert skipped.reason == "TUF_VERSION_ROLLBACK"
+        assert skipped.checks.delegated_roles_verified is True
+        assert skipped.checks.delegated_version_progression_verified is False
+
+        wrong_previous_role = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["delegated_key"]],
+            targets={},
+            role_name="other-role",
+            version=1,
+        )
+        wrong_role = verify_updated(
+            previous_delegated_roles={"skill-targets": wrong_previous_role["text"]}
+        )
+        assert wrong_role.valid is False
+        assert wrong_role.reason == "TUF_DELEGATED_ROLE_MISMATCH"
+        assert wrong_role.checks.delegated_version_progression_verified is False
+
+        invalid_name = verify_updated(
+            previous_delegated_roles={"root": repo["delegated"]["text"]}
+        )
+        assert invalid_name.valid is False
+        assert invalid_name.reason == "TUF_DELEGATION_ROLE_INVALID"
+        assert invalid_name.checks.delegated_version_progression_verified is False
+
+        plain_targets = create_targets_document(
+            root=repo["root"],
+            targets_keys=[repo["targets_key"]],
+            targets={},
+        )
+        plain_snapshot = create_snapshot_document(
+            root=repo["root"],
+            targets=plain_targets,
+            snapshot_keys=[repo["snapshot_key"]],
+        )
+        plain_timestamp = create_timestamp_document(
+            root=repo["root"],
+            snapshot=plain_snapshot,
+            timestamp_keys=[repo["timestamp_key"]],
+        )
+        removed_role = verify_tuf_targets_metadata(
+            root=repo["root"]["text"],
+            targets=plain_targets["text"],
+            snapshot=plain_snapshot["text"],
+            timestamp=plain_timestamp["text"],
+            previous_delegated_roles={"skill-targets": repo["delegated"]["text"]},
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert removed_role.valid is True
+        assert removed_role.checks.delegated_roles_verified is None
+        assert removed_role.checks.delegated_version_progression_verified is True
+
+        legacy = create_repository()
+        legacy_result = verify_tuf_targets_metadata(
+            root=legacy["root"]["text"],
+            targets=legacy["targets"]["text"],
+            previous_delegated_roles={"skill-targets": repo["delegated"]["text"]},
+            expected_root_sha256=legacy["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert legacy_result.valid is False
+        assert legacy_result.reason == "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED"
+        assert legacy_result.checks.delegated_version_progression_verified is None

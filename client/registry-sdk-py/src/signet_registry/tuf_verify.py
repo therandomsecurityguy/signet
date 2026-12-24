@@ -131,6 +131,7 @@ class TufTargetsChecks:
     timestamp_expiry_within_snapshot: Optional[bool] = None
     timestamp_version_progression_verified: Optional[bool] = None
     delegated_roles_verified: Optional[bool] = None
+    delegated_version_progression_verified: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -1496,6 +1497,48 @@ def _canonical_signed_sha256(signed: Any) -> str:
     return _sha256_hex(_canonical_json(signed).encode("utf-8"))
 
 
+def _verify_previous_delegated_roles(
+    *,
+    previous: Optional[Mapping[str, BytesLike]],
+    repository_id: str,
+    active: Mapping[str, tuple[int, str]],
+) -> Optional[bool]:
+    if not previous:
+        return None
+    for role_name in previous:
+        if not isinstance(role_name, str) or not _is_valid_delegated_role_name(role_name):
+            _fail(
+                "TUF_DELEGATION_ROLE_INVALID",
+                "Previous delegated targets role name must be a valid delegated role name and not a top-level role.",
+            )
+        previous_bytes = _to_bytes(previous[role_name])
+        parsed = _parse_tuf_metadata_bytes(
+            previous_bytes,
+            repository_id,
+            "targets",
+        )
+        if parsed.signed.get("signet", {}).get("role_name") != role_name:
+            _fail(
+                "TUF_DELEGATED_ROLE_MISMATCH",
+                f"Previous delegated targets metadata role_name must match delegated role {role_name}.",
+            )
+        current = active.get(role_name)
+        if current is None:
+            continue
+        current_version, current_sha = current
+        previous_version = int(float(parsed.signed["version"]))
+        unchanged_replay = (
+            current_version == previous_version
+            and current_sha == _sha256_hex(previous_bytes)
+        )
+        if not unchanged_replay and current_version != previous_version + 1:
+            _fail(
+                "TUF_VERSION_ROLLBACK",
+                f"TUF delegated targets versions for role {role_name} must advance by exactly one or replay identical bytes.",
+            )
+    return True
+
+
 def _verify_delegated_targets_graph(
     *,
     root_parsed: _ParsedMetadata,
@@ -1823,6 +1866,7 @@ def verify_tuf_targets_metadata(
     previous_snapshot: Optional[BytesLike] = None,
     previous_timestamp: Optional[BytesLike] = None,
     delegated_roles: Optional[Mapping[str, BytesLike]] = None,
+    previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
 ) -> TufTargetsVerification:
@@ -1833,7 +1877,8 @@ def verify_tuf_targets_metadata(
     within root expiry, and optional previous-targets version progression.
     For roots declaring snapshot/timestamp roles, also requires and verifies
     the snapshot/timestamp chain and optional previous-snapshot/timestamp
-    version progression.
+    version progression, plus delegated targets and optional
+    previous-delegated version progression for still-active roles.
     """
     checks: dict[str, Any] = {
         "root_sha256_matches": False,
@@ -1858,6 +1903,7 @@ def verify_tuf_targets_metadata(
         "timestamp_expiry_within_snapshot": None,
         "timestamp_version_progression_verified": None,
         "delegated_roles_verified": None,
+        "delegated_version_progression_verified": None,
     }
     details: dict[str, Any] = {
         "repository_id": None,
@@ -1996,7 +2042,11 @@ def verify_tuf_targets_metadata(
                     "TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED",
                     "Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.",
                 )
-            if signed.get("delegations") is not None or delegated_roles is not None:
+            if (
+                signed.get("delegations") is not None
+                or delegated_roles is not None
+                or previous_delegated_roles is not None
+            ):
                 _fail(
                     "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED",
                     "Delegated targets require a root with paired snapshot and timestamp roles.",
@@ -2088,6 +2138,24 @@ def verify_tuf_targets_metadata(
             except _TufError:
                 checks["delegated_roles_verified"] = False
                 raise
+            if previous_delegated_roles is not None:
+                try:
+                    checks["delegated_version_progression_verified"] = (
+                        _verify_previous_delegated_roles(
+                            previous=previous_delegated_roles,
+                            repository_id=root_signed["signet"]["repository_id"],
+                            active={
+                                summary.role_name: (
+                                    summary.version,
+                                    summary.document_sha256,
+                                )
+                                for summary in summaries
+                            },
+                        )
+                    )
+                except _TufError:
+                    checks["delegated_version_progression_verified"] = False
+                    raise
             if previous_snapshot is not None:
                 previous = _parse_tuf_metadata_bytes(
                     _to_bytes(previous_snapshot),

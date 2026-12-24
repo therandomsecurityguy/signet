@@ -101,6 +101,7 @@ export type TufTargetsChecks = {
   timestamp_expiry_within_snapshot: boolean | null;
   timestamp_version_progression_verified: boolean | null;
   delegated_roles_verified: boolean | null;
+  delegated_version_progression_verified: boolean | null;
 };
 
 export type TufDelegatedRoleSummary = {
@@ -1828,6 +1829,47 @@ function toTufBytes(input: Uint8Array | string): Uint8Array {
   return new Uint8Array(bytes);
 }
 
+function verifyPreviousDelegatedRoles(input: {
+  previous: Record<string, Uint8Array | string> | undefined;
+  repositoryId: string;
+  active: Map<string, { version: number; sha256: string }>;
+}): boolean | null {
+  const previous = input.previous;
+  if (previous === undefined || Object.keys(previous).length === 0) return null;
+  for (const roleName of Object.keys(previous)) {
+    if (!isValidTufDelegatedRoleName(roleName)) {
+      fail(
+        'TUF_DELEGATION_ROLE_INVALID',
+        'Previous delegated targets role name must be a valid delegated role name and not a top-level role.',
+      );
+    }
+    const previousBytes = toTufBytes(previous[roleName]!);
+    const parsed = parseTufMetadataBytes(
+      previousBytes,
+      input.repositoryId,
+      'targets',
+    ) as ParsedTargets;
+    if (parsed.signed.signet.role_name !== roleName) {
+      fail(
+        'TUF_DELEGATED_ROLE_MISMATCH',
+        `Previous delegated targets metadata role_name must match delegated role ${roleName}.`,
+      );
+    }
+    const current = input.active.get(roleName);
+    if (!current) continue;
+    const unchangedReplay =
+      current.version === parsed.signed.version &&
+      current.sha256 === sha256Hex(previousBytes);
+    if (!unchangedReplay && current.version !== parsed.signed.version + 1) {
+      fail(
+        'TUF_VERSION_ROLLBACK',
+        `TUF delegated targets versions for role ${roleName} must advance by exactly one or replay identical bytes.`,
+      );
+    }
+  }
+  return true;
+}
+
 function verifyDelegatedTargetsGraph(input: {
   root: ParsedRoot;
   rootSha: string;
@@ -2154,6 +2196,7 @@ export function verifyTufTargetsMetadata(input: {
   previousSnapshot?: Uint8Array | string;
   previousTimestamp?: Uint8Array | string;
   delegatedRoles?: Record<string, Uint8Array | string>;
+  previousDelegatedRoles?: Record<string, Uint8Array | string>;
   repositoryId?: string;
   now?: Date | number | string;
 }): TufTargetsVerification {
@@ -2186,6 +2229,7 @@ export function verifyTufTargetsMetadata(input: {
       timestamp_expiry_within_snapshot: null,
       timestamp_version_progression_verified: null,
       delegated_roles_verified: null,
+      delegated_version_progression_verified: null,
     },
   };
   try {
@@ -2311,7 +2355,11 @@ export function verifyTufTargetsMetadata(input: {
           'Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.',
         );
       }
-      if (parsed.signed.delegations !== undefined || input.delegatedRoles !== undefined) {
+      if (
+        parsed.signed.delegations !== undefined ||
+        input.delegatedRoles !== undefined ||
+        input.previousDelegatedRoles !== undefined
+      ) {
         fail(
           'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
           'Delegated targets require a root with paired snapshot and timestamp roles.',
@@ -2387,8 +2435,9 @@ export function verifyTufTargetsMetadata(input: {
           'Snapshot metadata is not bound to the current targets version, length, and digest.',
         );
       }
+      let delegated: ReturnType<typeof verifyDelegatedTargetsGraph>;
       try {
-        const delegated = verifyDelegatedTargetsGraph({
+        delegated = verifyDelegatedTargetsGraph({
           root,
           rootSha,
           topTargets: parsed,
@@ -2401,6 +2450,23 @@ export function verifyTufTargetsMetadata(input: {
       } catch (error) {
         result.checks.delegated_roles_verified = false;
         throw error;
+      }
+      if (input.previousDelegatedRoles !== undefined) {
+        try {
+          result.checks.delegated_version_progression_verified = verifyPreviousDelegatedRoles({
+            previous: input.previousDelegatedRoles,
+            repositoryId: root.signed.signet.repository_id,
+            active: new Map(
+              delegated.summaries.map((summary) => [
+                summary.role_name,
+                { version: summary.version, sha256: summary.document_sha256 },
+              ]),
+            ),
+          });
+        } catch (error) {
+          result.checks.delegated_version_progression_verified = false;
+          throw error;
+        }
       }
       if (input.previousSnapshot !== undefined) {
         const previous = parseTufMetadataBytes(

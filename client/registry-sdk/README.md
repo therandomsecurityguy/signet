@@ -209,7 +209,7 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   checks, ... }`; missing anchors and profile/crypto failures return
   `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than
   throwing.
-- `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
+- `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,
   exact root version/digest binding, targets non-expiry and expiry within root
@@ -221,7 +221,13 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `targets.delegations` must be supplied in `delegatedRoles` keyed by role name;
   each delegated document is checked for `signet.role_name`, root binding,
   delegating threshold, expiry bounds, nested delegations, and exact snapshot
-  `<roleName>.json` version/length/SHA-256 binding. Missing required chain
+  `<roleName>.json` version/length/SHA-256 binding. Optional
+  `previousDelegatedRoles` inputs (keyed by role name) require every still-active
+  delegated role to advance by exactly one version or replay identical bytes
+  (`TUF_VERSION_ROLLBACK` otherwise), check the previous document's matching
+  `signet.role_name`, and report
+  `checks.delegated_version_progression_verified` (`null` when omitted, empty,
+  or not evaluated); removed roles are ignored. Missing required chain
   inputs fail closed with `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`;
   supplying chain inputs for a legacy root fails closed with
   `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing delegated metadata fails with
