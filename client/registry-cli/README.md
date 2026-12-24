@@ -102,17 +102,18 @@ Its first job is local-first bootstrap:
   — bounded single-resource download from verified mirror candidates (redirect
   refusal, size/timeout caps, optional expected length/SHA-256, output written
   only on success)
-- `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+- `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
   snapshot, targets, and snapshot-bound delegated metadata under one shared
   fetch timeout budget; stages verified files to temporary names and renames
   into `--output-dir` only after full verification success, with rollback on
-  write failure; does not delete unrelated/older files in `--output-dir`)
-- `registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  write failure; does not delete unrelated/older files in `--output-dir`;
+  optional `--state <file>` loads/writes caller-managed local client state)
+- `registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — bounded verified target fetch (syncs/verifies metadata, resolves
   top-level/delegated target path, downloads signed length/SHA-256-verified
   target content under a shared timeout budget, writes `--output` only on
-  success)
+  success, and optionally loads/writes caller-managed local client state)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -765,9 +766,10 @@ verified metadata bundle sync, staging verified timestamp/snapshot/targets/
 delegated documents to temporary files and renaming them into `--output-dir`
 only after full verification success, with best-effort rollback of files
 written/backed up on write failure (no API/MCP token; one shared fetch timeout
-budget; optional previous-metadata progression inputs; does not delete
-unrelated/older files; no root rotation/update, target-content install, or
-client state persistence).
+budget; optional previous-metadata progression inputs or `--state <file>`
+caller-managed local client state; does not delete unrelated/older files; no
+root rotation/update or target-content install; state parsing is structural
+only and does not re-authenticate metadata signatures/root trust).
 
 ```bash
 registry-operator verify tuf-root \
@@ -814,12 +816,13 @@ registry-operator tuf fetch \
 
 registry-operator tuf sync-metadata \
   --root root.json --root-sha256 <64-hex-root-sha256> \
-  --mirrors mirrors.json --output-dir ./tuf-metadata
+  --mirrors mirrors.json --output-dir ./tuf-metadata \
+  --state ./tuf-state.json
 
 registry-operator tuf fetch-target \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --target-path skill-publication.json \
-  --output skill-publication.json
+  --output skill-publication.json --state ./tuf-state.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -869,12 +872,12 @@ failure it logs the structured result and exits non-zero without modifying the
 output file. The fetch helper does not verify TUF metadata signatures itself.
 `tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
 `--target-path`, and `--output`; it runs verified metadata sync and target
-fetch with the same optional previous-metadata flags, `--max-bytes`/
-`--timeout-ms` bounds, writes verified target bytes atomically to `--output`
-only on success, and logs a byte-stripped structured summary (including
-metadata result) with non-zero exit on failure without modifying `--output`.
-`tuf sync-metadata` requires `--root`, `--root-sha256`, `--mirrors`, and
-`--output-dir`, fetches/verifies metadata in dependency order with
+fetch with the same optional previous-metadata flags (or `--state <file>`),
+`--max-bytes`/`--timeout-ms` bounds, writes verified target bytes atomically to
+`--output` only on success, and logs a byte-stripped structured summary
+(including metadata result) with non-zero exit on failure without modifying
+`--output`. `tuf sync-metadata` requires `--root`, `--root-sha256`, `--mirrors`,
+and `--output-dir`, fetches/verifies metadata in dependency order with
 `--max-bytes` (1..16777216, default 1048576) and `--timeout-ms` (1..60000,
 default 10000, shared across all document fetch attempts), and writes verified
 documents to `--output-dir` using repository-layout filenames only on full
@@ -883,6 +886,20 @@ staged files, and roll back files written/backed up by that run; unrelated or
 older-generation files already in `--output-dir` are not deleted. On sync
 failure it logs the structured result and exits non-zero without writing
 metadata files.
+`--state <file>` on `tuf sync-metadata`/`tuf fetch-target` loads caller-managed
+local client state before any network request: a missing file starts with no
+previous inputs, while an existing file must pass strict UTF-8/schema state
+validation and its `root_sha256` must match `--root-sha256` (otherwise the
+command fails without fetching or modifying the file). State supplies previous
+timestamp/snapshot/targets/delegated progression inputs and cannot be combined
+with any `--previous-*` flag. State JSON (`state_version: 1`) records verified
+bundle metadata plus repository/root context but no mirrors metadata or
+install/root-rotation state; validation is structural (including root-context
+and chain/delegation bindings) and does not re-authenticate metadata
+signatures/root trust. Verified outputs and state are staged to temporary files
+and committed together with best-effort rollback of prior files on write/rename
+failure; the JSON summary includes `state_file`, and write failures exit
+non-zero with structured `write_error` logging without committing new outputs.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 

@@ -14,10 +14,14 @@ from signet_registry import (
     verify_detached_signature,
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
+    create_tuf_client_state,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
     fetch_tuf_verified_target,
+    parse_tuf_client_state,
     select_tuf_mirror_candidates,
+    serialize_tuf_client_state,
+    tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_snapshot_metadata,
@@ -158,6 +162,10 @@ target = fetch_tuf_verified_target(
     now=datetime.now(timezone.utc),
 )
 assert target.valid
+state = create_tuf_client_state(synced)
+state_text = serialize_tuf_client_state(state)
+previous_inputs = tuf_client_state_previous_inputs(parse_tuf_client_state(state_text))
+# Pass previous_inputs keys to fetch_tuf_verified_metadata/fetch_tuf_verified_target.
 ```
 
 What you get:
@@ -244,8 +252,8 @@ What you get:
   timestamp/snapshot/legacy-targets verification failures fail closed with
   `failed_path`/`attempts`, and final full-chain verification failures attach
   `verification` without `failed_path`. Root rotation/update, multi-target
-  installation/install state, client state persistence, and timestamp
-  scheduling are not performed.
+  installation/install state, and timestamp scheduling are not performed; the
+  verified result can be persisted locally with `create_tuf_client_state`.
 - Bounded verified target fetch — `fetch_tuf_verified_target(...)` runs
   verified metadata sync, resolves a safe single-segment `target_path` through
   top-level or pre-order delegated targets (paths/hash prefixes, terminating
@@ -262,7 +270,8 @@ What you get:
   `TUF_MIRROR_FETCH_FAILED` with `TUF_MIRROR_FETCH_TIMEOUT`;
   `TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is exhausted
   before target download starts. Publication verification/revocation and
-  multi-target installation/client state are not performed.
+  multi-target installation are not performed; `result.metadata` can be
+  persisted locally with `create_tuf_client_state`.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing
@@ -271,6 +280,29 @@ What you get:
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
   network request is made.
+- Bounded local TUF client state — `create_tuf_client_state(metadata)`,
+  `serialize_tuf_client_state(state)`, `parse_tuf_client_state(document)`, and
+  `tuf_client_state_previous_inputs(state)` persist/restore a successful
+  `TufMetadataSyncResult` as `TufClientState` (`state_version=1`, repository and
+  root pin context, consistent-snapshot flag, optional `timestamp`/`snapshot`,
+  `targets`, and optional sorted `delegated` `TufClientStateEntry` records with
+  `version`, `sha256`, `length`, `expires`, `text`). Validation enforces strict
+  JSON/schema/allowed fields, safe-integer/document length/SHA-256/expiry/version
+  consistency, top-level vs delegated `role_name`, root-context binding of
+  every embedded document, timestamp/snapshot pairing (both or neither;
+  consistent-snapshot states require both; delegated roles require both),
+  timestamp expires-within-snapshot order, snapshot targets/delegated meta
+  bindings, timestamp snapshot binding, and active delegation-declaration role
+  set match; chain-enabled legacy-layout bundles (`consistent_snapshot=False`
+  with snapshot/timestamp/delegated metadata) are supported. Failures raise
+  `TufClientStateError` (`code = "TUF_CLIENT_STATE_INVALID"`). `tuf_client_state_previous_inputs` returns a
+  dict with `previous_targets` plus optional `previous_snapshot`,
+  `previous_timestamp`, and `previous_delegated_roles` suitable for
+  `fetch_tuf_verified_metadata`/`fetch_tuf_verified_target`. State is
+  caller-managed local cache (not cryptographically authenticated): parsing is
+  structural and does not re-verify signatures/root trust, and previous inputs
+  remain caller-trusted progression hints; it excludes mirrors metadata,
+  install state, and root rotation state.
 - Read-only time-aware navigation and planning reads:
   `list_commits(valid_at=..., transaction_as_of=...)`,
   `get_commit(commit_id, valid_at=..., transaction_as_of=...)`,

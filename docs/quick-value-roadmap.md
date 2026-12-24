@@ -286,15 +286,20 @@ length/SHA-256 verification, and bounded verified metadata bundle sync
 (`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
 tuf sync-metadata`) fetching/verifying timestamp/snapshot/targets/delegated
 metadata under a shared fetch timeout budget with optional previous-metadata
-progression inputs, and bounded verified target fetch
+progression inputs, bounded verified target fetch
 (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`, `registry-operator tuf
 fetch-target`) resolving top-level/delegated targets and downloading verified
-target content with signed length/SHA-256 checks. TUF writes remain API-only.
+target content with signed length/SHA-256 checks, and bounded local client
+state persistence (SDK `createTufClientState`/`parseTufClientState`/
+`serializeTufClientState`/`tufClientStatePreviousInputs` and Python
+equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
+`fetch-target`; caller-managed local state, structural validation only, atomic
+write only on success). TUF writes remain API-only.
 Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. Root rotation/update, multi-target installation/install state,
-client state persistence, a complete install/update client protocol, online
-timestamp scheduling, and full updater interoperability remain follow-up work.
+authenticated client state custody, a complete install/update client protocol,
+online timestamp scheduling, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)

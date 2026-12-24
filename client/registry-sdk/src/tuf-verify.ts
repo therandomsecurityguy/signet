@@ -4713,3 +4713,456 @@ export async function fetchTufVerifiedTarget(
     attempts,
   };
 }
+
+export type TufClientStateEntry = {
+  version: number;
+  sha256: string;
+  length: number;
+  expires: string;
+  text: string;
+};
+
+export type TufClientState = {
+  state_version: 1;
+  repository_id: string;
+  root_sha256: string;
+  root_version: number;
+  consistent_snapshot: boolean;
+  timestamp?: TufClientStateEntry;
+  snapshot?: TufClientStateEntry;
+  targets: TufClientStateEntry;
+  delegated?: Record<string, TufClientStateEntry>;
+};
+
+export type TufClientStatePreviousInputs = {
+  previousTargets: Uint8Array;
+  previousSnapshot?: Uint8Array;
+  previousTimestamp?: Uint8Array;
+  previousDelegatedRoles?: Record<string, Uint8Array>;
+};
+
+function invalidTufClientState(message: string): never {
+  fail('TUF_CLIENT_STATE_INVALID', message);
+}
+
+function isPlainTufRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function strictUtf8TufText(bytes: Uint8Array, label: string): string {
+  const buffer = Buffer.from(bytes);
+  const text = buffer.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(buffer)) {
+    invalidTufClientState(`${label} must be valid UTF-8.`);
+  }
+  return text;
+}
+
+function validateTufClientStateEntry(
+  value: unknown,
+  input: {
+    label: string;
+    repositoryId: string;
+    role: 'targets' | 'snapshot' | 'timestamp';
+    roleName?: string;
+    rootVersion: number;
+    rootSha256: string;
+  },
+): TufClientStateEntry {
+  if (!isPlainTufRecord(value)) {
+    invalidTufClientState(`${input.label} must be an object.`);
+  }
+  const allowed = new Set(['version', 'sha256', 'length', 'expires', 'text']);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      invalidTufClientState(`${input.label} contains an unsupported field.`);
+    }
+  }
+  const version = value['version'];
+  const sha256 = value['sha256'];
+  const length = value['length'];
+  const expires = value['expires'];
+  const text = value['text'];
+  if (!Number.isSafeInteger(version) || (version as number) < 1) {
+    invalidTufClientState(`${input.label}.version must be a positive integer.`);
+  }
+  if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) {
+    invalidTufClientState(`${input.label}.sha256 must be 64 lowercase hex characters.`);
+  }
+  if (!Number.isSafeInteger(length) || (length as number) < 0) {
+    invalidTufClientState(`${input.label}.length must be a non-negative integer.`);
+  }
+  if (typeof expires !== 'string' || typeof text !== 'string') {
+    invalidTufClientState(`${input.label} must contain expires and text strings.`);
+  }
+  const bytes = new Uint8Array(Buffer.from(text, 'utf8'));
+  if (
+    bytes.byteLength !== length ||
+    Buffer.from(text, 'utf8').toString('utf8') !== text ||
+    sha256Hex(bytes) !== sha256
+  ) {
+    invalidTufClientState(`${input.label} text does not match its recorded length/SHA-256.`);
+  }
+  let parsed: ReturnType<typeof parseTufMetadataBytes>;
+  try {
+    parsed = parseTufMetadataBytes(bytes, input.repositoryId, input.role);
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      invalidTufClientState(`${input.label} metadata is invalid: ${error.code}.`);
+    }
+    throw error;
+  }
+  if (parsed.signed.version !== version || parsed.signed.expires !== expires) {
+    invalidTufClientState(`${input.label} version/expires does not match its metadata.`);
+  }
+  const signet = isPlainTufRecord(parsed.signed.signet) ? parsed.signed.signet : undefined;
+  if (
+    signet === undefined ||
+    signet['root_version'] !== input.rootVersion ||
+    signet['root_sha256'] !== input.rootSha256
+  ) {
+    invalidTufClientState(`${input.label} metadata root binding does not match state root context.`);
+  }
+  if (input.role === 'targets') {
+    const roleName = (parsed.signed as ParsedTargets['signed']).signet.role_name;
+    if (input.roleName === undefined) {
+      if (roleName !== undefined) {
+        invalidTufClientState(`${input.label} top-level targets must not declare role_name.`);
+      }
+    } else if (roleName !== input.roleName) {
+      invalidTufClientState(`${input.label} delegated role_name does not match its state key.`);
+    }
+  }
+  return {
+    version: version as number,
+    sha256,
+    length: length as number,
+    expires,
+    text,
+  };
+}
+
+function validateTufClientStateValue(value: unknown): TufClientState {
+  if (!isPlainTufRecord(value)) {
+    invalidTufClientState('TUF client state must be a JSON object.');
+  }
+  const allowed = new Set([
+    'state_version',
+    'repository_id',
+    'root_sha256',
+    'root_version',
+    'consistent_snapshot',
+    'timestamp',
+    'snapshot',
+    'targets',
+    'delegated',
+  ]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      invalidTufClientState('TUF client state contains an unsupported field.');
+    }
+  }
+  if (value['state_version'] !== 1) {
+    invalidTufClientState('TUF client state.state_version must be 1.');
+  }
+  const repositoryId = value['repository_id'];
+  if (typeof repositoryId !== 'string' || !REPOSITORY_ID_PATTERN.test(repositoryId)) {
+    invalidTufClientState('TUF client state.repository_id is invalid.');
+  }
+  const rootSha256 = value['root_sha256'];
+  if (typeof rootSha256 !== 'string' || !SHA256_HEX.test(rootSha256)) {
+    invalidTufClientState('TUF client state.root_sha256 is invalid.');
+  }
+  const rootVersion = value['root_version'];
+  if (!Number.isSafeInteger(rootVersion) || (rootVersion as number) < 1) {
+    invalidTufClientState('TUF client state.root_version must be a positive integer.');
+  }
+  const consistentSnapshot = value['consistent_snapshot'];
+  if (typeof consistentSnapshot !== 'boolean') {
+    invalidTufClientState('TUF client state.consistent_snapshot must be a boolean.');
+  }
+  const targets = validateTufClientStateEntry(value['targets'], {
+    label: 'targets',
+    repositoryId,
+    role: 'targets',
+    rootVersion: rootVersion as number,
+    rootSha256,
+  });
+  const hasTimestamp = value['timestamp'] !== undefined;
+  const hasSnapshot = value['snapshot'] !== undefined;
+  if (consistentSnapshot && (!hasTimestamp || !hasSnapshot)) {
+    invalidTufClientState(
+      'Consistent-snapshot TUF client state must contain timestamp and snapshot entries.',
+    );
+  }
+  if (hasTimestamp !== hasSnapshot) {
+    invalidTufClientState(
+      'TUF client state timestamp and snapshot entries must be present together.',
+    );
+  }
+  const snapshot = hasSnapshot
+    ? validateTufClientStateEntry(value['snapshot'], {
+        label: 'snapshot',
+        repositoryId,
+        role: 'snapshot',
+        rootVersion: rootVersion as number,
+        rootSha256,
+      })
+    : undefined;
+  const timestamp = hasTimestamp
+    ? validateTufClientStateEntry(value['timestamp'], {
+        label: 'timestamp',
+        repositoryId,
+        role: 'timestamp',
+        rootVersion: rootVersion as number,
+        rootSha256,
+      })
+    : undefined;
+  let delegated: Record<string, TufClientStateEntry> | undefined;
+  if (value['delegated'] !== undefined) {
+    if (!isPlainTufRecord(value['delegated'])) {
+      invalidTufClientState('TUF client state.delegated must be an object.');
+    }
+    const entries: Record<string, TufClientStateEntry> = {};
+    for (const roleName of Object.keys(value['delegated']).sort()) {
+      if (!isValidTufDelegatedRoleName(roleName)) {
+        invalidTufClientState('TUF client state.delegated contains an invalid role name.');
+      }
+      entries[roleName] = validateTufClientStateEntry(value['delegated'][roleName], {
+        label: `delegated.${roleName}`,
+        repositoryId,
+        role: 'targets',
+        roleName,
+        rootVersion: rootVersion as number,
+        rootSha256,
+      });
+    }
+    if (Object.keys(entries).length > 0) delegated = entries;
+  }
+  if (delegated !== undefined && !hasSnapshot) {
+    invalidTufClientState(
+      'TUF client state delegated roles require timestamp and snapshot entries.',
+    );
+  }
+  const targetsBytes = new Uint8Array(Buffer.from(targets.text, 'utf8'));
+  const targetsParsed = parseTufMetadataBytes(
+    targetsBytes,
+    repositoryId,
+    'targets',
+  ) as ParsedTargets;
+  const delegatedIntroducedNames = new Set<string>();
+  const collectDelegationRoleNames = (parsedTargets: ParsedTargets): void => {
+    for (const role of parsedTargets.signed.delegations?.roles ?? []) {
+      delegatedIntroducedNames.add(role.name);
+    }
+  };
+  collectDelegationRoleNames(targetsParsed);
+  for (const entry of Object.values(delegated ?? {})) {
+    const parsed = parseTufMetadataBytes(
+      new Uint8Array(Buffer.from(entry.text, 'utf8')),
+      repositoryId,
+      'targets',
+    ) as ParsedTargets;
+    collectDelegationRoleNames(parsed);
+  }
+  const expectedDelegatedNames = [...delegatedIntroducedNames].sort();
+  const actualDelegatedNames = Object.keys(delegated ?? {}).sort();
+  if (
+    expectedDelegatedNames.length !== actualDelegatedNames.length ||
+    expectedDelegatedNames.some((name, index) => name !== actualDelegatedNames[index])
+  ) {
+    invalidTufClientState(
+      'TUF client state delegated roles do not match active delegation declarations.',
+    );
+  }
+  if (snapshot !== undefined) {
+    const snapshotBytes = new Uint8Array(Buffer.from(snapshot.text, 'utf8'));
+    const snapshotParsed = parseTufMetadataBytes(
+      snapshotBytes,
+      repositoryId,
+      'snapshot',
+    ) as ParsedSnapshot;
+    const targetsMeta = snapshotParsed.signed.meta['targets.json'];
+    if (
+      targetsMeta.version !== targetsParsed.signed.version ||
+      targetsMeta.length !== targets.length ||
+      targetsMeta.hashes.sha256 !== targets.sha256
+    ) {
+      invalidTufClientState('TUF client state snapshot is not bound to targets.');
+    }
+    const delegatedEntries = delegated ?? {};
+    const expectedMetaKeys = [
+      'targets.json',
+      ...Object.keys(delegatedEntries).map((roleName) => `${roleName}.json`),
+    ].sort();
+    const actualMetaKeys = Object.keys(snapshotParsed.signed.meta).sort();
+    if (
+      expectedMetaKeys.length !== actualMetaKeys.length ||
+      expectedMetaKeys.some((key, index) => key !== actualMetaKeys[index])
+    ) {
+      invalidTufClientState(
+        'TUF client state snapshot meta must match state delegated roles.',
+      );
+    }
+    for (const [roleName, entry] of Object.entries(delegatedEntries)) {
+      const meta = snapshotParsed.signed.meta[`${roleName}.json`];
+      if (
+        !meta ||
+        meta.version !== entry.version ||
+        meta.length !== entry.length ||
+        meta.hashes.sha256 !== entry.sha256
+      ) {
+        invalidTufClientState(
+          `TUF client state snapshot is not bound to delegated role ${roleName}.`,
+        );
+      }
+    }
+  }
+  if (timestamp !== undefined && snapshot !== undefined) {
+    const timestampBytes = new Uint8Array(Buffer.from(timestamp.text, 'utf8'));
+    const timestampParsed = parseTufMetadataBytes(
+      timestampBytes,
+      repositoryId,
+      'timestamp',
+    ) as ParsedTimestamp;
+    const snapshotMeta = timestampParsed.signed.meta['snapshot.json'];
+    if (
+      snapshotMeta.version !== snapshot.version ||
+      snapshotMeta.length !== snapshot.length ||
+      snapshotMeta.hashes.sha256 !== snapshot.sha256
+    ) {
+      invalidTufClientState('TUF client state timestamp is not bound to snapshot.');
+    }
+    if (timestamp.expires > snapshot.expires) {
+      invalidTufClientState('TUF client state timestamp expires after snapshot.');
+    }
+  }
+  return {
+    state_version: 1,
+    repository_id: repositoryId,
+    root_sha256: rootSha256,
+    root_version: rootVersion as number,
+    consistent_snapshot: consistentSnapshot,
+    ...(timestamp !== undefined ? { timestamp } : {}),
+    ...(snapshot !== undefined ? { snapshot } : {}),
+    targets,
+    ...(delegated !== undefined ? { delegated } : {}),
+  };
+}
+
+export function createTufClientState(metadata: TufMetadataSyncResult): TufClientState {
+  if (
+    typeof metadata !== 'object' ||
+    metadata === null ||
+    !metadata.valid ||
+    metadata.repository_id === undefined ||
+    metadata.root_version === undefined ||
+    metadata.targets === undefined ||
+    metadata.consistent_snapshot === undefined
+  ) {
+    invalidTufClientState(
+      'A successful verified metadata sync result is required to create TUF client state.',
+    );
+  }
+  if (metadata.delegated !== undefined && !isPlainTufRecord(metadata.delegated)) {
+    invalidTufClientState('delegated metadata must be an object.');
+  }
+  const repositoryId = metadata.repository_id;
+  const entryFromDocument = (
+    document: TufSyncedMetadataDocument,
+    role: 'targets' | 'snapshot' | 'timestamp',
+  ): TufClientStateEntry => {
+    if (
+      typeof document !== 'object' ||
+      document === null ||
+      !(document.bytes instanceof Uint8Array)
+    ) {
+      invalidTufClientState(`${role} metadata document is invalid.`);
+    }
+    let parsed: ReturnType<typeof parseTufMetadataBytes>;
+    let text: string;
+    try {
+      parsed = parseTufMetadataBytes(document.bytes, repositoryId, role);
+      text = strictUtf8TufText(document.bytes, `${role} metadata`);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        invalidTufClientState(`${role} metadata is invalid: ${error.code}.`);
+      }
+      throw error;
+    }
+    return {
+      version: parsed.signed.version,
+      sha256: document.sha256,
+      length: document.length,
+      expires: parsed.signed.expires,
+      text,
+    };
+  };
+  const state = {
+    state_version: 1,
+    repository_id: repositoryId,
+    root_sha256: metadata.root_sha256,
+    root_version: metadata.root_version,
+    consistent_snapshot: metadata.consistent_snapshot,
+    ...(metadata.timestamp !== undefined
+      ? { timestamp: entryFromDocument(metadata.timestamp, 'timestamp') }
+      : {}),
+    ...(metadata.snapshot !== undefined
+      ? { snapshot: entryFromDocument(metadata.snapshot, 'snapshot') }
+      : {}),
+    targets: entryFromDocument(metadata.targets, 'targets'),
+    ...(metadata.delegated !== undefined && Object.keys(metadata.delegated).length > 0
+      ? {
+          delegated: Object.fromEntries(
+            Object.keys(metadata.delegated)
+              .sort()
+              .map((roleName) => [
+                roleName,
+                entryFromDocument(metadata.delegated![roleName]!, 'targets'),
+              ]),
+          ),
+        }
+      : {}),
+  };
+  return validateTufClientStateValue(state);
+}
+
+export function serializeTufClientState(state: TufClientState): string {
+  return `${JSON.stringify(validateTufClientStateValue(state), null, 2)}\n`;
+}
+
+export function parseTufClientState(document: Uint8Array | string): TufClientState {
+  if (typeof document !== 'string' && !(document instanceof Uint8Array)) {
+    invalidTufClientState('TUF client state document must be bytes or valid UTF-8 text.');
+  }
+  const text =
+    typeof document === 'string'
+      ? document
+      : strictUtf8TufText(document, 'TUF client state document');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    invalidTufClientState('TUF client state must be valid JSON.');
+  }
+  return validateTufClientStateValue(parsed);
+}
+
+export function tufClientStatePreviousInputs(state: TufClientState): TufClientStatePreviousInputs {
+  const normalized = validateTufClientStateValue(state);
+  const bytes = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, 'utf8'));
+  const result: TufClientStatePreviousInputs = {
+    previousTargets: bytes(normalized.targets.text),
+  };
+  if (normalized.snapshot !== undefined) result.previousSnapshot = bytes(normalized.snapshot.text);
+  if (normalized.timestamp !== undefined) result.previousTimestamp = bytes(normalized.timestamp.text);
+  if (normalized.delegated !== undefined && Object.keys(normalized.delegated).length > 0) {
+    result.previousDelegatedRoles = Object.fromEntries(
+      Object.entries(normalized.delegated).map(([roleName, entry]) => [
+        roleName,
+        bytes(entry.text),
+      ]),
+    );
+  }
+  return result;
+}
