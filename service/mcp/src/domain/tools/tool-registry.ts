@@ -931,7 +931,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufMetadata,
         version: '1.0.0',
         description:
-          'Read-only digest-verified TUF metadata inspection: returns the immutable metadata details and the exact CAS JSON document for root, targets, snapshot, or timestamp, optionally at an explicit version. Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
+          'Read-only digest-verified TUF metadata inspection: returns the immutable metadata details and the exact CAS JSON document for root, targets, snapshot, or timestamp, optionally at an explicit version; delegated targets metadata is addressed with role targets plus role_name (for example skill-targets). Disabled or unbootstrapped repositories fail explicitly with TUF_* errors; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufMetadataInputSchema,
         outputSchema: RegistryGetTufMetadataOutputSchema,

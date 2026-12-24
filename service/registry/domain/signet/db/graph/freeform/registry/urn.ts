@@ -143,7 +143,11 @@ export function tufMetadataUrn(
   repository_id: string,
   role: 'root' | 'targets' | 'snapshot' | 'timestamp',
   version: number,
+  role_name?: string,
 ): TufMetadataUrn {
+  if (role_name !== undefined) {
+    return `urn:sg:tuf-metadata:${repository_id}:delegated:${role_name}:v${version}` as const;
+  }
   return `urn:sg:tuf-metadata:${repository_id}:${role}:v${version}` as const;
 }
 

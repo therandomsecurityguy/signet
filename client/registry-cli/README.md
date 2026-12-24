@@ -79,7 +79,7 @@ Its first job is local-first bootstrap:
 - `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline root verification (pin/self-threshold/expiry and optional
   dual-threshold rotation/version/expiry progression)
-- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
   snapshot/timestamp chain verification when configured
@@ -218,9 +218,10 @@ Its first job is local-first bootstrap:
   — read-only transparency log timeline
   (`GET /v1/transparency-logs/{logId}/timeline`)
 - `registry-operator tuf status --repository-id <id>` — read-only TUF
-  root/targets/snapshot/timestamp validity posture
-- `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>]`
-  — digest-verified TUF metadata document (latest or explicit version)
+  root/targets/snapshot/timestamp/delegated validity posture
+- `registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp [--version <n>] [--role-name <delegated-role>]`
+  — digest-verified TUF metadata document (latest or explicit version;
+  delegated targets use `--role targets --role-name <role>`)
 - `registry-operator tuf target-content --repository-id <id> --target-path <path>`
   — current signed target JSON document after local `Content-Digest`
   verification (pretty-printed JSON output)
@@ -682,9 +683,10 @@ registry-operator transparency log-timeline --log-id signet-governance-dev
 `registry-operator tuf ...` wraps the anonymous read-only TUF GETs (no API
 token required; Cloudflare Access service-token headers are applied when
 configured via env or `--cf-access-client-id`/`--cf-access-client-secret`).
-Repository IDs, roles, versions, and safe single-segment target paths are
-validated locally before any request. Every command prints JSON to stdout and
-never writes TUF metadata.
+Repository IDs, roles, versions, delegated role names (requires
+`--role targets`), and safe single-segment target paths are validated locally
+before any request. Every command prints JSON to stdout and never writes TUF
+metadata.
 
 ```bash
 registry-operator tuf status --repository-id signet
@@ -694,6 +696,9 @@ registry-operator tuf metadata \
 
 registry-operator tuf metadata \
   --repository-id signet --role targets --version 2
+
+registry-operator tuf metadata \
+  --repository-id signet --role targets --role-name skill-targets --version 1
 
 registry-operator tuf target-content \
   --repository-id signet --target-path skill-demo-v1.json
@@ -706,7 +711,8 @@ Metadata and target-content reads re-hash the exact returned bytes and fail
 closed unless the response carries a matching `Content-Digest`. `verify-target`
 prints the API verdict and exits non-zero when `valid` is false (for example
 `TUF_PUBLICATION_REVOKED` or a missing/unverified publication). TUF writes
-(`bootstrap`/`root`/`targets`/`snapshot`/`timestamp`) remain API-only.
+(`bootstrap`/`root`/`targets`/`delegated`/`snapshot`/`timestamp`) remain
+API-only.
 
 ### Local TUF metadata verification
 
@@ -730,18 +736,27 @@ registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
   --previous-snapshot snapshot-v1.json --previous-timestamp timestamp-v1.json
+
+registry-operator verify tuf-targets \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
+  --delegated-role skill-targets=skill-targets.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
 `--previous-root` it checks the previous root self-threshold, the new root
 threshold, the previous root role's threshold over the new signed bytes,
-version `+1`, and non-shortened expiry. `verify tuf-targets` requires
-`--root-sha256` and checks root threshold/expiry, targets threshold under the
-root's targets role/keys, exact root version/digest binding, targets expiry
-within root expiry, and optional `--previous-targets` version `+1`. For roots
-declaring snapshot/timestamp roles, `--snapshot` and `--timestamp` are required
-and verify the full chain (plus optional `--previous-snapshot`/
-`--previous-timestamp` version `+1` progression); missing inputs fail closed.
+version `+1`, non-shortened expiry, and no `consistent_snapshot` downgrade.
+`verify tuf-targets` requires `--root-sha256` and checks root threshold/expiry,
+targets threshold under the root's targets role/keys, exact root version/digest
+binding, targets expiry within root expiry, and optional `--previous-targets`
+version `+1`. For roots declaring snapshot/timestamp roles, `--snapshot` and
+`--timestamp` are required and verify the full chain (plus optional
+`--previous-snapshot`/`--previous-timestamp` version `+1` progression); missing
+inputs fail closed. Repeat `--delegated-role <name>=<file>` for every active
+delegated role; delegated documents are verified for `role_name`, root binding,
+delegating threshold/expiry, nested delegations, and exact snapshot meta
+bindings.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 

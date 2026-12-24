@@ -1006,6 +1006,7 @@ describe('RegistryClient', () => {
       2,
     );
     const targetsText = JSON.stringify({ signed: { _type: 'targets', version: 2 }, signatures: [] }, null, 2);
+    const delegatedText = JSON.stringify({ signed: { _type: 'targets', version: 3, role_name: 'skill-targets' }, signatures: [] }, null, 2);
     const snapshotText = JSON.stringify({ signed: { _type: 'snapshot', version: 3 }, signatures: [] }, null, 2);
     const timestampText = JSON.stringify({ signed: { _type: 'timestamp', version: 4 }, signatures: [] }, null, 2);
     const targetText = JSON.stringify({ publication_urn: 'urn:sg:skill-version:skill:demo@v1' });
@@ -1041,6 +1042,12 @@ describe('RegistryClient', () => {
         return new Response(targetsText, {
           status: 200,
           headers: { 'content-type': 'application/json', 'content-digest': digestHeader(targetsText) },
+        });
+      }
+      if (url.pathname === '/v1/tuf/repositories/signet/delegated/skill-targets/3') {
+        return new Response(delegatedText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': digestHeader(delegatedText) },
         });
       }
       if (url.pathname === '/v1/tuf/repositories/signet/snapshot/3') {
@@ -1085,6 +1092,18 @@ describe('RegistryClient', () => {
 
     const targets = await client.getTufMetadata('signet', { role: 'targets', version: 2 });
     expect(targets).toEqual(JSON.parse(targetsText));
+    const delegated = await client.getTufMetadata('signet', {
+      role: 'targets',
+      roleName: 'skill-targets',
+      version: 3,
+    });
+    expect(delegated).toEqual(JSON.parse(delegatedText));
+    await expect(
+      client.getTufMetadata('signet', { role: 'root', roleName: 'skill-targets' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.getTufMetadata('signet', { role: 'targets', roleName: 'Bad' }),
+    ).rejects.toMatchObject({ status: 400 });
 
     const snapshot = await client.getTufMetadata('signet', { role: 'snapshot', version: 3 });
     expect(snapshot).toEqual(JSON.parse(snapshotText));
@@ -1102,6 +1121,7 @@ describe('RegistryClient', () => {
       'GET /v1/tuf/repositories/signet/status',
       'GET /v1/tuf/repositories/signet/root',
       'GET /v1/tuf/repositories/signet/targets/2',
+      'GET /v1/tuf/repositories/signet/delegated/skill-targets/3',
       'GET /v1/tuf/repositories/signet/snapshot/3',
       'GET /v1/tuf/repositories/signet/timestamp',
       'GET /v1/tuf/repositories/signet/target-content/skill-demo-v1.json',

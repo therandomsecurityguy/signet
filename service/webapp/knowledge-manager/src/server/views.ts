@@ -67,6 +67,7 @@ import type {
   TrustedPublicKeySummary,
   TrustRootPosture,
   TrustScore,
+  TufDelegatedTargetsStatus,
   TufMetadataDetails,
   TufMetadataFetch,
   TufRepositoryStatus,
@@ -3473,6 +3474,7 @@ function renderTufStatusPanel(status: TufRepositoryStatus): string {
     </div>
     <p class="detail-urn">Repository <code>${escapeHtml(status.repository_id)}</code></p>
     <div class="kv">
+      ${kvRow('consistent_snapshot', `<code>${status.consistent_snapshot === true ? 'true' : 'false'}</code>`)}
       ${kvRow('root_valid', renderTufValidityBadge(status.root_valid))}
       ${kvRow('targets_valid', renderTufValidityBadge(status.targets_valid))}
       ${kvRow('snapshot_valid', renderTufValidityBadge(status.snapshot_valid))}
@@ -3480,7 +3482,26 @@ function renderTufStatusPanel(status: TufRepositoryStatus): string {
     </div>
     <h3>Accepted metadata</h3>
     ${detailsTable}
+    ${renderTufDelegatedPanel(status.delegated_targets ?? [])}
   </section>`;
+}
+
+function renderTufDelegatedPanel(delegated: TufDelegatedTargetsStatus[]): string {
+  if (delegated.length === 0) return '';
+  return `<h3>Delegated targets metadata</h3>
+    ${renderTable(
+      ['Role', 'Valid', 'Version', 'Document SHA-256', 'Expires', 'Signatures'],
+      delegated.map((entry) => [
+        `<span class="chip">${escapeHtml(entry.role_name)}</span>`,
+        renderTufValidityBadge(entry.valid),
+        `<code>${escapeHtml(String(entry.details.version))}</code>`,
+        renderDigestValue(entry.details.document_sha256),
+        escapeHtml(entry.details.expires),
+        `<code>${escapeHtml(String(entry.details.valid_signature_count))}/${escapeHtml(String(entry.details.threshold))}</code>`,
+      ]),
+      '',
+      'tuf-delegated-targets-table',
+    )}`;
 }
 
 function renderTufMetadataPanel(metadata: TufMetadataFetch): string {
@@ -3492,6 +3513,7 @@ function renderTufMetadataPanel(metadata: TufMetadataFetch): string {
     <div class="kv">
       ${kvRow('Repository', `<code>${escapeHtml(metadata.repository_id)}</code>`)}
       ${kvRow('Role', `<code>${escapeHtml(metadata.role)}</code>`)}
+      ${metadata.role_name ? kvRow('Delegated role', `<code>${escapeHtml(metadata.role_name)}</code>`) : ''}
       ${kvRow('SHA-256', renderDigestValue(metadata.sha256))}
       ${kvRow('Content-Digest', `<code>${escapeHtml(metadata.content_digest)}</code>`)}
       ${kvRow('Digest verified', renderTufDigestBadge(metadata.digest_verified))}
@@ -3544,6 +3566,7 @@ function renderTufVerificationPanel(verification: TufTargetVerification): string
       ${kvRow('Valid', renderTufValidityBadge(verification.valid))}
       ${kvRow('Reason', escapeHtml(verification.reason))}
       ${kvRow('Root version', renderTufOptionalCode(verification.root_version))}
+      ${verification.targets_role ? kvRow('Targets role', `<code>${escapeHtml(verification.targets_role)}</code>`) : ''}
       ${kvRow('Targets version', renderTufOptionalCode(verification.targets_version))}
       ${kvRow('Target SHA-256', renderDigestValue(verification.target_sha256))}
       ${kvRow('Publication URN', renderNullableText(verification.publication_urn))}
@@ -3564,6 +3587,7 @@ export function renderTuf(input: {
     repositoryId?: string;
     role?: string;
     version?: string;
+    roleName?: string;
     targetPath?: string;
   };
   page?: PageChromeInput;
@@ -3600,6 +3624,10 @@ export function renderTuf(input: {
         <input id="tuf-version" name="version" type="number" min="1" max="2147483647" step="1" value="${escapeHtml(
           values.version ?? '',
         )}" placeholder="latest" />
+        <label for="tuf-role-name">Delegated role name (optional; requires role targets)</label>
+        <input id="tuf-role-name" name="role_name" type="text" maxlength="64" value="${escapeHtml(
+          values.roleName ?? '',
+        )}" placeholder="skill-targets" />
         <label for="tuf-target-path">Target path (optional; safe single-segment relative path)</label>
         <input id="tuf-target-path" name="target_path" type="text" maxlength="200" value="${escapeHtml(
           values.targetPath ?? '',

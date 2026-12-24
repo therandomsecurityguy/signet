@@ -12,10 +12,14 @@ import { TUF_METADATA_LIMITS } from '../../../../registry/application/services/t
 import type { AuditPublisher } from '../../application/ports/audit-publisher.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import {
+  TufDelegatedRoleParamsSchema,
+  TufDelegatedVersionParamsSchema,
   TufMetadataAcceptedSchema,
   TufMetadataVersionParamsSchema,
+  TufRepositoryMetadataParamsSchema,
   TufRepositoryParamsSchema,
   TufRepositoryStatusSchema,
+  TufRepositoryTargetParamsSchema,
   TufTargetContentParamsSchema,
   TufTargetVerificationSchema,
   TufVerifyTargetParamsSchema,
@@ -120,6 +124,14 @@ const targetsWriteRoute = createRoute({
   responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
 });
 
+const delegatedTargetsWriteRoute = createRoute({
+  middleware: captureTufRequestBody,
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/delegated/{roleName}',
+  request: { params: TufDelegatedRoleParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
+  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
 const snapshotWriteRoute = createRoute({
   middleware: captureTufRequestBody,
   method: 'post',
@@ -174,6 +186,20 @@ const targetsVersionRoute = createRoute({
   responses: { 200: metadataResponse(), ...readErrorResponses },
 });
 
+const delegatedTargetsLatestRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/delegated/{roleName}',
+  request: { params: TufDelegatedRoleParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const delegatedTargetsVersionRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/delegated/{roleName}/{version}',
+  request: { params: TufDelegatedVersionParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
 const snapshotLatestRoute = createRoute({
   method: 'get',
   path: '/v1/tuf/repositories/{repositoryId}/snapshot',
@@ -219,6 +245,20 @@ const verifyTargetRoute = createRoute({
   },
 });
 
+const repositoryMetadataRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}',
+  request: { params: TufRepositoryMetadataParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
+const repositoryTargetRoute = createRoute({
+  method: 'get',
+  path: '/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}',
+  request: { params: TufRepositoryTargetParamsSchema },
+  responses: { 200: metadataResponse(), ...readErrorResponses },
+});
+
 export function registerTufRoutes(
   app: OpenAPIHono<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
@@ -226,6 +266,7 @@ export function registerTufRoutes(
   app.openapi(bootstrapRoute, (c) => handleWrite(c, deps, 'bootstrap'));
   app.openapi(rootWriteRoute, (c) => handleWrite(c, deps, 'root'));
   app.openapi(targetsWriteRoute, (c) => handleWrite(c, deps, 'targets'));
+  app.openapi(delegatedTargetsWriteRoute, (c) => handleWrite(c, deps, 'delegated'));
   app.openapi(snapshotWriteRoute, (c) => handleWrite(c, deps, 'snapshot'));
   app.openapi(timestampWriteRoute, (c) => handleWrite(c, deps, 'timestamp'));
 
@@ -253,6 +294,17 @@ export function registerTufRoutes(
   app.openapi(targetsVersionRoute, async (c) => await handleMetadataRead(c, deps, {
     repository_id: c.req.valid('param').repositoryId,
     role: 'targets',
+    version: c.req.valid('param').version,
+  }));
+  app.openapi(delegatedTargetsLatestRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'targets',
+    role_name: c.req.valid('param').roleName,
+  }));
+  app.openapi(delegatedTargetsVersionRoute, async (c) => await handleMetadataRead(c, deps, {
+    repository_id: c.req.valid('param').repositoryId,
+    role: 'targets',
+    role_name: c.req.valid('param').roleName,
     version: c.req.valid('param').version,
   }));
   app.openapi(snapshotLatestRoute, async (c) => await handleMetadataRead(c, deps, {
@@ -292,22 +344,54 @@ export function registerTufRoutes(
       return errorResponse(c, err);
     }
   });
+
+  app.openapi(repositoryMetadataRoute, async (c) => {
+    const { repositoryId, filename } = c.req.valid('param');
+    try {
+      const metadata = await deps.tuf.getRepositoryMetadata({ repository_id: repositoryId, filename });
+      return metadataBytes(c, metadata.text, metadata.details.document_sha256, metadata.details.length, metadata.filename);
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+
+  app.openapi(repositoryTargetRoute, async (c) => {
+    const { repositoryId, filename } = c.req.valid('param');
+    try {
+      const target = await deps.tuf.getRepositoryTargetBytes({ repository_id: repositoryId, filename });
+      return metadataBytes(c, target.text, target.target_sha256, target.length, target.filename);
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
 }
 
 async function handleWrite(
   c: Context<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
-  action: 'bootstrap' | 'root' | 'targets' | 'snapshot' | 'timestamp',
+  action: 'bootstrap' | 'root' | 'targets' | 'delegated' | 'snapshot' | 'timestamp',
 ) {
   const repositoryId = c.req.param('repositoryId')!;
+  const roleName = action === 'delegated' ? c.req.param('roleName')! : undefined;
   const document = new Uint8Array(await c.req.arrayBuffer().catch(() => new ArrayBuffer(0)));
   const documentSha256 = createHash('sha256').update(document).digest('hex');
-  const auditInput = { repository_id: repositoryId, document_sha256: documentSha256, document_length: document.byteLength };
+  const auditInput = {
+    repository_id: repositoryId,
+    ...(roleName !== undefined ? { role_name: roleName } : {}),
+    document_sha256: documentSha256,
+    document_length: document.byteLength,
+  };
   const principal = c.get('principal');
   if (!principal) {
     return c.json({ error: { code: 'AUTH_UNAUTHENTICATED', message: 'Authentication is required.' } }, 401);
   }
-  const input = { repository_id: repositoryId, document, actor: principal.id, request_id: c.get('requestId') };
+  const input = {
+    repository_id: repositoryId,
+    document,
+    actor: principal.id,
+    request_id: c.get('requestId'),
+    ...(roleName !== undefined ? { role_name: roleName } : {}),
+  };
   let result: TufMetadataAccepted;
   try {
     result = action === 'bootstrap'
@@ -316,9 +400,11 @@ async function handleWrite(
         ? await deps.tuf.submitRoot(input)
         : action === 'targets'
           ? await deps.tuf.submitTargets(input)
-          : action === 'snapshot'
-            ? await deps.tuf.submitSnapshot(input)
-            : await deps.tuf.submitTimestamp(input);
+          : action === 'delegated'
+            ? await deps.tuf.submitDelegatedTargets({ ...input, role_name: roleName! })
+            : action === 'snapshot'
+              ? await deps.tuf.submitSnapshot(input)
+              : await deps.tuf.submitTimestamp(input);
   } catch (err) {
     const mapped = mapTufError(err);
     await auditApiWrite({
@@ -365,21 +451,33 @@ async function handleWrite(
 async function handleMetadataRead(
   c: Context<AppEnv>,
   deps: { tuf: TufMetadataService; audit: AuditPublisher },
-  input: { repository_id: string; role: TufRole; version?: number },
+  input: { repository_id: string; role: TufRole; version?: number; role_name?: string },
 ) {
   try {
     const metadata = await deps.tuf.getMetadata(input);
-    return metadataBytes(c, metadata.text, metadata.details.document_sha256, metadata.details.length);
+    return metadataBytes(
+      c,
+      metadata.text,
+      metadata.details.document_sha256,
+      metadata.details.length,
+    );
   } catch (err) {
     return errorResponse(c, err);
   }
 }
 
-function metadataBytes(c: Context<AppEnv>, text: string, sha256: string, length: number) {
+function metadataBytes(
+  c: Context<AppEnv>,
+  text: string,
+  sha256: string,
+  length: number,
+  tufFilename?: string,
+) {
   c.header('content-type', 'application/json');
   c.header('content-digest', `sha-256=:${Buffer.from(sha256, 'hex').toString('base64')}:`);
   c.header('x-signet-digest-verified', 'true');
   c.header('content-length', String(length));
+  if (tufFilename !== undefined) c.header('x-signet-tuf-filename', tufFilename);
   // This is a byte-preserving JSON transport, not Hono's reserializing JSON
   // responder (which would change the CAS bytes).
   return c.body(text, 200) as never;
@@ -400,7 +498,8 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       err.code === 'TUF_TARGET_NOT_FOUND' ||
       err.code === 'TUF_PUBLICATION_NOT_FOUND' ||
       err.code === 'TUF_SNAPSHOT_METADATA_NOT_FOUND' ||
-      err.code === 'TUF_TIMESTAMP_METADATA_NOT_FOUND'
+      err.code === 'TUF_TIMESTAMP_METADATA_NOT_FOUND' ||
+      err.code === 'TUF_DELEGATED_METADATA_NOT_FOUND'
     ) {
       return { status: 404, code: err.code, message: err.message };
     }
@@ -420,6 +519,18 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       err.code === 'TUF_TIMESTAMP_SNAPSHOT_MISMATCH' ||
       err.code === 'TUF_SNAPSHOT_EXPIRY_INVALID' ||
       err.code === 'TUF_TIMESTAMP_EXPIRY_INVALID' ||
+      err.code === 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE' ||
+      err.code === 'TUF_DELEGATED_ROLE_NOT_AUTHORIZED' ||
+      err.code === 'TUF_DELEGATED_ROLE_MISMATCH' ||
+      err.code === 'TUF_DELEGATED_ROOT_MISMATCH' ||
+      err.code === 'TUF_DELEGATED_EXPIRY_INVALID' ||
+      err.code === 'TUF_TARGETS_ROLE_MISMATCH' ||
+      err.code === 'TUF_DELEGATION_ROLE_AMBIGUOUS' ||
+      err.code === 'TUF_DELEGATION_DEPTH_EXCEEDED' ||
+      err.code === 'TUF_DELEGATION_ROLE_LIMIT' ||
+      err.code === 'TUF_DELEGATION_CYCLE' ||
+      err.code === 'TUF_SNAPSHOT_ROLE_SET_MISMATCH' ||
+      err.code === 'TUF_SNAPSHOT_DELEGATED_MISMATCH' ||
       err.code === 'TUF_TARGET_LENGTH_MISMATCH' ||
       err.code === 'TUF_TARGET_DIGEST_MISMATCH' ||
       err.code.startsWith('TUF_ARTIFACT_') ||

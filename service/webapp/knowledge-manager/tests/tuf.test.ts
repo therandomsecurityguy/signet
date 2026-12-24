@@ -128,7 +128,7 @@ function makeTufApp(
     getStatus?: (repositoryId: string) => Promise<TufRepositoryStatus>;
     getMetadata?: (
       repositoryId: string,
-      input: { role: TufRole; version?: number },
+      input: { role: TufRole; version?: number; roleName?: string },
     ) => Promise<TufMetadataFetch>;
     getTargetContent?: (
       repositoryId: string,
@@ -139,7 +139,7 @@ function makeTufApp(
 ) {
   const calls = {
     status: [] as string[],
-    metadata: [] as Array<{ repositoryId: string; input: { role: TufRole; version?: number } }>,
+    metadata: [] as Array<{ repositoryId: string; input: { role: TufRole; version?: number; roleName?: string } }>,
     targetContent: [] as Array<{ repositoryId: string; targetPath: string }>,
     verify: [] as Array<{ repositoryId: string; targetPath: string }>,
   };
@@ -151,7 +151,7 @@ function makeTufApp(
     },
     fetchTufMetadata: async (
       repositoryId: string,
-      input: { role: TufRole; version?: number },
+      input: { role: TufRole; version?: number; roleName?: string },
     ) => {
       calls.metadata.push({ repositoryId, input });
       if (options.getMetadata) return await options.getMetadata(repositoryId, input);
@@ -265,6 +265,34 @@ describe('HttpRegistryApiClient TUF reads', () => {
       expect(entry.headers.get('authorization')).toBeNull();
       expect(entry.headers.get('cf-access-client-id')).toBe('st-id.access');
     }
+  });
+
+  it('fetches delegated targets metadata through the delegated path', async () => {
+    const seen: string[] = [];
+    const client = new HttpRegistryApiClient({
+      apiOrigin,
+      fetchFn: (async (input: URL | string) => {
+        seen.push(String(input));
+        return new Response(metadataDocumentText, {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'content-digest': metadataDigest.header },
+        });
+      }) as unknown as typeof fetch,
+    });
+    const delegated = await client.fetchTufMetadata('signet', {
+      role: 'targets',
+      roleName: 'skill-targets',
+      version: 3,
+    });
+    expect(delegated).toMatchObject({
+      repository_id: 'signet',
+      role: 'targets',
+      role_name: 'skill-targets',
+      digest_verified: true,
+    });
+    expect(seen).toEqual([
+      `${apiOrigin}/v1/tuf/repositories/signet/delegated/skill-targets/3`,
+    ]);
   });
 
   it('fails closed on missing/mismatched Content-Digest or invalid metadata JSON', async () => {
@@ -456,6 +484,52 @@ describe('GET /tuf', () => {
     const post = await app.request('/tuf', { method: 'POST' });
     expect(post.status).toBe(404);
     expect(calls.status).toEqual([]);
+  });
+
+  it('fetches delegated targets metadata and renders delegated status posture', async () => {
+    const { app, calls } = makeTufApp({
+      getStatus: async () => ({
+        ...statusFixture,
+        consistent_snapshot: true,
+        delegated_targets: [{
+          role_name: 'skill-targets',
+          valid: true,
+          details: { ...targetsDetails, role_name: 'skill-targets' },
+        }],
+      }),
+      getMetadata: async (repositoryId, input) => ({
+        ...metadataFetchFixture,
+        repository_id: repositoryId,
+        role: input.role,
+        ...(input.roleName !== undefined ? { role_name: input.roleName } : {}),
+      }),
+    });
+
+    for (const query of [
+      'role=root&role_name=skill-targets',
+      'role=targets&role_name=root',
+      'role=targets&role_name=Bad',
+    ]) {
+      const invalid = await app.request(`/tuf?repository_id=signet&${query}`);
+      expect(invalid.status).toBe(400);
+    }
+    expect(calls.status).toEqual([]);
+    expect(calls.metadata).toEqual([]);
+
+    const res = await app.request(
+      '/tuf?repository_id=signet&role=targets&role_name=skill-targets',
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(calls.metadata).toEqual([
+      { repositoryId: 'signet', input: { role: 'targets', roleName: 'skill-targets' } },
+    ]);
+    expect(html).toContain('name="role_name"');
+    expect(html).toContain('consistent_snapshot');
+    expect(html).toContain('id="tuf-delegated-targets-table"');
+    expect(html).toContain('<span class="chip">skill-targets</span>');
+    expect(html).toContain('Metadata document <code>targets</code>');
+    expect(html).toContain('Delegated role');
   });
 
   it('renders repository status and accepted metadata details for a status-only query', async () => {

@@ -768,17 +768,26 @@ export type TufMetadataDetails = {
   request_id: string;
   valid_signature_count: number;
   threshold: number;
+  role_name?: string;
   root_version?: number;
   root_sha256?: string;
+};
+
+export type TufDelegatedTargetsStatus = {
+  role_name: string;
+  valid: boolean;
+  details: TufMetadataDetails;
 };
 
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: 'signet-root-targets-v1';
+  consistent_snapshot?: boolean;
   root?: TufMetadataDetails;
   targets?: TufMetadataDetails;
   snapshot?: TufMetadataDetails;
   timestamp?: TufMetadataDetails;
+  delegated_targets?: TufDelegatedTargetsStatus[];
   root_valid: boolean;
   targets_valid: boolean;
   snapshot_valid: boolean;
@@ -791,6 +800,7 @@ export type TufTargetVerification = {
   valid: boolean;
   reason: string;
   root_version?: number;
+  targets_role?: string;
   targets_version?: number;
   target_sha256?: string;
   publication_urn?: string;
@@ -801,6 +811,7 @@ export type TufTargetVerification = {
 export type TufMetadataFetch = {
   repository_id: string;
   role: TufRole;
+  role_name?: string;
   document: Record<string, unknown>;
   sha256: string;
   content_digest: string;
@@ -1510,7 +1521,7 @@ export interface RegistryApiClient {
   getTufStatus(repositoryId: string): Promise<TufRepositoryStatus>;
   fetchTufMetadata(
     repositoryId: string,
-    input: { role: TufRole; version?: number },
+    input: { role: TufRole; version?: number; roleName?: string },
   ): Promise<TufMetadataFetch>;
   fetchTufTargetContent(
     repositoryId: string,
@@ -1948,16 +1959,20 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async fetchTufMetadata(
     repositoryId: string,
-    input: { role: TufRole; version?: number },
+    input: { role: TufRole; version?: number; roleName?: string },
   ): Promise<TufMetadataFetch> {
     const versionPath = input.version !== undefined ? `/${input.version}` : '';
+    const metadataPath = input.roleName !== undefined
+      ? `delegated/${encodeURIComponent(input.roleName)}`
+      : input.role;
     const raw = await this.fetchVerifiedTufJsonObject(
-      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/${input.role}${versionPath}`,
+      `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/${metadataPath}${versionPath}`,
       'TUF metadata',
     );
     return {
       repository_id: repositoryId,
       role: input.role,
+      ...(input.roleName !== undefined ? { role_name: input.roleName } : {}),
       document: raw.document,
       sha256: raw.sha256,
       content_digest: raw.contentDigest,

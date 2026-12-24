@@ -15,6 +15,18 @@ const TargetPathSchema = z.string()
     !WINDOWS_RESERVED_TARGET_NAMES.has(path.split('.')[0]!.toUpperCase())
   ), { message: 'Target path must be one unambiguous relative segment.' });
 const VersionSchema = z.coerce.number().int().positive().max(2_147_483_647);
+const DelegatedRoleNameSchema = z.string()
+  .regex(/^[a-z][a-z0-9_-]{0,63}$/)
+  .refine(
+    (name) => !['root', 'targets', 'snapshot', 'timestamp'].includes(name),
+    { message: 'Delegated role name must not be a top-level role name.' },
+  );
+const LayoutFilenameSchema = z.string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,299}$/)
+  .refine(
+    (filename) => !filename.includes('..') && !filename.endsWith('.'),
+    { message: 'Layout filename must be one safe path segment.' },
+  );
 
 export const TufMetadataAcceptedSchema = z.object({
   details: z.object({
@@ -30,6 +42,7 @@ export const TufMetadataAcceptedSchema = z.object({
     request_id: z.string(),
     valid_signature_count: z.number().int().nonnegative(),
     threshold: z.number().int().positive(),
+    role_name: DelegatedRoleNameSchema.optional(),
     root_version: z.number().int().positive().optional(),
     root_sha256: Sha256Schema.optional(),
   }),
@@ -39,10 +52,16 @@ export const TufMetadataAcceptedSchema = z.object({
 export const TufRepositoryStatusSchema = z.object({
   repository_id: RepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
+  consistent_snapshot: z.boolean(),
   root: TufMetadataAcceptedSchema.shape.details.optional(),
   targets: TufMetadataAcceptedSchema.shape.details.optional(),
   snapshot: TufMetadataAcceptedSchema.shape.details.optional(),
   timestamp: TufMetadataAcceptedSchema.shape.details.optional(),
+  delegated_targets: z.array(z.object({
+    role_name: DelegatedRoleNameSchema,
+    valid: z.boolean(),
+    details: TufMetadataAcceptedSchema.shape.details,
+  })).optional(),
   root_valid: z.boolean(),
   targets_valid: z.boolean(),
   snapshot_valid: z.boolean(),
@@ -55,6 +74,7 @@ export const TufTargetVerificationSchema = z.object({
   valid: z.boolean(),
   reason: z.string(),
   root_version: z.number().int().positive().optional(),
+  targets_role: z.union([z.literal('targets'), DelegatedRoleNameSchema]).optional(),
   targets_version: z.number().int().positive().optional(),
   target_sha256: Sha256Schema.optional(),
   publication_urn: z.string().optional(),
@@ -70,6 +90,10 @@ export const TufRepositoryParamsSchema = z.object({ repositoryId: RepositoryIdSc
 export const TufMetadataVersionParamsSchema = TufRepositoryParamsSchema.extend({ version: VersionSchema });
 export const TufTargetContentParamsSchema = TufRepositoryParamsSchema.extend({ targetPath: TargetPathSchema });
 export const TufVerifyTargetParamsSchema = TufRepositoryParamsSchema.extend({ targetPath: TargetPathSchema });
+export const TufDelegatedRoleParamsSchema = TufRepositoryParamsSchema.extend({ roleName: DelegatedRoleNameSchema });
+export const TufDelegatedVersionParamsSchema = TufDelegatedRoleParamsSchema.extend({ version: VersionSchema });
+export const TufRepositoryMetadataParamsSchema = TufRepositoryParamsSchema.extend({ filename: LayoutFilenameSchema });
+export const TufRepositoryTargetParamsSchema = TufRepositoryParamsSchema.extend({ filename: LayoutFilenameSchema });
 
 export type TufMetadataAccepted = z.infer<typeof TufMetadataAcceptedSchema>;
 export type TufRepositoryStatus = z.infer<typeof TufRepositoryStatusSchema>;

@@ -14,7 +14,7 @@ import type {
 import type { PublicationEnvelope, PublicationVerification } from '../../src/contracts/publication/envelope.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
 import type { DbProvider } from '../../src/infrastructure/persistence/db-provider.js';
-import type { TufRootSigned } from '../../../registry/application/ports/tuf-metadata.js';
+import type { TufDelegations, TufRootSigned } from '../../../registry/application/ports/tuf-metadata.js';
 import { canonicalJsonString } from '../../../registry/application/services/canonical-json.js';
 import { TUF_METADATA_LIMITS } from '../../../registry/application/services/tuf-metadata-format.js';
 import {
@@ -1400,6 +1400,762 @@ describe('TUF root/targets HTTP integration', () => {
       valid: false,
       reason: 'TUF_PUBLICATION_REVOKED',
       publication_urn: publication.envelope.publication_urn,
+    });
+  });
+
+  it('serves consistent snapshot repository layout filenames and rejects consistent_snapshot downgrade', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID, { consistent_snapshot: true });
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-consistent-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-consistent-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(status, 200, 'consistent snapshot status');
+    await expect(status.json()).resolves.toMatchObject({ consistent_snapshot: true });
+
+    const publication = await publishSkill(app, 'tuf-consistent-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const targets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    for (const [action, document] of [['targets', targets], ['snapshot', snapshot], ['timestamp', timestamp]] as const) {
+      await expectStatus(
+        await postTuf(app, TUF_REPOSITORY_ID, action, tufWriter.token, document.text),
+        201,
+        `submit ${action} for consistent snapshot`,
+      );
+    }
+
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.root.json`, fixture.root.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.targets.json`, targets.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.snapshot.json`, snapshot.text);
+    const timestampLayout = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/timestamp.json`);
+    await expectStatus(timestampLayout, 200, 'consistent timestamp layout');
+    expect(timestampLayout.headers.get('x-signet-tuf-filename')).toBe('timestamp.json');
+    expect(await timestampLayout.text()).toBe(timestamp.text);
+
+    for (const badPath of [
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/root.json`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/targets.json`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/..%2Froot.json`,
+    ]) {
+      const response = await app.request(badPath);
+      await expectStatus(response, 400, `reject non-consistent layout path ${badPath}`);
+    }
+
+    const targetFilename = `${publication.envelope.publication_envelope_sha256}.${PUBLICATION_TARGET_PATH}`;
+    const targetLayout = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${targetFilename}`);
+    await expectStatus(targetLayout, 200, 'hash-prefixed consistent target layout');
+    expect(targetLayout.headers.get('x-signet-tuf-filename')).toBe(targetFilename);
+    expect(targetLayout.headers.get('content-digest')).toBe(contentDigest(publication.frozenBytes.toString('utf8')));
+    expect(Buffer.from(await targetLayout.arrayBuffer())).toEqual(publication.frozenBytes);
+
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${'0'.repeat(64)}.${PUBLICATION_TARGET_PATH}`),
+      409,
+      'TUF_TARGET_DIGEST_MISMATCH',
+    );
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${PUBLICATION_TARGET_PATH}`),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+
+    const newRootKey = createTufKey();
+    const downgradedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      consistent_snapshot: false,
+      root_keys: [newRootKey],
+      targets_keys: [fixture.targetsKey],
+      snapshot_keys: [fixture.snapshotKey],
+      timestamp_keys: [fixture.timestampKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'root', tufWriter.token, downgradedRoot.text),
+      409,
+      'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+    );
+  });
+
+  it('serves unversioned repository layout filenames for legacy roots', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-legacy-layout-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, fixture.targets.text),
+      201,
+      'submit legacy targets',
+    );
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/root.json`, fixture.root.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/targets.json`, fixture.targets.text);
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.root.json`),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+  });
+
+  it('routes target reads and verification through delegated targets with snapshot metadata bindings', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID, { consistent_snapshot: true });
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-delegated-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-delegated-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-delegated-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const delegatedKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'skill-targets',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargets.text),
+      201,
+      'submit top-level targets with delegation',
+    );
+
+    const delegatedTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'skill-targets',
+    });
+    const postDelegated = async (roleName: string, document: string) =>
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/${roleName}`, {
+        method: 'POST',
+        headers: headers(tufWriter.token),
+        body: document,
+      });
+
+    const wrongRole = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'other-role',
+    });
+    await expectHttpError(await postDelegated('skill-targets', wrongRole.text), 409, 'TUF_DELEGATED_ROLE_MISMATCH');
+    const wrongSigner = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'skill-targets',
+      signers: [fixture.targetsKey],
+    });
+    await expectHttpError(await postDelegated('skill-targets', wrongSigner.text), 409, 'TUF_THRESHOLD_NOT_MET');
+    const unauthorizedRole = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'other-role',
+    });
+    await expectHttpError(await postDelegated('other-role', unauthorizedRole.text), 409, 'TUF_DELEGATED_ROLE_NOT_AUTHORIZED');
+    const topRoleName = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      role_name: 'skill-targets',
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topRoleName.text),
+      409,
+      'TUF_TARGETS_ROLE_MISMATCH',
+    );
+
+    const acceptedDelegated = await postDelegated('skill-targets', delegatedTargets.text);
+    await expectStatus(acceptedDelegated, 201, 'submit delegated targets');
+    await expect(acceptedDelegated.json()).resolves.toMatchObject({
+      created: true,
+      details: {
+        role: 'targets',
+        role_name: 'skill-targets',
+        version: 1,
+        valid_signature_count: 1,
+        threshold: 1,
+      },
+    });
+    const replayDelegated = await postDelegated('skill-targets', delegatedTargets.text);
+    await expectStatus(replayDelegated, 200, 'replay delegated targets');
+    await expect(replayDelegated.json()).resolves.toMatchObject({ created: false });
+
+    const snapshotMissingDelegated = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      omit_delegated_meta: true,
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshotMissingDelegated.text),
+      409,
+      'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
+    );
+
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'skill-targets': delegatedTargets },
+    });
+    const timestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot.text),
+      201,
+      'submit snapshot with delegated metadata',
+    );
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text),
+      201,
+      'submit timestamp with delegated metadata',
+    );
+
+    await expectRawMetadata(
+      app,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/skill-targets`,
+      delegatedTargets.text,
+    );
+    await expectRawMetadata(
+      app,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/skill-targets/1`,
+      delegatedTargets.text,
+    );
+    await expectRawMetadata(
+      app,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.skill-targets.json`,
+      delegatedTargets.text,
+    );
+
+    const delegatedStatus = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(delegatedStatus, 200, 'status with delegated targets');
+    await expect(delegatedStatus.json()).resolves.toMatchObject({
+      consistent_snapshot: true,
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      delegated_targets: [{
+        role_name: 'skill-targets',
+        valid: true,
+        details: { role: 'targets', role_name: 'skill-targets', version: 1 },
+      }],
+    });
+
+    const content = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${PUBLICATION_TARGET_PATH}`,
+    );
+    await expectStatus(content, 200, 'read delegated target bytes');
+    expect(Buffer.from(await content.arrayBuffer())).toEqual(publication.frozenBytes);
+    const targetLayout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${publication.envelope.publication_envelope_sha256}.${PUBLICATION_TARGET_PATH}`,
+    );
+    await expectStatus(targetLayout, 200, 'read delegated target through consistent layout');
+    expect(Buffer.from(await targetLayout.arrayBuffer())).toEqual(publication.frozenBytes);
+
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      targets_role: 'skill-targets',
+      targets_version: 1,
+      publication_urn: publication.envelope.publication_urn,
+    });
+
+    await expectRawMetadata(
+      app,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.skill-targets.json`,
+      delegatedTargets.text,
+    );
+
+    // A newer delegated targets version invalidates the snapshot binding until
+    // a new snapshot and timestamp are published.
+    const delegatedV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    await expectStatus(await postDelegated('skill-targets', delegatedV2.text), 201, 'submit delegated targets v2');
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_DELEGATED_MISMATCH',
+    });
+  });
+
+  it('requires snapshot roles for delegation and enforces path scopes and terminating delegation order', async () => {
+    const legacy = createTufRepository();
+    const legacyApp = await buildTufApp({ root: legacy.root });
+    const legacyWriter = await createScopedKey(legacyApp.deps, 'tuf-legacy-delegation-writer', ['tuf:write']);
+    await bootstrap(legacyApp.app, TUF_REPOSITORY_ID, legacy.root, legacyWriter.token);
+    const legacyDelegated = createTufKey();
+    const legacyDelegations: TufDelegations = {
+      keys: { [legacyDelegated.keyid]: legacyDelegated.key },
+      roles: [{
+        name: 'legacy-role',
+        keyids: [legacyDelegated.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['*'],
+      }],
+    };
+    const legacyTargets = createTargetsDocument({
+      root: legacy.root,
+      targets_keys: [legacy.targetsKey],
+      delegations: legacyDelegations,
+    });
+    await expectHttpError(
+      await postTuf(legacyApp.app, TUF_REPOSITORY_ID, 'targets', legacyWriter.token, legacyTargets.text),
+      409,
+      'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+    );
+
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-terminating-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-terminating-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-terminating-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const firstKey = createTufKey();
+    const secondKey = createTufKey();
+    const targetHashPrefix = sha256Text(PUBLICATION_TARGET_PATH);
+    const makeDelegations = (firstTerminating: boolean): TufDelegations => ({
+      keys: {
+        [firstKey.keyid]: firstKey.key,
+        [secondKey.keyid]: secondKey.key,
+      },
+      roles: [
+        {
+          name: 'first-role',
+          keyids: [firstKey.keyid],
+          threshold: 1,
+          terminating: firstTerminating,
+          paths: ['skill-*.json'],
+        },
+        {
+          name: 'second-role',
+          keyids: [secondKey.keyid],
+          threshold: 1,
+          terminating: false,
+          path_hash_prefixes: [targetHashPrefix.slice(0, 16)],
+        },
+      ],
+    });
+    const firstDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [firstKey],
+      targets: {},
+      role_name: 'first-role',
+    });
+    const secondDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [secondKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'second-role',
+    });
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: makeDelegations(true),
+    });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargets.text), 201, 'submit terminating top targets');
+    for (const [roleName, document] of [['first-role', firstDelegated], ['second-role', secondDelegated]] as const) {
+      const response = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/${roleName}`, {
+        method: 'POST',
+        headers: headers(tufWriter.token),
+        body: document.text,
+      });
+      await expectStatus(response, 201, `submit delegated role ${roleName}`);
+    }
+    const snapshot1 = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'first-role': firstDelegated, 'second-role': secondDelegated },
+    });
+    const timestamp1 = createTimestampDocument({ root: fixture.root, snapshot: snapshot1, timestamp_keys: [fixture.timestampKey] });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot1.text), 201, 'submit snapshot 1');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp1.text), 201, 'submit timestamp 1');
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/verify/${PUBLICATION_TARGET_PATH}`),
+      404,
+      'TUF_TARGET_NOT_FOUND',
+    );
+
+    const topTargetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations: makeDelegations(false),
+    });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargetsV2.text), 201, 'submit non-terminating top targets');
+    const snapshot2 = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargetsV2,
+      version: 2,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'first-role': firstDelegated, 'second-role': secondDelegated },
+    });
+    const timestamp2 = createTimestampDocument({ root: fixture.root, snapshot: snapshot2, version: 2, timestamp_keys: [fixture.timestampKey] });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot2.text), 201, 'submit snapshot 2');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp2.text), 201, 'submit timestamp 2');
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: true,
+      targets_role: 'second-role',
+      targets_version: 1,
+    });
+  });
+
+  it('rejects snapshots with missing delegated metadata or delegation cycles', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-delegation-cycle-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    const cycleKey = createTufKey();
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: {
+        keys: { [cycleKey.keyid]: cycleKey.key },
+        roles: [{
+          name: 'cycle-role',
+          keyids: [cycleKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['*'],
+        }],
+      },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, topTargets.text),
+      201,
+      'submit cycle top-level targets',
+    );
+    const missingDelegatedSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, missingDelegatedSnapshot.text),
+      404,
+      'TUF_DELEGATED_METADATA_NOT_FOUND',
+    );
+
+    const cycleDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [cycleKey],
+      targets: {},
+      role_name: 'cycle-role',
+      delegations: {
+        keys: { [cycleKey.keyid]: cycleKey.key },
+        roles: [{
+          name: 'cycle-role',
+          keyids: [cycleKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['*'],
+        }],
+      },
+    });
+    const delegatedResponse = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/cycle-role`,
+      {
+        method: 'POST',
+        headers: headers(writer.token),
+        body: cycleDelegated.text,
+      },
+    );
+    await expectStatus(delegatedResponse, 201, 'submit cycle delegated metadata');
+    const cycleSnapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'cycle-role': cycleDelegated },
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, cycleSnapshot.text),
+      409,
+      'TUF_DELEGATION_CYCLE',
+    );
+  });
+
+  it('stops the full delegation search when a nested terminating role yields no target', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-nested-terminating-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-nested-terminating-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-nested-terminating-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const roleAKey = createTufKey();
+    const roleBKey = createTufKey();
+    const roleCKey = createTufKey();
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: {
+        keys: {
+          [roleAKey.keyid]: roleAKey.key,
+          [roleBKey.keyid]: roleBKey.key,
+        },
+        roles: [
+          { name: 'role-a', keyids: [roleAKey.keyid], threshold: 1, terminating: false, paths: ['*'] },
+          { name: 'role-b', keyids: [roleBKey.keyid], threshold: 1, terminating: false, paths: ['*'] },
+        ],
+      },
+    });
+    const roleADelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleAKey],
+      targets: {},
+      role_name: 'role-a',
+      delegations: {
+        keys: { [roleCKey.keyid]: roleCKey.key },
+        roles: [
+          { name: 'role-c', keyids: [roleCKey.keyid], threshold: 1, terminating: true, paths: ['*'] },
+        ],
+      },
+    });
+    const roleBDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleBKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'role-b',
+    });
+    const roleCDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleCKey],
+      targets: {},
+      role_name: 'role-c',
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargets.text),
+      201,
+      'submit nested-terminating top targets',
+    );
+    for (const [roleName, document] of [
+      ['role-a', roleADelegated],
+      ['role-b', roleBDelegated],
+      ['role-c', roleCDelegated],
+    ] as const) {
+      const response = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/${roleName}`, {
+        method: 'POST',
+        headers: headers(tufWriter.token),
+        body: document.text,
+      });
+      await expectStatus(response, 201, `submit delegated role ${roleName}`);
+    }
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: {
+        'role-a': roleADelegated,
+        'role-b': roleBDelegated,
+        'role-c': roleCDelegated,
+      },
+    });
+    const timestamp = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot.text), 201, 'submit nested-terminating snapshot');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text), 201, 'submit nested-terminating timestamp');
+
+    for (const path of [
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${PUBLICATION_TARGET_PATH}`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/verify/${PUBLICATION_TARGET_PATH}`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${PUBLICATION_TARGET_PATH}`,
+    ]) {
+      await expectHttpError(await app.request(path), 404, 'TUF_TARGET_NOT_FOUND');
+    }
+  });
+
+  it('rejects delegated metadata bound to the wrong root or outliving its parent targets', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const writer = await createScopedKey(deps, 'tuf-delegated-binding-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, writer.token);
+    const roleKey = createTufKey();
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: {
+        keys: { [roleKey.keyid]: roleKey.key },
+        roles: [
+          { name: 'binding-role', keyids: [roleKey.keyid], threshold: 1, terminating: false, paths: ['*'] },
+        ],
+      },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, topTargets.text),
+      201,
+      'submit binding top targets',
+    );
+    const postDelegated = async (document: string) =>
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/binding-role`, {
+        method: 'POST',
+        headers: headers(writer.token),
+        body: document,
+      });
+    const wrongRoot = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleKey],
+      targets: {},
+      role_name: 'binding-role',
+      root_binding: { root_version: 2, root_sha256: fixture.root.document_sha256 },
+    });
+    await expectHttpError(await postDelegated(wrongRoot.text), 409, 'TUF_DELEGATED_ROOT_MISMATCH');
+    const outlivesParent = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleKey],
+      targets: {},
+      role_name: 'binding-role',
+      expires: '2099-01-02T00:00:00Z',
+    });
+    await expectHttpError(await postDelegated(outlivesParent.text), 409, 'TUF_DELEGATED_EXPIRY_INVALID');
+  });
+
+  it('supports nested delegated targets metadata', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-nested-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-nested-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-nested-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const parentKey = createTufKey();
+    const childKey = createTufKey();
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: {
+        keys: { [parentKey.keyid]: parentKey.key },
+        roles: [{
+          name: 'parent-role',
+          keyids: [parentKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['*'],
+        }],
+      },
+    });
+    const parentDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [parentKey],
+      targets: {},
+      role_name: 'parent-role',
+      delegations: {
+        keys: { [childKey.keyid]: childKey.key },
+        roles: [{
+          name: 'child-role',
+          keyids: [childKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json'],
+        }],
+      },
+    });
+    const childDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [childKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      role_name: 'child-role',
+    });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargets.text), 201, 'submit nested top targets');
+    for (const [roleName, document] of [['parent-role', parentDelegated], ['child-role', childDelegated]] as const) {
+      const response = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/${roleName}`, {
+        method: 'POST',
+        headers: headers(tufWriter.token),
+        body: document.text,
+      });
+      await expectStatus(response, 201, `submit nested delegated role ${roleName}`);
+    }
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'parent-role': parentDelegated, 'child-role': childDelegated },
+    });
+    const timestamp = createTimestampDocument({ root: fixture.root, snapshot, timestamp_keys: [fixture.timestampKey] });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot.text), 201, 'submit nested snapshot');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text), 201, 'submit nested timestamp');
+    expect(await verifyTarget(app, TUF_REPOSITORY_ID)).toMatchObject({
+      valid: true,
+      targets_role: 'child-role',
+      targets_version: 1,
     });
   });
 

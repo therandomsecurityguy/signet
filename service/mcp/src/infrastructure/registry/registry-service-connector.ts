@@ -1128,6 +1128,7 @@ export class RegistryServiceConnector implements RegistryConnector {
         repository_id: input.repository_id,
         role: input.role,
         ...(input.version !== undefined ? { version: input.version } : {}),
+        ...(input.role_name !== undefined ? { role_name: input.role_name } : {}),
       });
       return {
         details: metadata.details,

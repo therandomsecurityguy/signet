@@ -239,28 +239,34 @@ non-goals; see `docs/namespaces.md`.
 ## TUF-style trust metadata (delivered)
 
 The opt-in `signet-root-targets-v1` profile now supports threshold-signed root
-and targets documents plus optional paired snapshot/timestamp roles, out-of-band
-digest-pinned bootstrap, monotonic immutable versions, dual-threshold root
-rotation, expiry/root-binding checks, full root→targets→snapshot→timestamp chain
-enforcement for target reads/verification when those roles are configured, and
-signed allowlisting of exact frozen publication envelopes. Read-only MCP
-inspection tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
-`registry.get_tuf_target_content`, `registry.verify_tuf_target`), read-only TS/Python SDK methods, and
+and targets documents plus optional paired snapshot/timestamp roles, optional
+consistent-snapshot repository filenames (version-prefixed metadata and
+hash-prefixed targets; downgrade refused), bounded delegated targets metadata
+(delegation keys/thresholds, path or path-hash-prefix scopes, nested roles,
+pre-order resolution, terminating semantics, and exact snapshot role-set
+bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
+dual-threshold root rotation, expiry/root-binding checks, full
+root→targets→snapshot→timestamp chain enforcement for target reads/verification
+when those roles are configured, and signed allowlisting of exact frozen
+publication envelopes. Read-only MCP inspection tools (`registry.get_tuf_status`,
+`registry.get_tuf_metadata`, `registry.get_tuf_target_content`,
+`registry.verify_tuf_target`), read-only TS/Python SDK methods, and
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
 CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
 fail-closed `Content-Digest` verification on raw reads) are delivered over the
-same core (metadata role input accepts
-`root`, `targets`, `snapshot`, or `timestamp`), plus offline
+same core (metadata role input accepts `root`, `targets`, `snapshot`, or
+`timestamp`, plus delegated role names), plus offline
 `registry-operator verify tuf-root|tuf-targets` metadata verification and
 TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
 `verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/
 `verify_tuf_targets_metadata`) for root pins, self/old-root thresholds,
-expiry, root binding, version progression, and full snapshot/timestamp chain
+consistent-snapshot parsing/downgrade checks, expiry, root binding, version
+progression, full snapshot/timestamp chain verification, and delegated targets
 verification when configured; TUF writes remain API-only. Raw reads re-hash
 exact bytes locally and fail closed without a matching `Content-Digest`.
 Existing `PUBLIC_KEY` and publication verification semantics are unchanged.
-Full updater interoperability remains follow-up work. See
-`docs/tuf-metadata.md`.
+Mirrors, install protocol, online timestamp scheduling, and full updater
+interoperability remain follow-up work. See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

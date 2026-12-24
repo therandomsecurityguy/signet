@@ -11,20 +11,29 @@ import type { RegistryService } from '../ports/registry-service.js';
 import {
   TUF_PROFILE,
   type ParsedTufMetadata,
+  type TufDelegatedTargetsStatus,
+  type TufDelegationRole,
+  type TufDelegations,
+  type TufKey,
+  type TufMetaFileEntry,
   type TufMetadataDetails,
   type TufRepositoryStatus,
   type TufRole,
   type TufSignetTarget,
   type TufTarget,
+  type TufTargetsSigned,
   type TufTargetVerification,
   type TufThresholdVerdict,
 } from '../ports/tuf-metadata.js';
 import { canonicalJsonString } from './canonical-json.js';
 import {
   TUF_METADATA_LIMITS,
+  assertTufTargetPath,
   decodeTufMetadataBytes,
+  isValidTufDelegatedRoleName,
   parseTufMetadataBytes,
   parseTufMetadataDocument,
+  tufDelegationMatchesPath,
 } from './tuf-metadata-format.js';
 import { verifyTufThreshold } from './tuf-metadata-verifier.js';
 
@@ -42,6 +51,8 @@ export type TufSubmitInput = {
   document: Uint8Array;
   actor: string;
   request_id: string;
+  /** Set only for delegated targets submissions. */
+  role_name?: string;
 };
 
 export type TufMetadataAccepted = {
@@ -60,6 +71,40 @@ export type TufTargetBytes = {
   text: string;
   target_sha256: string;
   length: number;
+};
+
+export type TufLayoutMetadataRead = TufMetadataRead & { filename: string };
+export type TufLayoutTargetBytes = TufTargetBytes & { filename: string };
+
+type LoadedRootMetadata = {
+  parsed: Extract<ParsedTufMetadata, { role: 'root' }>;
+  bytes: Uint8Array;
+  text: string;
+  details: TufMetadataDetails;
+  verdict: TufThresholdVerdict;
+};
+
+type LoadedTargetsMetadata = {
+  parsed: Extract<ParsedTufMetadata, { role: 'targets' }>;
+  bytes: Uint8Array;
+  text: string;
+  details: TufMetadataDetails;
+  verdict?: TufThresholdVerdict;
+  root?: LoadedRootMetadata;
+};
+
+type VerifiedDelegatedRole = {
+  role_name: string;
+  delegation: TufDelegationRole;
+  parent_role: string;
+  loaded: LoadedTargetsMetadata;
+  verdict: TufThresholdVerdict;
+};
+
+type ResolvedTufTarget = {
+  record: TufTarget;
+  targets_role: string;
+  targets_version: number;
 };
 
 export class TufMetadataService {
@@ -136,6 +181,12 @@ export class TufMetadataService {
     const oldRoot = await this.loadClaimDocument(current);
     const oldParsed = oldRoot.parsed.role === 'root' ? oldRoot.parsed : null;
     if (!oldParsed) throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    if (oldParsed.signed.consistent_snapshot === true && parsed.signed.consistent_snapshot !== true) {
+      throw new RegistryCoreError(
+        'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+        'A repository with consistent_snapshot enabled cannot rotate back to unversioned snapshots.',
+      );
+    }
     const oldVerdict = verifyTufThreshold(
       oldParsed.envelope,
       oldParsed.signed,
@@ -162,6 +213,8 @@ export class TufMetadataService {
     this.assertRepositoryId(input.repository_id);
     const bytes = this.documentBytes(input.document);
     const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'targets');
+    if (parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Targets metadata has the wrong role.');
+    this.assertTargetsRoleName(parsed, null);
     const rootClaim = await this.currentClaim(input.repository_id, 'root');
     if (!rootClaim) {
       throw new RegistryCoreError('TUF_REPOSITORY_NOT_BOOTSTRAPPED', 'Repository has no accepted bootstrap root.');
@@ -192,6 +245,15 @@ export class TufMetadataService {
     if (this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
       throw new RegistryCoreError('TUF_TARGETS_EXPIRY_INVALID', 'Targets metadata cannot outlive its signing root.');
     }
+    if (
+      parsed.signed.delegations &&
+      !(root.parsed.signed.roles.snapshot && root.parsed.signed.roles.timestamp)
+    ) {
+      throw new RegistryCoreError(
+        'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+        'Delegated targets require a root with paired snapshot and timestamp roles.',
+      );
+    }
 
     const current = await this.currentClaim(input.repository_id, 'targets');
     if (current) {
@@ -212,6 +274,90 @@ export class TufMetadataService {
       root_version: root.parsed.signed.version,
       root_sha256: root.details.document_sha256,
     });
+  }
+
+  async submitDelegatedTargets(
+    input: TufSubmitInput & { role_name: string },
+  ): Promise<TufMetadataAccepted> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    if (!isValidTufDelegatedRoleName(input.role_name)) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATION_ROLE_INVALID',
+        'Delegated targets role_name must be 1-64 lowercase letters, digits, underscores, or dashes and must not name a top-level role.',
+      );
+    }
+    const bytes = this.documentBytes(input.document);
+    const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'targets');
+    if (parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Delegated targets metadata has the wrong role.');
+    this.assertTargetsRoleName(parsed, input.role_name);
+    const root = await this.verifiedRoot(input.repository_id);
+    if (!(root.parsed.signed.roles.snapshot && root.parsed.signed.roles.timestamp)) {
+      throw new RegistryCoreError(
+        'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+        'Delegated targets require a root with paired snapshot and timestamp roles.',
+      );
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_ROOT_MISMATCH',
+        'Delegated targets metadata is bound to a different root version or digest.',
+      );
+    }
+    const targets = await this.loadVerifiedTargetsForRoot(root);
+    const authorization = await this.findDelegationAuthorization(root, targets, input.role_name);
+    if (!authorization) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_ROLE_NOT_AUTHORIZED',
+        `No active delegation authorizes targets role ${input.role_name}.`,
+      );
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      authorization.role,
+      'targets',
+      authorization.keys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    this.assertFutureExpiry(parsed.signed.expires, 'TUF_METADATA_EXPIRED', now);
+    if (
+      this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires) ||
+      this.expiryMs(parsed.signed.expires) > this.expiryMs(authorization.parentExpires)
+    ) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_EXPIRY_INVALID',
+        'Delegated targets metadata cannot outlive its signing root or delegating targets metadata.',
+      );
+    }
+    const current = await this.currentClaim(input.repository_id, 'targets', input.role_name);
+    if (current) {
+      const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
+      if (replay) {
+        const loaded = await this.loadClaimDocument(current);
+        return { details: loaded.details, created: false };
+      }
+      if (parsed.signed.version !== this.claimVersion(current) + 1) {
+        throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Delegated targets versions must advance by exactly one.');
+      }
+    }
+    for (const targetPath of Object.keys(parsed.signed.targets)) {
+      await this.assertPublicationBinding(input.repository_id, parsed.signed.targets[targetPath]!);
+    }
+    return await this.accept(
+      { ...input, role_name: input.role_name },
+      parsed,
+      bytes,
+      verdict,
+      {
+        root_version: root.details.version,
+        root_sha256: root.details.document_sha256,
+      },
+    );
   }
 
   async submitSnapshot(input: TufSubmitInput): Promise<TufMetadataAccepted> {
@@ -245,14 +391,8 @@ export class TufMetadataService {
       throw new RegistryCoreError('TUF_SNAPSHOT_EXPIRY_INVALID', 'Snapshot metadata cannot outlive its signing root.');
     }
     const targets = await this.loadVerifiedTargetsForRoot(root);
-    const meta = parsed.signed.meta['targets.json'];
-    if (
-      meta.version !== targets.details.version ||
-      meta.length !== targets.details.length ||
-      meta.hashes.sha256 !== targets.details.document_sha256
-    ) {
-      throw new RegistryCoreError('TUF_SNAPSHOT_TARGETS_MISMATCH', 'Snapshot metadata must bind the current targets version, length, and digest.');
-    }
+    const delegatedGraph = await this.loadVerifiedDelegationGraph(root, targets);
+    this.assertSnapshotBindsDelegationGraph(parsed.signed.meta, targets, delegatedGraph);
 
     const current = await this.currentClaim(input.repository_id, 'snapshot');
     if (current) {
@@ -338,16 +478,46 @@ export class TufMetadataService {
     const targetsClaim = await this.currentClaim(repositoryId, 'targets');
     const snapshotClaim = await this.currentClaim(repositoryId, 'snapshot');
     const timestampClaim = await this.currentClaim(repositoryId, 'timestamp');
+    const delegatedClaims = await this.currentDelegatedClaims(repositoryId);
     let rootValid = false;
     let targetsValid = false;
     let snapshotValid = false;
     let timestampValid = false;
+    let consistentSnapshot = false;
+    const validDelegated = new Set<string>();
     if (rootClaim) {
       const rootDetails = this.claimDetails(rootClaim);
+      try {
+        const parsedRoot = await this.loadClaimDocument(rootClaim);
+        if (parsedRoot.parsed.role === 'root') {
+          consistentSnapshot = parsedRoot.parsed.signed.consistent_snapshot === true;
+        }
+      } catch {
+        // Leave consistent_snapshot false if the current root bytes are unreadable.
+      }
+      const delegatedStatus = (): TufDelegatedTargetsStatus[] =>
+        [...delegatedClaims]
+          .sort((left, right) => {
+            const leftValid = validDelegated.has(left.role_name) ? 0 : 1;
+            const rightValid = validDelegated.has(right.role_name) ? 0 : 1;
+            if (leftValid !== rightValid) return leftValid - rightValid;
+            return left.role_name.localeCompare(right.role_name);
+          })
+          .slice(0, TUF_METADATA_LIMITS.max_delegated_roles)
+          .map(({ role_name, claim }) => ({
+            role_name,
+            valid: validDelegated.has(role_name),
+            details: this.claimDetails(claim),
+          }));
       try {
         const root = await this.verifiedRoot(repositoryId);
         rootValid = true;
         rootDetails.expires = root.details.expires;
+        const hasSnapshotRoles = Boolean(
+          root.parsed.role === 'root' &&
+          root.parsed.signed.roles.snapshot &&
+          root.parsed.signed.roles.timestamp,
+        );
         let targets: Awaited<ReturnType<TufMetadataService['loadVerifiedTargetsForRoot']>> | null = null;
         if (targetsClaim) {
           try {
@@ -357,12 +527,21 @@ export class TufMetadataService {
             targetsValid = false;
           }
         }
-        const hasSnapshotRoles = Boolean(
-          root.parsed.role === 'root' &&
-          root.parsed.signed.roles.snapshot &&
-          root.parsed.signed.roles.timestamp,
-        );
-        if (hasSnapshotRoles && targets && snapshotClaim) {
+        let delegatedGraph: Map<string, VerifiedDelegatedRole> | null = null;
+        if (targets) {
+          if (targets.parsed.signed.delegations && !hasSnapshotRoles) {
+            targetsValid = false;
+          } else {
+            try {
+              delegatedGraph = await this.loadVerifiedDelegationGraph(root, targets);
+              for (const roleName of delegatedGraph.keys()) validDelegated.add(roleName);
+            } catch {
+              targetsValid = false;
+              delegatedGraph = null;
+            }
+          }
+        }
+        if (hasSnapshotRoles && targets && delegatedGraph && snapshotClaim) {
           try {
             const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
             snapshotValid = true;
@@ -385,10 +564,12 @@ export class TufMetadataService {
       return {
         repository_id: repositoryId,
         profile: TUF_PROFILE,
+        consistent_snapshot: consistentSnapshot,
         root: rootDetails,
         ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
         ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
         ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
+        ...(delegatedClaims.length > 0 ? { delegated_targets: delegatedStatus() } : {}),
         root_valid: rootValid,
         targets_valid: targetsValid,
         snapshot_valid: snapshotValid,
@@ -398,9 +579,22 @@ export class TufMetadataService {
     return {
       repository_id: repositoryId,
       profile: TUF_PROFILE,
+      consistent_snapshot: false,
       ...(targetsClaim ? { targets: this.claimDetails(targetsClaim) } : {}),
       ...(snapshotClaim ? { snapshot: this.claimDetails(snapshotClaim) } : {}),
       ...(timestampClaim ? { timestamp: this.claimDetails(timestampClaim) } : {}),
+      ...(delegatedClaims.length > 0
+        ? {
+            delegated_targets: [...delegatedClaims]
+              .sort((left, right) => left.role_name.localeCompare(right.role_name))
+              .slice(0, TUF_METADATA_LIMITS.max_delegated_roles)
+              .map(({ role_name, claim }) => ({
+                role_name,
+                valid: false,
+                details: this.claimDetails(claim),
+              })),
+          }
+        : {}),
       root_valid: false,
       targets_valid: false,
       snapshot_valid: false,
@@ -412,12 +606,23 @@ export class TufMetadataService {
     repository_id: string;
     role: TufRole;
     version?: number;
+    role_name?: string;
   }): Promise<TufMetadataRead> {
     this.assertEnabled();
     this.assertRepositoryId(input.repository_id);
+    if (input.role_name !== undefined) {
+      if (input.role !== 'targets') {
+        throw new RegistryCoreError('TUF_ROLE_INVALID', 'Delegated metadata role_name requires role targets.');
+      }
+      if (!isValidTufDelegatedRoleName(input.role_name)) {
+        throw new RegistryCoreError('TUF_DELEGATION_ROLE_INVALID', 'Invalid delegated targets role_name.');
+      }
+    }
     const claim = input.version === undefined
-      ? await this.currentClaim(input.repository_id, input.role)
-      : await this.deps.graph.getNode(tufMetadataUrn(input.repository_id, input.role, input.version));
+      ? await this.currentClaim(input.repository_id, input.role, input.role_name)
+      : await this.deps.graph.getNode(
+          tufMetadataUrn(input.repository_id, input.role, input.version, input.role_name),
+        );
     if (!claim || claim.entity_type !== 'TUF_METADATA') {
       throw new RegistryCoreError('TUF_METADATA_NOT_FOUND', 'TUF metadata version was not found.');
     }
@@ -425,15 +630,97 @@ export class TufMetadataService {
     return { bytes: loaded.bytes, text: loaded.text, details: loaded.details };
   }
 
+  async getRepositoryMetadata(input: {
+    repository_id: string;
+    filename: string;
+  }): Promise<TufLayoutMetadataRead> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const filename = input.filename;
+    assertSafeLayoutSegment(filename);
+    const consistent = await this.repositoryConsistentSnapshot(input.repository_id);
+    if (filename === 'timestamp.json') {
+      const read = await this.getMetadata({ repository_id: input.repository_id, role: 'timestamp' });
+      return { ...read, filename };
+    }
+    const match = /^(?:(\d{1,10})\.)?([a-z][a-z0-9_-]{0,63})\.json$/.exec(filename);
+    if (!match) throw invalidLayoutPath();
+    const versionText = match[1];
+    const base = match[2]!;
+    if (base === 'timestamp') throw invalidLayoutPath();
+    const topLevel = base === 'root' || base === 'targets' || base === 'snapshot';
+    if (!topLevel && !isValidTufDelegatedRoleName(base)) throw invalidLayoutPath();
+    if (consistent) {
+      if (versionText === undefined) {
+        throw new RegistryCoreError(
+          'TUF_LAYOUT_PATH_INVALID',
+          'Consistent snapshot metadata filenames require a version prefix (for example 2.targets.json).',
+        );
+      }
+      const version = parseLayoutVersion(versionText);
+      const read = await this.getMetadata({
+        repository_id: input.repository_id,
+        role: topLevel ? (base as TufRole) : 'targets',
+        version,
+        ...(topLevel ? {} : { role_name: base }),
+      });
+      return { ...read, filename };
+    }
+    if (versionText !== undefined) {
+      throw new RegistryCoreError(
+        'TUF_LAYOUT_PATH_INVALID',
+        'Version-prefixed metadata filenames require consistent_snapshot to be enabled.',
+      );
+    }
+    const read = await this.getMetadata({
+      repository_id: input.repository_id,
+      role: topLevel ? (base as TufRole) : 'targets',
+      ...(topLevel ? {} : { role_name: base }),
+    });
+    return { ...read, filename };
+  }
+
+  async getRepositoryTargetBytes(input: {
+    repository_id: string;
+    filename: string;
+  }): Promise<TufLayoutTargetBytes> {
+    this.assertEnabled();
+    this.assertRepositoryId(input.repository_id);
+    const filename = input.filename;
+    assertSafeLayoutSegment(filename);
+    const consistent = await this.repositoryConsistentSnapshot(input.repository_id);
+    if (consistent) {
+      const match = /^([0-9a-f]{64})\.(.+)$/.exec(filename);
+      if (!match) {
+        throw new RegistryCoreError(
+          'TUF_LAYOUT_PATH_INVALID',
+          'Consistent snapshot target filenames must be <sha256>.<targetPath>.',
+        );
+      }
+      const expectedSha256 = match[1]!;
+      const targetPath = match[2]!;
+      assertTufTargetPath(targetPath);
+      const target = await this.getTargetBytes({ repository_id: input.repository_id, target_path: targetPath });
+      if (target.target_sha256 !== expectedSha256) {
+        throw new RegistryCoreError(
+          'TUF_TARGET_DIGEST_MISMATCH',
+          'Consistent snapshot target filename digest does not match signed targets metadata.',
+        );
+      }
+      return { ...target, filename };
+    }
+    assertTufTargetPath(filename);
+    const target = await this.getTargetBytes({ repository_id: input.repository_id, target_path: filename });
+    return { ...target, filename };
+  }
+
   async getTargetBytes(input: { repository_id: string; target_path: string }): Promise<TufTargetBytes> {
     this.assertEnabled();
     this.assertRepositoryId(input.repository_id);
     const targets = await this.verifiedTargets(input.repository_id);
     if (targets.parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current targets claim has the wrong role.');
-    if (!Object.prototype.hasOwnProperty.call(targets.parsed.signed.targets, input.target_path)) {
-      throw new RegistryCoreError('TUF_TARGET_NOT_FOUND', 'Target path is not present in current targets metadata.');
-    }
-    return await this.loadTargetBytes(targets.parsed.signed.targets[input.target_path]);
+    const resolved = this.resolveTargetRecord(targets, input.target_path);
+    return await this.loadTargetBytes(resolved.record);
   }
 
   async verifyTarget(input: { repository_id: string; target_path: string }): Promise<TufTargetVerification> {
@@ -449,11 +736,11 @@ export class TufMetadataService {
       return { repository_id: input.repository_id, target_path: input.target_path, valid: false, reason: 'TUF_STATE_INVALID' };
     }
     const root = targets.root;
-    if (!Object.prototype.hasOwnProperty.call(targets.parsed.signed.targets, input.target_path)) {
-      throw new RegistryCoreError('TUF_TARGET_NOT_FOUND', 'Target path is not present in current targets metadata.');
+    if (!root) {
+      return { repository_id: input.repository_id, target_path: input.target_path, valid: false, reason: 'TUF_STATE_INVALID' };
     }
-    const record = targets.parsed.signed.targets[input.target_path];
-    if (!record) throw new RegistryCoreError('TUF_TARGET_NOT_FOUND', 'Target path is not present in current targets metadata.');
+    const resolved = this.resolveTargetRecord(targets, input.target_path);
+    const record = resolved.record;
     const custom = record.custom.signet;
     let bytes: Uint8Array;
     try {
@@ -510,7 +797,8 @@ export class TufMetadataService {
       valid,
       reason: valid ? 'verified' : 'TUF_ARTIFACT_DIGEST_MISMATCH',
       root_version: root.details.version,
-      targets_version: targets.details.version,
+      targets_role: resolved.targets_role,
+      targets_version: resolved.targets_version,
       target_sha256: record.hashes.sha256,
       publication_urn: custom.publication_urn,
       publication_verification_status: verification.verification_status,
@@ -527,10 +815,11 @@ export class TufMetadataService {
   ): Promise<TufMetadataAccepted> {
     const documentSha256 = sha256Hex(bytes);
     const signedSha256 = sha256Hex(Buffer.from(canonicalJsonString(parsed.signed), 'utf8'));
+    const delegatedRoleName = parsed.role === 'targets' ? input.role_name : undefined;
     const artifact = await this.deps.cas.put({
       bytes,
       media_type: 'application/json',
-      original_path: `tuf/${input.repository_id}/${parsed.role}-v${parsed.signed.version}.json`,
+      original_path: `tuf/${input.repository_id}/${parsed.role}${delegatedRoleName ? `-${delegatedRoleName}` : ''}-v${parsed.signed.version}.json`,
     });
     if (artifact.sha256 !== documentSha256) {
       throw new RegistryCoreError('TUF_ARTIFACT_DIGEST_MISMATCH', 'Stored TUF metadata digest did not match its content.');
@@ -547,17 +836,19 @@ export class TufMetadataService {
         repository_id: input.repository_id,
         role: parsed.role,
         version: parsed.signed.version,
+        ...(delegatedRoleName ? { role_name: delegatedRoleName } : {}),
       },
     });
     const repository = await this.ensureRepository(input.repository_id, input);
     if (!repository) throw new RegistryCoreError('TUF_STATE_INVALID', 'Failed to create TUF repository.');
     const claim: GraphNode = {
-      urn: tufMetadataUrn(input.repository_id, parsed.role, parsed.signed.version),
+      urn: tufMetadataUrn(input.repository_id, parsed.role, parsed.signed.version, delegatedRoleName),
       entity_type: 'TUF_METADATA',
       properties: {
         repository_id: input.repository_id,
         role: parsed.role,
         version: parsed.signed.version,
+        ...(delegatedRoleName ? { role_name: delegatedRoleName } : {}),
         document_sha256: documentSha256,
         signed_sha256: signedSha256,
         length: bytes.byteLength,
@@ -602,17 +893,18 @@ export class TufMetadataService {
     return await this.deps.graph.getNode(tufRepositoryUrn(repositoryId));
   }
 
-  private async verifiedRoot(repositoryId: string) {
+  private async verifiedRoot(repositoryId: string): Promise<LoadedRootMetadata> {
     const claim = await this.currentClaim(repositoryId, 'root');
     if (!claim) throw new RegistryCoreError('TUF_REPOSITORY_NOT_BOOTSTRAPPED', 'Repository has no accepted bootstrap root.');
     const loaded = await this.loadClaimDocument(claim);
-    if (loaded.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
-    const verdict = verifyTufThreshold(loaded.parsed.envelope, loaded.parsed.signed, loaded.parsed.signed.roles.root, 'root');
+    const parsed = loaded.parsed;
+    if (parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    const verdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
     this.assertThreshold(verdict);
-    if (this.expiryMs(loaded.parsed.signed.expires) <= this.nowMs()) {
+    if (this.expiryMs(parsed.signed.expires) <= this.nowMs()) {
       throw new RegistryCoreError('TUF_ROOT_EXPIRED', 'The current root metadata is expired.');
     }
-    return { ...loaded, verdict };
+    return { ...loaded, parsed, verdict };
   }
 
   private async verifiedTargets(repositoryId: string) {
@@ -623,43 +915,51 @@ export class TufMetadataService {
       root.parsed.signed.roles.snapshot &&
       root.parsed.signed.roles.timestamp,
     );
-    if (!hasSnapshotRoles) return targets;
+    if (!hasSnapshotRoles) {
+      if (targets.parsed.signed.delegations) {
+        throw new RegistryCoreError(
+          'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+          'Delegated targets require a root with paired snapshot and timestamp roles.',
+        );
+      }
+      return targets;
+    }
     const snapshot = await this.loadVerifiedSnapshotForRoot(root, targets);
     const timestamp = await this.loadVerifiedTimestampForRoot(root, snapshot);
-    return { ...targets, root, snapshot, timestamp };
+    return { ...targets, root, snapshot, timestamp, delegated: snapshot.delegated };
   }
 
-  private async loadVerifiedTargetsForRoot(
-    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
-  ) {
+  private async loadVerifiedTargetsForRoot(root: LoadedRootMetadata): Promise<LoadedTargetsMetadata> {
     if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
     const claim = await this.currentClaim(root.details.repository_id, 'targets');
     if (!claim) throw new RegistryCoreError('TUF_METADATA_NOT_FOUND', 'Targets metadata was not found.');
     const loaded = await this.loadClaimDocument(claim);
-    if (loaded.parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current targets claim has the wrong role.');
+    const parsed = loaded.parsed;
+    if (parsed.role !== 'targets') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current targets claim has the wrong role.');
+    this.assertTargetsRoleName(parsed, null);
     if (
-      loaded.parsed.signed.signet.root_version !== root.details.version ||
-      loaded.parsed.signed.signet.root_sha256 !== root.details.document_sha256
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
     ) {
       throw new RegistryCoreError('TUF_TARGETS_ROOT_MISMATCH', 'Current targets metadata is not bound to the current root.');
     }
     const verdict = verifyTufThreshold(
-      loaded.parsed.envelope,
-      loaded.parsed.signed,
+      parsed.envelope,
+      parsed.signed,
       root.parsed.signed.roles.targets,
       'targets',
       root.parsed.signed.keys,
     );
     this.assertThreshold(verdict);
-    if (this.expiryMs(loaded.parsed.signed.expires) <= this.nowMs()) {
+    if (this.expiryMs(parsed.signed.expires) <= this.nowMs()) {
       throw new RegistryCoreError('TUF_METADATA_EXPIRED', 'The current targets metadata is expired.');
     }
-    return { ...loaded, verdict, root };
+    return { ...loaded, parsed, verdict, root };
   }
 
   private async loadVerifiedSnapshotForRoot(
-    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
-    verifiedTargets?: Awaited<ReturnType<TufMetadataService['loadVerifiedTargetsForRoot']>>,
+    root: LoadedRootMetadata,
+    verifiedTargets?: LoadedTargetsMetadata,
   ) {
     if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
     const snapshotRole = root.parsed.signed.roles.snapshot;
@@ -667,6 +967,7 @@ export class TufMetadataService {
       throw new RegistryCoreError('TUF_SNAPSHOT_ROLE_NOT_CONFIGURED', 'Current root does not configure snapshot and timestamp roles.');
     }
     const targets = verifiedTargets ?? await this.loadVerifiedTargetsForRoot(root);
+    const delegated = await this.loadVerifiedDelegationGraph(root, targets);
     const claim = await this.currentClaim(root.details.repository_id, 'snapshot');
     if (!claim) throw new RegistryCoreError('TUF_SNAPSHOT_METADATA_NOT_FOUND', 'Snapshot metadata was not found.');
     const loaded = await this.loadClaimDocument(claim);
@@ -692,19 +993,12 @@ export class TufMetadataService {
     if (this.expiryMs(loaded.parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires)) {
       throw new RegistryCoreError('TUF_SNAPSHOT_EXPIRY_INVALID', 'Snapshot metadata cannot outlive its signing root.');
     }
-    const meta = loaded.parsed.signed.meta['targets.json'];
-    if (
-      meta.version !== targets.details.version ||
-      meta.length !== targets.details.length ||
-      meta.hashes.sha256 !== targets.details.document_sha256
-    ) {
-      throw new RegistryCoreError('TUF_SNAPSHOT_TARGETS_MISMATCH', 'Current snapshot metadata is not bound to the current targets metadata.');
-    }
-    return { ...loaded, verdict, root, targets };
+    this.assertSnapshotBindsDelegationGraph(loaded.parsed.signed.meta, targets, delegated);
+    return { ...loaded, verdict, root, targets, delegated };
   }
 
   private async loadVerifiedTimestampForRoot(
-    root: Awaited<ReturnType<TufMetadataService['verifiedRoot']>>,
+    root: LoadedRootMetadata,
     snapshot: Awaited<ReturnType<TufMetadataService['loadVerifiedSnapshotForRoot']>>,
   ) {
     if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
@@ -749,6 +1043,365 @@ export class TufMetadataService {
       throw new RegistryCoreError('TUF_TIMESTAMP_SNAPSHOT_MISMATCH', 'Current timestamp metadata is not bound to the current snapshot metadata.');
     }
     return { ...loaded, verdict, root, snapshot };
+  }
+
+  private async loadVerifiedDelegationGraph(
+    root: LoadedRootMetadata,
+    topLevel: LoadedTargetsMetadata,
+  ): Promise<Map<string, VerifiedDelegatedRole>> {
+    const repositoryId = root.details.repository_id;
+    const roles = new Map<string, VerifiedDelegatedRole>();
+    const seen = new Set<string>();
+    const active = new Set<string>();
+    const walk = async (
+      parentRoleName: string,
+      parentExpires: string,
+      delegations: TufDelegations | undefined,
+      depth: number,
+    ): Promise<void> => {
+      if (!delegations) return;
+      if (depth >= TUF_METADATA_LIMITS.max_delegation_depth) {
+        throw new RegistryCoreError(
+          'TUF_DELEGATION_DEPTH_EXCEEDED',
+          `TUF delegation depth exceeds the limit of ${TUF_METADATA_LIMITS.max_delegation_depth}.`,
+        );
+      }
+      for (const roleDef of delegations.roles) {
+        if (active.has(roleDef.name)) {
+          throw new RegistryCoreError('TUF_DELEGATION_CYCLE', `TUF delegation cycle detected at role ${roleDef.name}.`);
+        }
+        if (seen.has(roleDef.name)) {
+          throw new RegistryCoreError('TUF_DELEGATION_ROLE_AMBIGUOUS', `TUF delegated role ${roleDef.name} is declared more than once.`);
+        }
+        if (roles.size >= TUF_METADATA_LIMITS.max_delegated_roles) {
+          throw new RegistryCoreError(
+            'TUF_DELEGATION_ROLE_LIMIT',
+            `At most ${TUF_METADATA_LIMITS.max_delegated_roles} delegated roles are allowed.`,
+          );
+        }
+        const claim = await this.currentClaim(repositoryId, 'targets', roleDef.name);
+        if (!claim) {
+          throw new RegistryCoreError(
+            'TUF_DELEGATED_METADATA_NOT_FOUND',
+            `Delegated targets metadata was not found for role ${roleDef.name}.`,
+          );
+        }
+        const verified = await this.verifyDelegatedRole(
+          root,
+          claim,
+          roleDef.name,
+          roleDef,
+          delegations.keys,
+          parentExpires,
+        );
+        roles.set(roleDef.name, {
+          role_name: roleDef.name,
+          delegation: roleDef,
+          parent_role: parentRoleName,
+          loaded: verified.loaded,
+          verdict: verified.verdict,
+        });
+        seen.add(roleDef.name);
+        active.add(roleDef.name);
+        await walk(
+          roleDef.name,
+          verified.loaded.parsed.signed.expires,
+          verified.loaded.parsed.signed.delegations,
+          depth + 1,
+        );
+        active.delete(roleDef.name);
+      }
+    };
+    await walk('targets', topLevel.parsed.signed.expires, topLevel.parsed.signed.delegations, 0);
+    return roles;
+  }
+
+  private async findDelegationAuthorization(
+    root: LoadedRootMetadata,
+    topLevel: LoadedTargetsMetadata,
+    targetRoleName: string,
+  ): Promise<{
+    role: TufDelegationRole;
+    keys: Record<string, TufKey>;
+    parentRoleName: string;
+    parentExpires: string;
+  } | null> {
+    const repositoryId = root.details.repository_id;
+    const matches: Array<{
+      role: TufDelegationRole;
+      keys: Record<string, TufKey>;
+      parentRoleName: string;
+      parentExpires: string;
+    }> = [];
+    const seen = new Set<string>();
+    const active = new Set<string>();
+    const walk = async (
+      parentRoleName: string,
+      parentExpires: string,
+      delegations: TufDelegations | undefined,
+      depth: number,
+    ): Promise<void> => {
+      if (!delegations) return;
+      if (depth >= TUF_METADATA_LIMITS.max_delegation_depth) {
+        throw new RegistryCoreError(
+          'TUF_DELEGATION_DEPTH_EXCEEDED',
+          `TUF delegation depth exceeds the limit of ${TUF_METADATA_LIMITS.max_delegation_depth}.`,
+        );
+      }
+      for (const roleDef of delegations.roles) {
+        if (roleDef.name === targetRoleName) {
+          matches.push({
+            role: roleDef,
+            keys: delegations.keys,
+            parentRoleName,
+            parentExpires,
+          });
+          continue;
+        }
+        if (active.has(roleDef.name)) {
+          throw new RegistryCoreError('TUF_DELEGATION_CYCLE', `TUF delegation cycle detected at role ${roleDef.name}.`);
+        }
+        if (seen.has(roleDef.name)) {
+          throw new RegistryCoreError('TUF_DELEGATION_ROLE_AMBIGUOUS', `TUF delegated role ${roleDef.name} is declared more than once.`);
+        }
+        const claim = await this.currentClaim(repositoryId, 'targets', roleDef.name);
+        if (!claim) continue;
+        const verified = await this.verifyDelegatedRole(
+          root,
+          claim,
+          roleDef.name,
+          roleDef,
+          delegations.keys,
+          parentExpires,
+        );
+        seen.add(roleDef.name);
+        active.add(roleDef.name);
+        await walk(
+          roleDef.name,
+          verified.loaded.parsed.signed.expires,
+          verified.loaded.parsed.signed.delegations,
+          depth + 1,
+        );
+        active.delete(roleDef.name);
+      }
+    };
+    await walk('targets', topLevel.parsed.signed.expires, topLevel.parsed.signed.delegations, 0);
+    if (matches.length > 1) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATION_ROLE_AMBIGUOUS',
+        `TUF delegated role ${targetRoleName} is declared more than once.`,
+      );
+    }
+    return matches[0] ?? null;
+  }
+
+  private async verifyDelegatedRole(
+    root: LoadedRootMetadata,
+    claim: GraphNode,
+    roleName: string,
+    roleDef: TufDelegationRole,
+    delegationKeys: Record<string, TufKey>,
+    parentExpires: string,
+  ): Promise<{ loaded: LoadedTargetsMetadata; verdict: TufThresholdVerdict }> {
+    const loaded = await this.loadClaimDocument(claim);
+    const parsed = loaded.parsed;
+    if (parsed.role !== 'targets') {
+      throw new RegistryCoreError('TUF_STATE_INVALID', 'Delegated targets claim has the wrong role.');
+    }
+    this.assertTargetsRoleName(parsed, roleName);
+    if (loaded.details.role_name !== roleName) {
+      throw new RegistryCoreError('TUF_DELEGATED_ROLE_MISMATCH', 'Delegated targets claim is stored under a different role name.');
+    }
+    if (
+      parsed.signed.signet.root_version !== root.details.version ||
+      parsed.signed.signet.root_sha256 !== root.details.document_sha256
+    ) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_ROOT_MISMATCH',
+        'Delegated targets metadata is bound to a different root version or digest.',
+      );
+    }
+    const verdict = verifyTufThreshold(
+      parsed.envelope,
+      parsed.signed,
+      roleDef,
+      'targets',
+      delegationKeys,
+    );
+    this.assertThreshold(verdict);
+    const now = this.nowMs();
+    if (this.expiryMs(parsed.signed.expires) <= now) {
+      throw new RegistryCoreError('TUF_METADATA_EXPIRED', `Delegated targets metadata for role ${roleName} is expired.`);
+    }
+    if (
+      this.expiryMs(parsed.signed.expires) > this.expiryMs(root.parsed.signed.expires) ||
+      this.expiryMs(parsed.signed.expires) > this.expiryMs(parentExpires)
+    ) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_EXPIRY_INVALID',
+        'Delegated targets metadata cannot outlive its signing root or delegating targets metadata.',
+      );
+    }
+    return { loaded: { ...loaded, parsed, verdict, root }, verdict };
+  }
+
+  private assertSnapshotBindsDelegationGraph(
+    meta: Record<string, TufMetaFileEntry>,
+    topLevel: LoadedTargetsMetadata,
+    delegated: Map<string, VerifiedDelegatedRole>,
+  ): void {
+    const expected = ['targets.json', ...[...delegated.keys()].map((name) => `${name}.json`)].sort();
+    const actual = Object.keys(meta).sort();
+    if (expected.length !== actual.length || expected.some((name, index) => name !== actual[index])) {
+      throw new RegistryCoreError(
+        'TUF_SNAPSHOT_ROLE_SET_MISMATCH',
+        'Snapshot metadata meta entries must bind targets.json and exactly the active delegated targets roles.',
+      );
+    }
+    const targetsMeta = meta['targets.json'];
+    if (
+      !targetsMeta ||
+      targetsMeta.version !== topLevel.details.version ||
+      targetsMeta.length !== topLevel.details.length ||
+      targetsMeta.hashes.sha256 !== topLevel.details.document_sha256
+    ) {
+      throw new RegistryCoreError('TUF_SNAPSHOT_TARGETS_MISMATCH', 'Snapshot metadata is not bound to the current targets metadata.');
+    }
+    for (const [roleName, role] of delegated) {
+      const entry = meta[`${roleName}.json`];
+      if (
+        !entry ||
+        entry.version !== role.loaded.details.version ||
+        entry.length !== role.loaded.details.length ||
+        entry.hashes.sha256 !== role.loaded.details.document_sha256
+      ) {
+        throw new RegistryCoreError(
+          'TUF_SNAPSHOT_DELEGATED_MISMATCH',
+          `Snapshot metadata is not bound to the current delegated targets metadata for role ${roleName}.`,
+        );
+      }
+    }
+  }
+
+  private resolveTargetRecord(
+    verified: {
+      parsed: Extract<ParsedTufMetadata, { role: 'targets' }>;
+      delegated?: Map<string, VerifiedDelegatedRole>;
+    },
+    targetPath: string,
+  ): ResolvedTufTarget {
+    if (Object.prototype.hasOwnProperty.call(verified.parsed.signed.targets, targetPath)) {
+      return {
+        record: verified.parsed.signed.targets[targetPath]!,
+        targets_role: 'targets',
+        targets_version: verified.parsed.signed.version,
+      };
+    }
+    const delegated = verified.delegated ?? new Map<string, VerifiedDelegatedRole>();
+    const visited = new Set<string>();
+    const search = (
+      delegations: TufDelegations | undefined,
+      depth: number,
+    ): ResolvedTufTarget | 'terminated' | null => {
+      if (!delegations) return null;
+      if (depth >= TUF_METADATA_LIMITS.max_delegation_depth) {
+        throw new RegistryCoreError(
+          'TUF_DELEGATION_DEPTH_EXCEEDED',
+          `TUF delegation depth exceeds the limit of ${TUF_METADATA_LIMITS.max_delegation_depth}.`,
+        );
+      }
+      for (const roleDef of delegations.roles) {
+        if (!tufDelegationMatchesPath(roleDef, targetPath)) continue;
+        if (visited.has(roleDef.name)) continue;
+        const role = delegated.get(roleDef.name);
+        if (!role) {
+          throw new RegistryCoreError(
+            'TUF_DELEGATED_METADATA_NOT_FOUND',
+            `Delegated targets metadata was not found for role ${roleDef.name}.`,
+          );
+        }
+        visited.add(roleDef.name);
+        const signed = role.loaded.parsed.signed;
+        if (Object.prototype.hasOwnProperty.call(signed.targets, targetPath)) {
+          return {
+            record: signed.targets[targetPath]!,
+            targets_role: role.role_name,
+            targets_version: role.loaded.details.version,
+          };
+        }
+        const nested = search(signed.delegations, depth + 1);
+        // A terminating delegation stops the whole search when it (or any of
+        // its descendants) yields no target, regardless of whether an ancestor
+        // delegation was terminating.
+        if (nested === 'terminated') return 'terminated';
+        if (nested) return nested;
+        if (roleDef.terminating) return 'terminated';
+      }
+      return null;
+    };
+    const found = search(verified.parsed.signed.delegations, 0);
+    if (!found || found === 'terminated') {
+      throw new RegistryCoreError('TUF_TARGET_NOT_FOUND', 'Target path is not present in current targets metadata.');
+    }
+    return found;
+  }
+
+  private async repositoryConsistentSnapshot(repositoryId: string): Promise<boolean> {
+    const rootClaim = await this.currentClaim(repositoryId, 'root');
+    if (!rootClaim) {
+      throw new RegistryCoreError('TUF_REPOSITORY_NOT_BOOTSTRAPPED', 'Repository has no accepted bootstrap root.');
+    }
+    const rootDoc = await this.loadClaimDocument(rootClaim);
+    if (rootDoc.parsed.role !== 'root') {
+      throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
+    }
+    return rootDoc.parsed.signed.consistent_snapshot === true;
+  }
+
+  private async currentDelegatedClaims(
+    repositoryId: string,
+  ): Promise<Array<{ role_name: string; claim: GraphNode }>> {
+    const latest = new Map<string, GraphNode>();
+    for (const node of await this.deps.graph.listNodesByType('TUF_METADATA')) {
+      if (
+        node.entity_type !== 'TUF_METADATA' ||
+        node.properties['repository_id'] !== repositoryId ||
+        node.properties['role'] !== 'targets'
+      ) {
+        continue;
+      }
+      const roleName = node.properties['role_name'];
+      if (typeof roleName !== 'string' || !isValidTufDelegatedRoleName(roleName)) continue;
+      const existing = latest.get(roleName);
+      if (!existing || this.claimVersion(node) > this.claimVersion(existing)) {
+        latest.set(roleName, node);
+      }
+    }
+    return [...latest.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([role_name, claim]) => ({ role_name, claim }));
+  }
+
+  private assertTargetsRoleName(
+    parsed: Extract<ParsedTufMetadata, { role: 'targets' }>,
+    expected: string | null,
+  ): void {
+    const actual = parsed.signed.signet.role_name;
+    if (expected === null) {
+      if (actual !== undefined) {
+        throw new RegistryCoreError(
+          'TUF_TARGETS_ROLE_MISMATCH',
+          'Top-level targets metadata must not declare a Signet role_name.',
+        );
+      }
+      return;
+    }
+    if (actual !== expected) {
+      throw new RegistryCoreError(
+        'TUF_DELEGATED_ROLE_MISMATCH',
+        'Delegated targets metadata role_name must match the delegated role.',
+      );
+    }
   }
 
   private async loadTargetBytes(record: TufTarget | undefined): Promise<TufTargetBytes> {
@@ -818,16 +1471,33 @@ export class TufMetadataService {
     const version = claim.properties['version'];
     const documentSha = stringProp(claim, 'document_sha256');
     const signedSha = stringProp(claim, 'signed_sha256');
+    const roleName = claim.properties['role_name'];
     if (
       (role !== 'root' && role !== 'targets' && role !== 'snapshot' && role !== 'timestamp') ||
       typeof version !== 'number' ||
-      !Number.isSafeInteger(version)
+      !Number.isSafeInteger(version) ||
+      (roleName !== undefined && (role !== 'targets' || typeof roleName !== 'string' || !isValidTufDelegatedRoleName(roleName)))
     ) {
       throw new RegistryCoreError('TUF_STATE_INVALID', 'TUF metadata claim is malformed.');
     }
     const artifact = await this.readCas(documentSha, 'TUF_METADATA_NOT_FOUND');
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(artifact.bytes);
     const parsed = parseTufMetadataDocument(text, repositoryId, role);
+    if (role === 'targets' && parsed.role === 'targets') {
+      if (roleName !== undefined) {
+        if (parsed.signed.signet.role_name !== roleName) {
+          throw new RegistryCoreError(
+            'TUF_DELEGATED_ROLE_MISMATCH',
+            'Delegated targets metadata role_name does not match its immutable claim.',
+          );
+        }
+      } else if (parsed.signed.signet.role_name !== undefined) {
+        throw new RegistryCoreError(
+          'TUF_TARGETS_ROLE_MISMATCH',
+          'Top-level targets metadata must not declare a Signet role_name.',
+        );
+      }
+    }
     const actualSignedSha = sha256Hex(Buffer.from(canonicalJsonString(parsed.signed), 'utf8'));
     if (parsed.signed.version !== version || actualSignedSha !== signedSha || artifact.bytes.byteLength !== claim.properties['length']) {
       throw new RegistryCoreError('TUF_STATE_INVALID', 'TUF metadata bytes do not match their immutable claim.');
@@ -854,9 +1524,24 @@ export class TufMetadataService {
     return artifact;
   }
 
-  private async currentClaim(repositoryId: string, role: TufRole): Promise<GraphNode | null> {
+  private async currentClaim(
+    repositoryId: string,
+    role: TufRole,
+    roleName?: string,
+  ): Promise<GraphNode | null> {
     const claims = (await this.deps.graph.listNodesByType('TUF_METADATA'))
-      .filter((node) => node.entity_type === 'TUF_METADATA' && node.properties['repository_id'] === repositoryId && node.properties['role'] === role)
+      .filter((node) => {
+        if (
+          node.entity_type !== 'TUF_METADATA' ||
+          node.properties['repository_id'] !== repositoryId ||
+          node.properties['role'] !== role
+        ) {
+          return false;
+        }
+        const claimRoleName = node.properties['role_name'];
+        if (roleName === undefined) return claimRoleName === undefined;
+        return claimRoleName === roleName;
+      })
       .sort((left, right) => this.claimVersion(right) - this.claimVersion(left));
     return claims[0] ?? null;
   }
@@ -898,6 +1583,7 @@ export class TufMetadataService {
       request_id: stringProp(claim, 'request_id'),
       valid_signature_count: numericProp(claim, 'valid_signature_count'),
       threshold: numericProp(claim, 'threshold'),
+      ...(claim.properties['role_name'] !== undefined ? { role_name: stringProp(claim, 'role_name') } : {}),
       ...(claim.properties['root_version'] !== undefined ? { root_version: numericProp(claim, 'root_version') } : {}),
       ...(claim.properties['root_sha256'] !== undefined ? { root_sha256: stringProp(claim, 'root_sha256') } : {}),
     };
@@ -949,6 +1635,33 @@ export class TufMetadataService {
   private nowIso(): string {
     return (this.deps.config.now?.() ?? new Date()).toISOString();
   }
+}
+
+function assertSafeLayoutSegment(filename: string): void {
+  if (
+    typeof filename !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,299}$/.test(filename) ||
+    filename.includes('..') ||
+    filename.endsWith('.')
+  ) {
+    throw invalidLayoutPath();
+  }
+}
+
+function parseLayoutVersion(value: string): number {
+  if (!/^[1-9][0-9]{0,9}$/.test(value)) throw invalidLayoutPath();
+  const version = Number(value);
+  if (!Number.isSafeInteger(version) || version < 1 || version > 2_147_483_647) {
+    throw invalidLayoutPath();
+  }
+  return version;
+}
+
+function invalidLayoutPath(): RegistryCoreError {
+  return new RegistryCoreError(
+    'TUF_LAYOUT_PATH_INVALID',
+    'TUF repository layout paths must be safe single-segment metadata or target filenames.',
+  );
 }
 
 function stringProp(claim: GraphNode, key: string): string {

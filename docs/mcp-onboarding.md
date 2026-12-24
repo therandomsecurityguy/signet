@@ -297,21 +297,24 @@ API-only.
   job by exact `job_id`; missing jobs return `REVALIDATION_JOB_NOT_FOUND`; no
   writes or job execution
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
-  snapshot/timestamp posture (current metadata details and
+  snapshot/timestamp/delegated posture (current metadata details,
+  `consistent_snapshot`, `delegated_targets`, and
   `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`) for a
   repository; disabled or unbootstrapped repositories fail explicitly
 - `registry.get_tuf_metadata` — read-only digest-verified TUF `root`, `targets`,
   `snapshot`, or `timestamp` metadata details plus the exact JSON document
-  (latest or explicit version); disabled/unbootstrapped fail explicitly
+  (latest or explicit version); delegated targets metadata uses `role:
+  "targets"` with optional `role_name`; disabled/unbootstrapped fail explicitly
 - `registry.get_tuf_target_content` — read-only digest-verified TUF target
   content for one safe single-segment `target_path`: repository_id,
-  target_path, signed `target_sha256`, byte `length`, and parsed JSON document;
-  missing targets return `TUF_TARGET_NOT_FOUND`;
+  target_path, signed `target_sha256`, byte `length`, and parsed JSON document
+  (resolves delegated roles); missing targets return `TUF_TARGET_NOT_FOUND`;
   disabled/unbootstrapped repositories fail explicitly; no writes
 - `registry.verify_tuf_target` — read-only opt-in TUF target verification
-  verdict for one safe single-segment target path (signed metadata,
-  publication binding, artifact digests); returns `valid`/`reason` unchanged,
-  including `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped
+  verdict for one safe single-segment target path (signed metadata, delegated
+  resolution with `targets_role`, publication binding, artifact digests);
+  returns `valid`/`reason` unchanged, including
+  `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped
 
 The ontology governance tools are advisory metadata reads: they never write,
 validate, certify, recertify, or change gates, record no usage signals, and are

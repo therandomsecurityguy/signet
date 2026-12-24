@@ -80,6 +80,7 @@ const targetsDetails = {
 const statusOutput = {
   repository_id: 'signet',
   profile: 'signet-root-targets-v1' as const,
+  consistent_snapshot: false,
   root: rootDetails,
   targets: targetsDetails,
   root_valid: true,
@@ -141,6 +142,13 @@ describe('TUF tool input/output schemas', () => {
         version: 2_147_483_647,
       }).success,
     ).toBe(true);
+    expect(
+      RegistryGetTufMetadataInputSchema.safeParse({
+        repository_id: 'signet',
+        role: 'targets',
+        role_name: 'skill-targets',
+      }).success,
+    ).toBe(true);
     for (const target_path of ['skill.md', 'a', 'A1._-', 'artifact-name_1.tar.gz', 'a'.repeat(200)]) {
       expect(
         RegistryVerifyTufTargetInputSchema.safeParse({ repository_id: 'signet', target_path }).success,
@@ -178,6 +186,9 @@ describe('TUF tool input/output schemas', () => {
       { repository_id: 'signet', role: 'root', version: 2_147_483_648 },
       { repository_id: 'signet', role: 'root', version: '1' },
       { repository_id: 'signet', role: 'root', version: null },
+      { repository_id: 'signet', role: 'root', role_name: 'skill-targets' },
+      { repository_id: 'signet', role: 'targets', role_name: 'root' },
+      { repository_id: 'signet', role: 'targets', role_name: 'Bad' },
     ]) {
       expect(RegistryGetTufMetadataInputSchema.safeParse(payload).success, JSON.stringify(payload)).toBe(false);
     }
@@ -233,6 +244,7 @@ describe('TUF tool input/output schemas', () => {
       RegistryGetTufStatusOutputSchema.safeParse({
         repository_id: 'signet',
         profile: 'signet-root-targets-v1',
+        consistent_snapshot: false,
         root_valid: false,
         targets_valid: false,
         snapshot_valid: false,
@@ -465,6 +477,18 @@ describe('RegistryServiceConnector TUF reads', () => {
     });
     expect(versioned.details).toBe(rootDetails);
     expect(versioned.document).toEqual(metadataDocument);
+
+    const delegated = await connector.getTufMetadata(
+      { repository_id: 'signet', role: 'targets', role_name: 'skill-targets', version: 3 },
+      ctx,
+    );
+    expect(getMetadata).toHaveBeenLastCalledWith({
+      repository_id: 'signet',
+      role: 'targets',
+      version: 3,
+      role_name: 'skill-targets',
+    });
+    expect(delegated.details).toBe(rootDetails);
   });
 
   it('rejects a non-object metadata document as TUF_DOCUMENT_INVALID', async () => {

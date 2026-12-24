@@ -126,6 +126,7 @@ import {
 
 const require = createRequire(import.meta.url);
 const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp'] as const;
+const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const TUF_REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TUF_TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 const TUF_WINDOWS_RESERVED_TARGET_NAMES = new Set([
@@ -1598,6 +1599,7 @@ codeVerifier,
       repositoryId: (c.req.query('repository_id') ?? '').trim(),
       role: (c.req.query('role') ?? '').trim(),
       version: (c.req.query('version') ?? '').trim(),
+      roleName: (c.req.query('role_name') ?? '').trim(),
       targetPath: (c.req.query('target_path') ?? '').trim(),
     };
     const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
@@ -1625,7 +1627,7 @@ codeVerifier,
       );
 
     const hasInputs = Boolean(
-      values.repositoryId || values.role || values.version || values.targetPath,
+      values.repositoryId || values.role || values.version || values.roleName || values.targetPath,
     );
     if (!hasInputs) {
       return render({});
@@ -1658,6 +1660,16 @@ codeVerifier,
     if (version !== undefined && !values.role) {
       errors.push('Role is required when version is specified.');
     }
+    let roleName: string | undefined;
+    if (values.roleName) {
+      if (!TUF_DELEGATED_ROLE_NAME_PATTERN.test(values.roleName) || (TUF_ROLES as readonly string[]).includes(values.roleName)) {
+        errors.push('Delegated role name must be a safe delegated role name and not a top-level role.');
+      } else if (role !== 'targets') {
+        errors.push('Delegated role name requires role targets.');
+      } else {
+        roleName = values.roleName;
+      }
+    }
     let targetPath: string | undefined;
     if (values.targetPath) {
       const stem = values.targetPath.split('.')[0]?.toUpperCase() ?? '';
@@ -1684,6 +1696,7 @@ codeVerifier,
           ? deps.registryApi.fetchTufMetadata(repositoryId, {
               role,
               ...(version !== undefined ? { version } : {}),
+              ...(roleName !== undefined ? { roleName } : {}),
             })
           : Promise.resolve(undefined),
         targetPath

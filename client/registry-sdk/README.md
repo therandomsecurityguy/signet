@@ -124,11 +124,11 @@ custody. The client propagates its configured `apiToken` and extra headers
 (e.g. Cloudflare Access service tokens), and exposes the API's explicit
 disabled/unbootstrapped errors as `RegistryClientError`.
 
-- `getTufStatus(repositoryId)` — current root/targets plus optional snapshot/timestamp metadata details and validity posture (`root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`)
-- `fetchTufMetadata(repositoryId, { role, version? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash); roles are `root`, `targets`, `snapshot`, or `timestamp`
-- `getTufMetadata(repositoryId, { role, version? })` — parsed document; fails closed (502) when the `Content-Digest` header is missing or mismatched
-- `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified`
-- `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict (registry revocation still wins)
+- `getTufStatus(repositoryId)` — current root/targets plus optional snapshot/timestamp/delegated metadata details and validity posture (`consistent_snapshot`, `delegated_targets`, `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`)
+- `fetchTufMetadata(repositoryId, { role, version?, roleName? })` — exact wire bytes, parsed document, local SHA-256, and `digest_verified` (`true` only when `Content-Digest` matches the local re-hash); roles are `root`, `targets`, `snapshot`, or `timestamp`; delegated targets metadata uses `role: 'targets'` plus `roleName`
+- `getTufMetadata(repositoryId, { role, version?, roleName? })` — parsed document; fails closed (502) when the `Content-Digest` header is missing or mismatched
+- `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified` (resolves delegated roles)
+- `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict including `targets_role` for delegated resolution (registry revocation still wins)
 
 ### Trust / transparency
 - `listPublicKeys({ limit?, offset? })` — read-only trusted public key summaries (optional pagination; `PUBLIC_KEY_NOT_FOUND` is a 404 on detail reads)
@@ -204,21 +204,28 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   one trust anchor: exact `expectedSha256` root digest pin or `previousRoot`
   (or both). Checks root self-threshold, non-expiry, and, with `previousRoot`,
   old-root self-threshold, dual-threshold rotation (old root keys/role over
-  new signed bytes), version `+1`, and non-shortened expiry. Returns
-  `{ valid, reason, checks, ... }`; missing anchors and profile/crypto
-  failures return `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored)
-  rather than throwing.
-- `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
+  new signed bytes), version `+1`, non-shortened expiry, and consistent-
+  snapshot downgrade rejection. Returns `{ valid, consistent_snapshot, reason,
+  checks, ... }`; missing anchors and profile/crypto failures return
+  `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than
+  throwing.
+- `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,
   exact root version/digest binding, targets non-expiry and expiry within root
-  expiry, and optional `previousTargets` version `+1`. When the root declares
-  snapshot/timestamp roles, `snapshot` and `timestamp` are required and verify
-  the full chain (thresholds, root bindings, expiry bounds, exact
-  targets/snapshot bindings, and optional previous snapshot/timestamp `+1`
-  progression). Missing required chain inputs fail closed with
-  `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
-  a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`.
+  expiry, top-level `role_name` absence, and optional `previousTargets` version
+  `+1`. When the root declares snapshot/timestamp roles, `snapshot` and
+  `timestamp` are required and verify the full chain (thresholds, root
+  bindings, expiry bounds, exact targets/snapshot bindings, and optional
+  previous snapshot/timestamp `+1` progression). Delegated roles reachable from
+  `targets.delegations` must be supplied in `delegatedRoles` keyed by role name;
+  each delegated document is checked for `signet.role_name`, root binding,
+  delegating threshold, expiry bounds, nested delegations, and exact snapshot
+  `<roleName>.json` version/length/SHA-256 binding. Missing required chain
+  inputs fail closed with `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`;
+  supplying chain inputs for a legacy root fails closed with
+  `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing delegated metadata fails with
+  `TUF_DELEGATED_METADATA_REQUIRED`.
 - `verifyEnvelopeSignatures` recomputes the canonical JSON digest from the
   served bytes and checks every detached signature (digest match + Ed25519 /
   Ed448 / RSA / ECDSA / **ML-DSA-65** verification) against your trusted keys.

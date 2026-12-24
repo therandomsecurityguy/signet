@@ -186,6 +186,72 @@ export function mapTufReadError(
         httpStatus: 409,
         safeMessage: 'TUF timestamp metadata has invalid expiry.',
       });
+    case 'TUF_DELEGATED_METADATA_NOT_FOUND':
+      return new DomainError({
+        code: ErrorCode.TufDelegatedMetadataNotFound,
+        httpStatus: 404,
+        safeMessage: 'Delegated TUF targets metadata was not found.',
+      });
+    case 'TUF_DELEGATED_ROLE_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufDelegatedRoleMismatch,
+        httpStatus: 409,
+        safeMessage: 'Delegated TUF targets metadata role binding is invalid.',
+      });
+    case 'TUF_DELEGATED_ROOT_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufDelegatedRootMismatch,
+        httpStatus: 409,
+        safeMessage: 'Delegated TUF targets metadata is not bound to the current root.',
+      });
+    case 'TUF_DELEGATED_EXPIRY_INVALID':
+      return new DomainError({
+        code: ErrorCode.TufDelegatedExpiryInvalid,
+        httpStatus: 409,
+        safeMessage: 'Delegated TUF targets metadata has invalid expiry.',
+      });
+    case 'TUF_SNAPSHOT_ROLE_SET_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotRoleSetMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF snapshot metadata does not bind the active delegated targets roles.',
+      });
+    case 'TUF_SNAPSHOT_DELEGATED_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufSnapshotDelegatedMismatch,
+        httpStatus: 409,
+        safeMessage: 'TUF snapshot metadata is not bound to the current delegated targets metadata.',
+      });
+    case 'TUF_DELEGATION_ROLE_AMBIGUOUS':
+      return new DomainError({
+        code: ErrorCode.TufDelegationRoleAmbiguous,
+        httpStatus: 409,
+        safeMessage: 'TUF delegated role is declared more than once.',
+      });
+    case 'TUF_DELEGATION_CYCLE':
+      return new DomainError({
+        code: ErrorCode.TufDelegationCycle,
+        httpStatus: 409,
+        safeMessage: 'TUF delegation graph contains a cycle.',
+      });
+    case 'TUF_DELEGATION_DEPTH_EXCEEDED':
+      return new DomainError({
+        code: ErrorCode.TufDelegationDepthExceeded,
+        httpStatus: 409,
+        safeMessage: 'TUF delegation depth exceeds the profile limit.',
+      });
+    case 'TUF_DELEGATION_ROLE_LIMIT':
+      return new DomainError({
+        code: ErrorCode.TufDelegationRoleLimit,
+        httpStatus: 409,
+        safeMessage: 'TUF delegation role count exceeds the profile limit.',
+      });
+    case 'TUF_TARGETS_ROLE_MISMATCH':
+      return new DomainError({
+        code: ErrorCode.TufTargetsRoleMismatch,
+        httpStatus: 409,
+        safeMessage: 'Top-level TUF targets metadata must not declare a delegated role.',
+      });
     default:
       return null;
   }
