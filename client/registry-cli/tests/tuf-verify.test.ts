@@ -1587,6 +1587,182 @@ describe('TUF consistent snapshots and delegation CLI verification', () => {
     ).toMatchObject({ valid: false, reason: 'TUF_SNAPSHOT_ROLE_SET_MISMATCH' });
   });
 
+  it('verifies previous delegated role progression and rejects rollbacks', () => {
+    const repo = createDelegatedRepository();
+    const updatedDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    const updatedSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': updatedDelegated },
+    });
+    const updatedTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: updatedSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    const bytes = (text: string) => Buffer.from(text, 'utf8');
+    const verifyUpdated = (overrides: Record<string, unknown> = {}) =>
+      verifyTufTargetsMetadata({
+        root: bytes(repo.root.text),
+        targets: bytes(repo.targets.text),
+        snapshot: bytes(updatedSnapshot.text),
+        timestamp: bytes(updatedTimestamp.text),
+        delegated_roles: { 'skill-targets': bytes(updatedDelegated.text) },
+        previous_delegated_roles: { 'skill-targets': bytes(repo.delegated.text) },
+        expected_root_sha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verifyUpdated()).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: true,
+      },
+    });
+    expect(verifyUpdated({ previous_delegated_roles: undefined })).toMatchObject({
+      valid: true,
+      checks: { delegated_version_progression_verified: null },
+    });
+    expect(
+      verifyUpdated({
+        previous_delegated_roles: { 'skill-targets': bytes(updatedDelegated.text) },
+      }),
+    ).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: true,
+      },
+    });
+
+    const equivocatingDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: {},
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    expect(
+      verifyUpdated({
+        previous_delegated_roles: { 'skill-targets': bytes(equivocatingDelegated.text) },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: false,
+      },
+      delegated_roles: [expect.objectContaining({ role_name: 'skill-targets', version: 2 })],
+    });
+
+    const skippedDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      version: 3,
+    });
+    const skippedSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': skippedDelegated },
+    });
+    const skippedTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: skippedSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: bytes(repo.root.text),
+        targets: bytes(repo.targets.text),
+        snapshot: bytes(skippedSnapshot.text),
+        timestamp: bytes(skippedTimestamp.text),
+        delegated_roles: { 'skill-targets': bytes(skippedDelegated.text) },
+        previous_delegated_roles: { 'skill-targets': bytes(repo.delegated.text) },
+        expected_root_sha256: repo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: false,
+      },
+    });
+
+    const wrongPreviousRole = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: {},
+      role_name: 'other-role',
+      version: 1,
+    });
+    expect(
+      verifyUpdated({
+        previous_delegated_roles: { 'skill-targets': bytes(wrongPreviousRole.text) },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATED_ROLE_MISMATCH',
+      checks: { delegated_version_progression_verified: false },
+    });
+    expect(
+      verifyUpdated({ previous_delegated_roles: { root: bytes(repo.delegated.text) } }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATION_ROLE_INVALID',
+      checks: { delegated_version_progression_verified: false },
+    });
+
+    const plainTargets = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      targets: {},
+    });
+    const plainSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: plainTargets,
+      snapshotKeys: [repo.snapshotKey],
+    });
+    const plainTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: plainSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: bytes(repo.root.text),
+        targets: bytes(plainTargets.text),
+        snapshot: bytes(plainSnapshot.text),
+        timestamp: bytes(plainTimestamp.text),
+        previous_delegated_roles: { 'skill-targets': bytes(repo.delegated.text) },
+        expected_root_sha256: repo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: {
+        delegated_roles_verified: null,
+        delegated_version_progression_verified: true,
+      },
+    });
+  });
+
   it('reads --delegated-role files and rejects malformed flags', async () => {
     const repo = createDelegatedRepository();
     const files = await localFiles({
@@ -1617,6 +1793,53 @@ describe('TUF consistent snapshots and delegation CLI verification', () => {
     });
     expect(JSON.parse(logs[0]!)).toEqual(result);
 
+    const updatedDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    const updatedSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': updatedDelegated },
+    });
+    const updatedTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: updatedSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    const updatedFiles = await localFiles({
+      'delegated-v2.json': updatedDelegated.text,
+      'snapshot-v2.json': updatedSnapshot.text,
+      'timestamp-v2.json': updatedTimestamp.text,
+    });
+    const progressedLogs: string[] = [];
+    const progressed = await runVerifyTufTargetsCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        targets: files['targets.json']!,
+        snapshot: updatedFiles['snapshot-v2.json']!,
+        timestamp: updatedFiles['timestamp-v2.json']!,
+        'delegated-role': `skill-targets=${updatedFiles['delegated-v2.json']!}`,
+        'previous-delegated-role': `skill-targets=${files['delegated.json']!}`,
+        now: NOW,
+      },
+      { log: (line) => progressedLogs.push(line) },
+    );
+    expect(progressed).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: true,
+      },
+    });
+    expect(JSON.parse(progressedLogs[0]!)).toEqual(progressed);
+
     await expect(
       runVerifyTufTargetsCommand(
         {
@@ -1631,19 +1854,21 @@ describe('TUF consistent snapshots and delegation CLI verification', () => {
       ),
     ).rejects.toThrow(/TUF_DELEGATED_METADATA_REQUIRED/);
 
-    for (const bad of ['missing-equals', 'root=file.json', 'Bad=file.json', '=file.json', 'name=']) {
-      await expect(
-        runVerifyTufTargetsCommand(
-          {
-            root: files['root.json']!,
-            'root-sha256': repo.root.document_sha256,
-            targets: files['targets.json']!,
-            'delegated-role': bad,
-            now: NOW,
-          },
-          { log: () => {} },
-        ),
-      ).rejects.toThrow(/--delegated-role/);
+    for (const flag of ['delegated-role', 'previous-delegated-role'] as const) {
+      for (const bad of ['missing-equals', 'root=file.json', 'Bad=file.json', '=file.json', 'name=']) {
+        await expect(
+          runVerifyTufTargetsCommand(
+            {
+              root: files['root.json']!,
+              'root-sha256': repo.root.document_sha256,
+              targets: files['targets.json']!,
+              [flag]: bad,
+              now: NOW,
+            },
+            { log: () => {} },
+          ),
+        ).rejects.toThrow(new RegExp(`--${flag}`));
+      }
     }
   });
 });

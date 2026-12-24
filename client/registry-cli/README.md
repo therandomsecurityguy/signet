@@ -79,7 +79,7 @@ Its first job is local-first bootstrap:
 - `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline root verification (pin/self-threshold/expiry and optional
   dual-threshold rotation/version/expiry progression)
-- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
   snapshot/timestamp chain verification when configured
@@ -740,7 +740,8 @@ registry-operator verify tuf-targets \
 registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
-  --delegated-role skill-targets=skill-targets.json
+  --delegated-role skill-targets=skill-targets.json \
+  --previous-delegated-role skill-targets=skill-targets-v1.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -756,7 +757,10 @@ version `+1`. For roots declaring snapshot/timestamp roles, `--snapshot` and
 inputs fail closed. Repeat `--delegated-role <name>=<file>` for every active
 delegated role; delegated documents are verified for `role_name`, root binding,
 delegating threshold/expiry, nested delegations, and exact snapshot meta
-bindings.
+bindings. Optional repeated `--previous-delegated-role <name>=<file>` inputs
+require active delegated roles to advance by exactly one version or replay
+identical bytes (otherwise `TUF_VERSION_ROLLBACK`) and report
+`checks.delegated_version_progression_verified`; removed roles are ignored.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 

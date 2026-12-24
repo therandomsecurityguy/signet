@@ -89,6 +89,8 @@ local_targets = verify_tuf_targets_metadata(
     timestamp=timestamp_bytes,
     # Required for declared delegation roles (keyed by role name):
     delegated_roles={"skill-targets": delegated_bytes},
+    # Optional previous delegated metadata for version progression/replay checks:
+    previous_delegated_roles={"skill-targets": previous_delegated_bytes},
     expected_root_sha256="<64-hex-root-sha256>",
     previous_targets=previous_targets_bytes,
     previous_snapshot=previous_snapshot_bytes,
@@ -129,7 +131,10 @@ What you get:
   snapshot parsing/downgrade checks, expiry, root binding, version progression,
   full snapshot/timestamp chain verification, and delegated targets
   verification via `delegated_roles` (including optional
-  `previous_snapshot`/`previous_timestamp` progression) when configured.
+  `previous_snapshot`/`previous_timestamp` progression and
+  `previous_delegated_roles` version `+1` progression or identical replay for
+  still-active roles, reported as
+  `checks.delegated_version_progression_verified`) when configured.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

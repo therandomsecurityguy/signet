@@ -102,6 +102,7 @@ export type TufTargetsChecks = {
   timestamp_expiry_within_snapshot: boolean | null;
   timestamp_version_progression_verified: boolean | null;
   delegated_roles_verified: boolean | null;
+  delegated_version_progression_verified: boolean | null;
 };
 
 export type TufDelegatedRoleSummary = {
@@ -1819,6 +1820,47 @@ function resolveNowMs(now: Date | number | string | undefined): number {
   return value;
 }
 
+function verifyPreviousDelegatedRoles(input: {
+  previous: Record<string, Uint8Array> | undefined;
+  repositoryId: string;
+  active: Map<string, { version: number; sha256: string }>;
+}): boolean | null {
+  const previous = input.previous;
+  if (previous === undefined || Object.keys(previous).length === 0) return null;
+  for (const roleName of Object.keys(previous)) {
+    if (!isValidTufDelegatedRoleName(roleName)) {
+      fail(
+        'TUF_DELEGATION_ROLE_INVALID',
+        'Previous delegated targets role name must be a valid delegated role name and not a top-level role.',
+      );
+    }
+    const previousBytes = previous[roleName]!;
+    const parsed = parseTufMetadataBytes(
+      previousBytes,
+      input.repositoryId,
+      'targets',
+    ) as ParsedTargets;
+    if (parsed.signed.signet.role_name !== roleName) {
+      fail(
+        'TUF_DELEGATED_ROLE_MISMATCH',
+        `Previous delegated targets metadata role_name must match delegated role ${roleName}.`,
+      );
+    }
+    const current = input.active.get(roleName);
+    if (!current) continue;
+    const unchangedReplay =
+      current.version === parsed.signed.version &&
+      current.sha256 === sha256Hex(previousBytes);
+    if (!unchangedReplay && current.version !== parsed.signed.version + 1) {
+      fail(
+        'TUF_VERSION_ROLLBACK',
+        `TUF delegated targets versions for role ${roleName} must advance by exactly one or replay identical bytes.`,
+      );
+    }
+  }
+  return true;
+}
+
 function verifyDelegatedTargetsGraph(input: {
   root: ParsedRoot;
   rootSha: string;
@@ -2133,6 +2175,7 @@ export function verifyTufTargetsMetadata(input: {
   previous_snapshot?: Uint8Array;
   previous_timestamp?: Uint8Array;
   delegated_roles?: Record<string, Uint8Array>;
+  previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
 }): TufTargetsVerification {
@@ -2167,6 +2210,7 @@ export function verifyTufTargetsMetadata(input: {
       timestamp_expiry_within_snapshot: null,
       timestamp_version_progression_verified: null,
       delegated_roles_verified: null,
+      delegated_version_progression_verified: null,
     },
   };
   try {
@@ -2285,7 +2329,11 @@ export function verifyTufTargetsMetadata(input: {
           'Snapshot/timestamp verification inputs were provided for a root without snapshot/timestamp roles.',
         );
       }
-      if (parsed.signed.delegations !== undefined || input.delegated_roles !== undefined) {
+      if (
+        parsed.signed.delegations !== undefined ||
+        input.delegated_roles !== undefined ||
+        input.previous_delegated_roles !== undefined
+      ) {
         fail(
           'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
           'Delegated targets require a root with paired snapshot and timestamp roles.',
@@ -2361,8 +2409,9 @@ export function verifyTufTargetsMetadata(input: {
           'Snapshot metadata is not bound to the current targets version, length, and digest.',
         );
       }
+      let delegated: ReturnType<typeof verifyDelegatedTargetsGraph>;
       try {
-        const delegated = verifyDelegatedTargetsGraph({
+        delegated = verifyDelegatedTargetsGraph({
           root,
           rootSha,
           topTargets: parsed,
@@ -2375,6 +2424,23 @@ export function verifyTufTargetsMetadata(input: {
       } catch (error) {
         result.checks.delegated_roles_verified = false;
         throw error;
+      }
+      if (input.previous_delegated_roles !== undefined) {
+        try {
+          result.checks.delegated_version_progression_verified = verifyPreviousDelegatedRoles({
+            previous: input.previous_delegated_roles,
+            repositoryId: root.signed.signet.repository_id,
+            active: new Map(
+              delegated.summaries.map((summary) => [
+                summary.role_name,
+                { version: summary.version, sha256: summary.document_sha256 },
+              ]),
+            ),
+          });
+        } catch (error) {
+          result.checks.delegated_version_progression_verified = false;
+          throw error;
+        }
       }
       if (input.previous_snapshot !== undefined) {
         const previous = parseTufMetadataBytes(
@@ -2487,7 +2553,7 @@ export type RunTufVerifyCommandOptions = {
 const ROOT_USAGE =
   'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
 const TARGETS_USAGE =
-  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
 
 function readOptionalStringArg(
   args: TufVerifyCliArgs,
@@ -2560,21 +2626,22 @@ function readOptionalNowArg(args: TufVerifyCliArgs, usage: string): number | und
 async function readDelegatedRoleArgs(
   args: TufVerifyCliArgs,
   usage: string,
+  flag = 'delegated-role',
 ): Promise<Record<string, Uint8Array> | undefined> {
-  const raw = args['delegated-role'];
+  const raw = args[flag];
   if (raw === undefined) return undefined;
   const entries = Array.isArray(raw) ? raw : [raw];
   if (entries.length === 0) {
-    throw new Error(`Usage: ${usage} (--delegated-role requires <name>=<file>)`);
+    throw new Error(`Usage: ${usage} (--${flag} requires <name>=<file>)`);
   }
   const delegated: Record<string, Uint8Array> = {};
   for (const entry of entries) {
     if (typeof entry !== 'string' || entry.length === 0) {
-      throw new Error(`Usage: ${usage} (--delegated-role requires <name>=<file>)`);
+      throw new Error(`Usage: ${usage} (--${flag} requires <name>=<file>)`);
     }
     const separator = entry.indexOf('=');
     if (separator <= 0 || separator === entry.length - 1) {
-      throw new Error(`Usage: ${usage} (--delegated-role requires <name>=<file>)`);
+      throw new Error(`Usage: ${usage} (--${flag} requires <name>=<file>)`);
     }
     const name = entry.slice(0, separator);
     const filePath = entry.slice(separator + 1);
@@ -2583,13 +2650,13 @@ async function readDelegatedRoleArgs(
       ['root', 'targets', 'snapshot', 'timestamp'].includes(name)
     ) {
       throw new Error(
-        `Usage: ${usage} (--delegated-role name must be a safe delegated role name and not a top-level role)`,
+        `Usage: ${usage} (--${flag} name must be a safe delegated role name and not a top-level role)`,
       );
     }
     if (Object.prototype.hasOwnProperty.call(delegated, name)) {
-      throw new Error(`Usage: ${usage} (duplicate --delegated-role for ${name})`);
+      throw new Error(`Usage: ${usage} (duplicate --${flag} for ${name})`);
     }
-    delegated[name] = await readInputFile(filePath, `delegated-role ${name}`);
+    delegated[name] = await readInputFile(filePath, `${flag} ${name}`);
   }
   return delegated;
 }
@@ -2651,6 +2718,11 @@ export async function runVerifyTufTargetsCommand(
   const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', TARGETS_USAGE);
   const previousTimestampPath = readOptionalStringArg(args, 'previous-timestamp', TARGETS_USAGE);
   const delegatedRoles = await readDelegatedRoleArgs(args, TARGETS_USAGE);
+  const previousDelegatedRoles = await readDelegatedRoleArgs(
+    args,
+    TARGETS_USAGE,
+    'previous-delegated-role',
+  );
   const repositoryId = readOptionalRepositoryIdArg(args, TARGETS_USAGE);
   const now = readOptionalNowArg(args, TARGETS_USAGE);
   const root = await readInputFile(rootPath, 'root');
@@ -2682,6 +2754,9 @@ export async function runVerifyTufTargetsCommand(
     ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
     ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
     ...(delegatedRoles !== undefined ? { delegated_roles: delegatedRoles } : {}),
+    ...(previousDelegatedRoles !== undefined
+      ? { previous_delegated_roles: previousDelegatedRoles }
+      : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
   });

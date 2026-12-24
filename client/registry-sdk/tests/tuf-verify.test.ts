@@ -1430,4 +1430,189 @@ describe('TUF consistent snapshots and delegation verification', () => {
       checks: { delegated_roles_verified: false },
     });
   });
+
+  it('verifies previous delegated role progression and rejects rollbacks', () => {
+    const repo = createDelegatedRepository();
+    const updatedDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    const updatedSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': updatedDelegated },
+    });
+    const updatedTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: updatedSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    const verifyUpdated = (overrides: Record<string, unknown> = {}) =>
+      verifyTufTargetsMetadata({
+        root: repo.root.text,
+        targets: repo.targets.text,
+        snapshot: updatedSnapshot.text,
+        timestamp: updatedTimestamp.text,
+        delegatedRoles: { 'skill-targets': updatedDelegated.text },
+        previousDelegatedRoles: { 'skill-targets': repo.delegated.text },
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+        ...overrides,
+      });
+
+    expect(verifyUpdated()).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: true,
+      },
+    });
+    expect(verifyUpdated({ previousDelegatedRoles: undefined })).toMatchObject({
+      valid: true,
+      checks: { delegated_version_progression_verified: null },
+    });
+    expect(
+      verifyUpdated({ previousDelegatedRoles: { 'skill-targets': updatedDelegated.text } }),
+    ).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: true,
+      },
+    });
+
+    const equivocatingDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: {},
+      role_name: 'skill-targets',
+      version: 2,
+    });
+    expect(
+      verifyUpdated({
+        previousDelegatedRoles: { 'skill-targets': equivocatingDelegated.text },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: {
+        delegated_roles_verified: true,
+        delegated_version_progression_verified: false,
+      },
+      delegated_roles: [expect.objectContaining({ role_name: 'skill-targets', version: 2 })],
+    });
+
+    const skippedDelegated = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+      version: 3,
+    });
+    const skippedSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: repo.targets,
+      snapshotKeys: [repo.snapshotKey],
+      delegated: { 'skill-targets': skippedDelegated },
+    });
+    const skippedTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: skippedSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root.text,
+        targets: repo.targets.text,
+        snapshot: skippedSnapshot.text,
+        timestamp: skippedTimestamp.text,
+        delegatedRoles: { 'skill-targets': skippedDelegated.text },
+        previousDelegatedRoles: { 'skill-targets': repo.delegated.text },
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      checks: { delegated_version_progression_verified: false },
+    });
+
+    const wrongPreviousRole = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.delegatedKey],
+      targets: {},
+      role_name: 'other-role',
+      version: 1,
+    });
+    expect(
+      verifyUpdated({
+        previousDelegatedRoles: { 'skill-targets': wrongPreviousRole.text },
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATED_ROLE_MISMATCH',
+      checks: { delegated_version_progression_verified: false },
+    });
+    expect(
+      verifyUpdated({ previousDelegatedRoles: { root: repo.delegated.text } }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_DELEGATION_ROLE_INVALID',
+      checks: { delegated_version_progression_verified: false },
+    });
+
+    const plainTargets = createTargetsDocument({
+      root: repo.root,
+      targetsKeys: [repo.targetsKey],
+      targets: {},
+    });
+    const plainSnapshot = createSnapshotDocument({
+      root: repo.root,
+      targets: plainTargets,
+      snapshotKeys: [repo.snapshotKey],
+    });
+    const plainTimestamp = createTimestampDocument({
+      root: repo.root,
+      snapshot: plainSnapshot,
+      timestampKeys: [repo.timestampKey],
+    });
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root.text,
+        targets: plainTargets.text,
+        snapshot: plainSnapshot.text,
+        timestamp: plainTimestamp.text,
+        previousDelegatedRoles: { 'skill-targets': repo.delegated.text },
+        expectedRootSha256: repo.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: {
+        delegated_roles_verified: null,
+        delegated_version_progression_verified: true,
+      },
+    });
+
+    const legacy = createRepository();
+    expect(
+      verifyTufTargetsMetadata({
+        root: legacy.root.text,
+        targets: legacy.targets.text,
+        previousDelegatedRoles: { 'skill-targets': repo.delegated.text },
+        expectedRootSha256: legacy.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_SNAPSHOT_ROLE_NOT_CONFIGURED',
+      checks: { delegated_version_progression_verified: null },
+    });
+  });
 });

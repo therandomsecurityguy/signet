@@ -256,13 +256,15 @@ CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
 fail-closed `Content-Digest` verification on raw reads) are delivered over the
 same core (metadata role input accepts `root`, `targets`, `snapshot`, or
 `timestamp`, plus delegated role names), plus offline
-`registry-operator verify tuf-root|tuf-targets` metadata verification and
+`registry-operator verify tuf-root|tuf-targets` metadata verification
+(`--delegated-role name=file`, optional `--previous-delegated-role name=file`) and
 TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
 `verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/
 `verify_tuf_targets_metadata`) for root pins, self/old-root thresholds,
 consistent-snapshot parsing/downgrade checks, expiry, root binding, version
 progression, full snapshot/timestamp chain verification, and delegated targets
-verification when configured; TUF writes remain API-only. Raw reads re-hash
+verification with optional previous-delegated version progression when
+configured; TUF writes remain API-only. Raw reads re-hash
 exact bytes locally and fail closed without a matching `Content-Digest`.
 Existing `PUBLIC_KEY` and publication verification semantics are unchanged.
 Mirrors, install protocol, online timestamp scheduling, and full updater

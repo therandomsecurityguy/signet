@@ -118,13 +118,16 @@ snapshot/timestamp roles.
   thresholds, expiry, root binding, version progression, consistent-snapshot
   downgrade rejection, the full snapshot/timestamp chain when the root declares
   those optional roles, and delegated targets verification with repeated
-  `--delegated-role <name>=<file>` inputs.
+  `--delegated-role <name>=<file>` inputs plus optional repeated
+  `--previous-delegated-role <name>=<file>` progression inputs.
 - Offline SDK helpers in TypeScript (`verifyTufRootMetadata` and
   `verifyTufTargetsMetadata`) and Python (`verify_tuf_root_metadata` and
   `verify_tuf_targets_metadata`) with the same bounded parser/threshold
   checks, accepting raw bytes or UTF-8 metadata text, including consistent
-  snapshot parsing/downgrade checks, snapshot/timestamp chain provenance, and
-  delegated targets verification via `delegatedRoles`/`delegated_roles`.
+  snapshot parsing/downgrade checks, snapshot/timestamp chain provenance,
+  delegated targets verification via `delegatedRoles`/`delegated_roles`, and
+  optional previous delegated role progression via
+  `previousDelegatedRoles`/`previous_delegated_roles`.
 
 ## What is not implemented
 
@@ -141,10 +144,10 @@ compatibility. In particular, it does not provide:
   gates, read gates, transparency/witness trust, or trust ranking;
 - automatic revocation when a target disappears from a newer targets document
   or delegation is removed from a newer targets document;
-- previous-version progression inputs for delegated targets in the offline SDK
-  and CLI helpers (server-side delegated claims still enforce monotonic version
-  high-water marks; offline top-level/snapshot/timestamp previous inputs remain
-  supported);
+- offline client state persistence for delegated targets (the SDK/CLI helpers
+  accept optional previous delegated metadata inputs for version progression
+  and identical replay checks; callers remain responsible for retaining those
+  inputs);
 - version-prefixed `timestamp` layout copies (server writes/reads
   `timestamp.json`; other metadata files use version prefixes when
   `consistent_snapshot` is true).
@@ -329,6 +332,8 @@ const targetsVerdict = verifyTufTargetsMetadata({
   timestamp: timestampBytes,
   // Required for declared delegation roles (keyed by delegated role name):
   delegatedRoles: { 'skill-targets': delegatedRoleBytes },
+  // Optional previous delegated metadata for version progression/replay checks:
+  previousDelegatedRoles: { 'skill-targets': previousDelegatedRoleBytes },
   expectedRootSha256: '<64-hex-root-sha256>',
   previousTargets: previousTargetsBytes,
   previousSnapshot: previousSnapshotBytes,
@@ -355,6 +360,8 @@ targets_verdict = verify_tuf_targets_metadata(
     timestamp=timestamp_bytes,
     # Required for declared delegation roles (keyed by delegated role name):
     delegated_roles={"skill-targets": delegated_role_bytes},
+    # Optional previous delegated metadata for version progression/replay checks:
+    previous_delegated_roles={"skill-targets": previous_delegated_role_bytes},
     expected_root_sha256="<64-hex-root-sha256>",
     previous_targets=previous_targets_bytes,
     previous_snapshot=previous_snapshot_bytes,
@@ -392,8 +399,18 @@ snapshot `<roleName>.json` version/length/SHA-256 bindings. Missing delegated
 metadata fails with `TUF_DELEGATED_METADATA_REQUIRED`; extra unreferenced role
 inputs fail with `TUF_DELEGATED_ROLE_UNEXPECTED`; delegation without paired
 snapshot/timestamp roles fails with `TUF_SNAPSHOT_ROLE_NOT_CONFIGURED`.
-Successful verdicts include `delegated_roles` summaries and
-`checks.delegated_roles_verified`. Chain checks are reported under the same
+Optional `previousDelegatedRoles`/`previous_delegated_roles` (CLI repeated
+`--previous-delegated-role <name>=<file>`) are keyed by delegated role name;
+each supplied previous document is parsed and must declare the matching
+`signet.role_name`. Every role still active in the current delegation graph
+must advance by exactly one version (otherwise `TUF_VERSION_ROLLBACK`);
+byte-identical same-version replay for an unchanged role is accepted, while
+different bytes at the same version fail. Previously supplied roles no longer
+active are ignored (delegation removal), and newly active roles need no
+previous entry. Successful verdicts include
+`delegated_roles` summaries and `checks.delegated_roles_verified`; supplied
+previous inputs report `checks.delegated_version_progression_verified`
+(`null` when omitted, empty, or not evaluated). Chain checks are reported under the same
 `checks` object (`snapshot_*`/`timestamp_*` fields, `null` for legacy roots)
 with optional snapshot/timestamp document details. Both accept repository
 pinning and `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC
@@ -422,11 +439,13 @@ registry-operator verify tuf-targets \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
   --previous-snapshot snapshot-v1.json --previous-timestamp timestamp-v1.json
 
-# Delegated targets: pass every active delegated role metadata file.
+# Delegated targets: pass every active delegated role metadata file, with
+# optional previous files for version +1 progression.
 registry-operator verify tuf-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
-  --delegated-role skill-targets=skill-targets.json
+  --delegated-role skill-targets=skill-targets.json \
+  --previous-delegated-role skill-targets=skill-targets-v1.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -444,6 +463,9 @@ registry-operator verify tuf-targets \
   version progression) is verified; missing inputs fail closed. Each
   `--delegated-role <name>=<file>` supplies one active delegated role metadata
   file; all roles reachable from the top-level targets must be supplied.
+  Repeated `--previous-delegated-role <name>=<file>` inputs optionally enforce
+  version `+1` progression (or byte-identical replay) for active delegated
+  roles and report `checks.delegated_version_progression_verified`.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -587,5 +609,6 @@ target entry.
   API-only).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
-  endpoints, bounded delegated targets, offline chain/delegation verification,
-  and consistent-snapshot downgrade checks are implemented.
+  endpoints, bounded delegated targets, offline chain/delegation verification
+  (including optional previous-delegated version progression), and
+  consistent-snapshot downgrade checks are implemented.

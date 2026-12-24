@@ -146,12 +146,14 @@ Publication and lifecycle:
   the anonymous read-only webapp page `/tuf` (local validation, fail-closed
   `Content-Digest` verification for raw reads), offline
   `registry-operator verify tuf-root|tuf-targets` metadata verification
-  (including `--delegated-role name=file`), and TypeScript/Python SDK offline
+  (including `--delegated-role name=file` and optional
+  `--previous-delegated-role name=file`), and TypeScript/Python SDK offline
   TUF verifier helpers (`verifyTufRootMetadata`/`verifyTufTargetsMetadata` and
   `verify_tuf_root_metadata`/`verify_tuf_targets_metadata`, including
   consistent-snapshot downgrade, snapshot/timestamp chain, and delegated
-  targets verification when configured; `docs/tuf-metadata.md`; bounded
-  profile, not full TUF; no signing-key custody)
+  targets verification with optional previous-delegated progression when
+  configured; `docs/tuf-metadata.md`; bounded profile, not full TUF; no
+  signing-key custody)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
   immutable logical-root ownership outside signed payloads, legacy `global`
   compatibility, and unchanged anonymous public reads; see `docs/namespaces.md`
@@ -326,8 +328,10 @@ Canonicalization and signatures:
 - `registry-operator verify tuf-root|tuf-targets`: offline local TUF metadata
   verification (root pins, old/new root thresholds, consistent-snapshot
   downgrade checks, expiry, root binding, version progression,
-  snapshot/timestamp chain checks, and `--delegated-role name=file` delegated
-  targets checks when configured) with JSON verdicts and non-zero exits on failure
+  snapshot/timestamp chain checks, `--delegated-role name=file` delegated
+  targets checks, and optional `--previous-delegated-role name=file` delegated
+  version `+1` progression when configured) with JSON verdicts and non-zero
+  exits on failure
 - read-only webapp ontology governance page (`GET /ontology-governance` in
   `service/webapp/knowledge-manager`): GET-query forms and panels over the
   same anonymous ontology governance GETs (operator-current declarations,
