@@ -139,6 +139,24 @@ const verification = {
     },
   ],
   verification_status: 'verified' as const,
+  checkpoint_chain: {
+    status: 'verified' as const,
+    verified: true,
+    total_checkpoints: 1,
+    body_bindings_verified: true,
+    checkpoint_signatures_verified: true,
+    consistency_links_verified: true,
+    entries: [
+      {
+        checkpoint_artifact_urn: checkpointDetails.checkpoint_artifact_urn,
+        tree_size: 2,
+        root_hash: 'base64:root',
+        body_binding_verified: true,
+        checkpoint_signature_verified: true,
+      },
+    ],
+    links: [],
+  },
   checkpoint_history: [checkpointDetails],
   observations: [
     {

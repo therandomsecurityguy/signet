@@ -597,6 +597,42 @@ export type TransparencyDisagreement = {
   source_ids?: string[];
 };
 
+export type TransparencyCheckpointChainEntry = {
+  checkpoint_artifact_urn: string;
+  tree_size: number;
+  root_hash: string;
+  body_binding_verified: boolean;
+  checkpoint_signature_verified: boolean | null;
+};
+
+export type TransparencyCheckpointChainLink = {
+  from_checkpoint_artifact_urn: string;
+  to_checkpoint_artifact_urn: string;
+  from_tree_size: number;
+  to_tree_size: number;
+  relation: 'same_tree_size' | 'growth';
+  root_consistent: boolean;
+  consistency_proof_artifact_urn?: string;
+  consistency_proof_verified: boolean | null;
+  reason?: string;
+};
+
+export type TransparencyCheckpointChain = {
+  status:
+    | 'verified'
+    | 'empty'
+    | 'missing_checkpoint_key'
+    | 'checkpoint_invalid'
+    | 'consistency_failure';
+  verified: boolean;
+  total_checkpoints: number;
+  body_bindings_verified: boolean;
+  checkpoint_signatures_verified: boolean | null;
+  consistency_links_verified: boolean;
+  entries: TransparencyCheckpointChainEntry[];
+  links: TransparencyCheckpointChainLink[];
+};
+
 export type TransparencyLogVerification = {
   transparency_log: Omit<TransparencyLogDetails, 'checkpoints'>;
   checkpoint_signature_valid: boolean;
@@ -605,6 +641,7 @@ export type TransparencyLogVerification = {
   witness_quorum_required: number;
   witness_quorum_met: boolean;
   witness_checks: TransparencyWitnessCheck[];
+  checkpoint_chain: TransparencyCheckpointChain;
   checkpoint_history: TransparencyLogCheckpoint[];
   observations: Array<Record<string, unknown>>;
   disagreements: TransparencyDisagreement[];

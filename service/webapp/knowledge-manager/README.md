@@ -171,7 +171,8 @@ It is intentionally thin:
   transparency log, witness coverage, and governance comparison GET routes:
   bounded log listing with optional `log_id` selection, selected log
   properties/checkpoint key/current checkpoint/witnesses, verification
-  verdict (flags, witness checks, checkpoint history, disagreements,
+  verdict (flags, witness checks, historical checkpoint chain analysis,
+  checkpoint history, disagreements,
   observation/gossip counts), and chronological timeline, plus governance-log
   comparison verdict/anchors/mismatches and cross-log witness coverage with
   optional advisory scoring (`include_scoring=true|false` select; scoring

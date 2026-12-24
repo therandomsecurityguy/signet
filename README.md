@@ -469,9 +469,10 @@ Canonicalization and signatures:
   `include_scoring` (`true`/`false`) validated locally with status 400 and no
   API call on invalid input; renders log properties, checkpoint key/current
   checkpoint, witness list, verification verdict, witness checks, checkpoint
-  history, disagreements, observation/gossip counts, timeline, comparison
-  verdict/anchors/mismatches, and witness coverage with optional advisory
-  scoring components/weights/evidence; coverage/comparison failures render
+  chain analysis, checkpoint history, disagreements, observation/gossip
+  counts, timeline, comparison verdict/anchors/mismatches, and witness
+  coverage with optional advisory scoring components/weights/evidence;
+  coverage/comparison failures render
   inline while logs remain visible; missing selected logs map to 404 while
   retaining the fetched list; no log/witness/checkpoint/reconcile or write
   controls; attention items in the `transparency` category link to
@@ -831,9 +832,12 @@ Transparency and provenance:
   unavailable/not-configured display; fails explicitly when the companion is
   not configured)
 - transparency checkpoint registration, checkpoint history, and
-  RFC 6962 consistency-proof validation; read-only transparency log
-  inspection (list, per-log details, verification verdict, chronological
-  timeline) is exposed through the API, TS/Python SDKs, MCP
+  RFC 6962 consistency-proof validation, including read-time
+  `checkpoint_chain` analysis in the verification response (body bindings,
+  per-checkpoint signatures, adjacent same-size root checks, and linked CAS
+  consistency-proof verification for growth links; read-only); read-only
+  transparency log inspection (list, per-log details, verification verdict,
+  chronological timeline) is exposed through the API, TS/Python SDKs, MCP
   `registry.list_transparency_logs`/`registry.get_transparency_log`/`registry.get_transparency_log_verification`/`registry.get_transparency_log_timeline`,
   and `registry-operator transparency logs|log|log-verification|log-timeline`
   (missing logs fail explicitly; no writes)

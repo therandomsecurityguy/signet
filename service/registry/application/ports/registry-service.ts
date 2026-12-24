@@ -337,6 +337,42 @@ export type RegistryTransparencyCheckpointDisagreement = {
   source_ids?: string[];
 };
 
+export type RegistryTransparencyCheckpointChainEntry = {
+  checkpoint_artifact_urn: string;
+  tree_size: number;
+  root_hash: string;
+  body_binding_verified: boolean;
+  checkpoint_signature_verified: boolean | null;
+};
+
+export type RegistryTransparencyCheckpointChainLink = {
+  from_checkpoint_artifact_urn: string;
+  to_checkpoint_artifact_urn: string;
+  from_tree_size: number;
+  to_tree_size: number;
+  relation: 'same_tree_size' | 'growth';
+  root_consistent: boolean;
+  consistency_proof_artifact_urn?: string;
+  consistency_proof_verified: boolean | null;
+  reason?: string;
+};
+
+export type RegistryTransparencyCheckpointChain = {
+  status:
+    | 'verified'
+    | 'empty'
+    | 'missing_checkpoint_key'
+    | 'checkpoint_invalid'
+    | 'consistency_failure';
+  verified: boolean;
+  total_checkpoints: number;
+  body_bindings_verified: boolean;
+  checkpoint_signatures_verified: boolean | null;
+  consistency_links_verified: boolean;
+  entries: RegistryTransparencyCheckpointChainEntry[];
+  links: RegistryTransparencyCheckpointChainLink[];
+};
+
 export type RegistryTransparencyReconciliationCheck = {
   name: string;
   ok: boolean;
@@ -2195,6 +2231,7 @@ export type RegistryTransparencyLogVerification = {
     | 'checkpoint_signature_invalid'
     | 'consistency_failure'
     | 'witness_quorum_unmet';
+  checkpoint_chain: RegistryTransparencyCheckpointChain;
   checkpoint_history: RegistryTransparencyCheckpointDetails[];
   observations: RegistryTransparencyCheckpointObservation[];
   disagreements: RegistryTransparencyCheckpointDisagreement[];

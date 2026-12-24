@@ -2604,8 +2604,8 @@ export function renderTrustRoots(input: {
   );
 }
 
-function renderTransparencyOptionalBoolean(value: boolean | undefined): string {
-  return value === undefined
+function renderTransparencyOptionalBoolean(value: boolean | null | undefined): string {
+  return value === undefined || value === null
     ? '<span class="muted">—</span>'
     : `<code>${escapeHtml(String(value))}</code>`;
 }
@@ -2755,6 +2755,55 @@ function renderTransparencyVerificationPanel(verification: TransparencyLogVerifi
           '',
           'transparency-checkpoint-history-table',
         );
+  const chain = verification.checkpoint_chain;
+  const checkpointChainEntries =
+    chain.entries.length === 0
+      ? '<p class="muted">No checkpoints in chain.</p>'
+      : renderTable(
+          [
+            'Tree size',
+            'Root hash',
+            'Checkpoint artifact',
+            'Body binding verified',
+            'Signature verified',
+          ],
+          chain.entries.map((entry) => [
+            `<code>${escapeHtml(String(entry.tree_size))}</code>`,
+            renderDigestValue(entry.root_hash),
+            `<code>${escapeHtml(entry.checkpoint_artifact_urn)}</code> ${copyButton(entry.checkpoint_artifact_urn)}`,
+            renderTransparencyOptionalBoolean(entry.body_binding_verified),
+            renderTransparencyOptionalBoolean(entry.checkpoint_signature_verified),
+          ]),
+          '',
+          'transparency-checkpoint-chain-entries-table',
+        );
+  const checkpointChainLinks =
+    chain.links.length === 0
+      ? '<p class="muted">No checkpoint transitions recorded.</p>'
+      : renderTable(
+          [
+            'From tree size',
+            'To tree size',
+            'Relation',
+            'Root consistent',
+            'Consistency proof',
+            'Proof verified',
+            'Reason',
+          ],
+          chain.links.map((link) => [
+            `<code>${escapeHtml(String(link.from_tree_size))}</code>`,
+            `<code>${escapeHtml(String(link.to_tree_size))}</code>`,
+            `<span class="chip">${escapeHtml(link.relation)}</span>`,
+            renderTransparencyOptionalBoolean(link.root_consistent),
+            link.consistency_proof_artifact_urn
+              ? `<code>${escapeHtml(link.consistency_proof_artifact_urn)}</code>`
+              : '<span class="muted">—</span>',
+            renderTransparencyOptionalBoolean(link.consistency_proof_verified),
+            renderNullableText(link.reason),
+          ]),
+          '',
+          'transparency-checkpoint-chain-links-table',
+        );
   const disagreements =
     verification.disagreements.length === 0
       ? '<p class="muted">No disagreements recorded.</p>'
@@ -2791,6 +2840,19 @@ function renderTransparencyVerificationPanel(verification: TransparencyLogVerifi
       </div>
       <h3>Witness checks</h3>
       ${witnessChecks}
+      <h3>Checkpoint chain</h3>
+      <div class="kv">
+        ${kvRow('chain_status', `<span class="chip">${escapeHtml(chain.status)}</span>`)}
+        ${kvRow('Chain verified', renderTransparencyOptionalBoolean(chain.verified))}
+        ${kvRow('Total checkpoints', `<code>${escapeHtml(String(chain.total_checkpoints))}</code>`)}
+        ${kvRow('Body bindings verified', renderTransparencyOptionalBoolean(chain.body_bindings_verified))}
+        ${kvRow('Checkpoint signatures verified', renderTransparencyOptionalBoolean(chain.checkpoint_signatures_verified))}
+        ${kvRow('Consistency links verified', renderTransparencyOptionalBoolean(chain.consistency_links_verified))}
+      </div>
+      <h4>Checkpoint chain entries</h4>
+      ${checkpointChainEntries}
+      <h4>Checkpoint chain links</h4>
+      ${checkpointChainLinks}
       <h3>Checkpoint history</h3>
       ${checkpointHistory}
       <h3>Disagreements</h3>

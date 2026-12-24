@@ -326,6 +326,27 @@ comparison from their read-only GETs). Missing logs fail explicitly
 (`TRANSPARENCY_LOG_NOT_FOUND`); none of these surfaces writes transparency
 state.
 
+`GET /v1/transparency-logs/{logId}/verification` also performs a read-time
+historical checkpoint-chain analysis (`checkpoint_chain`), independent of the
+stored registration-time `append_only_verified` flags. It re-parses every
+registered checkpoint body, verifies the body binding to the stored tree
+size/root hash and origin, re-verifies each checkpoint signature against the
+resolved checkpoint key, and orders the history by tree size to check adjacent
+links: same-size links must have identical roots, while growth links must carry
+a linked, digest-verified CAS consistency-proof artifact whose previous/new
+tree size, roots, log ID, and proof hashes verify cryptographically. The
+analysis reports `status` (`verified`, `empty`, `missing_checkpoint_key`,
+`checkpoint_invalid`, or `consistency_failure`), `verified`, per-entry
+`body_binding_verified` / `checkpoint_signature_verified`, per-link
+`root_consistent` / `consistency_proof_verified` and reasons, plus summary
+counts. When the checkpoint key cannot be resolved (missing, revoked, expired,
+or superseded), signature checks are `null`; `missing_checkpoint_key` is
+reported only when checkpoint bodies and chain links also verify, because
+`checkpoint_invalid` and `consistency_failure` take precedence. A failed,
+missing, multiple, or non-proof-role proof artifact link marks the link
+inconsistent and the chain `consistency_failure`. The analysis is read-only and
+does not change `verification_status`.
+
 **Gossip provenance is fail-closed.** Gossip requires both witnesses to be
 attached to the log (`TRANSPARENCY_GOSSIP_UNTRUSTED_WITNESS`), the source
 witness to hold cryptographic evidence for the checkpoint — a valid

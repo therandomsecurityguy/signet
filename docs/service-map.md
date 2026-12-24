@@ -421,7 +421,9 @@ Current responsibilities:
   log-list `limit` (1–500, default 100) / `offset` (>=0, default 0), and
   `include_scoring` (`true`/`false`) validated locally with 400 and no API
   calls on invalid input; renders log details, current checkpoint, witness
-  checks, verification verdict, checkpoint history, disagreements,
+  checks, verification verdict, historical checkpoint chain analysis (body
+  bindings, signatures, adjacent root agreement, linked consistency proofs),
+  checkpoint history, disagreements,
   observation/gossip counts, timeline, comparison anchors/mismatches, and
   witness coverage with optional advisory scoring components/weights/evidence;
   coverage/comparison failures render inline while logs stay visible; no

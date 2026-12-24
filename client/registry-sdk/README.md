@@ -137,7 +137,7 @@ disabled/unbootstrapped errors as `RegistryClientError`.
 - `getAttention({ category?, severity?, expiring_within_days? })` — read-only fail-soft attention inbox aggregate
 - `listTransparencyLogs()`
 - `getTransparencyLog(logId)`
-- `getTransparencyLogVerification(logId)`
+- `getTransparencyLogVerification(logId)` — read-only verification verdict plus read-time historical `checkpoint_chain` analysis (body bindings, checkpoint signatures, adjacent same-size/growth links, and linked CAS consistency-proof verification)
 - `getTransparencyLogTimeline(logId)`
 - `getWitnessCoverage({ include_scoring? })` — read-only cross-log witness coverage from cryptographic evidence (per-log/total checkpoints witnessed, recency, cross-log totals); optional boolean `include_scoring` adds advisory deterministic trust scoring never read by gates
 - `listAdvisories({ limit?, offset? })` / `getAdvisory(advisoryId)` — read-only recorded threat-intel advisories with signature verification state and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing records)

@@ -3,10 +3,16 @@ import type { KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { buildAppDependencies } from '../../src/app/dependencies.js';
+import { buildAppDependencies, type AppDependencyOverrides } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import { GetTransparencyWitnessCoverageOutputSchema } from '../../src/contracts/transparency-logs/get-transparency-witness-coverage.js';
 import { loadEnv } from '../../src/infrastructure/config/env.js';
+import type {
+  ArtifactRecord,
+  ArtifactStore,
+  GetArtifactResult,
+  PutArtifactInput,
+} from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 
 // Shared oracle with the Go runtime tests (service/tessera-runtime).
 const SPEC_FIXTURE = JSON.parse(
@@ -27,17 +33,48 @@ type TestAppLike = {
   request: (input: string, init?: RequestInit) => Response | Promise<Response>;
 };
 
-async function buildTestApp() {
+class TestArtifactStore implements ArtifactStore {
+  private readonly objects = new Map<string, { record: ArtifactRecord; bytes: Uint8Array }>();
+  readonly hidden = new Set<string>();
+
+  async put(input: PutArtifactInput): Promise<ArtifactRecord> {
+    const bytes = new Uint8Array(input.bytes);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const record: ArtifactRecord = {
+      sha256,
+      size_bytes: bytes.byteLength,
+      ...(input.media_type ? { media_type: input.media_type } : {}),
+      ...(input.original_path ? { original_path: input.original_path } : {}),
+    };
+    this.objects.set(sha256, { record, bytes });
+    return { ...record };
+  }
+
+  async getBySha256(sha256: string): Promise<GetArtifactResult | null> {
+    if (this.hidden.has(sha256)) return null;
+    const object = this.objects.get(sha256);
+    if (!object) return null;
+    const computed_sha256 = createHash('sha256').update(object.bytes).digest('hex');
+    return {
+      record: { ...object.record },
+      bytes: new Uint8Array(object.bytes),
+      computed_sha256,
+      digest_verified: computed_sha256 === sha256,
+    };
+  }
+}
+
+async function buildTestApp(overrides?: AppDependencyOverrides) {
   const env = loadEnv({
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     DATABASE_URL: ':memory:',
     REGISTRY_GRAPH_BACKEND: 'memory',
   });
-  const deps = buildAppDependencies(env);
+  const deps = buildAppDependencies(env, overrides);
   await deps.ready();
   const { token } = await deps.apiKeys.create({ owner_label: 'Transparency Writer' });
-  return { app: buildApp(deps), token };
+  return { app: buildApp(deps), token, deps };
 }
 
 async function createTrustedKey(
@@ -253,6 +290,37 @@ describe('transparency log routes', () => {
       witness_quorum_required: 1,
       witness_quorum_met: true,
       verification_status: 'consistency_failure',
+      checkpoint_chain: {
+        status: 'verified',
+        verified: true,
+        total_checkpoints: 2,
+        body_bindings_verified: true,
+        checkpoint_signatures_verified: true,
+        consistency_links_verified: true,
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            tree_size: 1,
+            root_hash: rootOne,
+            body_binding_verified: true,
+            checkpoint_signature_verified: true,
+          }),
+          expect.objectContaining({
+            tree_size: 2,
+            root_hash: rootTwo,
+            body_binding_verified: true,
+            checkpoint_signature_verified: true,
+          }),
+        ]),
+        links: [
+          expect.objectContaining({
+            from_tree_size: 1,
+            to_tree_size: 2,
+            relation: 'growth',
+            root_consistent: true,
+            consistency_proof_verified: true,
+          }),
+        ],
+      },
       checkpoint_history: expect.arrayContaining([
         expect.objectContaining({ tree_size: 1, root_hash: rootOne }),
         expect.objectContaining({ tree_size: 2, root_hash: rootTwo }),
@@ -299,6 +367,427 @@ describe('transparency log routes', () => {
         expect.objectContaining({ kind: 'gossip' }),
         expect.objectContaining({ kind: 'disagreement' }),
       ]),
+    });
+  });
+
+  it('analyzes checkpoint-chain continuity for same-size divergence', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-chain-conflict',
+      owner: 'security-team',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-chain-conflict-log',
+        origin: 'sg-chain-conflict-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-chain-conflict',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+
+    for (const payload of ['entry-a', 'entry-b']) {
+      const root = `base64:${leafHash(payload).toString('base64')}`;
+      const body = checkpointBody('sg-chain-conflict-log', 1, root);
+      const signature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`;
+      const created = await app.request('/v1/transparency-logs/sg-chain-conflict-log/checkpoints', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ checkpoint_body: body, checkpoint_signature: signature }),
+      });
+      expect(created.status).toBe(200);
+    }
+
+    const verifyLog = await app.request('/v1/transparency-logs/sg-chain-conflict-log/verification');
+    expect(verifyLog.status).toBe(200);
+    await expect(verifyLog.json()).resolves.toMatchObject({
+      verification_status: 'consistency_failure',
+      checkpoint_chain: {
+        status: 'consistency_failure',
+        verified: false,
+        total_checkpoints: 2,
+        body_bindings_verified: true,
+        checkpoint_signatures_verified: true,
+        consistency_links_verified: false,
+        entries: [
+          expect.objectContaining({ body_binding_verified: true, checkpoint_signature_verified: true }),
+          expect.objectContaining({ body_binding_verified: true, checkpoint_signature_verified: true }),
+        ],
+        links: [
+          expect.objectContaining({
+            from_tree_size: 1,
+            to_tree_size: 1,
+            relation: 'same_tree_size',
+            root_consistent: false,
+            consistency_proof_verified: null,
+            reason: expect.stringContaining('different root hashes'),
+          }),
+        ],
+      },
+    });
+  });
+
+  it('detects a linked consistency-proof artifact that is missing from CAS', async () => {
+    const store = new TestArtifactStore();
+    const { app, token, deps } = await buildTestApp({ artifact_store: store });
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-chain-proof',
+      owner: 'security-team',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-chain-proof-log',
+        origin: 'sg-chain-proof-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-chain-proof',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    const rootOne = `base64:${leafHash('entry-one').toString('base64')}`;
+    const bodyOne = checkpointBody('sg-chain-proof-log', 1, rootOne);
+    const signatureOne = `base64:${signBytes(null, Buffer.from(bodyOne, 'utf8'), checkpointKey).toString('base64')}`;
+    expect(
+      (
+        await app.request('/v1/transparency-logs/sg-chain-proof-log/checkpoints', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ checkpoint_body: bodyOne, checkpoint_signature: signatureOne }),
+        })
+      ).status,
+    ).toBe(200);
+
+    const leafTwo = leafHash('entry-two');
+    const rootTwo = `base64:${nodeHash(leafHash('entry-one'), leafTwo).toString('base64')}`;
+    const bodyTwo = checkpointBody('sg-chain-proof-log', 2, rootTwo);
+    const signatureTwo = `base64:${signBytes(null, Buffer.from(bodyTwo, 'utf8'), checkpointKey).toString('base64')}`;
+    const createdTwo = await app.request('/v1/transparency-logs/sg-chain-proof-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: bodyTwo,
+        checkpoint_signature: signatureTwo,
+        consistency_proof: {
+          previous_tree_size: 1,
+          previous_root_hash: rootOne,
+          proof_hashes: [rootOne, `base64:${leafTwo.toString('base64')}`],
+        },
+      }),
+    });
+    expect(createdTwo.status).toBe(200);
+    const checkpointTwoUrn = (await createdTwo.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+    const proofEdges = await deps.graph.listEdgesFrom(checkpointTwoUrn, 'sg:hasConsistencyProof');
+    expect(proofEdges).toHaveLength(1);
+    const proofNode = await deps.graph.getNode(proofEdges[0]!.to_urn);
+    expect(proofNode).not.toBeNull();
+    const proofSha = String(proofNode!.properties['sha256']);
+    store.hidden.add(proofSha);
+
+    const verifyLog = await app.request('/v1/transparency-logs/sg-chain-proof-log/verification');
+    expect(verifyLog.status).toBe(200);
+    await expect(verifyLog.json()).resolves.toMatchObject({
+      checkpoint_chain: {
+        status: 'consistency_failure',
+        verified: false,
+        total_checkpoints: 2,
+        body_bindings_verified: true,
+        checkpoint_signatures_verified: true,
+        consistency_links_verified: false,
+        links: [
+          expect.objectContaining({
+            from_tree_size: 1,
+            to_tree_size: 2,
+            relation: 'growth',
+            root_consistent: false,
+            consistency_proof_artifact_urn: proofNode!.urn,
+            consistency_proof_verified: false,
+            reason: expect.stringContaining('missing or do not match their digest'),
+          }),
+        ],
+      },
+    });
+  });
+
+  it('rejects multiple or non-proof-role consistency proof links', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-chain-multi-proof',
+      owner: 'security-team',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-chain-multi-proof-log',
+        origin: 'sg-chain-multi-proof-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-chain-multi-proof',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    const rootOne = `base64:${leafHash('entry-one').toString('base64')}`;
+    const bodyOne = checkpointBody('sg-chain-multi-proof-log', 1, rootOne);
+    const signatureOne = `base64:${signBytes(null, Buffer.from(bodyOne, 'utf8'), checkpointKey).toString('base64')}`;
+    expect(
+      (
+        await app.request('/v1/transparency-logs/sg-chain-multi-proof-log/checkpoints', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ checkpoint_body: bodyOne, checkpoint_signature: signatureOne }),
+        })
+      ).status,
+    ).toBe(200);
+    const leafTwo = leafHash('entry-two');
+    const rootTwo = `base64:${nodeHash(leafHash('entry-one'), leafTwo).toString('base64')}`;
+    const bodyTwo = checkpointBody('sg-chain-multi-proof-log', 2, rootTwo);
+    const signatureTwo = `base64:${signBytes(null, Buffer.from(bodyTwo, 'utf8'), checkpointKey).toString('base64')}`;
+    const createdTwo = await app.request('/v1/transparency-logs/sg-chain-multi-proof-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        checkpoint_body: bodyTwo,
+        checkpoint_signature: signatureTwo,
+        consistency_proof: {
+          previous_tree_size: 1,
+          previous_root_hash: rootOne,
+          proof_hashes: [rootOne, `base64:${leafTwo.toString('base64')}`],
+        },
+      }),
+    });
+    expect(createdTwo.status).toBe(200);
+    const checkpointTwoUrn = (await createdTwo.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+
+    const extraSha = 'f'.repeat(64);
+    const extraUrn = `urn:sg:artifact:sha256:${extraSha}`;
+    await deps.graph.upsertNode({
+      urn: extraUrn,
+      entity_type: 'ARTIFACT',
+      properties: {
+        sha256: extraSha,
+        governance_role: 'transparency_consistency_proof',
+      },
+    });
+    await deps.graph.upsertEdge({
+      from_urn: checkpointTwoUrn,
+      to_urn: extraUrn,
+      predicate: 'sg:hasConsistencyProof',
+      properties: {},
+    });
+    const verifyLog = await app.request('/v1/transparency-logs/sg-chain-multi-proof-log/verification');
+    expect(verifyLog.status).toBe(200);
+    await expect(verifyLog.json()).resolves.toMatchObject({
+      checkpoint_chain: {
+        status: 'consistency_failure',
+        consistency_links_verified: false,
+        links: [
+          expect.objectContaining({
+            relation: 'growth',
+            root_consistent: false,
+            consistency_proof_verified: false,
+            reason: 'Multiple consistency proof artifacts are linked to the checkpoint.',
+          }),
+        ],
+      },
+    });
+
+    // Replace the multiple-link scenario in a fresh single-proof log by
+    // marking its one proof artifact with the wrong governance role.
+    const single = await buildTestApp();
+    const singleKey = await createTrustedKey(single.app, single.token, {
+      keyRef: 'kms://registry/checkpoint-chain-bad-proof-role',
+      owner: 'security-team',
+    });
+    expect(
+      (
+        await single.app.request('/v1/transparency-logs', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${single.token}` },
+          body: JSON.stringify({
+            log_id: 'sg-chain-bad-proof-role-log',
+            origin: 'sg-chain-bad-proof-role-log',
+            checkpoint_key_ref: 'kms://registry/checkpoint-chain-bad-proof-role',
+          }),
+        })
+      ).status,
+    ).toBe(201);
+    const roleRootOne = `base64:${leafHash('role-entry-one').toString('base64')}`;
+    const roleBodyOne = checkpointBody('sg-chain-bad-proof-role-log', 1, roleRootOne);
+    const roleSigOne = `base64:${signBytes(null, Buffer.from(roleBodyOne, 'utf8'), singleKey).toString('base64')}`;
+    expect(
+      (
+        await single.app.request('/v1/transparency-logs/sg-chain-bad-proof-role-log/checkpoints', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', Authorization: `Bearer ${single.token}` },
+          body: JSON.stringify({ checkpoint_body: roleBodyOne, checkpoint_signature: roleSigOne }),
+        })
+      ).status,
+    ).toBe(200);
+    const roleLeafTwo = leafHash('role-entry-two');
+    const roleRootTwo = `base64:${nodeHash(leafHash('role-entry-one'), roleLeafTwo).toString('base64')}`;
+    const roleBodyTwo = checkpointBody('sg-chain-bad-proof-role-log', 2, roleRootTwo);
+    const roleSigTwo = `base64:${signBytes(null, Buffer.from(roleBodyTwo, 'utf8'), singleKey).toString('base64')}`;
+    const roleCreatedTwo = await single.app.request(
+      '/v1/transparency-logs/sg-chain-bad-proof-role-log/checkpoints',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${single.token}` },
+        body: JSON.stringify({
+          checkpoint_body: roleBodyTwo,
+          checkpoint_signature: roleSigTwo,
+          consistency_proof: {
+            previous_tree_size: 1,
+            previous_root_hash: roleRootOne,
+            proof_hashes: [roleRootOne, `base64:${roleLeafTwo.toString('base64')}`],
+          },
+        }),
+      },
+    );
+    expect(roleCreatedTwo.status).toBe(200);
+    const roleCheckpointTwoUrn = (await roleCreatedTwo.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+    const roleProofEdges = await single.deps.graph.listEdgesFrom(
+      roleCheckpointTwoUrn,
+      'sg:hasConsistencyProof',
+    );
+    const roleProofNode = await single.deps.graph.getNode(roleProofEdges[0]!.to_urn);
+    await single.deps.graph.upsertNode({
+      ...roleProofNode!,
+      properties: { ...roleProofNode!.properties, governance_role: 'transparency_checkpoint' },
+    });
+    const roleVerify = await single.app.request(
+      '/v1/transparency-logs/sg-chain-bad-proof-role-log/verification',
+    );
+    await expect(roleVerify.json()).resolves.toMatchObject({
+      checkpoint_chain: {
+        status: 'consistency_failure',
+        links: [
+          expect.objectContaining({
+            consistency_proof_verified: false,
+            reason: 'Consistency proof artifact role is invalid.',
+          }),
+        ],
+      },
+    });
+  });
+
+  it('marks body/signature tampering as checkpoint_invalid in checkpoint-chain analysis', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-chain-tampered',
+      owner: 'security-team',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-chain-tampered-log',
+        origin: 'sg-chain-tampered-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-chain-tampered',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    const root = `base64:${leafHash('tampered-entry').toString('base64')}`;
+    const body = checkpointBody('sg-chain-tampered-log', 1, root);
+    const signature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`;
+    const created = await app.request('/v1/transparency-logs/sg-chain-tampered-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ checkpoint_body: body, checkpoint_signature: signature }),
+    });
+    expect(created.status).toBe(200);
+    const checkpointUrn = (await created.json() as { checkpoint_artifact_urn: string })
+      .checkpoint_artifact_urn;
+    const checkpointNode = await deps.graph.getNode(checkpointUrn);
+    await deps.graph.upsertNode({
+      ...checkpointNode!,
+      properties: {
+        ...checkpointNode!.properties,
+        checkpoint_body: `${body}tampered-tail\n`,
+      },
+    });
+    const verifyLog = await app.request('/v1/transparency-logs/sg-chain-tampered-log/verification');
+    expect(verifyLog.status).toBe(200);
+    await expect(verifyLog.json()).resolves.toMatchObject({
+      verification_status: 'checkpoint_signature_invalid',
+      checkpoint_chain: {
+        status: 'checkpoint_invalid',
+        verified: false,
+        total_checkpoints: 1,
+        body_bindings_verified: true,
+        checkpoint_signatures_verified: false,
+        consistency_links_verified: true,
+        entries: [
+          expect.objectContaining({
+            tree_size: 1,
+            root_hash: root,
+            body_binding_verified: true,
+            checkpoint_signature_verified: false,
+          }),
+        ],
+      },
+    });
+  });
+
+  it('reports missing_checkpoint_key in checkpoint-chain analysis after key revocation', async () => {
+    const { app, token } = await buildTestApp();
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-chain-revoked',
+      owner: 'security-team',
+    });
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        log_id: 'sg-chain-revoked-log',
+        origin: 'sg-chain-revoked-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-chain-revoked',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+    const root = `base64:${leafHash('entry-revoked').toString('base64')}`;
+    const body = checkpointBody('sg-chain-revoked-log', 1, root);
+    const signature = `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`;
+    const created = await app.request('/v1/transparency-logs/sg-chain-revoked-log/checkpoints', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ checkpoint_body: body, checkpoint_signature: signature }),
+    });
+    expect(created.status).toBe(200);
+
+    const revoke = await app.request(
+      `/v1/public-keys/${encodeURIComponent('kms://registry/checkpoint-chain-revoked')}/revoke`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ author: 'security', reason: 'key compromise' }),
+      },
+    );
+    expect(revoke.status).toBe(200);
+
+    const verifyLog = await app.request('/v1/transparency-logs/sg-chain-revoked-log/verification');
+    expect(verifyLog.status).toBe(200);
+    await expect(verifyLog.json()).resolves.toMatchObject({
+      trusted_checkpoint_key_resolved: false,
+      verification_status: 'missing_checkpoint_key',
+      checkpoint_chain: {
+        status: 'missing_checkpoint_key',
+        verified: false,
+        total_checkpoints: 1,
+        body_bindings_verified: true,
+        checkpoint_signatures_verified: null,
+        consistency_links_verified: true,
+        entries: [
+          expect.objectContaining({
+            tree_size: 1,
+            root_hash: root,
+            body_binding_verified: true,
+            checkpoint_signature_verified: null,
+          }),
+        ],
+        links: [],
+      },
     });
   });
 

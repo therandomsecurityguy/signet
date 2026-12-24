@@ -148,6 +148,43 @@ export const TransparencyWitnessCheckSchema = z.object({
   ]),
 });
 
+export const TransparencyCheckpointChainEntrySchema = z.object({
+  checkpoint_artifact_urn: z.string(),
+  tree_size: z.number().int().nonnegative(),
+  root_hash: z.string(),
+  body_binding_verified: z.boolean(),
+  checkpoint_signature_verified: z.boolean().nullable(),
+});
+
+export const TransparencyCheckpointChainLinkSchema = z.object({
+  from_checkpoint_artifact_urn: z.string(),
+  to_checkpoint_artifact_urn: z.string(),
+  from_tree_size: z.number().int().nonnegative(),
+  to_tree_size: z.number().int().nonnegative(),
+  relation: z.enum(['same_tree_size', 'growth']),
+  root_consistent: z.boolean(),
+  consistency_proof_artifact_urn: z.string().optional(),
+  consistency_proof_verified: z.boolean().nullable(),
+  reason: z.string().optional(),
+});
+
+export const TransparencyCheckpointChainSchema = z.object({
+  status: z.enum([
+    'verified',
+    'empty',
+    'missing_checkpoint_key',
+    'checkpoint_invalid',
+    'consistency_failure',
+  ]),
+  verified: z.boolean(),
+  total_checkpoints: z.number().int().nonnegative(),
+  body_bindings_verified: z.boolean(),
+  checkpoint_signatures_verified: z.boolean().nullable(),
+  consistency_links_verified: z.boolean(),
+  entries: z.array(TransparencyCheckpointChainEntrySchema),
+  links: z.array(TransparencyCheckpointChainLinkSchema),
+});
+
 export const TransparencyLogVerificationStatusSchema = z.enum([
   'verified',
   'missing_checkpoint',
@@ -165,6 +202,7 @@ export const TransparencyLogVerificationSchema = z.object({
   witness_quorum_required: z.number().int().nonnegative(),
   witness_quorum_met: z.boolean(),
   witness_checks: z.array(TransparencyWitnessCheckSchema),
+  checkpoint_chain: TransparencyCheckpointChainSchema,
   verification_status: TransparencyLogVerificationStatusSchema,
   checkpoint_history: z.array(TransparencyCheckpointDetailsSchema),
   observations: z.array(TransparencyCheckpointObservationSchema),
