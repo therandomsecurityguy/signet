@@ -117,6 +117,19 @@ mirror_selection = select_tuf_mirror_candidates(
     now=datetime.now(timezone.utc),
 )
 assert mirror_selection.valid
+fetched = fetch_tuf_mirror_resource(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    kind="metadata",
+    path="2.targets.json",
+    expected_sha256="<64-hex-sha256>",
+    max_bytes=1024 * 1024,
+    timeout_ms=10_000,
+    now=datetime.now(timezone.utc),
+)
+assert fetched.valid
+# Verify fetched.bytes with verify_tuf_*_metadata before trusting metadata.
 ```
 
 What you get:
@@ -167,6 +180,17 @@ What you get:
   path with `*`/`?` pattern matching and `urlbase` + `metapath`/`targetspath`
   URL construction. Invalid requests fail `TUF_MIRROR_SELECTION_INVALID`; no
   match fails `TUF_MIRROR_NOT_FOUND`; no network requests or downloads occur.
+- Bounded single-resource mirror fetch — `fetch_tuf_mirror_resource(...)` runs
+  selection first, then fetches the selected metadata/target path in mirror
+  order within one shared timeout budget (default 10,000 ms; 1..60,000).
+  Redirects (3xx) and non-200 responses are refused; bodies are size-capped
+  (default 1 MiB; max 16 MiB) and timeout-cancelled; optional `expected_length`
+  and `expected_sha256` fail closed with failover to the next candidate.
+  Returns `TufMirrorFetchResult` (`valid`, `reason`, `fetched`, `url`,
+  `sha256`, `length`, `attempts`, `bytes`); invalid options fail
+  `TUF_MIRROR_FETCH_INVALID`, exhausted candidates fail
+  `TUF_MIRROR_FETCH_FAILED`, and success reason is `fetched`. The helper does
+  not verify TUF metadata signatures itself.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

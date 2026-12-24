@@ -12,11 +12,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import ipaddress
 import json
 import math
 import re
+import socket
+import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -221,6 +226,44 @@ class TufMirrorSelectionResult:
     valid_signature_count: Optional[int] = None
     signature_checks: Sequence[TufSignatureVerdict] = ()
     mirror_count: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class TufMirrorFetchAttempt:
+    mirror_index: int
+    url: str
+    reason: str
+    http_status: Optional[int] = None
+    message: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TufMirrorFetchResult:
+    valid: bool
+    role: str
+    reason: str
+    kind: str
+    path: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufMirrorsChecks
+    candidates: Sequence[TufMirrorCandidate] = ()
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    fetched: bool = False
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+    mirror_count: Optional[int] = None
+    url: Optional[str] = None
+    sha256: Optional[str] = None
+    length: Optional[int] = None
+    bytes: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -2927,9 +2970,458 @@ def select_tuf_mirror_candidates(
     )
 
 
+
+_TUF_MIRROR_FETCH_MAX_BYTES = 16 * 1024 * 1024
+_TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES = 1024 * 1024
+_TUF_MIRROR_FETCH_MAX_TIMEOUT_MS = 60_000
+_TUF_MIRROR_FETCH_DEFAULT_TIMEOUT_MS = 10_000
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+@dataclass(frozen=True)
+class _TufMirrorFetchOutcome:
+    attempt: TufMirrorFetchAttempt
+    fetched: bool
+    bytes: bytes = b""
+    sha256: Optional[str] = None
+    length: Optional[int] = None
+
+
+def _is_non_bool_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _fetch_error_message(error: Any) -> str:
+    message = str(error)
+    return f"{message[:200]}..." if len(message) > 200 else message
+
+
+def _validate_tuf_mirror_fetch_options(
+    *,
+    expected_sha256: Any,
+    expected_length: Any,
+    max_bytes: Any,
+    timeout_ms: Any,
+) -> tuple[Optional[str], Optional[str], Optional[int], int, int]:
+    resolved_max_bytes = (
+        _TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES if max_bytes is None else max_bytes
+    )
+    if (
+        not _is_non_bool_int(resolved_max_bytes)
+        or resolved_max_bytes < 1
+        or resolved_max_bytes > _TUF_MIRROR_FETCH_MAX_BYTES
+    ):
+        return (
+            f"TUF mirror fetch max_bytes must be an integer between 1 and "
+            f"{_TUF_MIRROR_FETCH_MAX_BYTES}.",
+            None,
+            None,
+            0,
+            _TUF_MIRROR_FETCH_DEFAULT_TIMEOUT_MS,
+        )
+    resolved_timeout_ms = (
+        _TUF_MIRROR_FETCH_DEFAULT_TIMEOUT_MS if timeout_ms is None else timeout_ms
+    )
+    if (
+        not _is_non_bool_int(resolved_timeout_ms)
+        or resolved_timeout_ms < 1
+        or resolved_timeout_ms > _TUF_MIRROR_FETCH_MAX_TIMEOUT_MS
+    ):
+        return (
+            f"TUF mirror fetch timeout_ms must be an integer between 1 and "
+            f"{_TUF_MIRROR_FETCH_MAX_TIMEOUT_MS}.",
+            None,
+            None,
+            resolved_max_bytes,
+            0,
+        )
+    if expected_sha256 is not None and (
+        not isinstance(expected_sha256, str)
+        or _SHA256_HEX.fullmatch(expected_sha256) is None
+    ):
+        return (
+            "TUF mirror fetch expected_sha256 must be 64 lowercase hex characters.",
+            None,
+            None,
+            resolved_max_bytes,
+            resolved_timeout_ms,
+        )
+    if expected_length is not None and (
+        not _is_non_bool_int(expected_length)
+        or expected_length < 0
+        or expected_length > resolved_max_bytes
+    ):
+        return (
+            "TUF mirror fetch expected_length must be an integer between 0 and max_bytes.",
+            None,
+            None,
+            resolved_max_bytes,
+            resolved_timeout_ms,
+        )
+    return (
+        None,
+        expected_sha256,
+        expected_length,
+        resolved_max_bytes,
+        resolved_timeout_ms,
+    )
+
+
+def _set_response_socket_timeout(response: Any, timeout_seconds: float) -> None:
+    try:
+        sock = response.fp.raw._sock
+    except Exception:
+        return
+    try:
+        sock.settimeout(max(0.001, timeout_seconds))
+    except Exception:
+        return
+
+
+def _attempt_fetch_tuf_mirror(
+    candidate: TufMirrorCandidate,
+    *,
+    opener: urllib.request.OpenerDirector,
+    deadline: float,
+    max_bytes: int,
+    expected_sha256: Optional[str],
+    expected_length: Optional[int],
+) -> _TufMirrorFetchOutcome:
+    def failed(
+        reason: str, message: str, http_status: Optional[int] = None
+    ) -> _TufMirrorFetchOutcome:
+        return _TufMirrorFetchOutcome(
+            attempt=TufMirrorFetchAttempt(
+                mirror_index=candidate.mirror_index,
+                url=candidate.url,
+                reason=reason,
+                http_status=http_status,
+                message=message,
+            ),
+            fetched=False,
+        )
+
+    response: Any = None
+    watchdog: Optional[threading.Timer] = None
+    timed_out = False
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+        request = urllib.request.Request(
+            candidate.url,
+            headers={"Accept": "*/*"},
+            method="GET",
+        )
+        try:
+            response = opener.open(request, timeout=remaining)
+        except urllib.error.HTTPError as error:
+            status = error.code
+            try:
+                error.close()
+            except Exception:
+                pass
+            if 300 <= status < 400:
+                return failed(
+                    "TUF_MIRROR_FETCH_REDIRECT",
+                    f"Mirror redirect refused (HTTP {status}).",
+                    status,
+                )
+            return failed(
+                "TUF_MIRROR_FETCH_HTTP_STATUS",
+                f"Mirror returned HTTP {status}.",
+                status,
+            )
+        except Exception as error:
+            if time.monotonic() >= deadline or _is_timeout_error(error):
+                return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+            return failed("TUF_MIRROR_FETCH_NETWORK", _fetch_error_message(error))
+
+        if time.monotonic() >= deadline:
+            return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+        status = getattr(response, "status", None)
+        if status is None:
+            status = response.getcode()
+        if status is not None and 300 <= int(status) < 400:
+            return failed(
+                "TUF_MIRROR_FETCH_REDIRECT",
+                f"Mirror redirect refused (HTTP {status}).",
+                int(status),
+            )
+        if status != 200:
+            return failed(
+                "TUF_MIRROR_FETCH_HTTP_STATUS",
+                f"Mirror returned HTTP {status}.",
+                int(status) if isinstance(status, int) else None,
+            )
+        headers = response.headers
+        content_length_header = headers.get("Content-Length") if headers is not None else None
+        expected_content_length: Optional[int] = None
+        if (
+            isinstance(content_length_header, str)
+            and content_length_header.strip().isdigit()
+        ):
+            expected_content_length = int(content_length_header.strip())
+            if expected_content_length > max_bytes:
+                return failed(
+                    "TUF_MIRROR_FETCH_TOO_LARGE",
+                    f"Mirror response exceeds {max_bytes} bytes.",
+                )
+
+        def on_deadline() -> None:
+            nonlocal timed_out
+            timed_out = True
+            try:
+                response.close()
+            except Exception:
+                pass
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+        watchdog = threading.Timer(remaining, on_deadline)
+        watchdog.daemon = True
+        watchdog.start()
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            remaining = deadline - time.monotonic()
+            if timed_out or remaining <= 0:
+                return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+            if expected_content_length is not None and total >= expected_content_length:
+                break
+            _set_response_socket_timeout(response, remaining)
+            chunk = response.read(min(65536, max_bytes + 1 - total))
+            if timed_out:
+                return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                return failed(
+                    "TUF_MIRROR_FETCH_TOO_LARGE",
+                    f"Mirror response exceeds {max_bytes} bytes.",
+                )
+            chunks.append(chunk)
+        if timed_out or time.monotonic() >= deadline:
+            return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+        if expected_content_length is not None and total != expected_content_length:
+            return failed(
+                "TUF_MIRROR_FETCH_NETWORK",
+                f"Mirror response ended after {total} of {expected_content_length} bytes.",
+            )
+        content = b"".join(chunks)
+        length = len(content)
+        if expected_length is not None and length != expected_length:
+            return failed(
+                "TUF_MIRROR_FETCH_LENGTH_MISMATCH",
+                f"Mirror response length {length} did not match expected {expected_length}.",
+            )
+        digest = hashlib.sha256(content).hexdigest()
+        if expected_sha256 is not None and digest != expected_sha256:
+            return failed(
+                "TUF_MIRROR_FETCH_DIGEST_MISMATCH",
+                "Mirror response SHA-256 did not match expected digest.",
+            )
+        return _TufMirrorFetchOutcome(
+            attempt=TufMirrorFetchAttempt(
+                mirror_index=candidate.mirror_index,
+                url=candidate.url,
+                reason="fetched",
+                http_status=200,
+            ),
+            fetched=True,
+            bytes=content,
+            sha256=digest,
+            length=length,
+        )
+    except Exception as error:
+        if timed_out or time.monotonic() >= deadline or _is_timeout_error(error):
+            return failed("TUF_MIRROR_FETCH_TIMEOUT", "Mirror fetch timed out.")
+        return failed("TUF_MIRROR_FETCH_NETWORK", _fetch_error_message(error))
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
+        if response is not None:
+            try:
+                response.close()
+            except Exception:
+                pass
+
+
+def _is_timeout_error(error: Any) -> bool:
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return True
+    if isinstance(error, urllib.error.URLError):
+        reason = getattr(error, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            return True
+        return "timed out" in str(reason).lower()
+    return False
+
+
+def fetch_tuf_mirror_resource(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    kind: str,
+    path: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    expected_sha256: Optional[str] = None,
+    expected_length: Optional[int] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+) -> TufMirrorFetchResult:
+    """Fetch one bounded metadata or target resource from verified mirrors.
+
+    Runs full root-pinned mirrors verification and candidate selection first,
+    then fetches the selected path in declared mirror order. Redirects are
+    refused, responses are size-capped, the whole operation is time-bounded,
+    and optional expected length/SHA-256 checks must pass before bytes are
+    returned. No TUF metadata signatures are verified by this helper.
+    """
+    selection = select_tuf_mirror_candidates(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        kind=kind,
+        path=path,
+        previous_mirrors=previous_mirrors,
+        repository_id=repository_id,
+        now=now,
+    )
+
+    def build_result(
+        *,
+        valid: bool,
+        reason: str,
+        message: Optional[str],
+        kind_value: str,
+        path_value: str,
+        candidates: Sequence[TufMirrorCandidate],
+        attempts: Sequence[TufMirrorFetchAttempt] = (),
+        fetched: bool = False,
+        url: Optional[str] = None,
+        sha256: Optional[str] = None,
+        length: Optional[int] = None,
+        content: bytes = b"",
+    ) -> TufMirrorFetchResult:
+        return TufMirrorFetchResult(
+            valid=valid,
+            role="mirrors",
+            reason=reason,
+            kind=kind_value,
+            path=path_value,
+            root_sha256=selection.root_sha256,
+            document_sha256=selection.document_sha256,
+            checks=selection.checks,
+            candidates=tuple(candidates),
+            attempts=tuple(attempts),
+            fetched=fetched,
+            message=message,
+            repository_id=selection.repository_id,
+            version=selection.version,
+            root_version=selection.root_version,
+            signed_sha256=selection.signed_sha256,
+            expires=selection.expires,
+            threshold=selection.threshold,
+            valid_signature_count=selection.valid_signature_count,
+            signature_checks=selection.signature_checks,
+            mirror_count=selection.mirror_count,
+            url=url,
+            sha256=sha256,
+            length=length,
+            bytes=content,
+        )
+
+    if not selection.valid:
+        return build_result(
+            valid=False,
+            reason=selection.reason,
+            message=selection.message,
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+
+    (
+        option_error,
+        resolved_expected_sha256,
+        resolved_expected_length,
+        resolved_max_bytes,
+        resolved_timeout_ms,
+    ) = _validate_tuf_mirror_fetch_options(
+        expected_sha256=expected_sha256,
+        expected_length=expected_length,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+    )
+    if option_error is not None:
+        return build_result(
+            valid=False,
+            reason="TUF_MIRROR_FETCH_INVALID",
+            message=option_error,
+            kind_value=selection.kind,
+            path_value=selection.path,
+            candidates=selection.candidates,
+        )
+
+    attempts: list[TufMirrorFetchAttempt] = []
+    deadline = time.monotonic() + resolved_timeout_ms / 1000.0
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirectHandler(),
+    )
+    for index, candidate in enumerate(selection.candidates):
+        if index > 0 and time.monotonic() >= deadline:
+            break
+        outcome = _attempt_fetch_tuf_mirror(
+            candidate,
+            opener=opener,
+            deadline=deadline,
+            max_bytes=resolved_max_bytes,
+            expected_sha256=resolved_expected_sha256,
+            expected_length=resolved_expected_length,
+        )
+        attempts.append(outcome.attempt)
+        if outcome.fetched:
+            return build_result(
+                valid=True,
+                reason="fetched",
+                message=None,
+                kind_value=selection.kind,
+                path_value=selection.path,
+                candidates=selection.candidates,
+                attempts=attempts,
+                fetched=True,
+                url=candidate.url,
+                sha256=outcome.sha256,
+                length=outcome.length,
+                content=outcome.bytes,
+            )
+    return build_result(
+        valid=False,
+        reason="TUF_MIRROR_FETCH_FAILED",
+        message="All mirror candidates failed.",
+        kind_value=selection.kind,
+        path_value=selection.path,
+        candidates=selection.candidates,
+        attempts=attempts,
+    )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
     "TufMirrorCandidate",
+    "TufMirrorFetchAttempt",
+    "TufMirrorFetchResult",
     "TufMirrorSelectionResult",
     "TufMirrorsChecks",
     "TufMirrorsVerification",
@@ -2938,6 +3430,7 @@ __all__ = [
     "TufSignatureVerdict",
     "TufTargetsChecks",
     "TufTargetsVerification",
+    "fetch_tuf_mirror_resource",
     "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",

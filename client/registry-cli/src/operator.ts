@@ -155,7 +155,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'metadata' | 'target-content' | 'verify-target';
+      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'fetch';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -434,7 +434,8 @@ export function parseArgs(argv: string[]): CliCommand {
     (action === 'status' ||
       action === 'metadata' ||
       action === 'target-content' ||
-      action === 'verify-target')
+      action === 'verify-target' ||
+      action === 'fetch')
   ) {
     return { group: 'tuf', action, args };
   }

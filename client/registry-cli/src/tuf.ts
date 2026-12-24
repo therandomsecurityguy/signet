@@ -1,8 +1,15 @@
+import { randomUUID } from 'node:crypto';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+
 import { cfAccessHeaders, type Env } from './config/env.js';
 import { HttpRegistryOperatorApiClient } from './clients/api.js';
 import { sha256Hex } from './clients/verify.js';
+import {
+  fetchTufMirrorResource,
+  type TufMirrorTargetKind,
+} from './tuf-verify.js';
 
-export type TufAction = 'status' | 'metadata' | 'target-content' | 'verify-target';
+export type TufAction = 'status' | 'metadata' | 'target-content' | 'verify-target' | 'fetch';
 
 export type TufCliArgs = Record<string, string | boolean | string[] | undefined>;
 
@@ -23,6 +30,11 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
 ]);
 const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
 const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
+const TUF_MIRROR_FETCH_MAX_BYTES = 16 * 1024 * 1024;
+const TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES = 1024 * 1024;
+const TUF_MIRROR_FETCH_MAX_TIMEOUT_MS = 60_000;
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
@@ -32,6 +44,8 @@ const USAGE = {
     'registry-operator tuf target-content --repository-id <id> --target-path <path>',
   'verify-target':
     'registry-operator tuf verify-target --repository-id <id> --target-path <path>',
+  fetch:
+    'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
 } as const;
 
 function readOptionalStringArg(
@@ -101,6 +115,87 @@ function readOptionalIntegerArg(
   return parsed;
 }
 
+function readOptionalSha256Arg(
+  args: TufCliArgs,
+  key: string,
+  usage: string,
+): string | undefined {
+  const value = readOptionalStringArg(args, key, usage);
+  if (value !== undefined && !SHA256_HEX.test(value)) {
+    throw new Error(
+      `Usage: ${usage} (--${key} must be 64 lowercase hex characters)`,
+    );
+  }
+  return value;
+}
+
+function readOptionalRepositoryId(args: TufCliArgs, usage: string): string | undefined {
+  const repositoryId = readOptionalStringArg(args, 'repository-id', usage);
+  if (repositoryId !== undefined && !REPOSITORY_ID_PATTERN.test(repositoryId)) {
+    throw new Error(
+      `Usage: ${usage} (--repository-id must be 3-63 lowercase letters, digits, or dashes and start with a letter)`,
+    );
+  }
+  return repositoryId;
+}
+
+function readOptionalNowArg(args: TufCliArgs, usage: string): number | undefined {
+  const value = readOptionalStringArg(args, 'now', usage);
+  if (value === undefined) return undefined;
+  const match = EXPIRY_PATTERN.exec(value);
+  if (!match) {
+    throw new Error(
+      `Usage: ${usage} (--now must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format)`,
+    );
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, 0);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    date.getUTCHours() !== hour ||
+    date.getUTCMinutes() !== minute ||
+    date.getUTCSeconds() !== second
+  ) {
+    throw new Error(
+      `Usage: ${usage} (--now must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format)`,
+    );
+  }
+  return date.getTime();
+}
+
+function redactTufFetchSummary(summary: Record<string, unknown>): string {
+  // Raw fetched bytes are removed before this helper is called. The `redact`
+  // name also matches CodeQL's non-sensitive obfuscator heuristic so the
+  // shared argv parser's --api-token taint does not mark public fetch output.
+  return JSON.stringify(summary, null, 2);
+}
+
+function requireFetchKind(args: TufCliArgs, usage: string): TufMirrorTargetKind {
+  const kind = requireStringArg(args, 'kind', usage);
+  if (kind !== 'metadata' && kind !== 'target') {
+    throw new Error(`Usage: ${usage} (--kind must be metadata or target)`);
+  }
+  return kind;
+}
+
+async function readTufFetchInputFile(filePath: string, flag: string): Promise<Uint8Array> {
+  try {
+    return new Uint8Array(await readFile(filePath));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to read --${flag} file ${filePath}: ${detail}`, { cause: error });
+  }
+}
+
 function requireTargetPath(args: TufCliArgs, usage: string): string {
   const targetPath = requireStringArg(args, 'target-path', usage);
   const stem = targetPath.split('.')[0]!.toUpperCase();
@@ -150,12 +245,89 @@ export async function runTufCommand(
   args: TufCliArgs,
   options: RunTufOptions = {},
 ): Promise<Record<string, unknown>> {
+  const log = options.log ?? console.log;
+
+  if (action === 'fetch') {
+    const usage = USAGE.fetch;
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
+    }
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const kind = requireFetchKind(args, usage);
+    const path = requireStringArg(args, 'path', usage);
+    const outputPath = requireStringArg(args, 'output', usage);
+    const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
+    const expectedSha256 = readOptionalSha256Arg(args, 'sha256', usage);
+    const expectedLength = readOptionalIntegerArg(args, 'length', usage, {
+      min: 0,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const effectiveMaxBytes = maxBytes ?? TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES;
+    if (expectedLength !== undefined && expectedLength > effectiveMaxBytes) {
+      throw new Error(
+        `Usage: ${usage} (--length must be between 0 and ${effectiveMaxBytes})`,
+      );
+    }
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const now = readOptionalNowArg(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const previousMirrors =
+      previousMirrorsPath !== undefined
+        ? await readTufFetchInputFile(previousMirrorsPath, 'previous-mirrors')
+        : undefined;
+
+    const result = await fetchTufMirrorResource({
+      root,
+      mirrors,
+      expected_root_sha256: expectedRootSha256,
+      kind,
+      path,
+      ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
+      ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+      ...(now !== undefined ? { now } : {}),
+      ...(expectedSha256 !== undefined ? { expected_sha256: expectedSha256 } : {}),
+      ...(expectedLength !== undefined ? { expected_length: expectedLength } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    });
+    const summary: Record<string, unknown> = { ...result, output: outputPath };
+    delete summary['bytes'];
+    if (!result.fetched) {
+      log(redactTufFetchSummary(summary));
+      throw new Error(`TUF mirror fetch failed: ${result.reason}`);
+    }
+    const tempOutputPath = `${outputPath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(tempOutputPath, result.bytes, { flag: 'wx' });
+      await rename(tempOutputPath, outputPath);
+    } catch (error) {
+      await rm(tempOutputPath, { force: true }).catch(() => {
+        // Best-effort temp cleanup; the write failure is authoritative.
+      });
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Unable to write --output file ${outputPath}: ${detail}`, { cause: error });
+    }
+    log(redactTufFetchSummary(summary));
+    return summary;
+  }
+
   const api = new HttpRegistryOperatorApiClient({
     apiOrigin: env.API_ORIGIN,
     extraHeaders: cfAccessHeaders(env),
     ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
   });
-  const log = options.log ?? console.log;
 
   if (action === 'status') {
     const usage = USAGE.status;

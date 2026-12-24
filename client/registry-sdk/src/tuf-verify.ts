@@ -3174,3 +3174,392 @@ export function selectTufMirrorCandidates(input: {
     candidates,
   };
 }
+
+export type TufMirrorFetchAttempt = {
+  mirror_index: number;
+  url: string;
+  reason: string;
+  http_status?: number;
+  message?: string;
+};
+
+export type TufMirrorFetchResult = TufMirrorSelectionResult & {
+  fetched: boolean;
+  url?: string;
+  sha256?: string;
+  length?: number;
+  attempts: TufMirrorFetchAttempt[];
+  bytes: Uint8Array;
+};
+
+export type TufMirrorFetchInput = {
+  root: Uint8Array | string;
+  mirrors: Uint8Array | string;
+  expectedRootSha256: string;
+  kind: TufMirrorTargetKind;
+  path: string;
+  previousMirrors?: Uint8Array | string;
+  repositoryId?: string;
+  now?: Date | number | string;
+  expectedSha256?: string;
+  expectedLength?: number;
+  maxBytes?: number;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+};
+
+const TUF_MIRROR_FETCH_MAX_BYTES = 16 * 1024 * 1024;
+const TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES = 1024 * 1024;
+const TUF_MIRROR_FETCH_MAX_TIMEOUT_MS = 60_000;
+const TUF_MIRROR_FETCH_DEFAULT_TIMEOUT_MS = 10_000;
+
+class TufMirrorFetchError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'TufMirrorFetchError';
+  }
+}
+
+function tufMirrorFetchErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.length > 200 ? `${message.slice(0, 200)}...` : message;
+}
+
+async function readBoundedTufMirrorBody(
+  response: Response,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) {
+      throw new TufMirrorFetchError(
+        'TUF_MIRROR_FETCH_TOO_LARGE',
+        `Mirror response exceeds ${maxBytes} bytes.`,
+      );
+    }
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const abortRead = () => {
+    void reader.cancel().catch(() => {
+      // Aborting the reader is best-effort; the timeout outcome wins.
+    });
+  };
+  if (signal.aborted) {
+    abortRead();
+  } else {
+    signal.addEventListener('abort', abortRead, { once: true });
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // The size failure below is the authoritative outcome.
+        }
+        throw new TufMirrorFetchError(
+          'TUF_MIRROR_FETCH_TOO_LARGE',
+          `Mirror response exceeds ${maxBytes} bytes.`,
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    signal.removeEventListener('abort', abortRead);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function validateTufMirrorFetchOptions(input: {
+  expectedSha256?: string;
+  expectedLength?: number;
+  maxBytes?: number;
+  timeoutMs?: number;
+}): {
+  ok: true;
+  expectedSha256?: string;
+  expectedLength?: number;
+  maxBytes: number;
+  timeoutMs: number;
+} | { ok: false; message: string } {
+  const maxBytes = input.maxBytes ?? TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES;
+  if (
+    !Number.isSafeInteger(maxBytes) ||
+    maxBytes < 1 ||
+    maxBytes > TUF_MIRROR_FETCH_MAX_BYTES
+  ) {
+    return {
+      ok: false,
+      message: `TUF mirror fetch maxBytes must be an integer between 1 and ${TUF_MIRROR_FETCH_MAX_BYTES}.`,
+    };
+  }
+  const timeoutMs = input.timeoutMs ?? TUF_MIRROR_FETCH_DEFAULT_TIMEOUT_MS;
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > TUF_MIRROR_FETCH_MAX_TIMEOUT_MS
+  ) {
+    return {
+      ok: false,
+      message: `TUF mirror fetch timeoutMs must be an integer between 1 and ${TUF_MIRROR_FETCH_MAX_TIMEOUT_MS}.`,
+    };
+  }
+  if (
+    input.expectedSha256 !== undefined &&
+    (typeof input.expectedSha256 !== 'string' || !SHA256_HEX.test(input.expectedSha256))
+  ) {
+    return {
+      ok: false,
+      message: 'TUF mirror fetch expectedSha256 must be 64 lowercase hex characters.',
+    };
+  }
+  if (
+    input.expectedLength !== undefined &&
+    (!Number.isSafeInteger(input.expectedLength) ||
+      input.expectedLength < 0 ||
+      input.expectedLength > maxBytes)
+  ) {
+    return {
+      ok: false,
+      message: 'TUF mirror fetch expectedLength must be an integer between 0 and maxBytes.',
+    };
+  }
+  return {
+    ok: true,
+    ...(input.expectedSha256 !== undefined ? { expectedSha256: input.expectedSha256 } : {}),
+    ...(input.expectedLength !== undefined ? { expectedLength: input.expectedLength } : {}),
+    maxBytes,
+    timeoutMs,
+  };
+}
+
+async function fetchTufMirrorCandidate(input: {
+  candidate: TufMirrorCandidate;
+  timeoutMs: number;
+  maxBytes: number;
+  expectedSha256?: string;
+  expectedLength?: number;
+  fetchFn: typeof fetch;
+}): Promise<
+  | { ok: true; bytes: Uint8Array; sha256: string; length: number; attempt: TufMirrorFetchAttempt }
+  | { ok: false; attempt: TufMirrorFetchAttempt }
+> {
+  const controller = new AbortController();
+  let timedOut = false;
+  let rejectOnTimeout: (() => void) | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    rejectOnTimeout = () => reject(new Error('Mirror fetch timed out.'));
+  });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+    rejectOnTimeout?.();
+  }, input.timeoutMs);
+  const base = { mirror_index: input.candidate.mirror_index, url: input.candidate.url };
+  const failed = (
+    reason: string,
+    message: string,
+    httpStatus?: number,
+  ): { ok: false; attempt: TufMirrorFetchAttempt } => ({
+    ok: false,
+    attempt: {
+      ...base,
+      reason,
+      ...(httpStatus !== undefined ? { http_status: httpStatus } : {}),
+      message,
+    },
+  });
+
+  try {
+    let response: Response;
+    try {
+      response = await Promise.race([
+        input.fetchFn(input.candidate.url, {
+          method: 'GET',
+          redirect: 'manual',
+          credentials: 'omit',
+          signal: controller.signal,
+        }),
+        timeoutPromise,
+      ]);
+    } catch (error) {
+      if (timedOut) return failed('TUF_MIRROR_FETCH_TIMEOUT', 'Mirror fetch timed out.');
+      return failed('TUF_MIRROR_FETCH_NETWORK', tufMirrorFetchErrorMessage(error));
+    }
+
+    if (response.status >= 300 && response.status < 400) {
+      void response.body?.cancel().catch(() => {
+        // Redirect refusal is the authoritative outcome.
+      });
+      return failed(
+        'TUF_MIRROR_FETCH_REDIRECT',
+        `Mirror redirect refused (HTTP ${response.status}).`,
+        response.status,
+      );
+    }
+    if (response.status !== 200) {
+      void response.body?.cancel().catch(() => {
+        // HTTP status failure is the authoritative outcome.
+      });
+      return failed(
+        'TUF_MIRROR_FETCH_HTTP_STATUS',
+        `Mirror returned HTTP ${response.status}.`,
+        response.status,
+      );
+    }
+    const contentLengthHeader = response.headers.get('content-length');
+    if (contentLengthHeader !== null && /^\d+$/.test(contentLengthHeader)) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > input.maxBytes) {
+        void response.body?.cancel().catch(() => {
+          // The size failure below is the authoritative outcome.
+        });
+        return failed(
+          'TUF_MIRROR_FETCH_TOO_LARGE',
+          `Mirror response exceeds ${input.maxBytes} bytes.`,
+        );
+      }
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await Promise.race([
+        readBoundedTufMirrorBody(response, input.maxBytes, controller.signal),
+        timeoutPromise,
+      ]);
+    } catch (error) {
+      if (timedOut) return failed('TUF_MIRROR_FETCH_TIMEOUT', 'Mirror fetch timed out.');
+      if (error instanceof TufMirrorFetchError) {
+        return failed(error.code, error.message);
+      }
+      return failed('TUF_MIRROR_FETCH_NETWORK', tufMirrorFetchErrorMessage(error));
+    }
+    if (timedOut) return failed('TUF_MIRROR_FETCH_TIMEOUT', 'Mirror fetch timed out.');
+
+    const length = bytes.byteLength;
+    if (input.expectedLength !== undefined && length !== input.expectedLength) {
+      return failed(
+        'TUF_MIRROR_FETCH_LENGTH_MISMATCH',
+        `Mirror response length ${length} did not match expected ${input.expectedLength}.`,
+      );
+    }
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (input.expectedSha256 !== undefined && sha256 !== input.expectedSha256) {
+      return failed(
+        'TUF_MIRROR_FETCH_DIGEST_MISMATCH',
+        'Mirror response SHA-256 did not match expected digest.',
+      );
+    }
+    return {
+      ok: true,
+      bytes,
+      sha256,
+      length,
+      attempt: { ...base, reason: 'fetched', http_status: response.status },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchTufMirrorResource(
+  input: TufMirrorFetchInput,
+): Promise<TufMirrorFetchResult> {
+  const selection = selectTufMirrorCandidates({
+    root: input.root,
+    mirrors: input.mirrors,
+    expectedRootSha256: input.expectedRootSha256,
+    kind: input.kind,
+    path: input.path,
+    ...(input.previousMirrors !== undefined ? { previousMirrors: input.previousMirrors } : {}),
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  if (!selection.valid) {
+    return { ...selection, fetched: false, attempts: [], bytes: new Uint8Array(0) };
+  }
+  const fetchOptions = validateTufMirrorFetchOptions(input);
+  if (!fetchOptions.ok) {
+    return {
+      ...selection,
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_INVALID',
+      message: fetchOptions.message,
+      fetched: false,
+      attempts: [],
+      bytes: new Uint8Array(0),
+    };
+  }
+  const fetchFn = input.fetchFn ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    return {
+      ...selection,
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_INVALID',
+      message: 'TUF mirror fetch requires a fetch implementation.',
+      fetched: false,
+      attempts: [],
+      bytes: new Uint8Array(0),
+    };
+  }
+
+  const attempts: TufMirrorFetchAttempt[] = [];
+  const deadline = Date.now() + fetchOptions.timeoutMs;
+  for (let index = 0; index < selection.candidates.length; index += 1) {
+    const candidate = selection.candidates[index]!;
+    const remaining = deadline - Date.now();
+    if (index > 0 && remaining <= 0) break;
+    const outcome = await fetchTufMirrorCandidate({
+      candidate,
+      timeoutMs: index === 0 ? Math.max(1, remaining) : remaining,
+      maxBytes: fetchOptions.maxBytes,
+      ...(fetchOptions.expectedSha256 !== undefined
+        ? { expectedSha256: fetchOptions.expectedSha256 }
+        : {}),
+      ...(fetchOptions.expectedLength !== undefined
+        ? { expectedLength: fetchOptions.expectedLength }
+        : {}),
+      fetchFn,
+    });
+    attempts.push(outcome.attempt);
+    if (outcome.ok) {
+      return {
+        ...selection,
+        valid: true,
+        reason: 'fetched',
+        fetched: true,
+        url: candidate.url,
+        sha256: outcome.sha256,
+        length: outcome.length,
+        attempts,
+        bytes: outcome.bytes,
+      };
+    }
+  }
+  return {
+    ...selection,
+    valid: false,
+    reason: 'TUF_MIRROR_FETCH_FAILED',
+    message: 'All mirror candidates failed.',
+    fetched: false,
+    attempts,
+    bytes: new Uint8Array(0),
+  };
+}

@@ -52,9 +52,10 @@ readable, and reissuing binds it to the current root.
   `TUF_MIRRORS_ROLE_NOT_CONFIGURED`, `TUF_MIRRORS_ROOT_MISMATCH`,
   `TUF_MIRRORS_EXPIRY_INVALID`, `TUF_MIRRORS_METADATA_INVALID`,
   `TUF_MIRRORS_COUNT_EXCEEDED`, or `TUF_MIRROR_INVALID`. Client SDK/CLI helpers
-  verify mirrors metadata against a pinned root and resolve ordered mirror
-  candidates/URLs for metadata or target paths without network access; they do
-  not fetch/download mirrors or implement an install/update protocol.
+  verify mirrors metadata against a pinned root, resolve ordered mirror
+  candidates/URLs offline, and can fetch one bounded metadata/target resource
+  from those candidates; they do not implement a multi-file install/update
+  protocol or automatic metadata-signature verification during fetch.
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -170,14 +171,23 @@ readable, and reissuing binds it to the current root.
   `select_tuf_mirror_candidates`) returning ordered candidates and constructed
   metadata/target URLs without fetching. Root parsers accept an optional
   `roles.mirrors` definition.
+- Bounded single-resource mirror fetching (`fetchTufMirrorResource`/
+  `fetch_tuf_mirror_resource` and `registry-operator tuf fetch`) layered on
+  verified mirrors candidate selection: tries matching mirrors in declared
+  priority order within one total timeout budget, refuses redirects, requires
+  HTTP 200, streams under a byte cap, optionally enforces expected length and
+  SHA-256, and returns the fetched bytes with URL/digest/length/per-attempt
+  reasons. It does not verify metadata signatures itself, persists no state,
+  and does not implement a multi-file update protocol.
 
 ## What is not implemented
 
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- mirror fetching/downloading, an install/update client protocol, or an online
-  timestamp signer/scheduler;
+- a multi-file install/update client protocol, automatic metadata-signature
+  verification during fetch, or an online timestamp signer/scheduler (bounded
+  single-resource mirror fetch/download helpers are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -352,13 +362,14 @@ fail-closed (502 on mismatch or invalid JSON). No TUF bootstrap, root rotation,
 or targets/delegated-targets/snapshot/timestamp/mirrors publication controls
 are exposed.
 
-### Offline verification (SDK and CLI)
+### Offline verification and bounded mirror fetch (SDK and CLI)
 
-Both SDKs export offline helpers with the same bounded parser and crypto
-semantics:
+Both SDKs export offline verification helpers and bounded single-resource
+mirror fetch with the same bounded parser and crypto semantics:
 
 ```ts
 import {
+  fetchTufMirrorResource,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -406,11 +417,26 @@ const mirrorSelection = selectTufMirrorCandidates({
   previousMirrors: previousMirrorsBytes,
   now: new Date(),
 });
+
+const fetched = await fetchTufMirrorResource({
+  root: rootBytes,
+  mirrors: mirrorsBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  kind: 'metadata', // or 'target'
+  path: '2.targets.json',
+  // Optional integrity checks and bounds (defaults: 1 MiB, 10,000 ms):
+  expectedSha256: '<64-hex-sha256>',
+  maxBytes: 1024 * 1024,
+  timeoutMs: 10_000,
+  now: new Date(),
+});
+// Verify fetched.bytes with verifyTuf*Metadata before trusting metadata.
 ```
 
 ```python
 from datetime import datetime, timezone
 from signet_registry import (
+    fetch_tuf_mirror_resource,
     select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -457,6 +483,18 @@ mirror_selection = select_tuf_mirror_candidates(
     previous_mirrors=previous_mirrors_bytes,
     now=datetime.now(timezone.utc),
 )
+fetched = fetch_tuf_mirror_resource(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    kind="metadata",  # or "target"
+    path="2.targets.json",
+    expected_sha256="<64-hex-sha256>",
+    max_bytes=1024 * 1024,
+    timeout_ms=10_000,
+    now=datetime.now(timezone.utc),
+)
+# Verify fetched.bytes with verify_tuf_*_metadata before trusting metadata.
 ```
 
 Root verification requires either `expectedSha256`/`expected_sha256` (root
@@ -528,7 +566,27 @@ mirror (the first matching pattern). The CLI prevalidates `--select-kind`/
 then uses the same verify-first selection. Invalid selection requests fail
 `TUF_MIRROR_SELECTION_INVALID`; no matching mirror fails `TUF_MIRROR_NOT_FOUND`;
 failed metadata verification propagates its reason with empty candidates.
-Selection performs no network requests or downloads. Chain checks are reported under the same
+Selection performs no network requests or downloads. Bounded mirror fetch
+(`fetchTufMirrorResource`/`fetch_tuf_mirror_resource`) runs selection first,
+then tries candidates in declared priority order within one shared
+`timeoutMs`/`timeout_ms` budget (default 10,000 ms; 1..60,000). Requests are
+`GET` without credentials or auth headers; HTTP redirects (3xx) are refused;
+only HTTP 200 is accepted. Response bodies are streamed under
+`maxBytes`/`max_bytes` (default 1 MiB; 1..16 MiB) and the timeout aborts/cancels
+in-flight reads. Optional `expectedLength`/`expected_length` (0..maxBytes) and
+`expectedSha256`/`expected_sha256` (64 lowercase hex) fail an attempt closed;
+failed attempts move to the next candidate while the shared timeout budget
+remains. Fetch options are validated after mirrors verification/selection, so
+selection failures propagate with empty candidates/attempts; invalid fetch
+options return `TUF_MIRROR_FETCH_INVALID`; exhausted candidates return
+`TUF_MIRROR_FETCH_FAILED` with per-attempt `attempts`
+(`TUF_MIRROR_FETCH_HTTP_STATUS`, `TUF_MIRROR_FETCH_REDIRECT`,
+`TUF_MIRROR_FETCH_TIMEOUT`, `TUF_MIRROR_FETCH_NETWORK`,
+`TUF_MIRROR_FETCH_TOO_LARGE`, `TUF_MIRROR_FETCH_LENGTH_MISMATCH`,
+`TUF_MIRROR_FETCH_DIGEST_MISMATCH`, or `fetched`) and empty `bytes`. Success
+returns `valid: true`, `reason: "fetched"`, `url`, `sha256`, `length`,
+`attempts`, and `bytes`; the fetch helper does not verify TUF metadata
+signatures. Chain checks are reported under the same
 `checks` object (`snapshot_*`/`timestamp_*` fields, `null` for legacy roots)
 with optional snapshot/timestamp document details. Both accept repository
 pinning and `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC
@@ -544,7 +602,9 @@ structurally and compares version/document digest, but does not re-authenticate
 them against the pinned root. Callers should retain only metadata they
 previously verified and enforce their own trusted version high-water mark.
 
-The operator CLI verifies TUF metadata files without network access:
+The operator CLI verifies TUF metadata files without network access and can
+fetch one metadata/target resource from verified mirror candidates (bounded
+single-resource fetch; not an install/update protocol):
 
 ```bash
 registry-operator verify tuf-root \
@@ -581,6 +641,12 @@ registry-operator verify tuf-mirrors \
 registry-operator verify tuf-mirrors \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --select-kind metadata --select-path 2.targets.json
+
+# Fetch one metadata/target resource from verified mirror candidates (bounded; no redirects).
+registry-operator tuf fetch \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --kind metadata --path 2.targets.json \
+  --output 2.targets.json --sha256 <64-hex-sha256>
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -612,6 +678,14 @@ registry-operator verify tuf-mirrors \
   selects ordered mirror candidates for that path and reports
   `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` on invalid/no-match
   requests; selection does not fetch or download anything.
+- `tuf fetch` requires `--root`, `--root-sha256`, `--mirrors`,
+  `--kind metadata|target`, `--path`, and `--output`. It verifies/selects
+  mirror candidates and downloads the resource under the bounded fetch rules
+  above, writing `--output` only after a successful fetch and optional
+  `--length`/`--sha256` verification. Optional flags: `--previous-mirrors`,
+  `--max-bytes` (1..16777216), `--timeout-ms` (1..60000), `--repository-id`,
+  and `--now`. On failure it logs the structured result and exits non-zero
+  without modifying `--output`.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -785,16 +859,19 @@ target entry.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
-  verification commands (`verify tuf-root|tuf-targets|tuf-mirrors`), and offline
-  TypeScript/Python SDK verifier helpers are implemented and expose no writes
+  verification commands (`verify tuf-root|tuf-targets|tuf-mirrors`), bounded
+  single-resource mirror fetch (`tuf fetch`, `fetchTufMirrorResource`,
+  `fetch_tuf_mirror_resource`), and offline TypeScript/Python SDK verifier
+  helpers are implemented and expose no API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
-  stay API-only).
+  stay API-only; `tuf fetch` writes only its local `--output` file on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
   mirrors metadata, bounded delegated targets,
   offline chain/delegation verification (including optional previous-delegated
   version progression), offline mirrors metadata verification and candidate
-  selection (including optional previous-mirrors progression), and
-  consistent-snapshot downgrade checks are implemented. Mirror fetching/
-  downloading and install/update client protocols remain follow-up work.
+  selection (including optional previous-mirrors progression), bounded
+  single-resource mirror fetching/downloading, and consistent-snapshot downgrade
+  checks are implemented. A multi-file install/update client protocol and
+  automatic metadata-signature verification during fetch remain follow-up work.

@@ -283,15 +283,19 @@ UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads requir
 no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
-layout and delegated-target rules, and explicit limitations (mirror fetching/
-downloading and install/update protocol, online timestamp scheduling, and full
-updater compatibility remain follow-up). Offline CLI/SDK verification covers
-root, targets, and mirrors metadata, including `registry-operator verify
-tuf-mirrors` and `verifyTufMirrorsMetadata`/`verify_tuf_mirrors_metadata` with
-pinned root, mirrors role threshold/binding/expiry, and optional previous-mirrors
+layout and delegated-target rules, and explicit limitations (multi-file
+install/update protocol, automatic metadata-signature verification during
+fetch, online timestamp scheduling, and full updater compatibility remain
+follow-up). Offline CLI/SDK verification covers root, targets, and mirrors
+metadata, including `registry-operator verify tuf-mirrors` and
+`verifyTufMirrorsMetadata`/`verify_tuf_mirrors_metadata` with pinned root,
+mirrors role threshold/binding/expiry, and optional previous-mirrors
 progression; `selectTufMirrorCandidates`/`select_tuf_mirror_candidates` and
 `--select-kind metadata|target --select-path <path>` resolve ordered mirror
-candidate URLs offline without fetching.
+candidate URLs offline, and bounded single-resource mirror fetch
+(`fetchTufMirrorResource`/`fetch_tuf_mirror_resource`, `registry-operator tuf
+fetch`) downloads one metadata or target resource with redirect refusal, size
+and timeout bounds, and optional expected length/SHA-256 verification.
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

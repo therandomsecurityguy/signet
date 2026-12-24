@@ -21,6 +21,7 @@ export type {
   ProvenanceSignatureVerdict,
 } from './verify.js';
 export {
+  fetchTufMirrorResource,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -28,6 +29,9 @@ export {
 } from './tuf-verify.js';
 export type {
   TufMirrorCandidate,
+  TufMirrorFetchAttempt,
+  TufMirrorFetchInput,
+  TufMirrorFetchResult,
   TufMirrorSelectionResult,
   TufMirrorTargetKind,
   TufMirrorsChecks,
