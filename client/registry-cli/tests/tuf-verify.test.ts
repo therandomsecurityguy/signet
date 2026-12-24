@@ -3063,3 +3063,308 @@ describe('TUF snapshot/timestamp CLI verification', () => {
     ).rejects.toThrow(/--now must be a valid UTC timestamp/);
   });
 });
+
+describe('TUF sync-metadata CLI command', () => {
+  const syncEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  async function localSyncFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-sync-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function createSyncCliRepository(withDelegated = false) {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const delegatedKey = generateKey('ed25519');
+    const delegatedKeyId = keyId(delegatedKey.key);
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const delegations = withDelegated
+      ? {
+          keys: { [delegatedKeyId]: delegatedKey.key },
+          roles: [
+            {
+              name: 'skill-targets',
+              keyids: [delegatedKeyId],
+              threshold: 1,
+              terminating: false,
+              paths: ['skill-*.json'],
+            },
+          ],
+        }
+      : undefined;
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      ...(withDelegated ? { targets: {}, delegations } : {}),
+    });
+    const delegated = withDelegated
+      ? createTargetsDocument({
+          root,
+          targetsKeys: [delegatedKey],
+          version: 2,
+          role_name: 'skill-targets',
+          targets: { 'skill-publication.json': makeTarget() },
+        })
+      : undefined;
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      ...(delegated !== undefined ? { delegated: { 'skill-targets': delegated } } : {}),
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    return {
+      rootKey,
+      targetsKey,
+      snapshotKey,
+      timestampKey,
+      mirrorsKey,
+      delegatedKey,
+      root,
+      targets,
+      delegated,
+      snapshot,
+      timestamp,
+      mirrors,
+    };
+  }
+
+  it('syncs and verifies metadata into an output directory', async () => {
+    const repo = createSyncCliRepository();
+    const files = await localSyncFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-sync-out-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    const base = 'https://mirror.example.test/meta/';
+    const routes: Record<string, string> = {
+      [`${base}timestamp.json`]: repo.timestamp.text,
+      [`${base}1.snapshot.json`]: repo.snapshot.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+    };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      syncEnv,
+      'sync-metadata',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'output-dir': outputDir,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'synced',
+      root_sha256: repo.root.document_sha256,
+      consistent_snapshot: true,
+      output_dir: outputDir,
+      timestamp: {
+        path: 'timestamp.json',
+        url: `${base}timestamp.json`,
+        sha256: repo.timestamp.document_sha256,
+      },
+      snapshot: {
+        path: '1.snapshot.json',
+        sha256: repo.snapshot.document_sha256,
+      },
+      targets: {
+        path: '1.targets.json',
+        sha256: repo.targets.document_sha256,
+      },
+      verification: { valid: true },
+    });
+    expect(result).not.toHaveProperty('bytes');
+    expect(result['timestamp']).not.toHaveProperty('bytes');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(calls).toEqual([
+      `${base}timestamp.json`,
+      `${base}1.snapshot.json`,
+      `${base}1.targets.json`,
+    ]);
+    expect(await readFile(path.join(outputDir, 'timestamp.json'), 'utf8')).toBe(repo.timestamp.text);
+    expect(await readFile(path.join(outputDir, '1.snapshot.json'), 'utf8')).toBe(repo.snapshot.text);
+    expect(await readFile(path.join(outputDir, '1.targets.json'), 'utf8')).toBe(repo.targets.text);
+  });
+
+  it('writes snapshot-bound delegated role documents', async () => {
+    const repo = createSyncCliRepository(true);
+    const files = await localSyncFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-sync-delegated-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    const base = 'https://mirror.example.test/meta/';
+    const routes: Record<string, string> = {
+      [`${base}timestamp.json`]: repo.timestamp.text,
+      [`${base}1.snapshot.json`]: repo.snapshot.text,
+      [`${base}1.targets.json`]: repo.targets.text,
+      [`${base}2.skill-targets.json`]: repo.delegated!.text,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      syncEnv,
+      'sync-metadata',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'output-dir': outputDir,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      delegated: {
+        'skill-targets': {
+          path: '2.skill-targets.json',
+          sha256: repo.delegated!.document_sha256,
+        },
+      },
+      verification: {
+        valid: true,
+        checks: { delegated_roles_verified: true },
+      },
+    });
+    expect(result['delegated']).not.toHaveProperty('bytes');
+    expect(JSON.parse(logs[0]!)['delegated']?.['skill-targets']).not.toHaveProperty('bytes');
+    expect(await readFile(path.join(outputDir, '2.skill-targets.json'), 'utf8')).toBe(
+      repo.delegated!.text,
+    );
+  });
+
+  it('fails closed without writing output and validates sync usage', async () => {
+    const repo = createSyncCliRepository();
+    const files = await localSyncFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-sync-fail-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    const base = 'https://mirror.example.test/meta/';
+    const routes: Record<string, string> = {
+      [`${base}timestamp.json`]: repo.timestamp.text,
+      [`${base}1.snapshot.json`]: repo.snapshot.text,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    await expect(
+      runTufCommand(
+        syncEnv,
+        'sync-metadata',
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'output-dir': outputDir,
+          now: NOW,
+        },
+        { fetchFn, log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF metadata sync failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(JSON.parse(logs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '1.targets.json',
+      output_dir: outputDir,
+    });
+    await expect(readFile(path.join(outputDir, 'timestamp.json'), 'utf8')).rejects.toThrow();
+
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'output-dir': outputDir,
+      now: NOW,
+    };
+    const usageCases: Array<[Record<string, string | undefined>, RegExp]> = [
+      [{ ...baseArgs, root: undefined }, /missing required --root/],
+      [{ ...baseArgs, 'root-sha256': undefined }, /missing required --root-sha256/],
+      [{ ...baseArgs, mirrors: undefined }, /missing required --mirrors/],
+      [{ ...baseArgs, 'output-dir': undefined }, /missing required --output-dir/],
+      [{ ...baseArgs, 'max-bytes': '0' }, /--max-bytes must be between 1 and 16777216/],
+      [{ ...baseArgs, 'timeout-ms': '60001' }, /--timeout-ms must be between 1 and 60000/],
+      [{ ...baseArgs, 'previous-delegated-role': 'bad-entry' }, /--previous-delegated-role requires <name>=<file>/],
+      [{ ...baseArgs, 'repository-id': 'Bad_ID' }, /--repository-id must be/],
+      [{ ...baseArgs, now: 'bad-date' }, /--now must be a valid UTC timestamp/],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(syncEnv, 'sync-metadata', args as Record<string, string>, {
+          fetchFn,
+          log: () => {},
+        }),
+        pattern.source,
+      ).rejects.toThrow(pattern);
+    }
+  });
+});

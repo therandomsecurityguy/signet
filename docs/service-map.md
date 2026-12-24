@@ -276,7 +276,7 @@ Current responsibilities:
     `registry.get_attention` (no writes, gates, or automatic recertification)
 - enforce auth on write routes and persist audit/auth state for those writes
 - enforce opt-in writer-isolated namespaces over the complete skill/agent/compile/publication-attestation write plane while keeping public catalog reads anonymous (`docs/namespaces.md`)
-- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap, API-only audited writes, public metadata/target/consistent-layout verification routes (including version-prefixed timestamp copies), bounded consistent-snapshot, mirrors, and delegated-targets metadata, matching read-only MCP, SDK, CLI, and webapp inspection surfaces, and offline CLI/SDK metadata verification (including standalone snapshot/timestamp checks, delegated roles, mirrors metadata, ordered mirror candidate selection, and bounded single-resource mirror fetch) (`docs/tuf-metadata.md`)
+- manage opt-in Signet TUF-style root/targets metadata through the canonical core, with digest-pinned bootstrap, API-only audited writes, public metadata/target/consistent-layout verification routes (including version-prefixed timestamp copies), bounded consistent-snapshot, mirrors, and delegated-targets metadata, matching read-only MCP, SDK, CLI, and webapp inspection surfaces, and offline CLI/SDK metadata verification (including standalone snapshot/timestamp checks, delegated roles, mirrors metadata, ordered mirror candidate selection, bounded single-resource mirror fetch, and bounded verified metadata bundle sync) (`docs/tuf-metadata.md`)
 
 Planned responsibilities:
 - broader non-agent system-client integration surfaces (the deterministic

@@ -264,6 +264,32 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   options fail `TUF_MIRROR_FETCH_INVALID`; exhausted candidates fail
   `TUF_MIRROR_FETCH_FAILED`; success reason is `fetched`). The fetch helper
   does not verify TUF metadata signatures itself.
+- `fetchTufVerifiedMetadata({ root, mirrors, expectedRootSha256, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
+  verifies the pinned root and fetches+verifies the current metadata bundle in
+  dependency order through the bounded mirror fetch path: `timestamp.json` →
+  snapshot (`<version>.snapshot.json` for consistent snapshots, else
+  `snapshot.json`) → targets (`<version>.targets.json`, else `targets.json`) →
+  sorted snapshot-bound delegated roles (`<version>.<role>.json`, else
+  `<role>.json`). One shared timeout budget (default 10,000 ms; 1..60,000)
+  bounds fetch attempts across all documents (expired budget before a document
+  fetch or final verification fails `TUF_METADATA_SYNC_TIMEOUT`; crypto/
+  selection overhead outside fetch calls is not separately metered); each
+  document is size-capped by `maxBytes` (default 1 MiB; 1..16 MiB). Signed
+  snapshot/targets/delegated length and SHA-256 metadata are forwarded as
+  expected fetch checks so corrupt mirror bytes fail over before final chain
+  verification. Legacy root/targets repositories sync unversioned
+  `targets.json`; consistent roots without paired snapshot/timestamp roles fail
+  `TUF_METADATA_SYNC_REQUIRES_SNAPSHOT_ROLES`. Invalid options fail
+  `TUF_METADATA_SYNC_INVALID`; fetch/timestamp/snapshot/legacy-targets
+  verification failures propagate with `failed_path` and aggregate `attempts`;
+  final full-chain verification failures attach `verification` without
+  `failed_path`.
+  Success returns `{ valid, reason: 'synced', root_sha256, root_version,
+  repository_id, consistent_snapshot, timestamp?, snapshot?, targets?,
+  delegated?, verification, attempts }`, where each document carries `path`,
+  `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation,
+  target-content installation, client state persistence, and timestamp
+  scheduling are not performed.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

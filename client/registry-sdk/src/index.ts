@@ -22,6 +22,7 @@ export type {
 } from './verify.js';
 export {
   fetchTufMirrorResource,
+  fetchTufVerifiedMetadata,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
@@ -34,6 +35,8 @@ export type {
   TufMirrorFetchAttempt,
   TufMirrorFetchInput,
   TufMirrorFetchResult,
+  TufMetadataSyncInput,
+  TufMetadataSyncResult,
   TufMirrorSelectionResult,
   TufMirrorTargetKind,
   TufMirrorsChecks,
@@ -44,6 +47,7 @@ export type {
   TufSignatureVerdict,
   TufSnapshotChecks,
   TufSnapshotVerification,
+  TufSyncedMetadataDocument,
   TufTargetsChecks,
   TufTargetsVerification,
   TufTimestampChecks,

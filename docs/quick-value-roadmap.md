@@ -282,12 +282,16 @@ progression/replay, and ordered offline mirror candidate/URL selection when
 configured, plus bounded single-resource mirror fetch
 (`fetchTufMirrorResource`/`fetch_tuf_mirror_resource` and `registry-operator tuf
 fetch`) with redirect refusal, size/timeout caps, and optional expected
-length/SHA-256 verification. TUF writes remain API-only. Raw reads re-hash
-exact bytes locally and fail closed without a matching `Content-Digest`.
-Existing `PUBLIC_KEY` and publication verification semantics are unchanged. A
-multi-file install/update protocol, automatic metadata-signature verification
-during fetch, online timestamp scheduling, and full updater interoperability
-remain follow-up work. See `docs/tuf-metadata.md`.
+length/SHA-256 verification, and bounded verified metadata bundle sync
+(`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
+tuf sync-metadata`) fetching/verifying timestamp/snapshot/targets/delegated
+metadata under a shared fetch timeout budget with optional previous-metadata
+progression inputs. TUF writes remain API-only. Raw reads re-hash exact bytes
+locally and fail closed without a matching `Content-Digest`. Existing
+`PUBLIC_KEY` and publication verification semantics are unchanged. Root
+rotation/update, target-content installation, client state persistence, a
+complete install/update client protocol, online timestamp scheduling, and full
+updater interoperability remain follow-up work. See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

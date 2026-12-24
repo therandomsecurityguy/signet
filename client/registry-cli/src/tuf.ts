@@ -1,15 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
 import { HttpRegistryOperatorApiClient } from './clients/api.js';
 import { sha256Hex } from './clients/verify.js';
 import {
   fetchTufMirrorResource,
+  fetchTufVerifiedMetadata,
+  type TufMetadataSyncResult,
   type TufMirrorTargetKind,
+  type TufSyncedMetadataDocument,
 } from './tuf-verify.js';
 
-export type TufAction = 'status' | 'metadata' | 'target-content' | 'verify-target' | 'fetch';
+export type TufAction =
+  | 'status'
+  | 'metadata'
+  | 'target-content'
+  | 'verify-target'
+  | 'fetch'
+  | 'sync-metadata';
 
 export type TufCliArgs = Record<string, string | boolean | string[] | undefined>;
 
@@ -46,6 +56,8 @@ const USAGE = {
     'registry-operator tuf verify-target --repository-id <id> --target-path <path>',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
+  'sync-metadata':
+    'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
 } as const;
 
 function readOptionalStringArg(
@@ -172,11 +184,161 @@ function readOptionalNowArg(args: TufCliArgs, usage: string): number | undefined
   return date.getTime();
 }
 
-function redactTufFetchSummary(summary: Record<string, unknown>): string {
+function redactTufSummary(summary: Record<string, unknown>): string {
   // Raw fetched bytes are removed before this helper is called. The `redact`
   // name also matches CodeQL's non-sensitive obfuscator heuristic so the
   // shared argv parser's --api-token taint does not mark public fetch output.
   return JSON.stringify(summary, null, 2);
+}
+
+function redactTufSyncSummary(
+  result: TufMetadataSyncResult,
+  outputDir: string,
+): Record<string, unknown> {
+  const stripDocument = (
+    document: TufSyncedMetadataDocument | undefined,
+  ): Record<string, unknown> | undefined => {
+    if (document === undefined) return undefined;
+    const copy: Record<string, unknown> = { ...document };
+    delete copy['bytes'];
+    return copy;
+  };
+  const summary: Record<string, unknown> = { ...result, output_dir: outputDir };
+  const timestamp = stripDocument(result.timestamp);
+  const snapshot = stripDocument(result.snapshot);
+  const targets = stripDocument(result.targets);
+  if (timestamp !== undefined) summary['timestamp'] = timestamp;
+  if (snapshot !== undefined) summary['snapshot'] = snapshot;
+  if (targets !== undefined) summary['targets'] = targets;
+  if (result.delegated !== undefined) {
+    summary['delegated'] = Object.fromEntries(
+      Object.entries(result.delegated).map(([roleName, document]) => [
+        roleName,
+        stripDocument(document),
+      ]),
+    );
+  }
+  return summary;
+}
+
+async function writeTufOutputFile(outputPath: string, bytes: Uint8Array): Promise<void> {
+  const tempOutputPath = `${outputPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tempOutputPath, bytes, { flag: 'wx' });
+    await rename(tempOutputPath, outputPath);
+  } catch (error) {
+    await rm(tempOutputPath, { force: true }).catch(() => {
+      // Best-effort temp cleanup; the write failure is authoritative.
+    });
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to write --output file ${outputPath}: ${detail}`, { cause: error });
+  }
+}
+
+async function readPreviousDelegatedRoleArgs(
+  args: TufCliArgs,
+  usage: string,
+): Promise<Record<string, Uint8Array> | undefined> {
+  const raw = args['previous-delegated-role'];
+  if (raw === undefined) return undefined;
+  const entries = Array.isArray(raw) ? raw : [raw];
+  if (entries.length === 0) {
+    throw new Error(
+      `Usage: ${usage} (--previous-delegated-role requires <name>=<file>)`,
+    );
+  }
+  const files: Record<string, Uint8Array> = {};
+  for (const entry of entries) {
+    if (typeof entry !== 'string' || entry.length === 0) {
+      throw new Error(
+        `Usage: ${usage} (--previous-delegated-role requires <name>=<file>)`,
+      );
+    }
+    const separator = entry.indexOf('=');
+    if (separator <= 0 || separator === entry.length - 1) {
+      throw new Error(
+        `Usage: ${usage} (--previous-delegated-role requires <name>=<file>)`,
+      );
+    }
+    const roleName = entry.slice(0, separator);
+    const filePath = entry.slice(separator + 1);
+    if (Object.prototype.hasOwnProperty.call(files, roleName)) {
+      throw new Error(
+        `Usage: ${usage} (duplicate --previous-delegated-role for ${roleName})`,
+      );
+    }
+    files[roleName] = await readTufFetchInputFile(filePath, 'previous-delegated-role');
+  }
+  return files;
+}
+
+async function writeTufMetadataBundle(
+  outputDir: string,
+  documents: TufSyncedMetadataDocument[],
+): Promise<void> {
+  for (const document of documents) assertSafeSyncOutputFilename(document.path);
+  await mkdir(outputDir, { recursive: true });
+  const staged: Array<{ target: string; temp: string }> = [];
+  try {
+    for (const document of documents) {
+      const target = join(outputDir, basename(document.path));
+      const temp = `${target}.${randomUUID()}.tmp`;
+      await writeFile(temp, document.bytes, { flag: 'wx' });
+      staged.push({ target, temp });
+    }
+  } catch (error) {
+    for (const item of staged) {
+      await rm(item.temp, { force: true }).catch(() => {
+        // Best-effort temp cleanup; the write failure is authoritative.
+      });
+    }
+    throw error;
+  }
+  const backups: Array<{ target: string; backup: string }> = [];
+  const renamed: string[] = [];
+  try {
+    for (const item of staged) {
+      const backup = `${item.target}.${randomUUID()}.bak`;
+      let hadExisting = false;
+      try {
+        await rename(item.target, backup);
+        hadExisting = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+      if (hadExisting) backups.push({ target: item.target, backup });
+      await rename(item.temp, item.target);
+      renamed.push(item.target);
+    }
+  } catch (error) {
+    for (const target of renamed) {
+      await rm(target, { force: true }).catch(() => {
+        // Best-effort rollback cleanup; the original write error is authoritative.
+      });
+    }
+    for (const backup of backups.reverse()) {
+      await rename(backup.backup, backup.target).catch(() => {
+        // Best-effort restore; the original write error is authoritative.
+      });
+    }
+    for (const item of staged) {
+      await rm(item.temp, { force: true }).catch(() => {
+        // Best-effort temp cleanup; the original write error is authoritative.
+      });
+    }
+    throw error;
+  }
+  for (const backup of backups) {
+    await rm(backup.backup, { force: true }).catch(() => {
+      // Backup cleanup is best effort after a successful commit.
+    });
+  }
+}
+
+function assertSafeSyncOutputFilename(filename: string): void {
+  if (filename !== basename(filename) || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(filename)) {
+    throw new Error(`Refusing to write unsafe TUF metadata output filename ${JSON.stringify(filename)}.`);
+  }
 }
 
 function requireFetchKind(args: TufCliArgs, usage: string): TufMirrorTargetKind {
@@ -305,21 +467,96 @@ export async function runTufCommand(
     const summary: Record<string, unknown> = { ...result, output: outputPath };
     delete summary['bytes'];
     if (!result.fetched) {
-      log(redactTufFetchSummary(summary));
+      log(redactTufSummary(summary));
       throw new Error(`TUF mirror fetch failed: ${result.reason}`);
     }
-    const tempOutputPath = `${outputPath}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(tempOutputPath, result.bytes, { flag: 'wx' });
-      await rename(tempOutputPath, outputPath);
-    } catch (error) {
-      await rm(tempOutputPath, { force: true }).catch(() => {
-        // Best-effort temp cleanup; the write failure is authoritative.
-      });
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`Unable to write --output file ${outputPath}: ${detail}`, { cause: error });
+    await writeTufOutputFile(outputPath, result.bytes);
+    log(redactTufSummary(summary));
+    return summary;
+  }
+
+  if (action === 'sync-metadata') {
+    const usage = USAGE['sync-metadata'];
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
     }
-    log(redactTufFetchSummary(summary));
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
+    const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', usage);
+    const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', usage);
+    const previousTimestampPath = readOptionalStringArg(args, 'previous-timestamp', usage);
+    const previousDelegatedRoles = await readPreviousDelegatedRoleArgs(args, usage);
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const now = readOptionalNowArg(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const previousMirrors =
+      previousMirrorsPath !== undefined
+        ? await readTufFetchInputFile(previousMirrorsPath, 'previous-mirrors')
+        : undefined;
+    const previousTargets =
+      previousTargetsPath !== undefined
+        ? await readTufFetchInputFile(previousTargetsPath, 'previous-targets')
+        : undefined;
+    const previousSnapshot =
+      previousSnapshotPath !== undefined
+        ? await readTufFetchInputFile(previousSnapshotPath, 'previous-snapshot')
+        : undefined;
+    const previousTimestamp =
+      previousTimestampPath !== undefined
+        ? await readTufFetchInputFile(previousTimestampPath, 'previous-timestamp')
+        : undefined;
+
+    const result = await fetchTufVerifiedMetadata({
+      root,
+      mirrors,
+      expected_root_sha256: expectedRootSha256,
+      ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
+      ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
+      ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
+      ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
+      ...(previousDelegatedRoles !== undefined
+        ? { previous_delegated_roles: previousDelegatedRoles }
+        : {}),
+      ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+      ...(now !== undefined ? { now } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    });
+    const summary = redactTufSyncSummary(result, outputDir);
+    if (!result.valid) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF metadata sync failed: ${result.reason}`);
+    }
+    const documents: TufSyncedMetadataDocument[] = [];
+    if (result.timestamp !== undefined) documents.push(result.timestamp);
+    if (result.snapshot !== undefined) documents.push(result.snapshot);
+    if (result.targets !== undefined) documents.push(result.targets);
+    if (result.delegated !== undefined) {
+      for (const document of Object.values(result.delegated)) {
+        documents.push(document);
+      }
+    }
+    try {
+      await writeTufMetadataBundle(outputDir, documents);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      log(redactTufSummary({ ...summary, write_error: detail }));
+      throw new Error(`Unable to write TUF metadata to ${outputDir}: ${detail}`, { cause: error });
+    }
+    log(redactTufSummary(summary));
     return summary;
   }
 
