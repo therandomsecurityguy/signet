@@ -14,6 +14,7 @@ from signet_registry import (
     verify_detached_signature,
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
+    verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
 )
@@ -98,6 +99,14 @@ local_targets = verify_tuf_targets_metadata(
     now=datetime.now(timezone.utc),
 )
 assert local_root.valid and local_targets.valid
+local_mirrors = verify_tuf_mirrors_metadata(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    previous_mirrors=previous_mirrors_bytes,
+    now=datetime.now(timezone.utc),
+)
+assert local_mirrors.valid
 ```
 
 What you get:
@@ -124,19 +133,23 @@ What you get:
   `fetch_tuf_target_content`, and `verify_tuf_target` (includes `targets_role`
   for delegated resolution). Parsed metadata reads fail closed when
   `Content-Digest` is missing or mismatched; no TUF writes are exposed.
-- Offline TUF verifiers — `verify_tuf_root_metadata` and
-  `verify_tuf_targets_metadata` reproduce the TS SDK/CLI bounded parser and
-  crypto semantics locally: root digest pin or `previous_root` anchor
-  (required), self/old-root thresholds, dual-threshold rotation, consistent-
-  snapshot parsing/downgrade checks, expiry, root binding, version progression,
-  full snapshot/timestamp chain verification, and delegated targets
-  verification via `delegated_roles` (including optional
+- Offline TUF verifiers — `verify_tuf_root_metadata`,
+  `verify_tuf_targets_metadata`, and `verify_tuf_mirrors_metadata` reproduce the
+  TS SDK/CLI bounded parser and crypto semantics locally: root digest pin or
+  `previous_root` anchor (required), self/old-root thresholds, dual-threshold
+  rotation, consistent-snapshot parsing/downgrade checks, expiry, root binding,
+  version progression, full snapshot/timestamp chain verification, delegated
+  targets verification via `delegated_roles` (including optional
   `previous_snapshot`/`previous_timestamp` progression and
   `previous_delegated_roles` version `+1` progression or identical replay for
   still-active roles, reported as
-  `checks.delegated_version_progression_verified`) when configured. Offline
-  root parsing accepts an optional `roles.mirrors` definition; offline mirrors
-  metadata verification is not provided.
+  `checks.delegated_version_progression_verified`), and mirrors metadata
+  verification against a pinned root (mirrors role threshold, root binding,
+  expiry, optional `previous_mirrors` version `+1` or identical replay;
+  conflicting same-version bytes fail `TUF_VERSION_CONFLICT`, rollback/skip
+  fails `TUF_VERSION_ROLLBACK`) when configured. `previous_mirrors` is parsed
+  as a caller-trusted local version hint and is not re-authenticated against
+  the pinned root.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

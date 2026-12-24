@@ -665,6 +665,7 @@ function parseMirrorEntry(value: unknown, index: number): TufMirrorEntry {
   const authority = urlbase.slice(schemePrefix.length).split('/')[0] ?? '';
   if (
     !urlbase.toLowerCase().startsWith(schemePrefix) ||
+    authority.length === 0 ||
     (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
     parsedUrl.username !== '' ||
     parsedUrl.password !== '' ||

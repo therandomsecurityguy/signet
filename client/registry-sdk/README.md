@@ -172,6 +172,7 @@ import {
   verifyDetachedSignature,
   verifyEnvelopeSignatures,
   verifyRfc6962InclusionProof,
+  verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
   rfc6962LeafHash,
@@ -208,8 +209,20 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   snapshot downgrade rejection. Returns `{ valid, consistent_snapshot, reason,
   checks, ... }`; missing anchors and profile/crypto failures return
   `valid: false` (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than
-  throwing. Offline root parsing accepts an optional `roles.mirrors`
-  definition; offline mirrors metadata verification is not provided.
+  throwing.
+- `verifyTufMirrorsMetadata({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now? })`
+  verifies local mirrors metadata against the pinned root digest: root
+  threshold/expiry, root-configured mirrors role, mirrors threshold under the
+  root role/keys, exact root version/digest binding, mirrors non-expiry and
+  expiry within root expiry, and optional `previousMirrors` version `+1` or
+  byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version
+  bytes; `TUF_VERSION_ROLLBACK` for skipped/rollback versions). Returns a
+  structured `TufMirrorsVerification` including `mirror_count` and checks
+  (`mirrors_role_configured`, `mirrors_threshold_verified`,
+  `root_binding_verified`, `mirrors_expiry_within_root`, `not_expired`,
+  `version_progression_verified`). `previousMirrors` is parsed as a
+  caller-trusted local version hint and is not re-authenticated against the
+  pinned root.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,

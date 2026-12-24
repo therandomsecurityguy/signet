@@ -11,6 +11,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from signet_registry import (
+    TufMirrorsChecks,
+    verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
 )
@@ -21,6 +23,7 @@ ROOT_EXPIRES = "2035-01-02T03:04:05Z"
 TARGETS_EXPIRES = "2035-01-01T00:00:00Z"
 SNAPSHOT_EXPIRES = "2034-06-01T00:00:00Z"
 TIMESTAMP_EXPIRES = "2034-01-01T00:00:00Z"
+MIRRORS_EXPIRES = "2034-02-01T00:00:00Z"
 ROTATED_ROOT_EXPIRES = "2036-01-02T03:04:05Z"
 NOW = "2030-01-01T00:00:00Z"
 SHA256_DIGEST = "ab" * 32
@@ -120,6 +123,7 @@ def create_root_document(
     snapshot_keys: list[GeneratedKey] | None = None,
     timestamp_keys: list[GeneratedKey] | None = None,
     mirrors_keys: list[GeneratedKey] | None = None,
+    mirrors_threshold: int | None = None,
     root_threshold: int | None = None,
     targets_threshold: int | None = None,
     consistent_snapshot: bool | None = None,
@@ -175,7 +179,7 @@ def create_root_document(
                 {
                     "mirrors": {
                         "keyids": [key_id(entry.key) for entry in mirrors_keys],
-                        "threshold": 1,
+                        "threshold": mirrors_threshold if mirrors_threshold is not None else 1,
                     }
                 }
                 if mirrors_keys
@@ -344,6 +348,57 @@ def create_timestamp_document(
             "signed": signed,
             "signatures": [
                 signature_for(entry, signed) for entry in (signers or timestamp_keys)
+            ],
+        }
+    )
+
+
+def make_mirror_entry(**overrides: Any) -> dict[str, Any]:
+    entry = {
+        "urlbase": "https://mirror.example.test/signet",
+        "metapath": "metadata/",
+        "targetspath": "targets/",
+        "metacontent": ["*.json"],
+        "targetscontent": ["*"],
+        "custom": {"region": "us-east"},
+    }
+    entry.update(overrides)
+    return entry
+
+
+def create_mirrors_document(
+    *,
+    root: dict[str, Any],
+    mirrors_keys: list[GeneratedKey],
+    version: int = 1,
+    expires: str = MIRRORS_EXPIRES,
+    mirrors: list[dict[str, Any]] | None = None,
+    signers: list[GeneratedKey] | None = None,
+    root_version: int | None = None,
+    root_sha256: str | None = None,
+) -> dict[str, Any]:
+    signed = {
+        "_type": "mirrors",
+        "spec_version": "1.0.37",
+        "version": version,
+        "expires": expires,
+        "mirrors": mirrors if mirrors is not None else [make_mirror_entry()],
+        "signet": {
+            "profile": "signet-root-targets-v1",
+            "repository_id": root["signed"]["signet"]["repository_id"],
+            "root_version": root_version
+            if root_version is not None
+            else root["signed"]["version"],
+            "root_sha256": root_sha256
+            if root_sha256 is not None
+            else root["document_sha256"],
+        },
+    }
+    return serialize(
+        {
+            "signed": signed,
+            "signatures": [
+                signature_for(entry, signed) for entry in (signers or mirrors_keys)
             ],
         }
     )
@@ -1759,3 +1814,320 @@ class TestVerifyTufConsistentSnapshotsAndDelegation:
         assert legacy_result.valid is False
         assert legacy_result.reason == "TUF_SNAPSHOT_ROLE_NOT_CONFIGURED"
         assert legacy_result.checks.delegated_version_progression_verified is None
+
+
+class TestVerifyTufMirrorsMetadata:
+    @staticmethod
+    def create_mirrors_repository(algorithm: str = "ed25519") -> dict[str, Any]:
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        mirrors_key = generate_key(algorithm)
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+        )
+        mirrors = create_mirrors_document(root=root, mirrors_keys=[mirrors_key])
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "mirrors_key": mirrors_key,
+            "root": root,
+            "mirrors": mirrors,
+        }
+
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa"])
+    def test_verifies_pinned_root_and_mirrors(self, algorithm):
+        repo = self.create_mirrors_repository(algorithm)
+        result = verify_tuf_mirrors_metadata(
+            root=repo["root"]["text"],
+            mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert result.valid is True
+        assert result.role == "mirrors"
+        assert result.reason == "verified"
+        assert result.repository_id == REPOSITORY_ID
+        assert result.version == 1
+        assert result.root_version == 1
+        assert result.root_sha256 == repo["root"]["document_sha256"]
+        assert result.document_sha256 == repo["mirrors"]["document_sha256"]
+        assert result.expires == MIRRORS_EXPIRES
+        assert result.threshold == 1
+        assert result.valid_signature_count == 1
+        assert result.mirror_count == 1
+        assert result.signed_sha256 == sha256_hex(
+            canonical_json(repo["mirrors"]["signed"])
+        )
+        assert result.checks == TufMirrorsChecks(
+            root_sha256_matches=True,
+            root_threshold_verified=True,
+            root_not_expired=True,
+            mirrors_role_configured=True,
+            mirrors_threshold_verified=True,
+            root_binding_verified=True,
+            mirrors_expiry_within_root=True,
+            not_expired=True,
+            version_progression_verified=None,
+        )
+        assert len(result.signature_checks) == 1
+        assert result.signature_checks[0].keyid == key_id(repo["mirrors_key"].key)
+        assert result.signature_checks[0].status == "valid"
+
+    def test_checks_previous_version_progression_replay_and_conflicts(self):
+        repo = self.create_mirrors_repository()
+        second = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            version=2,
+            mirrors=[make_mirror_entry(urlbase="https://mirror-2.example.test")],
+        )
+
+        progressed = verify_tuf_mirrors_metadata(
+            root=repo["root"]["text"],
+            mirrors=second["text"],
+            previous_mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert progressed.valid is True
+        assert progressed.version == 2
+        assert progressed.checks.version_progression_verified is True
+
+        replay = verify_tuf_mirrors_metadata(
+            root=repo["root"]["text"],
+            mirrors=repo["mirrors"]["text"],
+            previous_mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert replay.valid is True
+        assert replay.checks.version_progression_verified is True
+
+        conflict_doc = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            version=1,
+            mirrors=[make_mirror_entry(urlbase="https://other.example.test")],
+        )
+        conflict = verify_tuf_mirrors_metadata(
+            root=repo["root"]["text"],
+            mirrors=conflict_doc["text"],
+            previous_mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert conflict.valid is False
+        assert conflict.reason == "TUF_VERSION_CONFLICT"
+        assert conflict.checks.version_progression_verified is False
+
+        skipped = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            version=3,
+        )
+        skipped_result = verify_tuf_mirrors_metadata(
+            root=repo["root"]["text"],
+            mirrors=skipped["text"],
+            previous_mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            now=NOW,
+        )
+        assert skipped_result.valid is False
+        assert skipped_result.reason == "TUF_VERSION_ROLLBACK"
+        assert skipped_result.checks.version_progression_verified is False
+
+    def test_rejects_pin_role_binding_threshold_expiry_and_mirror_failures(self):
+        repo = self.create_mirrors_repository()
+
+        def verify(**overrides):
+            kwargs = {
+                "root": repo["root"]["text"],
+                "mirrors": repo["mirrors"]["text"],
+                "expected_root_sha256": repo["root"]["document_sha256"],
+                "now": NOW,
+            }
+            kwargs.update(overrides)
+            return verify_tuf_mirrors_metadata(**kwargs)
+
+        mismatch = verify(expected_root_sha256="cd" * 32)
+        assert mismatch.valid is False
+        assert mismatch.reason == "TUF_ROOT_SHA256_MISMATCH"
+        assert mismatch.checks.root_sha256_matches is False
+
+        invalid_pin = verify(expected_root_sha256="not-a-sha")
+        assert invalid_pin.valid is False
+        assert invalid_pin.reason == "TUF_ROOT_SHA256_INVALID"
+
+        expired_root = verify(now=ROOT_EXPIRES)
+        assert expired_root.valid is False
+        assert expired_root.reason == "TUF_ROOT_EXPIRED"
+
+        wrong_repo = verify(repository_id="other-repository")
+        assert wrong_repo.valid is False
+        assert wrong_repo.reason == "TUF_REPOSITORY_MISMATCH"
+
+        no_role_root = create_root_document(
+            root_keys=[repo["root_key"]],
+            targets_keys=[repo["targets_key"]],
+        )
+        no_role_mirrors = create_mirrors_document(
+            root=no_role_root,
+            mirrors_keys=[repo["mirrors_key"]],
+        )
+        no_role = verify(
+            root=no_role_root["text"],
+            mirrors=no_role_mirrors["text"],
+            expected_root_sha256=no_role_root["document_sha256"],
+        )
+        assert no_role.valid is False
+        assert no_role.reason == "TUF_MIRRORS_ROLE_NOT_CONFIGURED"
+        assert no_role.checks.mirrors_role_configured is False
+
+        wrong_signer = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            signers=[repo["targets_key"]],
+        )
+        threshold = verify(mirrors=wrong_signer["text"])
+        assert threshold.valid is False
+        assert threshold.reason == "TUF_THRESHOLD_NOT_MET"
+        assert threshold.checks.mirrors_threshold_verified is False
+
+        for overrides in ({"root_version": 2}, {"root_sha256": "00" * 32}):
+            binding_doc = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                **overrides,
+            )
+            binding = verify(mirrors=binding_doc["text"])
+            assert binding.valid is False
+            assert binding.reason == "TUF_MIRRORS_ROOT_MISMATCH"
+            assert binding.checks.root_binding_verified is False
+
+        expired_doc = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            expires="2029-12-31T23:59:59Z",
+        )
+        expired = verify(mirrors=expired_doc["text"])
+        assert expired.valid is False
+        assert expired.reason == "TUF_METADATA_EXPIRED"
+        assert expired.checks.not_expired is False
+
+        outlives = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            expires=ROTATED_ROOT_EXPIRES,
+        )
+        outlives_result = verify(mirrors=outlives["text"])
+        assert outlives_result.valid is False
+        assert outlives_result.reason == "TUF_MIRRORS_EXPIRY_INVALID"
+        assert outlives_result.checks.mirrors_expiry_within_root is False
+
+        empty = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            mirrors=[],
+        )
+        assert verify(mirrors=empty["text"]).reason == "TUF_MIRRORS_METADATA_INVALID"
+
+        too_many = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            mirrors=[
+                make_mirror_entry(urlbase=f"https://mirror-{index}.example.test")
+                for index in range(65)
+            ],
+        )
+        assert verify(mirrors=too_many["text"]).reason == "TUF_MIRRORS_COUNT_EXCEEDED"
+
+        invalid_entries = [
+            {"urlbase": "ftp://mirror.example.test"},
+            {"urlbase": "https://user:pass@mirror.example.test"},
+            {"urlbase": "https://mirror.example.test/?token=secret"},
+            {"urlbase": "https://exa|mple.test"},
+            {"urlbase": "https://exa%mple.test"},
+            {"urlbase": "https://999.999.999.999/x"},
+            {"urlbase": "http:///example.com"},
+            {"urlbase": "https:////example.com"},
+            {"metapath": "../escape"},
+            {"targetspath": "bad segment"},
+            {"metacontent": [], "targetscontent": []},
+            {"targetscontent": ["dupe", "dupe"]},
+            {"custom": "not-an-object"},
+        ]
+        for overrides in invalid_entries:
+            invalid = create_mirrors_document(
+                root=repo["root"],
+                mirrors_keys=[repo["mirrors_key"]],
+                mirrors=[make_mirror_entry(**overrides)],
+            )
+            result = verify(mirrors=invalid["text"])
+            assert result.valid is False
+            assert result.reason == "TUF_MIRROR_INVALID", overrides
+
+    def test_enforces_multi_key_threshold_and_rotation_binding(self):
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        mirror_key_a = generate_key("ed25519")
+        mirror_key_b = generate_key("ecdsa")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirror_key_a, mirror_key_b],
+            mirrors_threshold=2,
+        )
+
+        def verify(root_doc, mirrors_doc):
+            return verify_tuf_mirrors_metadata(
+                root=root_doc["text"],
+                mirrors=mirrors_doc["text"],
+                expected_root_sha256=root_doc["document_sha256"],
+                now=NOW,
+            )
+
+        under_threshold = create_mirrors_document(
+            root=root,
+            mirrors_keys=[mirror_key_a, mirror_key_b],
+            signers=[mirror_key_a],
+        )
+        under_result = verify(root, under_threshold)
+        assert under_result.valid is False
+        assert under_result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert under_result.threshold == 2
+        assert under_result.valid_signature_count == 1
+        assert under_result.checks.mirrors_threshold_verified is False
+
+        valid = create_mirrors_document(
+            root=root,
+            mirrors_keys=[mirror_key_a, mirror_key_b],
+        )
+        assert verify(root, valid).valid is True
+        assert verify(root, valid).threshold == 2
+        assert verify(root, valid).valid_signature_count == 2
+
+        new_root_key = generate_key("ed25519")
+        rotated_root = create_root_document(
+            version=2,
+            expires=ROTATED_ROOT_EXPIRES,
+            root_keys=[new_root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirror_key_a, mirror_key_b],
+            mirrors_threshold=2,
+            signers=[root_key, new_root_key],
+        )
+        stale_result = verify(rotated_root, valid)
+        assert stale_result.valid is False
+        assert stale_result.reason == "TUF_MIRRORS_ROOT_MISMATCH"
+        assert stale_result.checks.root_binding_verified is False
+
+        reissued = create_mirrors_document(
+            root=rotated_root,
+            mirrors_keys=[mirror_key_a, mirror_key_b],
+            version=2,
+        )
+        assert verify(rotated_root, reissued).valid is True
+        assert verify(rotated_root, reissued).root_version == 2
+        assert verify(rotated_root, reissued).version == 2

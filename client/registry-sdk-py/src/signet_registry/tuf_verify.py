@@ -1,7 +1,8 @@
-"""Offline verification of Signet TUF-style root and targets metadata.
+"""Offline verification of Signet TUF-style root, targets, and mirrors metadata.
 
 Mirrors the registry core and the TypeScript SDK's ``verifyTufRootMetadata`` /
-``verifyTufTargetsMetadata`` semantics without network access. The bounded
+``verifyTufTargetsMetadata`` / ``verifyTufMirrorsMetadata`` semantics without
+network access. The bounded
 ``signet-root-targets-v1`` parser enforces strict JSON/UTF-8, RFC 8785 JCS
 over the signed member, canonical key IDs and signatures, Ed25519/P-256
 threshold verification, expiry, root binding, and version progression.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import math
 import re
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Mapping, Optional, Sequence, Union
+from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
@@ -44,6 +47,8 @@ TUF_METADATA_LIMITS = {
     "max_delegation_path_patterns": 64,
     "max_delegation_path_hash_prefixes": 64,
     "max_snapshot_meta_entries": 65,
+    "max_mirrors": 64,
+    "max_mirror_path_patterns": 64,
 }
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -150,6 +155,39 @@ class TufRootVerification:
     valid_signature_count: Optional[int] = None
     signature_checks: Sequence[TufSignatureVerdict] = ()
     consistent_snapshot: bool = False
+
+
+@dataclass(frozen=True)
+class TufMirrorsChecks:
+    root_sha256_matches: bool
+    root_threshold_verified: bool
+    root_not_expired: bool
+    mirrors_role_configured: bool
+    mirrors_threshold_verified: bool
+    root_binding_verified: bool
+    mirrors_expiry_within_root: bool
+    not_expired: bool
+    version_progression_verified: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class TufMirrorsVerification:
+    valid: bool
+    role: str
+    reason: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufMirrorsChecks
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+    mirror_count: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -1377,6 +1415,172 @@ def _parse_snapshot_signed(value: dict[str, Any], expected_repository_id: str) -
     return result
 
 
+def _parse_mirror_path_prefix(value: Any, label: str) -> str:
+    code = "TUF_MIRROR_INVALID"
+    if not isinstance(value, str) or len(value) > 200 or "\\" in value:
+        _fail(
+            code,
+            f"{label} must be a bounded relative path prefix (at most 200 characters).",
+        )
+    if value == "":
+        return value
+    if value.startswith("/"):
+        _fail(code, f"{label} must be relative.")
+    segments = value.split("/")
+    for index, segment in enumerate(segments):
+        if segment == "":
+            if index != len(segments) - 1:
+                _fail(code, f"{label} must not contain empty path segments.")
+            continue
+        if segment in (".", "..") or re.fullmatch(r"[A-Za-z0-9._-]+", segment) is None:
+            _fail(code, f"{label} segments must be safe relative path segments.")
+    return value
+
+
+def _parse_mirror_content_patterns(value: Any, label: str) -> list[str]:
+    code = "TUF_MIRROR_INVALID"
+    if not isinstance(value, list) or len(value) > TUF_METADATA_LIMITS["max_mirror_path_patterns"]:
+        _fail(
+            code,
+            f"{label} must be an array of at most {TUF_METADATA_LIMITS['max_mirror_path_patterns']} patterns.",
+        )
+    patterns: list[str] = []
+    seen: set[str] = set()
+    for pattern in value:
+        if (
+            not isinstance(pattern, str)
+            or len(pattern) == 0
+            or len(pattern) > 200
+            or pattern.startswith("/")
+            or pattern.endswith("/")
+            or "\\" in pattern
+        ):
+            _fail(code, f"{label} patterns must be bounded relative path patterns.")
+        segments = pattern.split("/")
+        if any(
+            len(segment) == 0
+            or segment in (".", "..")
+            or re.fullmatch(r"[A-Za-z0-9*?._-]+", segment) is None
+            for segment in segments
+        ):
+            _fail(
+                code,
+                f"{label} patterns must contain safe relative path segments with optional * or ? globs.",
+            )
+        if pattern in seen:
+            _fail(code, f"{label} patterns must be unique.")
+        seen.add(pattern)
+        patterns.append(pattern)
+    return patterns
+
+
+def _parse_mirror_entry(value: Any, index: int) -> dict[str, Any]:
+    code = "TUF_MIRROR_INVALID"
+    label = f"TUF mirror {index}"
+    mirror = _require_record(value, code, f"{label} must be an object.")
+    urlbase = mirror.get("urlbase")
+    if (
+        not isinstance(urlbase, str)
+        or len(urlbase) == 0
+        or len(urlbase) > 2000
+        or urlbase.strip() != urlbase
+        or any(character.isspace() for character in urlbase)
+        or "?" in urlbase
+        or "#" in urlbase
+        or "\\" in urlbase
+    ):
+        _fail(
+            code,
+            f"{label} urlbase must be a bounded absolute URL string without whitespace, query, fragment, or backslash.",
+        )
+    try:
+        parsed_url = urlsplit(urlbase)
+        _ = parsed_url.port
+    except ValueError:
+        _fail(code, f"{label} urlbase must be a valid URL.")
+    scheme = parsed_url.scheme.lower()
+    if scheme not in ("http", "https") or not urlbase.lower().startswith(f"{scheme}://"):
+        _fail(code, f"{label} urlbase must be an http(s) URL without credentials, query, or fragment.")
+    authority = urlbase[len(scheme) + 3 :].split("/", 1)[0]
+    if (
+        not authority
+        or not parsed_url.hostname
+        or "@" in authority
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
+        _fail(code, f"{label} urlbase must be an http(s) URL without credentials, query, or fragment.")
+    hostname = parsed_url.hostname
+    try:
+        if ":" in hostname:
+            ipaddress.IPv6Address(hostname)
+        else:
+            ascii_host = hostname.encode("idna").decode("ascii").lower()
+            if re.fullmatch(r"[a-z0-9._-]+", ascii_host) is None:
+                raise ValueError
+            labels = ascii_host.rstrip(".").split(".")
+            if labels and labels[-1].isdigit():
+                if len(labels) != 4 or any(
+                    not label.isdigit() or int(label) > 255 for label in labels
+                ):
+                    raise ValueError
+                ipaddress.IPv4Address(ascii_host)
+    except (UnicodeError, ValueError):
+        _fail(code, f"{label} urlbase hostname is invalid.")
+    metapath = _parse_mirror_path_prefix(mirror.get("metapath"), f"{label} metapath")
+    targetspath = _parse_mirror_path_prefix(mirror.get("targetspath"), f"{label} targetspath")
+    metacontent = _parse_mirror_content_patterns(mirror.get("metacontent"), f"{label} metacontent")
+    targetscontent = _parse_mirror_content_patterns(
+        mirror.get("targetscontent"), f"{label} targetscontent"
+    )
+    if len(metacontent) == 0 and len(targetscontent) == 0:
+        _fail(code, f"{label} must declare at least one metacontent or targetscontent pattern.")
+    custom = None
+    if "custom" in mirror:
+        custom = _require_record(
+            mirror.get("custom"), code, f"{label} custom must be an object when present."
+        )
+    normalized = dict(mirror)
+    normalized["urlbase"] = urlbase
+    normalized["metapath"] = metapath
+    normalized["targetspath"] = targetspath
+    normalized["metacontent"] = metacontent
+    normalized["targetscontent"] = targetscontent
+    if custom is not None:
+        normalized["custom"] = custom
+    return normalized
+
+
+def _parse_mirrors_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
+    _parse_base_signed(value, "mirrors")
+    signet = _parse_root_bound_signet(
+        value.get("signet"),
+        expected_repository_id,
+        "TUF_MIRRORS_METADATA_INVALID",
+        "Mirrors",
+    )
+    raw_mirrors = value.get("mirrors")
+    if not isinstance(raw_mirrors, list) or len(raw_mirrors) == 0:
+        _fail(
+            "TUF_MIRRORS_METADATA_INVALID",
+            "TUF mirrors metadata must contain a nonempty mirrors array.",
+        )
+    if len(raw_mirrors) > TUF_METADATA_LIMITS["max_mirrors"]:
+        _fail(
+            "TUF_MIRRORS_COUNT_EXCEEDED",
+            f"At most {TUF_METADATA_LIMITS['max_mirrors']} mirrors are allowed.",
+        )
+    mirrors = [
+        _parse_mirror_entry(raw_mirror, index) for index, raw_mirror in enumerate(raw_mirrors)
+    ]
+    result = dict(value)
+    result["mirrors"] = mirrors
+    result["signet"] = signet
+    return result
+
+
 def _parse_timestamp_signed(value: dict[str, Any], expected_repository_id: str) -> dict[str, Any]:
     _parse_base_signed(value, "timestamp")
     _parse_root_bound_signet(
@@ -1453,8 +1657,11 @@ def _parse_parsed_tuf_metadata(raw: Any, expected_repository_id: str, expected_r
     elif expected_role == "snapshot":
         signed = _parse_snapshot_signed(signed, expected_repository_id)
         known_keys = None
-    else:
+    elif expected_role == "timestamp":
         signed = _parse_timestamp_signed(signed, expected_repository_id)
+        known_keys = None
+    else:
+        signed = _parse_mirrors_signed(signed, expected_repository_id)
         known_keys = None
     signatures = _parse_signatures(raw_signatures, known_keys)
     envelope["signatures"] = signatures
@@ -2285,13 +2492,191 @@ def verify_tuf_targets_metadata(
         )
 
 
+
+def verify_tuf_mirrors_metadata(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufMirrorsVerification:
+    """Verify local TUF mirrors metadata against a pinned root digest.
+
+    Checks root threshold/expiry, root-configured mirrors role, exact root
+    version/document-digest binding, mirrors threshold under the root's
+    mirrors role/keys, mirrors expiry within root expiry, and optional
+    previous-mirrors version progression or byte-identical replay.
+    """
+    checks: dict[str, Any] = {
+        "root_sha256_matches": False,
+        "root_threshold_verified": False,
+        "root_not_expired": False,
+        "mirrors_role_configured": False,
+        "mirrors_threshold_verified": False,
+        "root_binding_verified": False,
+        "mirrors_expiry_within_root": False,
+        "not_expired": False,
+        "version_progression_verified": None,
+    }
+    details: dict[str, Any] = {
+        "repository_id": None,
+        "version": None,
+        "root_version": None,
+        "signed_sha256": None,
+        "expires": None,
+        "threshold": None,
+        "valid_signature_count": None,
+        "signature_checks": (),
+        "mirror_count": None,
+    }
+    root_sha = ""
+    document_sha = ""
+    try:
+        root_bytes = _to_bytes(root)
+        mirrors_bytes = _to_bytes(mirrors)
+        root_sha = _sha256_hex(root_bytes)
+        document_sha = _sha256_hex(mirrors_bytes)
+        if (
+            not isinstance(expected_root_sha256, str)
+            or _SHA256_HEX.fullmatch(expected_root_sha256) is None
+        ):
+            _fail(
+                "TUF_ROOT_SHA256_INVALID",
+                "Expected root SHA-256 must be 64 lowercase hex characters.",
+            )
+        checks["root_sha256_matches"] = root_sha == expected_root_sha256
+        if not checks["root_sha256_matches"]:
+            _fail(
+                "TUF_ROOT_SHA256_MISMATCH",
+                "Root document does not match the expected SHA-256.",
+            )
+        now_ms = _resolve_now_ms(now)
+        root_parsed = _parse_root_metadata_bytes(root_bytes, repository_id)
+        root_signed = root_parsed.signed
+        details["repository_id"] = root_signed["signet"]["repository_id"]
+        details["root_version"] = int(float(root_signed["version"]))
+        root_verdict = _verify_tuf_threshold(
+            root_parsed.envelope,
+            root_signed,
+            root_signed["roles"]["root"],
+            "root",
+        )
+        checks["root_threshold_verified"] = root_verdict.verified
+        if not root_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF root signature threshold was not met.")
+        checks["root_not_expired"] = not _is_expired(root_signed["expires"], now_ms)
+        if not checks["root_not_expired"]:
+            _fail("TUF_ROOT_EXPIRED", "The TUF root metadata is expired.")
+        mirrors_role = root_signed["roles"].get("mirrors")
+        checks["mirrors_role_configured"] = mirrors_role is not None
+        if mirrors_role is None:
+            _fail(
+                "TUF_MIRRORS_ROLE_NOT_CONFIGURED",
+                "Current TUF root does not configure a mirrors role.",
+            )
+        parsed = _parse_tuf_metadata_bytes(
+            mirrors_bytes,
+            root_signed["signet"]["repository_id"],
+            "mirrors",
+        )
+        mirrors_signed = parsed.signed
+        details["version"] = int(float(mirrors_signed["version"]))
+        details["signed_sha256"] = _canonical_signed_sha256(mirrors_signed)
+        details["expires"] = mirrors_signed["expires"]
+        details["mirror_count"] = len(mirrors_signed["mirrors"])
+        checks["root_binding_verified"] = (
+            float(mirrors_signed["signet"]["root_version"]) == float(root_signed["version"])
+            and mirrors_signed["signet"]["root_sha256"] == root_sha
+        )
+        if not checks["root_binding_verified"]:
+            _fail(
+                "TUF_MIRRORS_ROOT_MISMATCH",
+                "Mirrors metadata is bound to a different root version or digest.",
+            )
+        mirrors_verdict = _verify_tuf_threshold(
+            parsed.envelope,
+            mirrors_signed,
+            mirrors_role,
+            "mirrors",
+            root_signed["keys"],
+        )
+        details["threshold"] = mirrors_verdict.threshold
+        details["valid_signature_count"] = len(mirrors_verdict.valid_key_ids)
+        details["signature_checks"] = mirrors_verdict.signatures
+        checks["mirrors_threshold_verified"] = mirrors_verdict.verified
+        if not mirrors_verdict.verified:
+            _fail("TUF_THRESHOLD_NOT_MET", "TUF mirrors signature threshold was not met.")
+        checks["not_expired"] = not _is_expired(mirrors_signed["expires"], now_ms)
+        if not checks["not_expired"]:
+            _fail("TUF_METADATA_EXPIRED", "TUF mirrors metadata is expired.")
+        checks["mirrors_expiry_within_root"] = _parse_tuf_expiry(
+            mirrors_signed["expires"]
+        ) <= _parse_tuf_expiry(root_signed["expires"])
+        if not checks["mirrors_expiry_within_root"]:
+            _fail(
+                "TUF_MIRRORS_EXPIRY_INVALID",
+                "Mirrors metadata cannot outlive its signing root.",
+            )
+        if previous_mirrors is not None:
+            previous_bytes = _to_bytes(previous_mirrors)
+            previous_sha = _sha256_hex(previous_bytes)
+            previous = _parse_tuf_metadata_bytes(
+                previous_bytes,
+                root_signed["signet"]["repository_id"],
+                "mirrors",
+            )
+            current_version = int(float(mirrors_signed["version"]))
+            previous_version = int(float(previous.signed["version"]))
+            unchanged_replay = (
+                current_version == previous_version and document_sha == previous_sha
+            )
+            checks["version_progression_verified"] = unchanged_replay or (
+                current_version == previous_version + 1
+            )
+            if not checks["version_progression_verified"]:
+                if current_version == previous_version:
+                    _fail(
+                        "TUF_VERSION_CONFLICT",
+                        "A different TUF mirrors metadata document already owns this version.",
+                    )
+                _fail(
+                    "TUF_VERSION_ROLLBACK",
+                    "TUF mirrors versions must advance by exactly one.",
+                )
+        return TufMirrorsVerification(
+            valid=True,
+            role="mirrors",
+            reason="verified",
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufMirrorsChecks(**checks),
+            **details,
+        )
+    except _TufError as error:
+        return TufMirrorsVerification(
+            valid=False,
+            role="mirrors",
+            reason=error.code,
+            message=error.message,
+            root_sha256=root_sha,
+            document_sha256=document_sha,
+            checks=TufMirrorsChecks(**checks),
+            **details,
+        )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
+    "TufMirrorsChecks",
+    "TufMirrorsVerification",
     "TufRootChecks",
     "TufRootVerification",
     "TufSignatureVerdict",
     "TufTargetsChecks",
     "TufTargetsVerification",
+    "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_targets_metadata",
 ]

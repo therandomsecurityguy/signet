@@ -142,33 +142,36 @@ readable, and reissuing binds it to the current root.
   `tuf metadata` accepts all five top-level roles (`root`, `targets`,
   `snapshot`, `timestamp`, `mirrors`) plus `--role-name` for delegated targets
   metadata.
-- Offline CLI verification commands (`registry-operator verify tuf-root` and
-  `verify tuf-targets`) over local metadata files: root pins, self/old-root
-  thresholds, expiry, root binding, version progression, consistent-snapshot
-  downgrade rejection, the full snapshot/timestamp chain when the root declares
-  those optional roles, and delegated targets verification with repeated
-  `--delegated-role <name>=<file>` inputs plus optional repeated
-  `--previous-delegated-role <name>=<file>` progression inputs.
-- Offline SDK helpers in TypeScript (`verifyTufRootMetadata` and
-  `verifyTufTargetsMetadata`) and Python (`verify_tuf_root_metadata` and
-  `verify_tuf_targets_metadata`) with the same bounded parser/threshold
-  checks, accepting raw bytes or UTF-8 metadata text, including consistent
-  snapshot parsing/downgrade checks, snapshot/timestamp chain provenance,
-  delegated targets verification via `delegatedRoles`/`delegated_roles`, and
-  optional previous delegated role progression via
-  `previousDelegatedRoles`/`previous_delegated_roles`. Offline root parsers
-  accept an optional `roles.mirrors` definition; offline mirrors metadata
-  verification is not provided.
+- Offline CLI verification commands (`registry-operator verify tuf-root`,
+  `verify tuf-targets`, and `verify tuf-mirrors`) over local metadata files:
+  root pins, self/old-root thresholds, expiry, root binding, version
+  progression, consistent-snapshot downgrade rejection, the full
+  snapshot/timestamp chain when the root declares those optional roles,
+  delegated targets verification with repeated `--delegated-role <name>=<file>`
+  inputs plus optional repeated `--previous-delegated-role <name>=<file>`
+  progression inputs, and root-authorized mirrors metadata verification with
+  optional `--previous-mirrors <file>` progression.
+- Offline SDK helpers in TypeScript (`verifyTufRootMetadata`,
+  `verifyTufTargetsMetadata`, and `verifyTufMirrorsMetadata`) and Python
+  (`verify_tuf_root_metadata`, `verify_tuf_targets_metadata`, and
+  `verify_tuf_mirrors_metadata`) with the same bounded parser/threshold checks,
+  accepting raw bytes or UTF-8 metadata text, including consistent snapshot
+  parsing/downgrade checks, snapshot/timestamp chain provenance, delegated
+  targets verification via `delegatedRoles`/`delegated_roles`, optional
+  previous delegated role progression via
+  `previousDelegatedRoles`/`previous_delegated_roles`, and mirrors metadata
+  verification against a pinned root (root threshold/expiry, root-configured
+  mirrors role, mirrors threshold/root binding/expiry bounds, and optional
+  previous mirrors progression with byte-identical replay). Root parsers accept
+  an optional `roles.mirrors` definition.
 
 ## What is not implemented
 
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- offline mirrors metadata verification (root parsers in the SDK/CLI accept
-  `roles.mirrors` and the registry serves mirrors metadata, but no offline
-  mirrors metadata verifier is provided), an install/update client protocol,
-  mirror selection/downloading, or an online timestamp signer/scheduler;
+- an install/update client protocol, mirror selection/downloading, or an online
+  timestamp signer/scheduler;
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -352,7 +355,11 @@ Both SDKs export offline helpers with the same bounded parser and crypto
 semantics:
 
 ```ts
-import { verifyTufRootMetadata, verifyTufTargetsMetadata } from '@signet-registry/sdk';
+import {
+  verifyTufMirrorsMetadata,
+  verifyTufRootMetadata,
+  verifyTufTargetsMetadata,
+} from '@signet-registry/sdk';
 
 const rootVerdict = verifyTufRootMetadata({
   root: rootBytes, // Uint8Array or UTF-8 metadata text
@@ -376,11 +383,24 @@ const targetsVerdict = verifyTufTargetsMetadata({
   previousTimestamp: previousTimestampBytes,
   now: new Date(),
 });
+
+const mirrorsVerdict = verifyTufMirrorsMetadata({
+  root: rootBytes,
+  mirrors: mirrorsBytes,
+  expectedRootSha256: '<64-hex-root-sha256>',
+  // Optional previous mirrors document for version progression/replay checks:
+  previousMirrors: previousMirrorsBytes,
+  now: new Date(),
+});
 ```
 
 ```python
 from datetime import datetime, timezone
-from signet_registry import verify_tuf_root_metadata, verify_tuf_targets_metadata
+from signet_registry import (
+    verify_tuf_mirrors_metadata,
+    verify_tuf_root_metadata,
+    verify_tuf_targets_metadata,
+)
 
 root_verdict = verify_tuf_root_metadata(
     root=root_bytes,  # bytes or UTF-8 text
@@ -402,6 +422,15 @@ targets_verdict = verify_tuf_targets_metadata(
     previous_targets=previous_targets_bytes,
     previous_snapshot=previous_snapshot_bytes,
     previous_timestamp=previous_timestamp_bytes,
+    now=datetime.now(timezone.utc),
+)
+
+mirrors_verdict = verify_tuf_mirrors_metadata(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    # Optional previous mirrors document for version progression/replay checks:
+    previous_mirrors=previous_mirrors_bytes,
     now=datetime.now(timezone.utc),
 )
 ```
@@ -446,14 +475,35 @@ active are ignored (delegation removal), and newly active roles need no
 previous entry. Successful verdicts include
 `delegated_roles` summaries and `checks.delegated_roles_verified`; supplied
 previous inputs report `checks.delegated_version_progression_verified`
-(`null` when omitted, empty, or not evaluated). Chain checks are reported under the same
+(`null` when omitted, empty, or not evaluated). Mirrors verification requires
+`expectedRootSha256`/`expected_root_sha256` and a root declaring `roles.mirrors`;
+it verifies root threshold/expiry, the mirrors role threshold under the root
+keys, exact root version/digest binding, mirrors expiry within root expiry, and
+optional `previousMirrors`/`previous_mirrors` progression (version `+1` or
+byte-identical replay; different bytes at the same version fail
+`TUF_VERSION_CONFLICT`, skipped/rollback versions fail `TUF_VERSION_ROLLBACK`).
+Mirrors verdicts report `mirror_count` and checks including
+`mirrors_role_configured`, `mirrors_threshold_verified`,
+`root_binding_verified`, `mirrors_expiry_within_root`, `not_expired`, and
+`version_progression_verified`. Missing root role fails
+`TUF_MIRRORS_ROLE_NOT_CONFIGURED`; mirrors-specific malformed documents fail
+with `TUF_MIRRORS_METADATA_INVALID`, `TUF_MIRRORS_COUNT_EXCEEDED`, or
+`TUF_MIRROR_INVALID`, while shared envelope/base validation failures retain
+their generic `TUF_*` codes. Chain checks are reported under the same
 `checks` object (`snapshot_*`/`timestamp_*` fields, `null` for legacy roots)
 with optional snapshot/timestamp document details. Both accept repository
 pinning and `now` (TS `Date`/ISO string/epoch-ms; Python aware/naive-UTC
 `datetime`, strict UTC string, or epoch-ms), return structured verdicts with
 `valid`/`reason`/`checks` (missing anchors and profile/crypto failures return
 `valid: false`; unanchored root verification reports `TUF_ROOT_ANCHOR_REQUIRED`),
-and never perform network requests.
+and never perform network requests. Except for `previousRoot`/`previous_root`
+(which is threshold-verified during root rotation checks), previous metadata
+inputs (`previousTargets`, `previousSnapshot`, `previousTimestamp`,
+`previousDelegatedRoles`, `previousMirrors`, and their CLI equivalents) are
+caller-trusted local version-progression hints: the verifier parses them
+structurally and compares version/document digest, but does not re-authenticate
+them against the pinned root. Callers should retain only metadata they
+previously verified and enforce their own trusted version high-water mark.
 
 The operator CLI verifies TUF metadata files without network access:
 
@@ -482,6 +532,11 @@ registry-operator verify tuf-targets \
   --targets targets.json --snapshot snapshot.json --timestamp timestamp.json \
   --delegated-role skill-targets=skill-targets.json \
   --previous-delegated-role skill-targets=skill-targets-v1.json
+
+# Mirrors metadata: pin the root and optionally check previous version progression.
+registry-operator verify tuf-mirrors \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --previous-mirrors mirrors-v1.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -502,6 +557,13 @@ registry-operator verify tuf-targets \
   Repeated `--previous-delegated-role <name>=<file>` inputs optionally enforce
   version `+1` progression (or byte-identical replay) for active delegated
   roles and report `checks.delegated_version_progression_verified`.
+- `verify tuf-mirrors` requires `--root`, `--root-sha256`, and `--mirrors`.
+  It verifies root threshold/expiry, the root-configured mirrors role, mirrors
+  threshold under the root role/keys, exact root version/digest binding,
+  mirrors non-expiry and expiry within root expiry, and optional
+  `--previous-mirrors` progression (version `+1` or byte-identical replay;
+  conflicting same-version bytes fail `TUF_VERSION_CONFLICT`, skipped or
+  rollback versions fail `TUF_VERSION_ROLLBACK`).
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -675,7 +737,7 @@ target entry.
 - No signing-key custody, signer service, or timestamp scheduler in Signet.
 - No private namespace partitioning of TUF repositories in this slice.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
-  verification commands (`verify tuf-root|tuf-targets`), and offline
+  verification commands (`verify tuf-root|tuf-targets|tuf-mirrors`), and offline
   TypeScript/Python SDK verifier helpers are implemented and expose no writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
   stay API-only).
@@ -683,6 +745,7 @@ target entry.
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints, root-authorized mirrors metadata, bounded delegated targets,
   offline chain/delegation verification (including optional previous-delegated
-  version progression), and consistent-snapshot downgrade checks are
-  implemented. Offline mirrors metadata verification, mirror selection, and
-  install/update client protocols remain follow-up work.
+  version progression), offline mirrors metadata verification (including
+  optional previous-mirrors progression), and consistent-snapshot downgrade
+  checks are implemented. Mirror selection and install/update client protocols
+  remain follow-up work.

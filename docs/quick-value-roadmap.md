@@ -259,21 +259,21 @@ CLI reads and the anonymous read-only webapp page `/tuf` (local validation,
 fail-closed `Content-Digest` verification on raw reads) are delivered over the
 same core (metadata role input accepts `root`, `targets`, `snapshot`,
 `timestamp`, or `mirrors`, plus delegated role names), plus offline
-`registry-operator verify tuf-root|tuf-targets` metadata verification
-(`--delegated-role name=file`, optional `--previous-delegated-role name=file`) and
-TypeScript/Python SDK verifier helpers (`verifyTufRootMetadata`/
-`verifyTufTargetsMetadata`, `verify_tuf_root_metadata`/
-`verify_tuf_targets_metadata`) for root pins, self/old-root thresholds,
+`registry-operator verify tuf-root|tuf-targets|tuf-mirrors` metadata verification
+(`--delegated-role name=file`, optional `--previous-delegated-role name=file`,
+optional `--previous-mirrors file`) and TypeScript/Python SDK verifier helpers
+(`verifyTufRootMetadata`/`verifyTufTargetsMetadata`/`verifyTufMirrorsMetadata`,
+`verify_tuf_root_metadata`/`verify_tuf_targets_metadata`/
+`verify_tuf_mirrors_metadata`) for root pins, self/old-root thresholds,
 consistent-snapshot parsing/downgrade checks, expiry, root binding, version
-progression, full snapshot/timestamp chain verification, and delegated targets
-verification with optional previous-delegated version progression when
-configured; offline root parsers accept `roles.mirrors` but offline mirrors
-metadata verification is not provided. TUF writes remain API-only. Raw reads
-re-hash exact bytes locally and fail closed without a matching `Content-Digest`.
-Existing `PUBLIC_KEY` and publication verification semantics are unchanged.
-Offline mirrors metadata verification, mirror selection, install protocol,
-online timestamp scheduling, and full updater interoperability remain follow-up
-work. See `docs/tuf-metadata.md`.
+progression, full snapshot/timestamp chain verification, delegated targets
+verification with optional previous-delegated version progression, and mirrors
+metadata verification with optional previous-mirrors progression/replay when
+configured. TUF writes remain API-only. Raw reads re-hash exact bytes locally
+and fail closed without a matching `Content-Digest`. Existing `PUBLIC_KEY` and
+publication verification semantics are unchanged. Mirror selection, install
+protocol, online timestamp scheduling, and full updater interoperability remain
+follow-up work. See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)
 

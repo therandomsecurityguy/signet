@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseArgs, runCli } from '../src/operator.js';
 import {
   canonicalJsonString,
+  runVerifyTufMirrorsCommand,
   runVerifyTufRootCommand,
   runVerifyTufTargetsCommand,
+  verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
   type TufKey,
@@ -20,6 +22,7 @@ const ROOT_EXPIRES = '2035-01-02T03:04:05Z';
 const TARGETS_EXPIRES = '2035-01-01T00:00:00Z';
 const SNAPSHOT_EXPIRES = '2034-06-01T00:00:00Z';
 const TIMESTAMP_EXPIRES = '2034-01-01T00:00:00Z';
+const MIRRORS_EXPIRES = '2034-02-01T00:00:00Z';
 const ROTATED_ROOT_EXPIRES = '2036-01-02T03:04:05Z';
 const NOW = '2030-01-01T00:00:00Z';
 const SHA256_DIGEST = 'ab'.repeat(32);
@@ -127,6 +130,7 @@ function createRootDocument(input: {
   mirrorsKeys?: GeneratedKey[];
   rootThreshold?: number;
   targetsThreshold?: number;
+  mirrorsThreshold?: number;
   consistent_snapshot?: boolean;
   signers?: GeneratedKey[];
 }) {
@@ -160,7 +164,7 @@ function createRootDocument(input: {
         ? { timestamp: { keyids: timestampKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
         : {}),
       ...(mirrorsKeys.length > 0
-        ? { mirrors: { keyids: mirrorsKeys.map((entry) => keyId(entry.key)), threshold: 1 } }
+        ? { mirrors: { keyids: mirrorsKeys.map((entry) => keyId(entry.key)), threshold: input.mirrorsThreshold ?? 1 } }
         : {}),
     },
     signet: { profile: 'signet-root-targets-v1', repository_id: repositoryId },
@@ -289,6 +293,47 @@ function createTimestampDocument(input: {
   return serialize({
     signed,
     signatures: (input.signers ?? input.timestampKeys).map((entry) => signatureFor(entry, signed)),
+  });
+}
+
+function makeMirrorEntry(overrides: Record<string, unknown> = {}) {
+  return {
+    urlbase: 'https://mirror.example.test/signet',
+    metapath: 'metadata/',
+    targetspath: 'targets/',
+    metacontent: ['*.json'],
+    targetscontent: ['*'],
+    custom: { region: 'us-east' },
+    ...overrides,
+  };
+}
+
+function createMirrorsDocument(input: {
+  root: TufDocument<{ version: number; expires: string; signet: { repository_id: string } }>;
+  version?: number;
+  expires?: string;
+  mirrorsKeys: GeneratedKey[];
+  mirrors?: Array<Record<string, unknown>>;
+  signers?: GeneratedKey[];
+  rootVersion?: number;
+  rootSha256?: string;
+}) {
+  const signed = {
+    _type: 'mirrors',
+    spec_version: '1.0.37',
+    version: input.version ?? 1,
+    expires: input.expires ?? MIRRORS_EXPIRES,
+    mirrors: input.mirrors ?? [makeMirrorEntry()],
+    signet: {
+      profile: 'signet-root-targets-v1',
+      repository_id: input.root.signed.signet.repository_id,
+      root_version: input.rootVersion ?? input.root.signed.version,
+      root_sha256: input.rootSha256 ?? input.root.document_sha256,
+    },
+  };
+  return serialize({
+    signed,
+    signatures: (input.signers ?? input.mirrorsKeys).map((entry) => signatureFor(entry, signed)),
   });
 }
 
@@ -1898,6 +1943,346 @@ describe('TUF consistent snapshots and delegation CLI verification', () => {
           ),
         ).rejects.toThrow(new RegExp(`--${flag}`));
       }
+    }
+  });
+});
+
+describe('TUF mirrors CLI verification', () => {
+  async function localFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-mirrors-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function createMirrorsRepository(algorithm: 'ed25519' | 'ecdsa' = 'ed25519') {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey(algorithm);
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const mirrors = createMirrorsDocument({ root, mirrorsKeys: [mirrorsKey] });
+    return { rootKey, targetsKey, mirrorsKey, root, mirrors };
+  }
+
+  it('parses verify tuf-mirrors action', () => {
+    expect(
+      parseArgs([
+        'verify',
+        'tuf-mirrors',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--mirrors',
+        '/tmp/mirrors.json',
+      ]),
+    ).toEqual({
+      group: 'verify',
+      action: 'tuf-mirrors',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        mirrors: '/tmp/mirrors.json',
+      },
+    });
+  });
+
+  it('verifies mirrors files with root pin and previous mirrors progression', async () => {
+    const repo = createMirrorsRepository();
+    const second = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      version: 2,
+      mirrors: [makeMirrorEntry({ urlbase: 'https://mirror-2.example.test' })],
+    });
+    const conflict = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      version: 1,
+      mirrors: [makeMirrorEntry({ urlbase: 'https://other.example.test' })],
+    });
+    const skipped = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      version: 3,
+    });
+    const files = await localFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+      'mirrors-v2.json': second.text,
+      'mirrors-conflict.json': conflict.text,
+      'mirrors-v3.json': skipped.text,
+    });
+    const logs: string[] = [];
+
+    const result = await runVerifyTufMirrorsCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors-v2.json']!,
+        'previous-mirrors': files['mirrors.json']!,
+        now: NOW,
+      },
+      { log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      role: 'mirrors',
+      reason: 'verified',
+      version: 2,
+      root_version: 1,
+      mirror_count: 1,
+      checks: {
+        root_sha256_matches: true,
+        root_threshold_verified: true,
+        root_not_expired: true,
+        mirrors_role_configured: true,
+        mirrors_threshold_verified: true,
+        root_binding_verified: true,
+        mirrors_expiry_within_root: true,
+        not_expired: true,
+        version_progression_verified: true,
+      },
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+
+    expect(
+      verifyTufMirrorsMetadata({
+        root: Buffer.from(repo.root.text, 'utf8'),
+        mirrors: Buffer.from(repo.mirrors.text, 'utf8'),
+        expected_root_sha256: repo.root.document_sha256,
+        previous_mirrors: Buffer.from(repo.mirrors.text, 'utf8'),
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: { version_progression_verified: true },
+    });
+
+    const replay = await runVerifyTufMirrorsCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'previous-mirrors': files['mirrors.json']!,
+        now: NOW,
+      },
+      { log: () => {} },
+    );
+    expect(replay).toMatchObject({
+      valid: true,
+      version: 1,
+      checks: { version_progression_verified: true },
+    });
+
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors-conflict.json']!,
+          'previous-mirrors': files['mirrors.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF_VERSION_CONFLICT/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors-v3.json']!,
+          'previous-mirrors': files['mirrors.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF_VERSION_ROLLBACK/);
+  });
+
+  it('validates mirrors arguments, rejects failed verification, and reports each failure reason', async () => {
+    const repo = createMirrorsRepository();
+    const files = await localFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+      'bad-root-binding.json': createMirrorsDocument({
+        root: repo.root,
+        mirrorsKeys: [repo.mirrorsKey],
+        rootVersion: 2,
+      }).text,
+    });
+    const logs: string[] = [];
+    const invalidCases: Array<{
+      args: Record<string, string | boolean | string[] | undefined>;
+      message: RegExp;
+    }> = [
+      { args: {}, message: /Usage: registry-operator verify tuf-mirrors.*missing required --root/ },
+      {
+        args: { root: files['root.json']! },
+        message: /missing required --root-sha256/,
+      },
+      {
+        args: { root: files['root.json']!, 'root-sha256': 'a'.repeat(64) },
+        message: /missing required --mirrors/,
+      },
+      {
+        args: {
+          root: files['root.json']!,
+          'root-sha256': 'A'.repeat(64),
+          mirrors: files['mirrors.json']!,
+        },
+        message: /--root-sha256 must be 64 lowercase hex characters/,
+      },
+      {
+        args: {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'previous-mirrors': true,
+        },
+        message: /--previous-mirrors requires a non-empty value/,
+      },
+    ];
+    for (const testCase of invalidCases) {
+      await expect(
+        runVerifyTufMirrorsCommand(testCase.args, { log: (line) => logs.push(line) }),
+      ).rejects.toThrow(testCase.message);
+    }
+    expect(logs).toHaveLength(0);
+
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['bad-root-binding.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirrors verification failed: TUF_MIRRORS_ROOT_MISMATCH/);
+
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': 'cd'.repeat(32),
+          mirrors: files['mirrors.json']!,
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirrors verification failed: TUF_ROOT_SHA256_MISMATCH/);
+
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: path.join(path.dirname(files['mirrors.json']!), 'missing.json'),
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/Unable to read --mirrors file/);
+  });
+
+  it('enforces multi-key thresholds, root rotation binding, and URL validation', () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorKeyA = generateKey('ed25519');
+    const mirrorKeyB = generateKey('ecdsa');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+      mirrorsThreshold: 2,
+    });
+    const verify = (
+      rootDoc: TufDocument<{ version: number; expires: string; signet: { repository_id: string } }>,
+      mirrorsDoc: TufDocument<Record<string, unknown>>,
+    ) =>
+      verifyTufMirrorsMetadata({
+        root: Buffer.from(rootDoc.text, 'utf8'),
+        mirrors: Buffer.from(mirrorsDoc.text, 'utf8'),
+        expected_root_sha256: rootDoc.document_sha256,
+        now: NOW,
+      });
+
+    const underThreshold = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+      signers: [mirrorKeyA],
+    });
+    expect(verify(root, underThreshold)).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      threshold: 2,
+      valid_signature_count: 1,
+    });
+    const valid = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+    });
+    expect(verify(root, valid)).toMatchObject({
+      valid: true,
+      threshold: 2,
+      valid_signature_count: 2,
+    });
+
+    // Sign with both the old and new root keys for a valid dual-threshold rotation.
+    const newRootKey = generateKey('ed25519');
+    const properlyRotated = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      rootKeys: [newRootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+      mirrorsThreshold: 2,
+      signers: [rootKey, newRootKey],
+    });
+    expect(verify(properlyRotated, valid)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRRORS_ROOT_MISMATCH',
+      checks: { root_binding_verified: false },
+    });
+    const reissued = createMirrorsDocument({
+      root: properlyRotated,
+      mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+      version: 2,
+    });
+    expect(verify(properlyRotated, reissued)).toMatchObject({
+      valid: true,
+      root_version: 2,
+      version: 2,
+    });
+
+    for (const urlbase of [
+      'https://exa|mple.test',
+      'https://exa%mple.test',
+      'https://999.999.999.999/x',
+      'http:///example.com',
+      'https:////example.com',
+    ]) {
+      const invalid = createMirrorsDocument({
+        root,
+        mirrorsKeys: [mirrorKeyA, mirrorKeyB],
+        mirrors: [makeMirrorEntry({ urlbase })],
+      });
+      expect(verify(root, invalid)).toMatchObject({
+        valid: false,
+        reason: 'TUF_MIRROR_INVALID',
+      });
     }
   });
 });
