@@ -283,10 +283,11 @@ UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads requir
 no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
-layout and delegated-target rules, and explicit limitations (root
-rotation/update, multi-target installation/install state, authenticated
-client state custody, and a complete install/update protocol, online timestamp
-scheduling, and full updater compatibility remain follow-up). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+layout and delegated-target rules, and explicit limitations (automatic
+metadata/state transition after root rotation, multi-target
+installation/install state, authenticated client state custody, and a complete
+install/update protocol, online timestamp scheduling, and full updater
+compatibility remain follow-up). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
 `verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
@@ -301,13 +302,16 @@ candidate URLs offline, bounded single-resource mirror fetch
 (`fetchTufMirrorResource`/`fetch_tuf_mirror_resource`, `registry-operator tuf
 fetch`) downloads one metadata or target resource with redirect refusal, size
 and timeout bounds, and optional expected length/SHA-256 verification, and
-verified metadata bundle sync (`fetchTufVerifiedMetadata`/
-`fetch_tuf_verified_metadata`, `registry-operator tuf sync-metadata`) fetches
-and verifies timestamp/snapshot/targets/delegated metadata in dependency order
-under a shared fetch timeout budget, and verified target fetch
-(`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`, `registry-operator tuf
-fetch-target`) resolves top-level/delegated targets and downloads verified
-target content with signed length/SHA-256 checks; bounded local client state
+bounded verified root update (`fetchTufVerifiedRootUpdate`/
+`fetch_tuf_verified_root_update`, `registry-operator tuf update-root`) advances
+the pinned root through a bounded next-version chain with dual-threshold/
+version/expiry/downgrade checks, verified metadata bundle sync
+(`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
+tuf sync-metadata`) fetches and verifies timestamp/snapshot/targets/delegated
+metadata in dependency order under a shared fetch timeout budget, and verified
+target fetch (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`,
+`registry-operator tuf fetch-target`) resolves top-level/delegated targets and
+downloads verified target content with signed length/SHA-256 checks; bounded local client state
 persistence is available through SDK state helpers (`createTufClientState`/
 `parseTufClientState`/`serializeTufClientState`/`tufClientStatePreviousInputs`
 and Python `create_tuf_client_state`/`parse_tuf_client_state`/

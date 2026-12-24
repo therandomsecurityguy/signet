@@ -9,6 +9,7 @@ import {
   createTufClientState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
+  fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
   parseTufClientState,
   serializeTufClientState,
@@ -17,7 +18,9 @@ import {
   type TufClientStatePreviousInputs,
   type TufMetadataSyncResult,
   type TufMirrorTargetKind,
+  type TufRootUpdateResult,
   type TufSyncedMetadataDocument,
+  type TufVerifiedRootDocument,
   type TufVerifiedTargetResult,
 } from './tuf-verify.js';
 
@@ -27,6 +30,7 @@ export type TufAction =
   | 'target-content'
   | 'verify-target'
   | 'fetch'
+  | 'update-root'
   | 'sync-metadata'
   | 'fetch-target';
 
@@ -65,6 +69,8 @@ const USAGE = {
     'registry-operator tuf verify-target --repository-id <id> --target-path <path>',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
+  'update-root':
+    'registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'sync-metadata':
     'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'fetch-target':
@@ -245,6 +251,30 @@ function redactTufVerifiedTargetSummary(
   const document = stripTufSyncedDocument(result.document);
   if (document !== undefined) summary['document'] = document;
   if (result.metadata !== undefined) summary['metadata'] = redactTufSyncResult(result.metadata);
+  return summary;
+}
+
+function stripTufRootDocument(
+  document: TufVerifiedRootDocument | undefined,
+): Record<string, unknown> | undefined {
+  if (document === undefined) return undefined;
+  const copy: Record<string, unknown> = { ...document };
+  delete copy['bytes'];
+  return copy;
+}
+
+function redactTufRootUpdateSummary(
+  result: TufRootUpdateResult,
+  outputPath: string,
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = { ...result, output: outputPath };
+  const root = stripTufRootDocument(result.root);
+  if (root !== undefined) summary['root'] = root;
+  summary['updates'] = result.updates.map((update) => {
+    const copy: Record<string, unknown> = { ...update };
+    delete copy['bytes'];
+    return copy;
+  });
   return summary;
 }
 
@@ -577,6 +607,74 @@ export async function runTufCommand(
       throw new Error(`TUF mirror fetch failed: ${result.reason}`);
     }
     await writeTufOutputFile(outputPath, result.bytes);
+    log(redactTufSummary(summary));
+    return summary;
+  }
+
+  if (action === 'update-root') {
+    const usage = USAGE['update-root'];
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
+    }
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const outputPath = requireStringArg(args, 'output', usage);
+    const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
+    const outputResolved = resolve(outputPath);
+    for (const [flag, inputPath] of [
+      ['root', rootPath],
+      ['mirrors', mirrorsPath],
+      ['previous-mirrors', previousMirrorsPath],
+    ] as const) {
+      if (inputPath !== undefined && resolve(inputPath) === outputResolved) {
+        throw new Error(`Usage: ${usage} (--output must not overwrite --${flag})`);
+      }
+    }
+    const maxRootUpdates = readOptionalIntegerArg(args, 'max-updates', usage, {
+      min: 1,
+      max: 32,
+    });
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const now = readOptionalNowArg(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const previousMirrors =
+      previousMirrorsPath !== undefined
+        ? await readTufFetchInputFile(previousMirrorsPath, 'previous-mirrors')
+        : undefined;
+    const result = await fetchTufVerifiedRootUpdate({
+      root,
+      mirrors,
+      expected_root_sha256: expectedRootSha256,
+      ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
+      ...(maxRootUpdates !== undefined ? { max_root_updates: maxRootUpdates } : {}),
+      ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+      ...(now !== undefined ? { now } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    });
+    const summary = redactTufRootUpdateSummary(result, outputPath);
+    if (!result.valid || result.root === undefined) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF root update failed: ${result.reason}`);
+    }
+    try {
+      await writeTufFilesAtomically([{ path: outputPath, bytes: result.root.bytes }]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      log(redactTufSummary({ ...summary, write_error: detail }));
+      throw new Error(detail, { cause: error });
+    }
     log(redactTufSummary(summary));
     return summary;
   }

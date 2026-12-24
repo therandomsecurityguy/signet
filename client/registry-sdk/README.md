@@ -291,10 +291,10 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   Success returns `{ valid, reason: 'synced', root_sha256, root_version,
   repository_id, consistent_snapshot, timestamp?, snapshot?, targets?,
   delegated?, verification, attempts }`, where each document carries `path`,
-  `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation,
-  multi-target installation/install state, and timestamp scheduling are not
-  performed; the verified result can be persisted locally with
-  `createTufClientState`.
+  `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation
+  is handled by the separate `fetchTufVerifiedRootUpdate` helper; multi-target
+  installation/install state and timestamp scheduling are not performed; the
+  verified result can be persisted locally with `createTufClientState`.
 - `fetchTufVerifiedTarget({ root, mirrors, expectedRootSha256, targetPath, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
   runs `fetchTufVerifiedMetadata` first, validates the safe single-segment
   target path (`TUF_TARGET_PATH_INVALID`), resolves it through top-level
@@ -321,6 +321,44 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   verified; registry publication verification/revocation and multi-target
   installation remain separate. `result.metadata` can be persisted locally with
   `createTufClientState`.
+- `fetchTufVerifiedRootUpdate({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now?, maxRootUpdates?, maxBytes?, timeoutMs?, fetchFn? })`
+  verifies the pinned current root before any fetch and fetches a bounded
+  next-version root update chain through mirrors metadata verified against the
+  current pinned root (the original root/mirrors URL allowlist is reused;
+  mirrors metadata must authorize the root paths or selection fails with
+  `TUF_MIRROR_NOT_FOUND`). Consistent-snapshot roots fetch sequential
+  `<n>.root.json` files and stop when every matching mirror returns HTTP 404
+  for the next version; legacy roots fetch unversioned `root.json` once
+  (identical digest reports `up_to_date`; skipped versions fail
+  `TUF_VERSION_ROLLBACK`), and when every matching mirror returns HTTP 400 or
+  404 for `root.json` a bounded fallback probes `<version+1>.root.json` and
+  continues versioned updates (legacy→consistent transitions and lagging
+  legacy clients with available intermediate roots; unversioned roots that
+  enable `consistent_snapshot` continue versioned updates, and all-404 after
+  at least one applied fallback update ends the chain). Each applied update is
+  verified with old-root/new-root thresholds, version `+1`, strictly later
+  expiry progression, and no consistent-snapshot downgrade, with fetched bytes
+  cross-checked against the fetch result SHA-256. Options include shared
+  timeout budget (default 10,000 ms; max 60,000; selection/crypto overhead
+  outside fetch calls is not separately metered), per-document `maxBytes`
+  (default 1 MiB; max 16 MiB; retained update bytes bounded by
+  `maxRootUpdates × maxBytes`), and `maxRootUpdates` 1..32 (default 8; one
+  bounded probe detects `TUF_ROOT_UPDATE_LIMIT_EXCEEDED`). Returns `{ valid,
+  reason: 'updated'|'up_to_date', repository_id?, consistent_snapshot?,
+  previous_root_sha256, previous_root_version?, root_sha256, root_version?,
+  updated, root, updates, failed_path?, attempts }`, where `root` is the final
+  verified root bytes context (`{ version, sha256, length, bytes }`) and
+  `updates` lists fetched updates (`path`, `url`, `version`, `sha256`,
+  `length`, `attempts`, `bytes`). Failures are all-or-nothing: base pinned-root
+  context with `valid: false`, empty `updates`, no `root`, and aggregate
+  `attempts`; fetch/verification failures carry `failed_path`, while
+  pre-network root-pin/option failures do not. Invalid options fail
+  `TUF_ROOT_UPDATE_INVALID`. `TUF_ROOT_UPDATE_TIMEOUT` fires only when the
+  shared budget is exhausted before a fetch starts; an in-fetch mirror/body
+  timeout yields `TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT`
+  attempt. It does not automatically re-sync metadata or update client state
+  after rotation; reissue mirrors metadata bound to the new root, pin the new
+  root, and create a fresh state file.
 - `createTufClientState(metadata)`, `serializeTufClientState(state)`, `parseTufClientState(document)`, and `tufClientStatePreviousInputs(state)`
   persist and restore bounded local TUF client state from a successful
   `TufMetadataSyncResult` (`state_version: 1`, `repository_id`, `root_sha256`,

@@ -20,6 +20,9 @@ from signet_registry import (
     TufClientStateEntry,
     TufClientStateError,
     TufMetadataSyncResult,
+    TufRootUpdateResult,
+    TufSyncedRootDocument,
+    TufVerifiedRootDocument,
     TufMirrorCandidate,
     TufMirrorFetchAttempt,
     TufMirrorFetchResult,
@@ -33,6 +36,7 @@ from signet_registry import (
     create_tuf_client_state,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
+    fetch_tuf_verified_root_update,
     fetch_tuf_verified_target,
     parse_tuf_client_state,
     select_tuf_mirror_candidates,
@@ -4279,6 +4283,492 @@ class TestFetchTufVerifiedMetadata:
         payload["consistent_snapshot"] = False
         with pytest.raises(TufClientStateError):
             parse_tuf_client_state(json.dumps(payload))
+
+
+class TestFetchTufVerifiedRootUpdate:
+    @staticmethod
+    def create_root_update_repository(
+        base_url: str, *, consistent_snapshot: bool = True
+    ) -> dict[str, Any]:
+        root_key_1 = generate_key("ed25519")
+        root_key_2 = generate_key("ed25519")
+        root_key_3 = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        mirrors_key = generate_key("ed25519")
+        root_1 = create_root_document(
+            consistent_snapshot=True if consistent_snapshot else None,
+            root_keys=[root_key_1],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+        )
+        root_2 = create_root_document(
+            version=2,
+            expires="2036-01-02T03:04:05Z",
+            consistent_snapshot=True if consistent_snapshot else None,
+            root_keys=[root_key_2],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+            signers=[root_key_1, root_key_2],
+        )
+        root_3 = create_root_document(
+            version=3,
+            expires="2037-01-02T03:04:05Z",
+            consistent_snapshot=True if consistent_snapshot else None,
+            root_keys=[root_key_3],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+            signers=[root_key_2, root_key_3],
+        )
+        mirrors = create_mirrors_document(
+            root=root_1,
+            mirrors_keys=[mirrors_key],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase=f"{base_url}/m",
+                    metapath="meta/",
+                    targetspath="targets/",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                )
+            ],
+        )
+        return {
+            "root_key_1": root_key_1,
+            "root_key_2": root_key_2,
+            "root_key_3": root_key_3,
+            "targets_key": targets_key,
+            "mirrors_key": mirrors_key,
+            "root_1": root_1,
+            "root_2": root_2,
+            "root_3": root_3,
+            "mirrors": mirrors,
+        }
+
+    def test_verifies_consistent_root_update_chain_and_stops_on_404(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_root_update_repository(base_url)
+            routes["/m/meta/2.root.json"] = (200, {}, repo["root_2"]["text"].encode("utf-8"), 0.0)
+            routes["/m/meta/3.root.json"] = (200, {}, repo["root_3"]["text"].encode("utf-8"), 0.0)
+            result = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert isinstance(result, TufRootUpdateResult)
+            assert result.valid is True
+            assert result.reason == "updated"
+            assert result.repository_id == REPOSITORY_ID
+            assert result.consistent_snapshot is True
+            assert result.previous_root_sha256 == repo["root_1"]["document_sha256"]
+            assert result.previous_root_version == 1
+            assert result.root_sha256 == repo["root_3"]["document_sha256"]
+            assert result.root_version == 3
+            assert result.updated is True
+            assert isinstance(result.root, TufVerifiedRootDocument)
+            assert result.root.version == 3
+            assert result.root.bytes == repo["root_3"]["text"].encode("utf-8")
+            assert len(result.updates) == 2
+            assert all(isinstance(item, TufSyncedRootDocument) for item in result.updates)
+            assert [item.version for item in result.updates] == [2, 3]
+            assert result.updates[0].path == "2.root.json"
+            assert len(result.attempts) == 3
+            assert hits == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/4.root.json",
+            ]
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_root_update_repository(base_url)
+            up_to_date = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert up_to_date.valid is True
+            assert up_to_date.reason == "up_to_date"
+            assert up_to_date.updated is False
+            assert up_to_date.updates == ()
+            assert up_to_date.root_version == 1
+            assert up_to_date.root is not None
+            assert up_to_date.root.bytes == repo["root_1"]["text"].encode("utf-8")
+            assert hits == ["/m/meta/2.root.json"]
+
+    def test_supports_legacy_root_update_and_rejects_skipped_versions(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_root_update_repository(
+                base_url, consistent_snapshot=False
+            )
+            routes["/m/meta/root.json"] = (
+                200,
+                {},
+                repo["root_2"]["text"].encode("utf-8"),
+                0.0,
+            )
+            result = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.reason == "updated"
+            assert result.updated is True
+            assert result.consistent_snapshot is False
+            assert result.root_version == 2
+            assert result.root_sha256 == repo["root_2"]["document_sha256"]
+            assert result.updates[0].path == "root.json"
+
+            routes["/m/meta/root.json"] = (
+                200,
+                {},
+                repo["root_1"]["text"].encode("utf-8"),
+                0.0,
+            )
+            same = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert same.valid is True
+            assert same.reason == "up_to_date"
+            assert same.updated is False
+
+            skipped_key = generate_key("ed25519")
+            skipped_root = create_root_document(
+                version=3,
+                expires="2037-01-02T03:04:05Z",
+                root_keys=[skipped_key],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["root_key_1"], skipped_key],
+            )
+            routes["/m/meta/root.json"] = (
+                200,
+                {},
+                skipped_root["text"].encode("utf-8"),
+                0.0,
+            )
+            skipped = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert skipped.valid is False
+            assert skipped.reason == "TUF_VERSION_ROLLBACK"
+            assert skipped.failed_path == "root.json"
+            assert skipped.updated is False
+            assert skipped.root is None
+            assert skipped.root_version == 1
+
+    def test_fails_closed_on_invalid_rotation_and_max_update_limit(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_root_update_repository(base_url)
+            new_root_key = generate_key("ed25519")
+            bad_root_2 = create_root_document(
+                version=2,
+                expires="2036-01-02T03:04:05Z",
+                consistent_snapshot=True,
+                root_keys=[new_root_key],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[new_root_key],
+            )
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                bad_root_2["text"].encode("utf-8"),
+                0.0,
+            )
+            bad = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert bad.valid is False
+            assert bad.reason == "TUF_THRESHOLD_NOT_MET"
+            assert bad.failed_path == "2.root.json"
+            assert bad.updated is False
+            assert bad.updates == ()
+            assert hits == ["/m/meta/2.root.json"]
+
+            hit_count = len(hits)
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                repo["root_2"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/3.root.json"] = (
+                200,
+                {},
+                repo["root_3"]["text"].encode("utf-8"),
+                0.0,
+            )
+            limited = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                max_root_updates=1,
+                now=NOW,
+            )
+            assert limited.valid is False
+            assert limited.reason == "TUF_ROOT_UPDATE_LIMIT_EXCEEDED"
+            assert limited.failed_path == "3.root.json"
+            assert limited.updated is False
+            assert hits[hit_count:] == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+            ]
+
+            hit_count = len(hits)
+            invalid_options = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                max_root_updates=0,
+                now=NOW,
+            )
+            assert invalid_options.valid is False
+            assert invalid_options.reason == "TUF_ROOT_UPDATE_INVALID"
+            assert hits[hit_count:] == []
+
+        import signet_registry as package
+
+        for name in (
+            "TufRootUpdateResult",
+            "TufSyncedRootDocument",
+            "TufVerifiedRootDocument",
+            "fetch_tuf_verified_root_update",
+        ):
+            assert name in package.__all__
+
+
+    def test_falls_back_to_versioned_roots_for_legacy_transition_and_lagging_clients(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_root_update_repository(
+                base_url, consistent_snapshot=False
+            )
+            transition_root_2 = create_root_document(
+                version=2,
+                expires="2036-01-02T03:04:05Z",
+                consistent_snapshot=True,
+                root_keys=[repo["root_key_2"]],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["root_key_1"], repo["root_key_2"]],
+            )
+            routes["/m/meta/root.json"] = (400, {}, b"layout invalid", 0.0)
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                transition_root_2["text"].encode("utf-8"),
+                0.0,
+            )
+            transitioned = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert transitioned.valid is True
+            assert transitioned.reason == "updated"
+            assert transitioned.consistent_snapshot is True
+            assert transitioned.root_version == 2
+            assert transitioned.root_sha256 == transition_root_2["document_sha256"]
+            assert [item.path for item in transitioned.updates] == ["2.root.json"]
+            assert hits == [
+                "/m/meta/root.json",
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+            ]
+            assert [attempt.http_status for attempt in transitioned.attempts] == [
+                400,
+                200,
+                404,
+            ]
+
+            lagging_root_2 = create_root_document(
+                version=2,
+                expires="2036-01-02T03:04:05Z",
+                root_keys=[repo["root_key_2"]],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["root_key_1"], repo["root_key_2"]],
+            )
+            lagging_root_3 = create_root_document(
+                version=3,
+                expires="2037-01-02T03:04:05Z",
+                consistent_snapshot=True,
+                root_keys=[repo["root_key_3"]],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["root_key_2"], repo["root_key_3"]],
+            )
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                lagging_root_2["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/3.root.json"] = (
+                200,
+                {},
+                lagging_root_3["text"].encode("utf-8"),
+                0.0,
+            )
+            hit_count = len(hits)
+            lagging = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert lagging.valid is True
+            assert lagging.consistent_snapshot is True
+            assert lagging.root_version == 3
+            assert lagging.root_sha256 == lagging_root_3["document_sha256"]
+            assert [item.path for item in lagging.updates] == [
+                "2.root.json",
+                "3.root.json",
+            ]
+            assert hits[hit_count:] == [
+                "/m/meta/root.json",
+                "/m/meta/2.root.json",
+                "/m/meta/root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/4.root.json",
+            ]
+
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                lagging_root_2["text"].encode("utf-8"),
+                0.0,
+            )
+            routes.pop("/m/meta/3.root.json")
+            hit_count = len(hits)
+            legacy_fallback = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                max_root_updates=1,
+                now=NOW,
+            )
+            assert legacy_fallback.valid is True
+            assert legacy_fallback.reason == "updated"
+            assert legacy_fallback.consistent_snapshot is False
+            assert legacy_fallback.root_version == 2
+            assert legacy_fallback.root_sha256 == lagging_root_2["document_sha256"]
+            assert [item.path for item in legacy_fallback.updates] == ["2.root.json"]
+            assert hits[hit_count:] == [
+                "/m/meta/root.json",
+                "/m/meta/2.root.json",
+                "/m/meta/root.json",
+                "/m/meta/3.root.json",
+            ]
+            assert [attempt.http_status for attempt in legacy_fallback.attempts] == [
+                400,
+                200,
+                400,
+                404,
+            ]
+
+    def test_reports_all_or_nothing_failure_shape_exact_limit_and_timeout(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_root_update_repository(base_url)
+            bad_root_3 = create_root_document(
+                version=3,
+                expires="2037-01-02T03:04:05Z",
+                consistent_snapshot=True,
+                root_keys=[repo["root_key_3"]],
+                targets_keys=[repo["targets_key"]],
+                mirrors_keys=[repo["mirrors_key"]],
+                signers=[repo["root_key_3"]],
+            )
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                repo["root_2"]["text"].encode("utf-8"),
+                0.0,
+            )
+            routes["/m/meta/3.root.json"] = (
+                200,
+                {},
+                bad_root_3["text"].encode("utf-8"),
+                0.0,
+            )
+            mid_chain = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                now=NOW,
+            )
+            assert mid_chain.valid is False
+            assert mid_chain.reason == "TUF_THRESHOLD_NOT_MET"
+            assert mid_chain.failed_path == "3.root.json"
+            assert mid_chain.updated is False
+            assert mid_chain.root is None
+            assert mid_chain.root_version == 1
+            assert mid_chain.previous_root_version == 1
+            assert mid_chain.updates == ()
+            assert len(mid_chain.attempts) == 2
+
+            routes.pop("/m/meta/3.root.json")
+            exact = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                max_root_updates=1,
+                now=NOW,
+            )
+            assert exact.valid is True
+            assert exact.reason == "updated"
+            assert exact.root_version == 2
+            assert exact.updated is True
+
+            routes["/m/meta/2.root.json"] = (
+                200,
+                {},
+                repo["root_2"]["text"].encode("utf-8"),
+                0.3,
+            )
+            timed_out = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root_1"]["document_sha256"],
+                timeout_ms=20,
+                now=NOW,
+            )
+            assert timed_out.valid is False
+            assert timed_out.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert timed_out.failed_path == "2.root.json"
+            assert timed_out.attempts[0].reason == "TUF_MIRROR_FETCH_TIMEOUT"
+
+            hit_count = len(hits)
+            pinned = fetch_tuf_verified_root_update(
+                root=repo["root_1"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256="0" * 64,
+                now=NOW,
+            )
+            assert pinned.valid is False
+            assert pinned.reason == "TUF_ROOT_SHA256_MISMATCH"
+            assert pinned.failed_path is None
+            assert pinned.updates == ()
+            assert pinned.attempts == ()
+            assert hits[hit_count:] == []
 
 
 class TestFetchTufVerifiedTarget:

@@ -180,6 +180,29 @@ describe('tuf CLI parsing', () => {
     expect(
       parseArgs([
         'tuf',
+        'update-root',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--mirrors',
+        '/tmp/mirrors.json',
+        '--output',
+        '/tmp/root-new.json',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'update-root',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        mirrors: '/tmp/mirrors.json',
+        output: '/tmp/root-new.json',
+      },
+    });
+    expect(
+      parseArgs([
+        'tuf',
         'fetch-target',
         '--root',
         '/tmp/root.json',
