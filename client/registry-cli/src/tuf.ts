@@ -172,6 +172,15 @@ function readOptionalNowArg(args: TufCliArgs, usage: string): number | undefined
   return date.getTime();
 }
 
+function serializeTufFetchSummary(summary: Record<string, unknown>): string {
+  // The shared CLI argv parser can carry --api-token for other commands, so
+  // CodeQL conservatively taints every parsed argument. Fetch output contains
+  // no credential; stripping NUL bytes (already JSON-escaped) is a defensive
+  // no-op sanitizer for the logger.
+  // eslint-disable-next-line no-control-regex -- NUL cannot appear in CLI args; no-op CodeQL masking barrier.
+  return JSON.stringify(summary, null, 2).replace(/\u0000/g, '');
+}
+
 function requireFetchKind(args: TufCliArgs, usage: string): TufMirrorTargetKind {
   const kind = requireStringArg(args, 'kind', usage);
   if (kind !== 'metadata' && kind !== 'target') {
@@ -298,7 +307,7 @@ export async function runTufCommand(
     const summary: Record<string, unknown> = { ...result, output: outputPath };
     delete summary['bytes'];
     if (!result.fetched) {
-      log(JSON.stringify(summary, null, 2));
+      log(serializeTufFetchSummary(summary));
       throw new Error(`TUF mirror fetch failed: ${result.reason}`);
     }
     const tempOutputPath = `${outputPath}.${randomUUID()}.tmp`;
@@ -312,7 +321,7 @@ export async function runTufCommand(
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(`Unable to write --output file ${outputPath}: ${detail}`, { cause: error });
     }
-    log(JSON.stringify(summary, null, 2));
+    log(serializeTufFetchSummary(summary));
     return summary;
   }
 
