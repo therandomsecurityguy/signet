@@ -191,6 +191,39 @@ class TufMirrorsVerification:
 
 
 @dataclass(frozen=True)
+class TufMirrorCandidate:
+    mirror_index: int
+    urlbase: str
+    path_prefix: str
+    url: str
+    matched_pattern: str
+    custom: Optional[dict[str, Any]] = None
+
+
+@dataclass(frozen=True)
+class TufMirrorSelectionResult:
+    valid: bool
+    role: str
+    reason: str
+    kind: str
+    path: str
+    root_sha256: str
+    document_sha256: str
+    checks: TufMirrorsChecks
+    candidates: Sequence[TufMirrorCandidate] = ()
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    version: Optional[int] = None
+    root_version: Optional[int] = None
+    signed_sha256: Optional[str] = None
+    expires: Optional[str] = None
+    threshold: Optional[int] = None
+    valid_signature_count: Optional[int] = None
+    signature_checks: Sequence[TufSignatureVerdict] = ()
+    mirror_count: Optional[int] = None
+
+
+@dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
     document_sha256: str
@@ -2667,8 +2700,237 @@ def verify_tuf_mirrors_metadata(
         )
 
 
+
+def _validate_mirror_selection_path(value: Any) -> str:
+    code = "TUF_MIRROR_SELECTION_INVALID"
+    if (
+        not isinstance(value, str)
+        or len(value) == 0
+        or len(value) > 512
+        or value.startswith("/")
+        or value.endswith("/")
+        or "\\" in value
+        or any(character.isspace() for character in value)
+    ):
+        _fail(code, "TUF mirror selection path must be a bounded safe relative path.")
+    segments = value.split("/")
+    if (
+        len(segments) == 0
+        or len(segments) > 16
+        or any(
+            len(segment) == 0
+            or len(segment) > 200
+            or segment in (".", "..")
+            or re.fullmatch(r"[A-Za-z0-9._-]+", segment) is None
+            for segment in segments
+        )
+    ):
+        _fail(code, "TUF mirror selection path must be a bounded safe relative path.")
+    return value
+
+
+def _mirror_pattern_matches(pattern: str, path: str) -> bool:
+    """Match segment-scoped * and ? globs without regex backtracking."""
+    pattern_index = 0
+    path_index = 0
+    star_index = -1
+    star_match_index = 0
+    while path_index < len(path):
+        pattern_character = pattern[pattern_index] if pattern_index < len(pattern) else None
+        if (
+            pattern_character is not None
+            and pattern_character != "*"
+            and (
+                (path[path_index] != "/" if pattern_character == "?" else pattern_character == path[path_index])
+            )
+        ):
+            pattern_index += 1
+            path_index += 1
+        elif pattern_character == "*":
+            star_index = pattern_index
+            star_match_index = path_index
+            pattern_index += 1
+        elif star_index != -1:
+            if path[star_match_index] == "/":
+                return False
+            star_match_index += 1
+            path_index = star_match_index
+            pattern_index = star_index + 1
+        else:
+            return False
+    while pattern_index < len(pattern) and pattern[pattern_index] == "*":
+        pattern_index += 1
+    return pattern_index == len(pattern)
+
+
+def _join_mirror_url(urlbase: str, prefix: str, path: str) -> str:
+    base = urlbase.rstrip("/")
+    normalized_prefix = prefix.rstrip("/")
+    middle = f"{normalized_prefix}/" if normalized_prefix else ""
+    return f"{base}/{middle}{path}"
+
+
+def select_tuf_mirror_candidates(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    kind: str,
+    path: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+) -> TufMirrorSelectionResult:
+    """Select ordered offline mirror candidates for a verified metadata/target path.
+
+    Runs full root-pinned mirrors verification first, then validates ``kind``
+    (``"metadata"`` or ``"target"``) and a bounded safe relative ``path``.
+    Returns matching mirrors in declared priority order with candidate URLs
+    constructed from ``urlbase`` plus ``metapath``/``targetspath``. Never
+    performs network requests or downloads.
+    """
+    verification = verify_tuf_mirrors_metadata(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        previous_mirrors=previous_mirrors,
+        repository_id=repository_id,
+        now=now,
+    )
+
+    def build_result(
+        *,
+        valid: bool,
+        reason: str,
+        message: Optional[str],
+        kind_value: str,
+        path_value: str,
+        candidates: Sequence[TufMirrorCandidate],
+    ) -> TufMirrorSelectionResult:
+        return TufMirrorSelectionResult(
+            valid=valid,
+            role="mirrors",
+            reason=reason,
+            kind=kind_value,
+            path=path_value,
+            root_sha256=verification.root_sha256,
+            document_sha256=verification.document_sha256,
+            checks=verification.checks,
+            candidates=tuple(candidates),
+            message=message,
+            repository_id=verification.repository_id,
+            version=verification.version,
+            root_version=verification.root_version,
+            signed_sha256=verification.signed_sha256,
+            expires=verification.expires,
+            threshold=verification.threshold,
+            valid_signature_count=verification.valid_signature_count,
+            signature_checks=verification.signature_checks,
+            mirror_count=verification.mirror_count,
+        )
+
+    if not verification.valid:
+        return build_result(
+            valid=False,
+            reason=verification.reason,
+            message=verification.message,
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    if kind not in ("metadata", "target"):
+        return build_result(
+            valid=False,
+            reason="TUF_MIRROR_SELECTION_INVALID",
+            message="TUF mirror selection kind must be metadata or target.",
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    try:
+        selected_path = _validate_mirror_selection_path(path)
+    except _TufError as error:
+        return build_result(
+            valid=False,
+            reason=error.code,
+            message=error.message,
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    if not verification.repository_id:
+        return build_result(
+            valid=False,
+            reason="TUF_MIRRORS_METADATA_INVALID",
+            message="Verified mirrors metadata is missing its repository binding.",
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    try:
+        parsed = _parse_tuf_metadata_bytes(
+            _to_bytes(mirrors),
+            verification.repository_id,
+            "mirrors",
+        )
+    except _TufError as error:
+        return build_result(
+            valid=False,
+            reason=error.code,
+            message=error.message,
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    candidates: list[TufMirrorCandidate] = []
+    for index, mirror in enumerate(parsed.signed["mirrors"]):
+        patterns = (
+            mirror["targetscontent"] if kind == "target" else mirror["metacontent"]
+        )
+        matched_pattern = next(
+            (
+                pattern
+                for pattern in patterns
+                if _mirror_pattern_matches(pattern, selected_path)
+            ),
+            None,
+        )
+        if matched_pattern is None:
+            continue
+        prefix = mirror["targetspath"] if kind == "target" else mirror["metapath"]
+        candidates.append(
+            TufMirrorCandidate(
+                mirror_index=index,
+                urlbase=mirror["urlbase"],
+                path_prefix=prefix,
+                url=_join_mirror_url(mirror["urlbase"], prefix, selected_path),
+                matched_pattern=matched_pattern,
+                custom=mirror.get("custom"),
+            )
+        )
+    if not candidates:
+        return build_result(
+            valid=False,
+            reason="TUF_MIRROR_NOT_FOUND",
+            message=f"No verified mirror advertises {kind} path {selected_path}.",
+            kind_value=kind,
+            path_value=path,
+            candidates=(),
+        )
+    return build_result(
+        valid=True,
+        reason="selected",
+        message=None,
+        kind_value=kind,
+        path_value=selected_path,
+        candidates=candidates,
+    )
+
+
 __all__ = [
     "TufDelegatedRoleSummary",
+    "TufMirrorCandidate",
+    "TufMirrorSelectionResult",
     "TufMirrorsChecks",
     "TufMirrorsVerification",
     "TufRootChecks",
@@ -2676,6 +2938,7 @@ __all__ = [
     "TufSignatureVerdict",
     "TufTargetsChecks",
     "TufTargetsVerification",
+    "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_targets_metadata",

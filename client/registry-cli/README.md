@@ -83,10 +83,11 @@ Its first job is local-first bootstrap:
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
   snapshot/timestamp chain verification when configured
-- `registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+- `registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — offline mirrors verification against root threshold/expiry/binding,
-  root-configured mirrors role threshold, mirrors expiry bounds, and optional
-  previous-mirrors progression or byte-identical replay
+  root-configured mirrors role threshold, mirrors expiry bounds, optional
+  previous-mirrors progression or byte-identical replay, and optional ordered
+  mirror candidate selection/URL resolution without fetching
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -756,6 +757,10 @@ registry-operator verify tuf-targets \
 registry-operator verify tuf-mirrors \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --previous-mirrors mirrors-v1.json
+
+registry-operator verify tuf-mirrors \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --select-kind metadata --select-path 2.targets.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -781,6 +786,10 @@ threshold under the root role/keys, exact root version/digest binding, mirrors
 expiry within the root, and optional `--previous-mirrors` version `+1` or
 byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version bytes;
 `TUF_VERSION_ROLLBACK` for skipped or rollback versions). Optional
+`--select-kind metadata|target --select-path <path>` (both required together)
+returns ordered mirror candidates with constructed URLs and matched patterns,
+failing with `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` when
+invalid/no mirror matches; no fetch occurs. Optional
 `--repository-id` pins the repository and `--now` supplies a deterministic
 `YYYY-MM-DDTHH:MM:SSZ` clock.
 

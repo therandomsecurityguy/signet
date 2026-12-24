@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } fr
 import { describe, expect, it } from 'vitest';
 
 import {
+  selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
@@ -2038,6 +2039,340 @@ describe('verifyTufMirrorsMetadata', () => {
       root_version: 2,
       version: 2,
       valid_signature_count: 2,
+    });
+  });
+});
+
+describe('selectTufMirrorCandidates', () => {
+  const createSelectionRepository = () => {
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test/signet/',
+          metapath: 'metadata/',
+          targetspath: 'targets/',
+          metacontent: ['root.json', '*.targets.json'],
+          targetscontent: ['skill-?.json', 'skill-*.json'],
+          custom: { region: 'a' },
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: 'repo/meta/',
+          targetspath: '',
+          metacontent: ['*.json', 'nested/*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'b' },
+        }),
+      ],
+    });
+    return { rootKey, targetsKey, mirrorsKey, root, mirrors };
+  };
+
+  it('selects ordered mirror candidates and constructs metadata/target URLs', () => {
+    const repo = createSelectionRepository();
+    const select = (
+      kind: 'metadata' | 'target',
+      path: string,
+      mirrorsText = repo.mirrors.text,
+    ) =>
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: mirrorsText,
+        expectedRootSha256: repo.root.document_sha256,
+        kind,
+        path,
+        now: NOW,
+      });
+
+    expect(select('metadata', '2.targets.json')).toMatchObject({
+      valid: true,
+      role: 'mirrors',
+      reason: 'selected',
+      kind: 'metadata',
+      path: '2.targets.json',
+      mirror_count: 2,
+      candidates: [
+        {
+          mirror_index: 0,
+          urlbase: 'https://mirror-a.example.test/signet/',
+          path_prefix: 'metadata/',
+          url: 'https://mirror-a.example.test/signet/metadata/2.targets.json',
+          matched_pattern: '*.targets.json',
+          custom: { region: 'a' },
+        },
+        {
+          mirror_index: 1,
+          urlbase: 'https://mirror-b.example.test',
+          path_prefix: 'repo/meta/',
+          url: 'https://mirror-b.example.test/repo/meta/2.targets.json',
+          matched_pattern: '*.json',
+          custom: { region: 'b' },
+        },
+      ],
+      checks: {
+        root_binding_verified: true,
+        mirrors_threshold_verified: true,
+        not_expired: true,
+      },
+    });
+
+    expect(select('metadata', 'targets.json')).toMatchObject({
+      valid: true,
+      candidates: [
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/repo/meta/targets.json',
+          matched_pattern: '*.json',
+        },
+      ],
+    });
+
+    expect(select('target', 'skill-a.json')).toMatchObject({
+      valid: true,
+      candidates: [
+        {
+          mirror_index: 0,
+          url: 'https://mirror-a.example.test/signet/targets/skill-a.json',
+          matched_pattern: 'skill-?.json',
+        },
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/skill-a.json',
+          matched_pattern: '*.json',
+        },
+      ],
+    });
+    expect(select('target', 'skill-demo.json')).toMatchObject({
+      valid: true,
+      candidates: [
+        {
+          mirror_index: 0,
+          matched_pattern: 'skill-*.json',
+        },
+        { mirror_index: 1 },
+      ],
+    });
+    expect(select('target', 'other.bin')).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      kind: 'target',
+      path: 'other.bin',
+      candidates: [],
+      checks: { mirrors_threshold_verified: true },
+    });
+
+    // Wildcards are segment-scoped: they do not cross '/'.
+    expect(select('metadata', 'nested/2.targets.json')).toMatchObject({
+      valid: true,
+      candidates: [
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/repo/meta/nested/2.targets.json',
+          matched_pattern: 'nested/*.json',
+        },
+      ],
+    });
+    expect(select('metadata', 'other/2.targets.json')).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      candidates: [],
+    });
+    expect(select('target', 'skill-/x.json')).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      candidates: [],
+    });
+    expect(select('target', 'nested/skill-a.json')).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      candidates: [],
+    });
+
+    // Candidate output preserves order/index across a non-matching mirror and
+    // omits custom when the mirror did not declare it.
+    const sparseMirrors = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        {
+          urlbase: 'https://mirror-1.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        },
+        makeMirrorEntry({ metacontent: ['nope.txt'], targetscontent: ['nope.txt'] }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-3.example.test',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'c' },
+        }),
+      ],
+    });
+    const sparse = select('metadata', 'targets.json', sparseMirrors.text);
+    expect(sparse).toMatchObject({
+      valid: true,
+      candidates: [
+        { mirror_index: 0, url: 'https://mirror-1.example.test/targets.json' },
+        { mirror_index: 2, custom: { region: 'c' } },
+      ],
+    });
+    if (sparse.valid) {
+      expect(sparse.candidates[0]).not.toHaveProperty('custom');
+    }
+
+    const second = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      version: 2,
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-c.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.bin'],
+        }),
+      ],
+    });
+    expect(select('target', 'other.bin', second.text)).toMatchObject({
+      valid: true,
+      version: 2,
+      candidates: [{ mirror_index: 0, url: 'https://mirror-c.example.test/other.bin' }],
+    });
+    expect(
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: second.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        previousMirrors: repo.mirrors.text,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: true,
+      checks: { version_progression_verified: true },
+    });
+  });
+
+  it('fails closed for invalid selection requests and unverified mirrors', () => {
+    const repo = createSelectionRepository();
+    const select = (kind: 'metadata' | 'target', path: string) =>
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: repo.mirrors.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind,
+        path,
+        now: NOW,
+      });
+
+    expect(select('bogus' as never, 'targets.json')).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_SELECTION_INVALID',
+      candidates: [],
+    });
+    for (const path of [
+      '',
+      '/targets.json',
+      'targets.json/',
+      '../x',
+      './a',
+      'a/./b',
+      'a/../b',
+      'a//b',
+      'a b',
+      'a\\b',
+      Array.from({ length: 17 }, () => 'a').join('/'),
+      'a'.repeat(201),
+      'a'.repeat(513),
+    ]) {
+      expect(select('metadata', path), path).toMatchObject({
+        valid: false,
+        reason: 'TUF_MIRROR_SELECTION_INVALID',
+        candidates: [],
+      });
+    }
+    const maxPath = `${'a'.repeat(200)}/${'b'.repeat(200)}/${'c'.repeat(110)}`;
+    expect(maxPath.length).toBe(512);
+    expect(select('metadata', maxPath)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      candidates: [],
+    });
+
+    // Linear-time glob matching: adversarial star patterns must not hang.
+    const backtracking = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          metacontent: ['*a'.repeat(40) + '*b'],
+          targetscontent: ['*'],
+        }),
+      ],
+    });
+    expect(
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: backtracking.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'a'.repeat(200),
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_MIRROR_NOT_FOUND', candidates: [] });
+
+    const wrongSigner = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.targetsKey],
+    });
+    expect(
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: wrongSigner.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      kind: 'metadata',
+      path: 'targets.json',
+      candidates: [],
+      checks: { mirrors_threshold_verified: false },
+    });
+
+    expect(
+      selectTufMirrorCandidates({
+        root: repo.root.text,
+        mirrors: wrongSigner.text,
+        expectedRootSha256: repo.root.document_sha256,
+        kind: 'bogus' as never,
+        path: '/invalid',
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      kind: 'bogus',
+      path: '/invalid',
+      candidates: [],
     });
   });
 });

@@ -14,6 +14,7 @@ from signet_registry import (
     verify_detached_signature,
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
+    select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
@@ -107,6 +108,15 @@ local_mirrors = verify_tuf_mirrors_metadata(
     now=datetime.now(timezone.utc),
 )
 assert local_mirrors.valid
+mirror_selection = select_tuf_mirror_candidates(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    kind="metadata",
+    path="2.targets.json",
+    now=datetime.now(timezone.utc),
+)
+assert mirror_selection.valid
 ```
 
 What you get:
@@ -150,6 +160,13 @@ What you get:
   fails `TUF_VERSION_ROLLBACK`) when configured. `previous_mirrors` is parsed
   as a caller-trusted local version hint and is not re-authenticated against
   the pinned root.
+- Offline mirror candidate selection — `select_tuf_mirror_candidates(...)`
+  runs root-pinned mirrors verification and returns ordered matching
+  `TufMirrorCandidate` entries (`mirror_index`, `urlbase`, `path_prefix`, `url`,
+  `matched_pattern`, optional `custom`) for a safe relative metadata/target
+  path with `*`/`?` pattern matching and `urlbase` + `metapath`/`targetspath`
+  URL construction. Invalid requests fail `TUF_MIRROR_SELECTION_INVALID`; no
+  match fails `TUF_MIRROR_NOT_FOUND`; no network requests or downloads occur.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing

@@ -11,7 +11,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from signet_registry import (
+    TufMirrorCandidate,
     TufMirrorsChecks,
+    select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
@@ -2131,3 +2133,269 @@ class TestVerifyTufMirrorsMetadata:
         assert verify(rotated_root, reissued).valid is True
         assert verify(rotated_root, reissued).root_version == 2
         assert verify(rotated_root, reissued).version == 2
+
+
+class TestSelectTufMirrorCandidates:
+    @staticmethod
+    def create_selection_repository():
+        root_key = generate_key("ed25519")
+        targets_key = generate_key("ecdsa")
+        mirrors_key = generate_key("ed25519")
+        root = create_root_document(
+            root_keys=[root_key],
+            targets_keys=[targets_key],
+            mirrors_keys=[mirrors_key],
+        )
+        mirrors = create_mirrors_document(
+            root=root,
+            mirrors_keys=[mirrors_key],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase="https://mirror-a.example.test/signet/",
+                    metapath="metadata/",
+                    targetspath="targets/",
+                    metacontent=["root.json", "*.targets.json"],
+                    targetscontent=["skill-?.json", "skill-*.json"],
+                    custom={"region": "a"},
+                ),
+                make_mirror_entry(
+                    urlbase="https://mirror-b.example.test",
+                    metapath="repo/meta/",
+                    targetspath="",
+                    metacontent=["*.json", "nested/*.json"],
+                    targetscontent=["*.json"],
+                    custom={"region": "b"},
+                ),
+            ],
+        )
+        return {
+            "root_key": root_key,
+            "targets_key": targets_key,
+            "mirrors_key": mirrors_key,
+            "root": root,
+            "mirrors": mirrors,
+        }
+
+    @staticmethod
+    def select(repo, kind, path, mirrors=None, **overrides):
+        kwargs = {
+            "root": repo["root"]["text"],
+            "mirrors": (mirrors or repo["mirrors"])["text"],
+            "expected_root_sha256": repo["root"]["document_sha256"],
+            "kind": kind,
+            "path": path,
+            "now": NOW,
+        }
+        kwargs.update(overrides)
+        return select_tuf_mirror_candidates(**kwargs)
+
+    def test_selects_ordered_candidates_and_constructs_urls(self):
+        repo = self.create_selection_repository()
+        result = self.select(repo, "metadata", "2.targets.json")
+        assert result.valid is True
+        assert result.role == "mirrors"
+        assert result.reason == "selected"
+        assert result.kind == "metadata"
+        assert result.path == "2.targets.json"
+        assert result.mirror_count == 2
+        assert result.checks.mirrors_threshold_verified is True
+        assert result.candidates == (
+            TufMirrorCandidate(
+                mirror_index=0,
+                urlbase="https://mirror-a.example.test/signet/",
+                path_prefix="metadata/",
+                url="https://mirror-a.example.test/signet/metadata/2.targets.json",
+                matched_pattern="*.targets.json",
+                custom={"region": "a"},
+            ),
+            TufMirrorCandidate(
+                mirror_index=1,
+                urlbase="https://mirror-b.example.test",
+                path_prefix="repo/meta/",
+                url="https://mirror-b.example.test/repo/meta/2.targets.json",
+                matched_pattern="*.json",
+                custom={"region": "b"},
+            ),
+        )
+
+        targets_only = self.select(repo, "metadata", "targets.json")
+        assert targets_only.valid is True
+        assert len(targets_only.candidates) == 1
+        assert targets_only.candidates[0].mirror_index == 1
+        assert targets_only.candidates[0].url == (
+            "https://mirror-b.example.test/repo/meta/targets.json"
+        )
+
+        target_q = self.select(repo, "target", "skill-a.json")
+        assert target_q.valid is True
+        assert [c.matched_pattern for c in target_q.candidates] == [
+            "skill-?.json",
+            "*.json",
+        ]
+        assert [c.url for c in target_q.candidates] == [
+            "https://mirror-a.example.test/signet/targets/skill-a.json",
+            "https://mirror-b.example.test/skill-a.json",
+        ]
+
+        target_star = self.select(repo, "target", "skill-demo.json")
+        assert target_star.valid is True
+        assert target_star.candidates[0].matched_pattern == "skill-*.json"
+        assert target_star.candidates[1].url == "https://mirror-b.example.test/skill-demo.json"
+
+        no_match = self.select(repo, "target", "other.bin")
+        assert no_match.valid is False
+        assert no_match.reason == "TUF_MIRROR_NOT_FOUND"
+        assert no_match.kind == "target"
+        assert no_match.path == "other.bin"
+        assert no_match.candidates == ()
+        assert no_match.checks.mirrors_threshold_verified is True
+
+        nested = self.select(repo, "metadata", "nested/2.targets.json")
+        assert nested.valid is True
+        assert len(nested.candidates) == 1
+        assert nested.candidates[0].mirror_index == 1
+        assert nested.candidates[0].matched_pattern == "nested/*.json"
+        assert self.select(repo, "metadata", "other/2.targets.json").reason == (
+            "TUF_MIRROR_NOT_FOUND"
+        )
+        assert self.select(repo, "target", "skill-/x.json").reason == (
+            "TUF_MIRROR_NOT_FOUND"
+        )
+        assert self.select(repo, "target", "nested/skill-a.json").reason == (
+            "TUF_MIRROR_NOT_FOUND"
+        )
+
+        sparse_mirrors = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            mirrors=[
+                {
+                    "urlbase": "https://mirror-1.example.test",
+                    "metapath": "",
+                    "targetspath": "",
+                    "metacontent": ["*.json"],
+                    "targetscontent": ["*.json"],
+                },
+                make_mirror_entry(
+                    metacontent=["nope.txt"], targetscontent=["nope.txt"]
+                ),
+                make_mirror_entry(
+                    urlbase="https://mirror-3.example.test",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                    custom={"region": "c"},
+                ),
+            ],
+        )
+        sparse = self.select(repo, "metadata", "targets.json", mirrors=sparse_mirrors)
+        assert sparse.valid is True
+        assert [c.mirror_index for c in sparse.candidates] == [0, 2]
+        assert sparse.candidates[0].custom is None
+        assert sparse.candidates[1].custom == {"region": "c"}
+
+        second = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            version=2,
+            mirrors=[
+                make_mirror_entry(
+                    urlbase="https://mirror-c.example.test",
+                    metapath="",
+                    targetspath="",
+                    metacontent=["*.json"],
+                    targetscontent=["*.bin"],
+                )
+            ],
+        )
+        progressed = self.select(
+            repo,
+            "target",
+            "other.bin",
+            mirrors=second,
+            previous_mirrors=repo["mirrors"]["text"],
+        )
+        assert progressed.valid is True
+        assert progressed.version == 2
+        assert progressed.checks.version_progression_verified is True
+        assert progressed.candidates[0].url == "https://mirror-c.example.test/other.bin"
+
+    def test_fails_closed_for_invalid_requests_and_unverified_mirrors(self):
+        repo = self.create_selection_repository()
+
+        invalid_kind = self.select(repo, "bogus", "targets.json")
+        assert invalid_kind.valid is False
+        assert invalid_kind.reason == "TUF_MIRROR_SELECTION_INVALID"
+        assert invalid_kind.candidates == ()
+
+        for path in [
+            "",
+            "/targets.json",
+            "targets.json/",
+            "../x",
+            "./a",
+            "a/./b",
+            "a/../b",
+            "a//b",
+            "a b",
+            "a\\b",
+            "/".join("a" for _ in range(17)),
+            "a" * 201,
+            "a" * 513,
+        ]:
+            result = self.select(repo, "metadata", path)
+            assert result.valid is False, path
+            assert result.reason == "TUF_MIRROR_SELECTION_INVALID", path
+            assert result.candidates == ()
+
+        max_path = f"{'a' * 200}/{'b' * 200}/{'c' * 110}"
+        assert len(max_path) == 512
+        max_result = self.select(repo, "metadata", max_path)
+        assert max_result.valid is False
+        assert max_result.reason == "TUF_MIRROR_NOT_FOUND"
+
+        backtracking = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            mirrors=[
+                make_mirror_entry(
+                    metacontent=["*a" * 40 + "*b"],
+                    targetscontent=["*"],
+                )
+            ],
+        )
+        assert self.select(
+            repo,
+            "metadata",
+            "a" * 200,
+            mirrors=backtracking,
+        ).reason == "TUF_MIRROR_NOT_FOUND"
+
+        wrong_signer = create_mirrors_document(
+            root=repo["root"],
+            mirrors_keys=[repo["mirrors_key"]],
+            signers=[repo["targets_key"]],
+        )
+        invalid = self.select(
+            repo,
+            "metadata",
+            "targets.json",
+            mirrors=wrong_signer,
+        )
+        assert invalid.valid is False
+        assert invalid.reason == "TUF_THRESHOLD_NOT_MET"
+        assert invalid.kind == "metadata"
+        assert invalid.path == "targets.json"
+        assert invalid.candidates == ()
+        assert invalid.checks.mirrors_threshold_verified is False
+
+        precedence = self.select(
+            repo,
+            "bogus",
+            "/invalid",
+            mirrors=wrong_signer,
+        )
+        assert precedence.valid is False
+        assert precedence.reason == "TUF_THRESHOLD_NOT_MET"
+        assert precedence.kind == "bogus"
+        assert precedence.path == "/invalid"
+        assert precedence.candidates == ()

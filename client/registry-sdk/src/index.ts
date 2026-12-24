@@ -21,11 +21,15 @@ export type {
   ProvenanceSignatureVerdict,
 } from './verify.js';
 export {
+  selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
 } from './tuf-verify.js';
 export type {
+  TufMirrorCandidate,
+  TufMirrorSelectionResult,
+  TufMirrorTargetKind,
   TufMirrorsChecks,
   TufMirrorsVerification,
   TufRootChecks,

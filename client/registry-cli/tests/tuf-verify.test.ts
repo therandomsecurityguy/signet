@@ -11,6 +11,7 @@ import {
   runVerifyTufMirrorsCommand,
   runVerifyTufRootCommand,
   runVerifyTufTargetsCommand,
+  selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
   verifyTufRootMetadata,
   verifyTufTargetsMetadata,
@@ -2284,5 +2285,232 @@ describe('TUF mirrors CLI verification', () => {
         reason: 'TUF_MIRROR_INVALID',
       });
     }
+  });
+
+  it('selects ordered mirror candidates with --select-kind and --select-path', async () => {
+    const repo = createMirrorsRepository();
+    const mirrorsDoc = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test/signet/',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['skill-*.json'],
+          custom: { region: 'a' },
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: '',
+          targetspath: '',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+          custom: { region: 'b' },
+        }),
+      ],
+    });
+    const files = await localFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': mirrorsDoc.text,
+    });
+    const logs: string[] = [];
+    const metadata = await runVerifyTufMirrorsCommand(
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'select-kind': 'metadata',
+        'select-path': '2.targets.json',
+        now: NOW,
+      },
+      { log: (line) => logs.push(line) },
+    );
+    expect(metadata).toMatchObject({
+      valid: true,
+      role: 'mirrors',
+      reason: 'selected',
+      kind: 'metadata',
+      path: '2.targets.json',
+      candidates: [
+        {
+          mirror_index: 0,
+          url: 'https://mirror-a.example.test/signet/meta/2.targets.json',
+          matched_pattern: '*.json',
+          custom: { region: 'a' },
+        },
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/2.targets.json',
+          matched_pattern: '*.json',
+          custom: { region: 'b' },
+        },
+      ],
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(metadata);
+
+    expect(
+      await runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'target',
+          'select-path': 'skill-demo.json',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).toMatchObject({
+      valid: true,
+      reason: 'selected',
+      candidates: [
+        {
+          mirror_index: 0,
+          url: 'https://mirror-a.example.test/signet/targets/skill-demo.json',
+          matched_pattern: 'skill-*.json',
+        },
+        {
+          mirror_index: 1,
+          url: 'https://mirror-b.example.test/skill-demo.json',
+          matched_pattern: '*.json',
+        },
+      ],
+    });
+
+    expect(
+      selectTufMirrorCandidates({
+        root: Buffer.from(repo.root.text, 'utf8'),
+        mirrors: Buffer.from(mirrorsDoc.text, 'utf8'),
+        expected_root_sha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'root.json',
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, candidates: [{ mirror_index: 0 }, { mirror_index: 1 }] });
+
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'target',
+          'select-path': 'other.bin',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirror selection failed: TUF_MIRROR_NOT_FOUND/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'metadata',
+          'select-path': '../root.json',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirror selection failed: TUF_MIRROR_SELECTION_INVALID/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'metadata',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--select-kind and --select-path must be provided together/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-path': 'root.json',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--select-kind and --select-path must be provided together/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'metadata',
+          'select-path': 'nested/root.json',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF mirror selection failed: TUF_MIRROR_NOT_FOUND/);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'select-kind': 'bogus',
+          'select-path': 'root.json',
+          now: NOW,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--select-kind must be metadata or target/);
+  });
+
+  it('matches adversarial glob patterns in linear time and verifies before selection', () => {
+    const repo = createMirrorsRepository();
+    const backtracking = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          metacontent: ['*a'.repeat(40) + '*b'],
+          targetscontent: ['*'],
+        }),
+      ],
+    });
+    expect(
+      selectTufMirrorCandidates({
+        root: Buffer.from(repo.root.text, 'utf8'),
+        mirrors: Buffer.from(backtracking.text, 'utf8'),
+        expected_root_sha256: repo.root.document_sha256,
+        kind: 'metadata',
+        path: 'a'.repeat(200),
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_MIRROR_NOT_FOUND', candidates: [] });
+
+    const wrongSigner = createMirrorsDocument({
+      root: repo.root,
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.targetsKey],
+    });
+    expect(
+      selectTufMirrorCandidates({
+        root: Buffer.from(repo.root.text, 'utf8'),
+        mirrors: Buffer.from(wrongSigner.text, 'utf8'),
+        expected_root_sha256: repo.root.document_sha256,
+        kind: 'bogus' as never,
+        path: '/invalid',
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      kind: 'bogus',
+      path: '/invalid',
+      candidates: [],
+    });
   });
 });

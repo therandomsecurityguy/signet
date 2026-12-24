@@ -302,10 +302,11 @@ Honest boundaries:
   verification via `registry-operator verify tuf-root|tuf-targets|tuf-mirrors`
   (`--delegated-role name=file`, optional `--previous-delegated-role name=file`,
   optional `--previous-mirrors file`) and TypeScript/Python SDK verifier
-  helpers (no TUF writes outside the API). It does not replace `PUBLIC_KEY` or
-  existing publication verification. Mirror selection, install protocol,
-  online timestamp scheduling, and `python-tuf`/`go-tuf` updater
-  interoperability remain proposed; see `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
+  helpers plus offline mirror candidate selection (no TUF writes outside the
+  API). It does not replace `PUBLIC_KEY` or existing publication verification.
+  Mirror fetching/downloading, install protocol, online timestamp scheduling,
+  and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
+  `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).

@@ -199,6 +199,23 @@ export type TufTargetsVerification = {
   checks: TufTargetsChecks;
 };
 
+export type TufMirrorTargetKind = 'metadata' | 'target';
+
+export type TufMirrorCandidate = {
+  mirror_index: number;
+  urlbase: string;
+  path_prefix: string;
+  url: string;
+  matched_pattern: string;
+  custom?: Record<string, unknown>;
+};
+
+export type TufMirrorSelectionResult = TufMirrorsVerification & {
+  kind: TufMirrorTargetKind;
+  path: string;
+  candidates: TufMirrorCandidate[];
+};
+
 export class TufVerificationError extends Error {
   constructor(
     readonly code: string,
@@ -3178,16 +3195,30 @@ export function verifyTufMirrorsMetadata(input: {
 
 
 const MIRRORS_USAGE =
-  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
 
 export async function runVerifyTufMirrorsCommand(
   args: TufVerifyCliArgs,
   options: RunTufVerifyCommandOptions = {},
-): Promise<TufMirrorsVerification> {
+): Promise<TufMirrorsVerification | TufMirrorSelectionResult> {
   const rootPath = requireStringArg(args, 'root', MIRRORS_USAGE);
   const expectedRootSha256 = requireSha256Arg(args, 'root-sha256', MIRRORS_USAGE);
   const mirrorsPath = requireStringArg(args, 'mirrors', MIRRORS_USAGE);
   const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', MIRRORS_USAGE);
+  const selectKindRaw = readOptionalStringArg(args, 'select-kind', MIRRORS_USAGE);
+  const selectPath = readOptionalStringArg(args, 'select-path', MIRRORS_USAGE);
+  if ((selectKindRaw === undefined) !== (selectPath === undefined)) {
+    throw new Error(
+      `Usage: ${MIRRORS_USAGE} (--select-kind and --select-path must be provided together)`,
+    );
+  }
+  if (
+    selectKindRaw !== undefined &&
+    selectKindRaw !== 'metadata' &&
+    selectKindRaw !== 'target'
+  ) {
+    throw new Error(`Usage: ${MIRRORS_USAGE} (--select-kind must be metadata or target)`);
+  }
   const repositoryId = readOptionalRepositoryIdArg(args, MIRRORS_USAGE);
   const now = readOptionalNowArg(args, MIRRORS_USAGE);
   const root = await readInputFile(rootPath, 'root');
@@ -3196,19 +3227,199 @@ export async function runVerifyTufMirrorsCommand(
     previousMirrorsPath !== undefined
       ? await readInputFile(previousMirrorsPath, 'previous-mirrors')
       : undefined;
-
-  const result = verifyTufMirrorsMetadata({
+  const common = {
     root,
     mirrors,
     expected_root_sha256: expectedRootSha256,
     ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-  });
+  };
+
+  const result =
+    selectKindRaw !== undefined
+      ? selectTufMirrorCandidates({
+          ...common,
+          kind: selectKindRaw as TufMirrorTargetKind,
+          path: selectPath!,
+        })
+      : verifyTufMirrorsMetadata(common);
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
   if (!result.valid) {
-    throw new Error(`TUF mirrors verification failed: ${result.reason}`);
+    throw new Error(
+      `${selectKindRaw !== undefined ? 'TUF mirror selection' : 'TUF mirrors verification'} failed: ${result.reason}`,
+    );
   }
   return result;
+}
+
+function validateTufMirrorSelectionPath(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 512 ||
+    value.startsWith('/') ||
+    value.endsWith('/') ||
+    value.includes('\\') ||
+    /\s/.test(value)
+  ) {
+    fail(
+      'TUF_MIRROR_SELECTION_INVALID',
+      'TUF mirror selection path must be a bounded safe relative path.',
+    );
+  }
+  const segments = value.split('/');
+  if (
+    segments.length === 0 ||
+    segments.length > 16 ||
+    segments.some(
+      (segment) =>
+        segment.length === 0 ||
+        segment.length > 200 ||
+        segment === '.' ||
+        segment === '..' ||
+        !/^[A-Za-z0-9._-]+$/.test(segment),
+    )
+  ) {
+    fail(
+      'TUF_MIRROR_SELECTION_INVALID',
+      'TUF mirror selection path must be a bounded safe relative path.',
+    );
+  }
+  return value;
+}
+
+function tufMirrorPatternMatches(pattern: string, path: string): boolean {
+  // Linear-time-per-star wildcard matcher; unlike a regex translation, it
+  // cannot backtrack exponentially on adversarial signed metadata patterns.
+  // Patterns are segment-scoped: * and ? never cross '/'.
+  let patternIndex = 0;
+  let pathIndex = 0;
+  let starIndex = -1;
+  let starMatchIndex = 0;
+  while (pathIndex < path.length) {
+    const patternCharacter = pattern[patternIndex];
+    if (
+      patternCharacter !== undefined &&
+      patternCharacter !== '*' &&
+      (patternCharacter === '?'
+        ? path[pathIndex] !== '/'
+        : patternCharacter === path[pathIndex])
+    ) {
+      patternIndex += 1;
+      pathIndex += 1;
+    } else if (patternCharacter === '*') {
+      starIndex = patternIndex;
+      starMatchIndex = pathIndex;
+      patternIndex += 1;
+    } else if (starIndex !== -1) {
+      if (path[starMatchIndex] === '/') return false;
+      starMatchIndex += 1;
+      pathIndex = starMatchIndex;
+      patternIndex = starIndex + 1;
+    } else {
+      return false;
+    }
+  }
+  while (pattern[patternIndex] === '*') patternIndex += 1;
+  return patternIndex === pattern.length;
+}
+
+function joinTufMirrorUrl(urlbase: string, prefix: string, path: string): string {
+  const base = urlbase.replace(/\/+$/, '');
+  const normalizedPrefix = prefix.replace(/\/+$/, '');
+  return `${base}/${normalizedPrefix ? `${normalizedPrefix}/` : ''}${path}`;
+}
+
+export function selectTufMirrorCandidates(input: {
+  root: Uint8Array;
+  mirrors: Uint8Array;
+  expected_root_sha256: string;
+  kind: TufMirrorTargetKind;
+  path: string;
+  previous_mirrors?: Uint8Array;
+  repository_id?: string;
+  now?: Date | number | string;
+}): TufMirrorSelectionResult {
+  const verification = verifyTufMirrorsMetadata({
+    root: input.root,
+    mirrors: input.mirrors,
+    expected_root_sha256: input.expected_root_sha256,
+    ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
+    ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  const failSelection = (reason: string, message: string): TufMirrorSelectionResult => ({
+    ...verification,
+    valid: false,
+    reason,
+    message,
+    kind: input.kind,
+    path: input.path,
+    candidates: [],
+  });
+  if (!verification.valid) {
+    return { ...verification, kind: input.kind, path: input.path, candidates: [] };
+  }
+  if (input.kind !== 'metadata' && input.kind !== 'target') {
+    return failSelection(
+      'TUF_MIRROR_SELECTION_INVALID',
+      'TUF mirror selection kind must be metadata or target.',
+    );
+  }
+  let path: string;
+  try {
+    path = validateTufMirrorSelectionPath(input.path);
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return failSelection(error.code, error.message);
+    }
+    throw error;
+  }
+  const repositoryId = verification.repository_id;
+  if (!repositoryId) {
+    return failSelection(
+      'TUF_MIRRORS_METADATA_INVALID',
+      'Verified mirrors metadata is missing its repository binding.',
+    );
+  }
+  let parsed: ParsedMirrors;
+  try {
+    parsed = parseTufMetadataBytes(input.mirrors, repositoryId, 'mirrors') as ParsedMirrors;
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return failSelection(error.code, error.message);
+    }
+    throw error;
+  }
+  const candidates: TufMirrorCandidate[] = [];
+  parsed.signed.mirrors.forEach((mirror, index) => {
+    const patterns = input.kind === 'target' ? mirror.targetscontent : mirror.metacontent;
+    const matchedPattern = patterns.find((pattern) => tufMirrorPatternMatches(pattern, path));
+    if (matchedPattern === undefined) return;
+    const prefix = input.kind === 'target' ? mirror.targetspath : mirror.metapath;
+    candidates.push({
+      mirror_index: index,
+      urlbase: mirror.urlbase,
+      path_prefix: prefix,
+      url: joinTufMirrorUrl(mirror.urlbase, prefix, path),
+      matched_pattern: matchedPattern,
+      ...(mirror.custom !== undefined ? { custom: mirror.custom } : {}),
+    });
+  });
+  if (candidates.length === 0) {
+    return failSelection(
+      'TUF_MIRROR_NOT_FOUND',
+      `No verified mirror advertises ${input.kind} path ${path}.`,
+    );
+  }
+  return {
+    ...verification,
+    valid: true,
+    reason: 'selected',
+    kind: input.kind,
+    path,
+    candidates,
+  };
 }

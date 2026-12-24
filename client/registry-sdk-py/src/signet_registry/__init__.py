@@ -37,6 +37,8 @@ from .verify import (
 )
 from .tuf_verify import (
     TufDelegatedRoleSummary,
+    TufMirrorCandidate,
+    TufMirrorSelectionResult,
     TufMirrorsChecks,
     TufMirrorsVerification,
     TufRootChecks,
@@ -44,6 +46,7 @@ from .tuf_verify import (
     TufSignatureVerdict,
     TufTargetsChecks,
     TufTargetsVerification,
+    select_tuf_mirror_candidates,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
     verify_tuf_targets_metadata,
@@ -58,6 +61,8 @@ __all__ = [
     "RegistryClient",
     "RegistryClientError",
     "TufDelegatedRoleSummary",
+    "TufMirrorCandidate",
+    "TufMirrorSelectionResult",
     "TufMirrorsChecks",
     "TufMirrorsVerification",
     "TufMetadataFetch",
@@ -75,6 +80,7 @@ __all__ = [
     "verify_envelope_signatures",
     "verify_provenance_signature",
     "verify_rfc6962_inclusion_proof",
+    "select_tuf_mirror_candidates",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_targets_metadata",
