@@ -60,9 +60,10 @@ readable, and reissuing binds it to the current root.
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
   strict TUF-style layout over API reads:
   - metadata filenames are version-prefixed (`1.root.json`,
-    `2.targets.json`, `3.snapshot.json`, `2.mirrors.json`,
-    `2.skill-targets.json` for delegated roles), while `timestamp.json` stays
-    unversioned;
+    `2.targets.json`, `3.snapshot.json`, `2.mirrors.json`, `1.timestamp.json`,
+    `2.skill-targets.json` for delegated roles), while `timestamp.json` remains
+    the unversioned latest timestamp entry alongside its version-prefixed
+    copies (latest and historical);
   - target filenames are hash-prefixed (`<sha256>.<targetPath>`), and the
     prefix must match the resolved signed target digest;
   - non-consistent repositories serve the same exact bytes under unversioned
@@ -188,10 +189,7 @@ compatibility. In particular, it does not provide:
 - offline client state persistence for delegated targets (the SDK/CLI helpers
   accept optional previous delegated metadata inputs for version progression
   and identical replay checks; callers remain responsible for retaining those
-  inputs);
-- version-prefixed `timestamp` layout copies (server writes/reads
-  `timestamp.json`; other metadata files use version prefixes when
-  `consistent_snapshot` is true).
+  inputs).
 
 Root/targets-only clients must retain their own version high-water marks and
 reject versions lower than the highest version they have already trusted.
@@ -267,7 +265,7 @@ the failure category without buffering or hashing an invalid/oversized body.
 | GET | `/v1/tuf/repositories/{repositoryId}/mirrors/{version}` | Historical exact mirrors bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles; requires the full chain when snapshot/timestamp roles are configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict (resolves delegated roles; requires the full chain when configured) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF repository-layout metadata read (version-prefixed when consistent snapshots are enabled; `timestamp.json` remains unversioned) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF repository-layout metadata read (version-prefixed when consistent snapshots are enabled, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<sha256>.<targetPath>` when consistent snapshots are enabled, otherwise the logical target path) |
 
 Raw metadata responses include `Content-Digest` and
@@ -793,7 +791,8 @@ target entry.
   stay API-only).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
-  endpoints, root-authorized mirrors metadata, bounded delegated targets,
+  endpoints (including version-prefixed timestamp copies), root-authorized
+  mirrors metadata, bounded delegated targets,
   offline chain/delegation verification (including optional previous-delegated
   version progression), offline mirrors metadata verification and candidate
   selection (including optional previous-mirrors progression), and

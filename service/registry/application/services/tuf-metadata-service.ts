@@ -728,8 +728,8 @@ export class TufMetadataService {
     if (!match) throw invalidLayoutPath();
     const versionText = match[1];
     const base = match[2]!;
-    if (base === 'timestamp') throw invalidLayoutPath();
-    const topLevel = base === 'root' || base === 'targets' || base === 'snapshot' || base === 'mirrors';
+    const topLevel =
+      base === 'root' || base === 'targets' || base === 'snapshot' || base === 'timestamp' || base === 'mirrors';
     if (!topLevel && !isValidTufDelegatedRoleName(base)) throw invalidLayoutPath();
     if (consistent) {
       if (versionText === undefined) {

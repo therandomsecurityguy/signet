@@ -1442,13 +1442,23 @@ describe('TUF root/targets HTTP integration', () => {
       snapshot,
       timestamp_keys: [fixture.timestampKey],
     });
-    for (const [action, document] of [['targets', targets], ['snapshot', snapshot], ['timestamp', timestamp]] as const) {
+    for (const [action, document] of [['targets', targets], ['snapshot', snapshot]] as const) {
       await expectStatus(
         await postTuf(app, TUF_REPOSITORY_ID, action, tufWriter.token, document.text),
         201,
         `submit ${action} for consistent snapshot`,
       );
     }
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`),
+      404,
+      'TUF_METADATA_NOT_FOUND',
+    );
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text),
+      201,
+      'submit timestamp for consistent snapshot',
+    );
 
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.root.json`, fixture.root.text);
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.targets.json`, targets.text);
@@ -1457,11 +1467,25 @@ describe('TUF root/targets HTTP integration', () => {
     await expectStatus(timestampLayout, 200, 'consistent timestamp layout');
     expect(timestampLayout.headers.get('x-signet-tuf-filename')).toBe('timestamp.json');
     expect(await timestampLayout.text()).toBe(timestamp.text);
+    const versionedTimestampLayout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`,
+    );
+    await expectStatus(versionedTimestampLayout, 200, 'consistent versioned timestamp layout');
+    expect(versionedTimestampLayout.headers.get('x-signet-tuf-filename')).toBe('1.timestamp.json');
+    expect(versionedTimestampLayout.headers.get('content-digest')).toBe(contentDigest(timestamp.text));
+    expect(versionedTimestampLayout.headers.get('x-signet-digest-verified')).toBe('true');
+    expect(await versionedTimestampLayout.text()).toBe(timestamp.text);
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/2.timestamp.json`),
+      404,
+      'TUF_METADATA_NOT_FOUND',
+    );
 
     for (const badPath of [
       `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/root.json`,
       `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/targets.json`,
-      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/0.timestamp.json`,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/01.timestamp.json`,
       `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/..%2Froot.json`,
     ]) {
       const response = await app.request(badPath);
@@ -1484,6 +1508,31 @@ describe('TUF root/targets HTTP integration', () => {
       await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${PUBLICATION_TARGET_PATH}`),
       400,
       'TUF_LAYOUT_PATH_INVALID',
+    );
+
+    const timestampV2 = createTimestampDocument({
+      root: fixture.root,
+      snapshot,
+      version: 2,
+      timestamp_keys: [fixture.timestampKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestampV2.text),
+      201,
+      'submit timestamp v2 for consistent snapshot',
+    );
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/timestamp.json`, timestampV2.text);
+    await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`, timestamp.text);
+    const versionedTimestampV2 = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/2.timestamp.json`,
+    );
+    await expectStatus(versionedTimestampV2, 200, 'consistent timestamp v2 layout');
+    expect(versionedTimestampV2.headers.get('x-signet-tuf-filename')).toBe('2.timestamp.json');
+    expect(await versionedTimestampV2.text()).toBe(timestampV2.text);
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/3.timestamp.json`),
+      404,
+      'TUF_METADATA_NOT_FOUND',
     );
 
     const newRootKey = createTufKey();
@@ -1518,6 +1567,41 @@ describe('TUF root/targets HTTP integration', () => {
     await expectRawMetadata(app, `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/targets.json`, fixture.targets.text);
     await expectHttpError(
       await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.root.json`),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+    await expectHttpError(
+      await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`),
+      400,
+      'TUF_LAYOUT_PATH_INVALID',
+    );
+
+    const snapshotFixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const snapshotApp = await buildTufApp({ root: snapshotFixture.root });
+    const snapshotWriter = await createScopedKey(snapshotApp.deps, 'tuf-legacy-snapshot-layout-writer', ['tuf:write']);
+    await bootstrap(snapshotApp.app, TUF_REPOSITORY_ID, snapshotFixture.root, snapshotWriter.token);
+    await expectStatus(
+      await postTuf(snapshotApp.app, TUF_REPOSITORY_ID, 'targets', snapshotWriter.token, snapshotFixture.targets.text),
+      201,
+      'submit legacy snapshot-role targets',
+    );
+    await expectStatus(
+      await postTuf(snapshotApp.app, TUF_REPOSITORY_ID, 'snapshot', snapshotWriter.token, snapshotFixture.snapshot.text),
+      201,
+      'submit legacy snapshot-role snapshot',
+    );
+    await expectStatus(
+      await postTuf(snapshotApp.app, TUF_REPOSITORY_ID, 'timestamp', snapshotWriter.token, snapshotFixture.timestamp.text),
+      201,
+      'submit legacy snapshot-role timestamp',
+    );
+    await expectRawMetadata(
+      snapshotApp.app,
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/timestamp.json`,
+      snapshotFixture.timestamp.text,
+    );
+    await expectHttpError(
+      await snapshotApp.app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/metadata/1.timestamp.json`),
       400,
       'TUF_LAYOUT_PATH_INVALID',
     );

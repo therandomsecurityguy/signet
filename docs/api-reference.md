@@ -249,7 +249,7 @@ replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/mirrors/{version}` | Historical mirrors bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true; `timestamp.json` stays unversioned) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`timestamp`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<sha256>.<targetPath>` when `consistent_snapshot` is true) |
 
 The same read-only inspection surface is exposed through MCP as

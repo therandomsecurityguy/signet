@@ -137,7 +137,8 @@ Publication and lifecycle:
   root-authorized mirrors metadata (bounded mirror entries, root-bound
   `mirrors_valid` posture, invalidation after root rotation), optional
   `consistent_snapshot` repository layout filenames (version-prefixed metadata
-  and hash-prefixed targets; downgrade refused), bounded delegated targets
+  including timestamp copies and hash-prefixed targets; downgrade refused;
+  `timestamp.json` remains the latest entry), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes, nested
   roles, terminating semantics, exact snapshot bindings), digest-pinned
   bootstrap, immutable versions, exact frozen-publication target binding,

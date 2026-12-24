@@ -289,8 +289,8 @@ Honest boundaries:
   opt-in `signet-root-targets-v1` profile provides threshold-signed root and
   targets envelopes plus optional paired snapshot/timestamp roles and an
   optional root-authorized mirrors metadata role, optional consistent-snapshot
-  repository layout filenames (version-prefixed metadata, hash-prefixed
-  targets, downgrade refusal), bounded delegated targets
+  repository layout filenames (version-prefixed metadata including timestamp
+  copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
   nested roles, terminating semantics, exact snapshot role-set bindings),
   Ed25519/P-256 role keys, out-of-band digest-pinned bootstrap, monotonic
