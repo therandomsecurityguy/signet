@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
@@ -19,6 +20,7 @@ import {
   serializeTufClientState,
   serializeTufInstallState,
   tufClientStatePreviousInputs,
+  verifyTufInstallState,
   type TufClientRefreshResult,
   type TufClientState,
   type TufClientStatePreviousInputs,
@@ -31,6 +33,7 @@ import {
   type TufVerifiedTargetEntry,
   type TufVerifiedTargetResult,
   type TufVerifiedTargetsResult,
+  type TufInstallStateVerificationResult,
 } from './tuf-verify.js';
 
 export type TufAction =
@@ -38,6 +41,7 @@ export type TufAction =
   | 'metadata'
   | 'target-content'
   | 'verify-target'
+  | 'verify-installed-targets'
   | 'fetch'
   | 'update-root'
   | 'refresh'
@@ -78,6 +82,8 @@ const USAGE = {
     'registry-operator tuf target-content --repository-id <id> --target-path <path>',
   'verify-target':
     'registry-operator tuf verify-target --repository-id <id> --target-path <path>',
+  'verify-installed-targets':
+    'registry-operator tuf verify-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>]',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'update-root':
@@ -760,15 +766,245 @@ export async function runTufCommand(
 ): Promise<Record<string, unknown>> {
   const log = options.log ?? console.log;
 
-  if (action !== 'fetch-targets' && args['install-state'] !== undefined) {
+  if (
+    action !== 'fetch-targets' &&
+    action !== 'verify-installed-targets' &&
+    args['install-state'] !== undefined
+  ) {
     throw new Error(
-      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets)`,
+      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets and tuf verify-installed-targets)`,
     );
   }
   if (action !== 'refresh' && args['mirrors-output'] !== undefined) {
     throw new Error(
       `Usage: ${USAGE[action]} (--mirrors-output is only supported by tuf refresh)`,
     );
+  }
+
+  if (action === 'verify-installed-targets') {
+    const usage = USAGE['verify-installed-targets'];
+    const installStatePath = requireStringArg(args, 'install-state', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const maxBytes =
+      readOptionalIntegerArg(args, 'max-bytes', usage, {
+        min: 1,
+        max: TUF_MIRROR_FETCH_MAX_BYTES,
+      }) ?? TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES;
+    const state = await readOptionalTufInstallStateFile(installStatePath);
+    if (state === undefined) {
+      throw new Error(
+        `Unable to read TUF install state file ${installStatePath}: file does not exist`,
+      );
+    }
+    const openFlags =
+      constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0);
+    const readBuffer = Buffer.allocUnsafe(maxBytes + 1);
+    const verdicts: TufInstallStateVerificationResult['targets'] = [];
+    for (const targetPath of Object.keys(state.targets).sort()) {
+      const expected = state.targets[targetPath]!;
+      const shared = {
+        target_path: targetPath,
+        expected_sha256: expected.sha256,
+        expected_length: expected.length,
+        targets_role: expected.targets_role,
+        targets_version: expected.targets_version,
+        root_sha256: expected.root_sha256,
+        root_version: expected.root_version,
+      };
+      const pushSpecial = (
+        status: TufInstallStateVerificationResult['targets'][number]['status'],
+        reason: string,
+        message: string,
+        actualLength?: number,
+      ): void => {
+        verdicts.push({
+          ...shared,
+          valid: false,
+          status,
+          reason,
+          message,
+          ...(actualLength !== undefined ? { actual_length: actualLength } : {}),
+        });
+      };
+      if (expected.length > maxBytes) {
+        pushSpecial(
+          'too_large',
+          'TUF_INSTALLED_TARGET_TOO_LARGE',
+          `Expected target length ${expected.length} exceeds maxBytes ${maxBytes}.`,
+        );
+        continue;
+      }
+      const targetFile = join(outputDir, targetPath);
+      let linkStats;
+      try {
+        linkStats = await lstat(targetFile);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          pushSpecial(
+            'missing',
+            'TUF_INSTALLED_TARGET_MISSING',
+            'Installed target file bytes were not provided.',
+          );
+          continue;
+        }
+        if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') {
+          pushSpecial(
+            'invalid',
+            'TUF_INSTALLED_TARGET_UNREADABLE',
+            'Unable to inspect installed target: a path component is not a directory.',
+          );
+          continue;
+        }
+        const detail = error instanceof Error ? error.message : String(error);
+        pushSpecial(
+          'invalid',
+          'TUF_INSTALLED_TARGET_UNREADABLE',
+          `Unable to inspect installed target file: ${detail}.`,
+        );
+        continue;
+      }
+      if (!linkStats.isFile()) {
+        pushSpecial(
+          'invalid',
+          'TUF_INSTALLED_TARGET_NOT_REGULAR',
+          'Installed target path is not a regular file.',
+        );
+        continue;
+      }
+      if (linkStats.size > maxBytes) {
+        pushSpecial(
+          'too_large',
+          'TUF_INSTALLED_TARGET_TOO_LARGE',
+          `Installed target file size ${linkStats.size} exceeds maxBytes ${maxBytes}.`,
+          linkStats.size,
+        );
+        continue;
+      }
+      let handle;
+      try {
+        handle = await open(targetFile, openFlags);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') {
+          pushSpecial(
+            'missing',
+            'TUF_INSTALLED_TARGET_MISSING',
+            'Installed target file bytes were not provided.',
+          );
+        } else if (code === 'ELOOP' || code === 'EISDIR') {
+          pushSpecial(
+            'invalid',
+            'TUF_INSTALLED_TARGET_NOT_REGULAR',
+            'Installed target path is not a regular file.',
+          );
+        } else {
+          const detail = error instanceof Error ? error.message : String(error);
+          pushSpecial(
+            'invalid',
+            'TUF_INSTALLED_TARGET_UNREADABLE',
+            `Unable to open installed target file: ${detail}.`,
+          );
+        }
+        continue;
+      }
+      try {
+        const openedStats = await handle.stat();
+        if (!openedStats.isFile()) {
+          pushSpecial(
+            'invalid',
+            'TUF_INSTALLED_TARGET_NOT_REGULAR',
+            'Installed target path is not a regular file.',
+          );
+          continue;
+        }
+        if (openedStats.size > maxBytes) {
+          pushSpecial(
+            'too_large',
+            'TUF_INSTALLED_TARGET_TOO_LARGE',
+            `Installed target file size ${openedStats.size} exceeds maxBytes ${maxBytes}.`,
+            openedStats.size,
+          );
+          continue;
+        }
+        let offset = 0;
+        while (offset < readBuffer.length) {
+          const { bytesRead } = await handle.read(
+            readBuffer,
+            offset,
+            readBuffer.length - offset,
+            offset,
+          );
+          if (bytesRead === 0) break;
+          offset += bytesRead;
+        }
+        if (offset > maxBytes) {
+          pushSpecial(
+            'too_large',
+            'TUF_INSTALLED_TARGET_TOO_LARGE',
+            `Installed target file size exceeds maxBytes ${maxBytes}.`,
+          );
+          continue;
+        }
+        const bytes = new Uint8Array(readBuffer.buffer, readBuffer.byteOffset, offset);
+        const entryResult = verifyTufInstallState(
+          {
+            state_version: state.state_version,
+            repository_id: state.repository_id,
+            targets: { [targetPath]: expected },
+          },
+          { [targetPath]: bytes },
+        );
+        const verdict = entryResult.targets[0];
+        if (verdict === undefined) {
+          pushSpecial(
+            'invalid',
+            'TUF_INSTALLED_TARGET_INVALID',
+            'Installed target verification produced no verdict.',
+          );
+          continue;
+        }
+        verdicts.push(verdict);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        pushSpecial(
+          'invalid',
+          'TUF_INSTALLED_TARGET_UNREADABLE',
+          `Unable to read installed target file: ${detail}.`,
+        );
+      } finally {
+        await handle.close().catch(() => {
+          // Closing the read-only handle is best-effort after verification.
+        });
+      }
+    }
+    const verified = verdicts.filter((verdict) => verdict.valid).length;
+    const failed = verdicts.filter((verdict) => !verdict.valid).length;
+    const missing = verdicts.filter((verdict) => verdict.status === 'missing').length;
+    const firstFailure = verdicts.find((verdict) => !verdict.valid);
+    const result: TufInstallStateVerificationResult = {
+      valid: failed === 0,
+      reason: firstFailure?.reason ?? 'verified',
+      ...(firstFailure?.message !== undefined ? { message: firstFailure.message } : {}),
+      repository_id: state.repository_id,
+      checked: verdicts.length,
+      verified,
+      failed,
+      missing,
+      targets: verdicts,
+    };
+    const summary: Record<string, unknown> = {
+      ...result,
+      output_dir: outputDir,
+      install_state_file: installStatePath,
+      max_bytes: maxBytes,
+    };
+    log(redactTufSummary(summary));
+    if (!result.valid) {
+      throw new Error(`TUF installed target verification failed: ${result.reason}`);
+    }
+    return summary;
   }
 
   if (action === 'fetch') {

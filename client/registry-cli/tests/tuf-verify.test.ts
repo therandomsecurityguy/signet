@@ -5642,3 +5642,451 @@ describe('TUF refresh CLI command', () => {
     );
   });
 });
+
+describe('TUF verify-installed-targets CLI command', () => {
+  const verifyEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  function createInstalledCliRepository() {
+    const alphaPath = 'alpha.json';
+    const betaPath = 'beta.json';
+    const alphaContent = '{"target":"alpha"}';
+    const betaContent = '{"target":"beta"}';
+    const alphaBytes = Buffer.from(alphaContent, 'utf8');
+    const betaBytes = Buffer.from(betaContent, 'utf8');
+    const alphaSha = sha256Hex(alphaBytes);
+    const betaSha = sha256Hex(betaBytes);
+    const alphaFilename = `${alphaSha}.${alphaPath}`;
+    const betaFilename = `${betaSha}.${betaPath}`;
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: {
+        [alphaPath]: {
+          ...makeTarget(),
+          length: alphaBytes.byteLength,
+          hashes: { sha256: alphaSha },
+        },
+        [betaPath]: {
+          ...makeTarget(),
+          length: betaBytes.byteLength,
+          hashes: { sha256: betaSha },
+        },
+      },
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          targetscontent: ['*.json'],
+          metacontent: ['*.json'],
+        }),
+      ],
+    });
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': targets.text,
+      [`https://mirror.example.test/targets/${alphaFilename}`]: alphaContent,
+      [`https://mirror.example.test/targets/${betaFilename}`]: betaContent,
+    };
+    return {
+      alphaPath,
+      betaPath,
+      alphaContent,
+      betaContent,
+      alphaBytes,
+      betaBytes,
+      alphaSha,
+      betaSha,
+      root,
+      mirrors,
+      routes,
+    };
+  }
+
+  async function installFixture(): Promise<{
+    repo: ReturnType<typeof createInstalledCliRepository>;
+    outDir: string;
+    outputDir: string;
+    installStatePath: string;
+  }> {
+    const repo = createInstalledCliRepository();
+    const filesDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-verify-files-'));
+    tempDirs.push(filesDir);
+    const rootPath = path.join(filesDir, 'root.json');
+    const mirrorsPath = path.join(filesDir, 'mirrors.json');
+    await writeFile(rootPath, repo.root.text, 'utf8');
+    await writeFile(mirrorsPath, repo.mirrors.text, 'utf8');
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-verify-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const installStatePath = path.join(outDir, 'install-state.json');
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = repo.routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const installed = await runTufCommand(
+      verifyEnv,
+      'fetch-targets',
+      {
+        root: rootPath,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: mirrorsPath,
+        'target-path': [repo.alphaPath, repo.betaPath],
+        'output-dir': outputDir,
+        'install-state': installStatePath,
+        now: NOW,
+      },
+      { fetchFn, log: () => {} },
+    );
+    expect(installed).toMatchObject({ valid: true });
+    return { repo, outDir, outputDir, installStatePath };
+  }
+
+  it('verifies installed files and reports digest, length, and missing failures read-only', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const logs: string[] = [];
+    const verified = await runTufCommand(
+      verifyEnv,
+      'verify-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir },
+      { log: (line) => logs.push(line) },
+    );
+    expect(verified).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      repository_id: 'signet-local-test',
+      output_dir: outputDir,
+      install_state_file: installStatePath,
+      max_bytes: 1048576,
+      checked: 2,
+      verified: 2,
+      failed: 0,
+      missing: 0,
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(verified);
+    expect(JSON.stringify(verified)).not.toContain('"bytes"');
+    expect(
+      await readFile(path.join(outputDir, repo.alphaPath), 'utf8'),
+    ).toBe(repo.alphaContent);
+    expect(
+      await readFile(path.join(outputDir, repo.betaPath), 'utf8'),
+    ).toBe(repo.betaContent);
+
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const tampered = repo.alphaContent.replace('alpha', 'alphA');
+    expect(Buffer.byteLength(tampered, 'utf8')).toBe(repo.alphaBytes.byteLength);
+    await writeFile(alphaFile, tampered, 'utf8');
+    const digestLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => digestLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_DIGEST_MISMATCH/);
+    const digestSummary = JSON.parse(digestLogs[0]!);
+    expect(digestSummary).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+      checked: 2,
+      verified: 1,
+      failed: 1,
+      missing: 0,
+    });
+    expect(digestSummary.targets[0]).toMatchObject({
+      target_path: repo.alphaPath,
+      status: 'digest_mismatch',
+      valid: false,
+    });
+    expect(await readFile(alphaFile, 'utf8')).toBe(tampered);
+
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+    await rm(betaFile);
+    const missingLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => missingLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_MISSING/);
+    expect(JSON.parse(missingLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_MISSING',
+      checked: 2,
+      verified: 1,
+      failed: 1,
+      missing: 1,
+      targets: [
+        { target_path: repo.alphaPath, status: 'verified', valid: true },
+        { target_path: repo.betaPath, status: 'missing', valid: false },
+      ],
+    });
+
+    await writeFile(betaFile, repo.betaContent, 'utf8');
+    await writeFile(alphaFile, `${repo.alphaContent}x`, 'utf8');
+    const lengthLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => lengthLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_LENGTH_MISMATCH/);
+    expect(JSON.parse(lengthLogs[0]!).targets[0]).toMatchObject({
+      target_path: repo.alphaPath,
+      status: 'length_mismatch',
+      actual_length: repo.alphaBytes.byteLength + 1,
+      expected_length: repo.alphaBytes.byteLength,
+    });
+  });
+
+  it('enforces max-bytes, regular-file requirements, state validity, and usage bounds', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const maxLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'max-bytes': '4',
+        },
+        { log: (line) => maxLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_TOO_LARGE/);
+    expect(JSON.parse(maxLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_TOO_LARGE',
+      max_bytes: 4,
+      checked: 2,
+      failed: 2,
+      targets: [
+        { target_path: repo.alphaPath, status: 'too_large', reason: 'TUF_INSTALLED_TARGET_TOO_LARGE' },
+        { target_path: repo.betaPath, status: 'too_large', reason: 'TUF_INSTALLED_TARGET_TOO_LARGE' },
+      ],
+    });
+
+    const actualStatePath = path.join(path.dirname(installStatePath), 'actual-size-state.json');
+    const parsedState = JSON.parse(await readFile(installStatePath, 'utf8'));
+    for (const targetPath of Object.keys(parsedState.targets)) {
+      parsedState.targets[targetPath].length = 1;
+      parsedState.targets[targetPath].sha256 = 'ab'.repeat(32);
+    }
+    await writeFile(actualStatePath, JSON.stringify(parsedState), 'utf8');
+    const actualSizeLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        {
+          'install-state': actualStatePath,
+          'output-dir': outputDir,
+          'max-bytes': '4',
+        },
+        { log: (line) => actualSizeLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_TOO_LARGE/);
+    const actualSizeSummary = JSON.parse(actualSizeLogs[0]!);
+    expect(actualSizeSummary).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_TOO_LARGE',
+      max_bytes: 4,
+      checked: 2,
+      failed: 2,
+      targets: [
+        {
+          target_path: repo.alphaPath,
+          status: 'too_large',
+          reason: 'TUF_INSTALLED_TARGET_TOO_LARGE',
+          actual_length: repo.alphaBytes.byteLength,
+        },
+        {
+          target_path: repo.betaPath,
+          status: 'too_large',
+          reason: 'TUF_INSTALLED_TARGET_TOO_LARGE',
+          actual_length: repo.betaBytes.byteLength,
+        },
+      ],
+    });
+    expect(actualSizeSummary.targets[0]).not.toHaveProperty('actual_sha256');
+
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    if (process.platform !== 'win32') {
+      await rm(alphaFile);
+      await symlink(path.join(outputDir, repo.betaPath), alphaFile);
+      const symlinkLogs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'verify-installed-targets',
+          { 'install-state': installStatePath, 'output-dir': outputDir },
+          { log: (line) => symlinkLogs.push(line) },
+        ),
+      ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_NOT_REGULAR/);
+      expect(JSON.parse(symlinkLogs[0]!).targets[0]).toMatchObject({
+        target_path: repo.alphaPath,
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_NOT_REGULAR',
+      });
+    }
+    await rm(alphaFile, { force: true });
+    await mkdir(alphaFile);
+    const nonRegularLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => nonRegularLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_NOT_REGULAR/);
+    expect(JSON.parse(nonRegularLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_NOT_REGULAR',
+      checked: 2,
+      verified: 1,
+      failed: 1,
+      targets: [
+        { target_path: repo.alphaPath, status: 'invalid', reason: 'TUF_INSTALLED_TARGET_NOT_REGULAR' },
+        { target_path: repo.betaPath, status: 'verified' },
+      ],
+    });
+
+    const notDirectoryPath = path.join(path.dirname(installStatePath), 'not-a-directory');
+    await writeFile(notDirectoryPath, 'file', 'utf8');
+    const enotdirLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': notDirectoryPath },
+        { log: (line) => enotdirLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target verification failed: TUF_INSTALLED_TARGET_UNREADABLE/);
+    expect(JSON.parse(enotdirLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+      checked: 2,
+      failed: 2,
+      targets: [
+        { target_path: repo.alphaPath, status: 'invalid', reason: 'TUF_INSTALLED_TARGET_UNREADABLE' },
+        { target_path: repo.betaPath, status: 'invalid', reason: 'TUF_INSTALLED_TARGET_UNREADABLE' },
+      ],
+    });
+
+    const emptyStatePath = path.join(path.dirname(installStatePath), 'empty-install-state.json');
+    await writeFile(
+      emptyStatePath,
+      JSON.stringify({ state_version: 1, repository_id: 'signet-local-test', targets: {} }),
+    );
+    const empty = await runTufCommand(
+      verifyEnv,
+      'verify-installed-targets',
+      { 'install-state': emptyStatePath, 'output-dir': outputDir },
+      { log: () => {} },
+    );
+    expect(empty).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      checked: 0,
+      verified: 0,
+      failed: 0,
+      missing: 0,
+      targets: [],
+    });
+
+    const missingStatePath = path.join(path.dirname(installStatePath), 'missing-state.json');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': missingStatePath, 'output-dir': outputDir },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/Unable to read TUF install state file .*: file does not exist/);
+
+    const invalidStatePath = path.join(path.dirname(installStatePath), 'invalid-state.json');
+    await writeFile(invalidStatePath, '{not-json');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'verify-installed-targets',
+        { 'install-state': invalidStatePath, 'output-dir': outputDir },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/);
+
+    const usageCases: Array<[Record<string, string | undefined>, RegExp]> = [
+      [
+        { 'install-state': installStatePath },
+        /missing required --output-dir/,
+      ],
+      [
+        { 'output-dir': outputDir },
+        /missing required --install-state/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir, 'max-bytes': '0' },
+        /--max-bytes must be between 1 and 16777216/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir, 'max-bytes': '16777217' },
+        /--max-bytes must be between 1 and 16777216/,
+      ],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'verify-installed-targets',
+          args as Record<string, string>,
+          { log: () => {} },
+        ),
+      ).rejects.toThrow(pattern);
+    }
+  });
+});

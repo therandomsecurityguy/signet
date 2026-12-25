@@ -6549,3 +6549,154 @@ export async function refreshTufClient(
     state,
   };
 }
+
+export type TufInstalledTargetVerdict = {
+  target_path: string;
+  valid: boolean;
+  status: 'verified' | 'missing' | 'length_mismatch' | 'digest_mismatch' | 'invalid';
+  reason: string;
+  message?: string;
+  expected_sha256: string;
+  expected_length: number;
+  actual_sha256?: string;
+  actual_length?: number;
+  targets_role: string;
+  targets_version: number;
+  root_sha256: string;
+  root_version: number;
+};
+
+export type TufInstallStateVerificationResult = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+  repository_id?: string;
+  checked: number;
+  verified: number;
+  failed: number;
+  missing: number;
+  targets: TufInstalledTargetVerdict[];
+};
+
+export function verifyTufInstallState(
+  state: TufInstallState,
+  files: Record<string, Uint8Array | string>,
+): TufInstallStateVerificationResult {
+  const normalized = validateTufInstallStateValue(state);
+  const emptyResult = (message: string): TufInstallStateVerificationResult => ({
+    valid: false,
+    reason: 'TUF_INSTALLED_TARGET_INVALID',
+    message,
+    repository_id: normalized.repository_id,
+    checked: 0,
+    verified: 0,
+    failed: 0,
+    missing: 0,
+    targets: [],
+  });
+  if (!isPlainTufInstallStateRecord(files)) {
+    return emptyResult(
+      'Installed target files must be an object mapping target paths to bytes or UTF-8 text.',
+    );
+  }
+  const targets: TufInstalledTargetVerdict[] = [];
+  for (const targetPath of Object.keys(normalized.targets).sort()) {
+    const expected = normalized.targets[targetPath]!;
+    const shared = {
+      target_path: targetPath,
+      expected_sha256: expected.sha256,
+      expected_length: expected.length,
+      targets_role: expected.targets_role,
+      targets_version: expected.targets_version,
+      root_sha256: expected.root_sha256,
+      root_version: expected.root_version,
+    };
+    if (!Object.prototype.hasOwnProperty.call(files, targetPath)) {
+      targets.push({
+        ...shared,
+        valid: false,
+        status: 'missing',
+        reason: 'TUF_INSTALLED_TARGET_MISSING',
+        message: 'Installed target file bytes were not provided.',
+      });
+      continue;
+    }
+    const raw = files[targetPath];
+    let bytes: Uint8Array;
+    if (raw instanceof Uint8Array) {
+      bytes = raw;
+    } else if (typeof raw === 'string') {
+      try {
+        bytes = toTufBytes(raw);
+      } catch (error) {
+        if (error instanceof TufVerificationError) {
+          targets.push({
+            ...shared,
+            valid: false,
+            status: 'invalid',
+            reason: 'TUF_INSTALLED_TARGET_INVALID',
+            message: 'Installed target file text must be valid UTF-8.',
+          });
+          continue;
+        }
+        throw error;
+      }
+    } else {
+      targets.push({
+        ...shared,
+        valid: false,
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_INVALID',
+        message: 'Installed target file must be bytes or UTF-8 text.',
+      });
+      continue;
+    }
+    const actualLength = bytes.byteLength;
+    const actualSha256 = sha256Hex(bytes);
+    if (actualLength !== expected.length) {
+      targets.push({
+        ...shared,
+        valid: false,
+        status: 'length_mismatch',
+        reason: 'TUF_INSTALLED_TARGET_LENGTH_MISMATCH',
+        message: `Installed target length ${actualLength} does not match expected length ${expected.length}.`,
+        actual_sha256: actualSha256,
+        actual_length: actualLength,
+      });
+    } else if (actualSha256 !== expected.sha256) {
+      targets.push({
+        ...shared,
+        valid: false,
+        status: 'digest_mismatch',
+        reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+        message: 'Installed target SHA-256 does not match the recorded digest.',
+        actual_sha256: actualSha256,
+        actual_length: actualLength,
+      });
+    } else {
+      targets.push({
+        ...shared,
+        valid: true,
+        status: 'verified',
+        reason: 'verified',
+        actual_sha256: actualSha256,
+        actual_length: actualLength,
+      });
+    }
+  }
+  const verified = targets.filter((target) => target.valid).length;
+  const failed = targets.filter((target) => !target.valid).length;
+  const missing = targets.filter((target) => target.status === 'missing').length;
+  const firstFailure = targets.find((target) => !target.valid);
+  return {
+    valid: failed === 0,
+    reason: firstFailure?.reason ?? 'verified',
+    ...(firstFailure?.message !== undefined ? { message: firstFailure.message } : {}),
+    repository_id: normalized.repository_id,
+    checked: targets.length,
+    verified,
+    failed,
+    missing,
+    targets,
+  };
+}

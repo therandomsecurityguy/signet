@@ -27,6 +27,7 @@ from signet_registry import (
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
     serialize_tuf_install_state,
+    verify_tuf_install_state,
     tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -348,9 +349,26 @@ What you get:
   (`code = "TUF_INSTALL_STATE_INVALID"`).
   State is caller-managed local inventory (not cryptographically
   authenticated): parsing is structural only, does not re-verify metadata
-  signatures/root trust, does not inspect installed files on disk, and is not
-  a substitute for verifying metadata/targets; it does not delete/prune files
-  or reconcile files absent from the inventory.
+  signatures/root trust, does not itself inspect installed files on disk (see
+  `verify_tuf_install_state` below for caller-supplied byte/length/digest
+  verification), and is not a substitute for verifying metadata/targets; it
+  does not delete/prune files or reconcile files absent from the inventory.
+- Bounded read-only installed-target verification —
+  `verify_tuf_install_state(state, files)` validates install state structurally
+  (invalid state raises `TufInstallStateError`) and verifies caller-supplied
+  bytes/UTF-8 text for each recorded target path against its recorded length
+  and SHA-256. Returns `TufInstallStateVerificationResult` (`valid`, `reason`,
+  `message?`, `repository_id`, `checked`, `verified`, `failed`, `missing`, and
+  sorted `targets` of `TufInstalledTargetVerdict` with `target_path`, `valid`,
+  `status` `verified`/`missing`/`length_mismatch`/`digest_mismatch`/`invalid`,
+  `reason`, `message?`, expected/actual digest/length, and recorded
+  role/version/root context). Missing files report
+  `TUF_INSTALLED_TARGET_MISSING`; mismatches report
+  `TUF_INSTALLED_TARGET_LENGTH_MISMATCH`/`TUF_INSTALLED_TARGET_DIGEST_MISMATCH`;
+  invalid values or files mappings report `TUF_INSTALLED_TARGET_INVALID`.
+  `failed` includes missing entries; extra files not recorded in state are
+  ignored. Verification is read-only and structural: it does not re-verify
+  metadata/signatures/root trust or touch files.
 - Bounded verified root update — `fetch_tuf_verified_root_update(...)` verifies
   the pinned current root before any fetch and fetches a bounded next-version
   root update chain through mirrors metadata verified against that pinned root

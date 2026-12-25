@@ -60,7 +60,8 @@ readable, and reissuing binds it to the current root.
   (including bounded multi-target sets), can persist/restore bounded local
   client state from a verified bundle and convert it into previous-metadata
   progression inputs, can persist/restore bounded target install inventory from
-  verified multi-target batch results, can fetch and verify a bounded
+  verified multi-target batch results, can verify caller-supplied installed
+  target bytes against that inventory, can fetch and verify a bounded
   next-version root update chain from verified mirrors, and can refresh the
   client across root rotation (root update → reissued mirrors verification →
   metadata sync → new client state, with automatic next-version mirrors fetch
@@ -459,9 +460,11 @@ readable, and reissuing binds it to the current root.
   deterministic and parsing is order-independent). State is
   caller-managed local inventory, not authenticated server state: parsing is
   structural only, does not re-authenticate metadata signatures or root trust,
-  does not inspect installed files on disk, and is not an authorization proof
-  to skip metadata/target verification. It does not delete/prune files or
-  reconcile files absent from the inventory; callers remain responsible for
+  does not itself inspect installed files on disk, and is not an authorization
+  proof to skip metadata/target verification. Read-only installed-file
+  verification is provided by the separate installed-target verification
+  helper below; install state/CLI install still does not delete/prune files or
+  reconcile files absent from the inventory, and callers remain responsible for
   managing installed files and trusted version high-water marks. CLI
   `--install-state` on `tuf fetch-targets` reads an existing file as bytes
   before network (missing starts empty; invalid UTF-8/schema or
@@ -479,6 +482,53 @@ readable, and reissuing binds it to the current root.
   including delegated-role files), target outputs, or each other are rejected
   before network. `tuf sync-metadata` and `tuf fetch-target` do not write
   install state.
+- Bounded read-only installed-target verification in TypeScript
+  (`verifyTufInstallState(state, files)`, `TufInstalledTargetVerdict`,
+  `TufInstallStateVerificationResult`) and Python
+  (`verify_tuf_install_state(state, files)`, `TufInstalledTargetVerdict`,
+  `TufInstallStateVerificationResult`) plus CLI
+  `registry-operator tuf verify-installed-targets --install-state <file>
+  --output-dir <dir> [--max-bytes <n>]`. The SDK helpers validate the install
+  state structurally (invalid state throws `TUF_INSTALL_STATE_INVALID`), then
+  compare caller-supplied bytes/UTF-8 text for each recorded target path against
+  its recorded length and SHA-256. Results contain overall `valid`/`reason`
+  (first failure reason or `verified`), `repository_id`, counts `checked`,
+  `verified`, `failed`, and `missing` (`failed` includes missing), and sorted
+  per-target verdicts (`target_path`, `valid`, `status`
+  `verified`/`missing`/`length_mismatch`/`digest_mismatch`/`invalid`, `reason`,
+  `message?`, expected/actual digest/length, and recorded role/version/root
+  context). Failure codes are `TUF_INSTALLED_TARGET_MISSING`,
+  `TUF_INSTALLED_TARGET_LENGTH_MISMATCH`,
+  `TUF_INSTALLED_TARGET_DIGEST_MISMATCH`, and
+  `TUF_INSTALLED_TARGET_INVALID` (invalid files mapping/value or lossy UTF-8
+  text); extra files not recorded in state are ignored, and an empty state
+  verifies with zero counts. The CLI command is local/read-only (no API/MCP
+  calls or writes; logs a byte-stripped JSON summary with `output_dir`,
+  `install_state_file`, and `max_bytes`; exits non-zero on any invalid entry
+  after logging the summary; missing/invalid state-file errors still fail
+  before inspection without a target summary). It reads state with the same
+  strict validation as other install-state commands (missing file fails;
+  invalid state fails before reading any target file), sorts target paths
+  lexicographically, and verifies one target at a time so only one per-file
+  buffer (at most `--max-bytes + 1` bytes) is retained. For each recorded path
+  it first inspects `<output-dir>/<target-path>` with `lstat`: missing paths
+  are reported `missing`; non-regular files (including symlinks/directories)
+  are `TUF_INSTALLED_TARGET_NOT_REGULAR` (`status: invalid`); expected lengths
+  and actual file sizes above `--max-bytes` (1..16777216, default 1048576) are
+  `TUF_INSTALLED_TARGET_TOO_LARGE` (`status: too_large`) without reading file
+  content (expected-length check happens before `lstat`; file-size checks use
+  `lstat` before open and `fstat` after open). Regular files are opened read-only with no-follow and
+  non-blocking flags where supported, re-checked with `fstat`, and read through
+  a bounded `maxBytes + 1` buffer; a file growing past the cap during the read
+  is reported `too_large`. Inspection/open/read errors other than missing
+  (for example `ENOTDIR` or permission errors) are reported per target as
+  `TUF_INSTALLED_TARGET_UNREADABLE` (`status: invalid`), and all verdicts are
+  still summarized. Because the default verification cap matches the default
+  fetch cap (1 MiB), an installation created with a larger
+  `tuf fetch-targets --max-bytes` needs a matching or larger verification
+  `--max-bytes`. The CLI does not scan for unrecorded files or check state
+  against metadata/signatures/root trust; it never modifies, deletes, or
+  prunes installed files or state.
 
 ## What is not implemented
 
@@ -510,10 +560,10 @@ compatibility. In particular, it does not provide:
   and metadata/binding consistency without re-authenticating signatures or
   root trust, and previous-metadata inputs remain caller-trusted progression
   hints. Install state is likewise caller-managed local inventory with
-  structural validation only (no on-disk verification, file deletion/pruning,
-  or authorization semantics). Callers must protect state files, retain only
-  metadata they previously verified, and enforce their own trusted version
-  high-water mark.
+  structural validation and optional read-only installed-target verification;
+  it does not provide file deletion/pruning or authorization semantics. Callers
+  must protect state files, retain only metadata they previously verified, and
+  enforce their own trusted version high-water mark.
 
 Root/targets-only clients must retain their own version high-water marks and
 reject versions lower than the highest version they have already trusted.
@@ -1263,6 +1313,10 @@ registry-operator tuf fetch-targets \
   --mirrors mirrors.json \
   --target-path alpha.json --target-path skill-beta.json \
   --output-dir ./installed-targets --install-state ./install-state.json
+
+# Verify installed files on disk against the recorded install inventory (read-only).
+registry-operator tuf verify-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -1405,6 +1459,18 @@ registry-operator tuf fetch-targets \
   `repository_id` mismatch with `--repository-id` fails closed), merges the
   verified batch preserving unrequested entries, and reports
   `install_state_file`/`install_state_targets` in the summary.
+- `tuf verify-installed-targets` requires `--install-state <file>` and
+  `--output-dir <dir>`, with optional `--max-bytes` (1..16777216, default
+  1048576). It is local and read-only (no network, API/MCP token, or writes):
+  it loads/validates the install state before inspecting files and verifies
+  each recorded `<output-dir>/<target-path>` file for regular-file type,
+  `--max-bytes` cap, length, and SHA-256, reporting `verified`, `missing`,
+  `length_mismatch`, `digest_mismatch`, `too_large`, or invalid/not-regular
+  per-target verdicts with `checked`/`verified`/`failed`/`missing` counts and
+  `output_dir`/`install_state_file`/`max_bytes` in the JSON summary. It logs the
+  summary and exits non-zero when any entry fails; it does not scan unrecorded
+  files, modify/delete/prune files, or re-authenticate metadata/signatures/root
+  trust.
 - `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
@@ -1608,17 +1674,21 @@ target entry.
   `create_tuf_client_state` and related helpers plus CLI `--state`), bounded
   target install inventory (SDK
   `createTufInstallState`/`create_tuf_install_state` and related helpers plus
-  CLI `--install-state` on `tuf fetch-targets`), and offline TypeScript/Python
-  SDK verifier helpers are implemented and expose no API writes
+  CLI `--install-state` on `tuf fetch-targets`), bounded read-only
+  installed-target verification (SDK `verifyTufInstallState`/
+  `verify_tuf_install_state` plus CLI `tuf verify-installed-targets`), and
+  offline TypeScript/Python SDK verifier helpers are implemented and expose no
+  API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
   stay API-only; `tuf fetch`, `tuf update-root`, and `tuf fetch-target` write
   only their local `--output` files, `tuf refresh` writes `--root-output`,
   `--mirrors-output`, metadata documents into `--output-dir`, and optional
   `--state` atomically,
   `tuf fetch-targets` writes target files and optional install state into
-  `--output-dir`/paths, `tuf sync-metadata` writes verified metadata files into
-  `--output-dir` on success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf
-  fetch-targets` write `--state` files only on success).
+  `--output-dir`/paths, `tuf verify-installed-targets` writes nothing,
+  `tuf sync-metadata` writes verified metadata files into `--output-dir` on
+  success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write
+  `--state` files only on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
@@ -1631,6 +1701,7 @@ target entry.
   metadata bundle sync, bounded client refresh across root rotation, bounded
   verified single-target and multi-target content fetch with atomic directory
   installation, bounded local client state persistence for verified metadata
-  bundles, bounded target install inventory, and consistent-snapshot downgrade
-  checks are implemented. Authenticated client state custody and a complete
-  install/update client protocol remain follow-up work.
+  bundles, bounded target install inventory, bounded read-only installed-target
+  verification, and consistent-snapshot downgrade checks are implemented.
+  Authenticated client state custody and a complete install/update client
+  protocol remain follow-up work.

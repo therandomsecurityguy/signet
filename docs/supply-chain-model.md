@@ -324,7 +324,12 @@ Honest boundaries:
   Python equivalents plus `--install-state <file>` on `tuf fetch-targets`;
   bounded deterministic target map with per-entry root/target context, merge
   preserving unrequested entries, structural validation only, atomic co-commit
-  with targets/state, no on-disk verification/pruning), and bounded local
+  with targets/state, no pruning), bounded read-only installed-target
+  verification (`verifyTufInstallState`/`verify_tuf_install_state`,
+  `registry-operator tuf verify-installed-targets`; caller-supplied bytes or
+  bounded regular files under `--output-dir` hashed against recorded
+  length/SHA-256 with regular-file/max-bytes checks, no writes or deletion),
+  and bounded local
   TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,

@@ -481,6 +481,37 @@ class TufInstallState:
     targets: Mapping[str, TufInstallStateTarget]
 
 
+
+@dataclass(frozen=True)
+class TufInstalledTargetVerdict:
+    target_path: str
+    valid: bool
+    status: str
+    reason: str
+    expected_sha256: str
+    expected_length: int
+    targets_role: str
+    targets_version: int
+    root_sha256: str
+    root_version: int
+    message: Optional[str] = None
+    actual_sha256: Optional[str] = None
+    actual_length: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class TufInstallStateVerificationResult:
+    valid: bool
+    reason: str
+    checked: int
+    verified: int
+    failed: int
+    missing: int
+    targets: Sequence[TufInstalledTargetVerdict] = ()
+    repository_id: Optional[str] = None
+    message: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
@@ -5815,6 +5846,143 @@ def create_tuf_install_state(
 
 
 
+def verify_tuf_install_state(
+    state: TufInstallState,
+    files: Mapping[str, Any],
+) -> TufInstallStateVerificationResult:
+    """Verify caller-supplied installed target bytes against install inventory.
+
+    Structural verification only: the state is not re-authenticated and no
+    metadata signatures or root trust are re-verified. Entries missing from
+    ``files`` are reported missing; extra files not recorded in state are
+    ignored.
+    """
+    normalized = _validate_install_state_value(_install_state_payload(state))
+
+    def invalid_files(message: str) -> TufInstallStateVerificationResult:
+        return TufInstallStateVerificationResult(
+            valid=False,
+            reason="TUF_INSTALLED_TARGET_INVALID",
+            message=message,
+            repository_id=normalized.repository_id,
+            checked=0,
+            verified=0,
+            failed=0,
+            missing=0,
+        )
+
+    if not isinstance(files, Mapping):
+        return invalid_files(
+            "Installed target files must be a mapping of target paths to bytes or UTF-8 text."
+        )
+    verdicts: list[TufInstalledTargetVerdict] = []
+    for target_path in sorted(normalized.targets):
+        expected = normalized.targets[target_path]
+        shared = {
+            "target_path": target_path,
+            "expected_sha256": expected.sha256,
+            "expected_length": expected.length,
+            "targets_role": expected.targets_role,
+            "targets_version": expected.targets_version,
+            "root_sha256": expected.root_sha256,
+            "root_version": expected.root_version,
+        }
+        if target_path not in files:
+            verdicts.append(
+                TufInstalledTargetVerdict(
+                    **shared,
+                    valid=False,
+                    status="missing",
+                    reason="TUF_INSTALLED_TARGET_MISSING",
+                    message="Installed target file bytes were not provided.",
+                )
+            )
+            continue
+        raw = files[target_path]
+        if isinstance(raw, (bytes, bytearray)):
+            content = bytes(raw)
+        elif isinstance(raw, str):
+            try:
+                content = raw.encode("utf-8")
+            except UnicodeEncodeError:
+                verdicts.append(
+                    TufInstalledTargetVerdict(
+                        **shared,
+                        valid=False,
+                        status="invalid",
+                        reason="TUF_INSTALLED_TARGET_INVALID",
+                        message="Installed target file text must be valid UTF-8.",
+                    )
+                )
+                continue
+        else:
+            verdicts.append(
+                TufInstalledTargetVerdict(
+                    **shared,
+                    valid=False,
+                    status="invalid",
+                    reason="TUF_INSTALLED_TARGET_INVALID",
+                    message="Installed target file must be bytes or UTF-8 text.",
+                )
+            )
+            continue
+        actual_length = len(content)
+        actual_sha256 = _sha256_hex(content)
+        if actual_length != expected.length:
+            verdicts.append(
+                TufInstalledTargetVerdict(
+                    **shared,
+                    valid=False,
+                    status="length_mismatch",
+                    reason="TUF_INSTALLED_TARGET_LENGTH_MISMATCH",
+                    message=(
+                        f"Installed target length {actual_length} does not match expected length {expected.length}."
+                    ),
+                    actual_sha256=actual_sha256,
+                    actual_length=actual_length,
+                )
+            )
+        elif actual_sha256 != expected.sha256:
+            verdicts.append(
+                TufInstalledTargetVerdict(
+                    **shared,
+                    valid=False,
+                    status="digest_mismatch",
+                    reason="TUF_INSTALLED_TARGET_DIGEST_MISMATCH",
+                    message="Installed target SHA-256 does not match the recorded digest.",
+                    actual_sha256=actual_sha256,
+                    actual_length=actual_length,
+                )
+            )
+        else:
+            verdicts.append(
+                TufInstalledTargetVerdict(
+                    **shared,
+                    valid=True,
+                    status="verified",
+                    reason="verified",
+                    actual_sha256=actual_sha256,
+                    actual_length=actual_length,
+                )
+            )
+    verified = sum(1 for verdict in verdicts if verdict.valid)
+    failed = sum(1 for verdict in verdicts if not verdict.valid)
+    missing = sum(1 for verdict in verdicts if verdict.status == "missing")
+    first_failure = next((verdict for verdict in verdicts if not verdict.valid), None)
+    return TufInstallStateVerificationResult(
+        valid=failed == 0,
+        reason=first_failure.reason if first_failure is not None else "verified",
+        message=first_failure.message if first_failure is not None else None,
+        repository_id=normalized.repository_id,
+        checked=len(verdicts),
+        verified=verified,
+        failed=failed,
+        missing=missing,
+        targets=tuple(verdicts),
+    )
+
+
+
 @dataclass(frozen=True)
 class TufSyncedRootDocument:
     path: str
@@ -6563,6 +6731,8 @@ __all__ = [
     "TufInstallState",
     "TufInstallStateError",
     "TufInstallStateTarget",
+    "TufInstallStateVerificationResult",
+    "TufInstalledTargetVerdict",
     "TufMirrorCandidate",
     "TufMirrorFetchAttempt",
     "TufMirrorFetchResult",
@@ -6600,6 +6770,7 @@ __all__ = [
     "select_tuf_mirror_candidates",
     "serialize_tuf_client_state",
     "serialize_tuf_install_state",
+    "verify_tuf_install_state",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_snapshot_metadata",
