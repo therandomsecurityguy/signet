@@ -154,6 +154,22 @@ Its first job is local-first bootstrap:
   backup identity and rolls back best-effort on pre-deletion failure; no
   network/API token, automatic/wildcard/recursive/symlink deletion, content
   reads, metadata re-auth, or crash-atomic transaction
+- `registry-operator tuf prune-unrecorded-entries --install-state <file> --output-dir <dir> --entry <name> [--entry <name> ...] [--max-entries <n>] [--dry-run]`
+  — local explicit deletion of named unrecorded entries: validates state and a
+  bounded safe single-segment name grammar (1..255 UTF-8 bytes, not `.`/`..`,
+  no `/`, `\`, or ASCII control characters, not starting with `--`, not ending
+  with `.` or space, no `:`, and no Windows reserved device stems such as
+  `CON`/`NUL`/`COM1`/`LPT1` including dot-suffixed forms; admits
+  non-target-grammar names), scans top-level entries under the entry cap using
+  the scan matching rule, and deletes only exact selected unrecorded regular
+  files, symbolic links (without following/touching the link target), and empty
+  directories (checked non-recursively); recorded/missing/non-empty-directory/
+  special-file/unreadable selections abort all changes; supports `--dry-run`,
+  leaves install state, recorded targets, unselected entries, and link targets
+  untouched, verifies backup identity and rolls back best-effort on
+  pre-deletion failure; no network/API token, automatic/wildcard/recursive
+  directory/special-file deletion, file/symlink content reads, metadata re-auth,
+  or crash-atomic transaction
 - `registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]`
   — local bounded pruning of explicitly selected recorded installed targets:
   verifies selected files (regular-file/no-follow/bounded reads/length/SHA-256,
@@ -975,6 +991,15 @@ registry-operator tuf prune-unrecorded-targets \
 registry-operator tuf prune-unrecorded-targets \
   --install-state ./install-state.json --output-dir ./installed-targets \
   --target-path extra.json
+
+# Explicitly delete named unrecorded entries (files, symlinks, empty dirs;
+# including non-target-grammar names). Install state stays unchanged.
+registry-operator tuf prune-unrecorded-entries \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --entry "extra file.txt" --entry empty-dir --dry-run
+registry-operator tuf prune-unrecorded-entries \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --entry "extra file.txt" --entry empty-dir
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -1126,8 +1151,9 @@ read-only installed-target verification via `tuf verify-installed-targets` (or
 SDK `verifyTufInstallState`), read-only directory reconciliation via
 `tuf scan-installed-targets`, explicit recorded-target pruning via
 `tuf prune-installed-targets` (or SDK `pruneTufInstallState` for in-memory
-state entries), and explicit unrecorded regular-file pruning via
-`tuf prune-unrecorded-targets` (which never edits state): `fetch-targets`,
+state entries), explicit unrecorded regular-file pruning via
+`tuf prune-unrecorded-targets`, and explicit unrecorded entry pruning via
+`tuf prune-unrecorded-entries` (both never edit state): `fetch-targets`,
 verification, and recorded-target pruning do not re-authenticate
 metadata/signatures, authorize skipping metadata/target verification, delete
 files, scan/reconcile unrecorded files (scanning is the separate read-only
@@ -1235,10 +1261,50 @@ code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
 verdicts (`unrecorded`/`missing`/`recorded`/`not_regular`/`unreadable`). It
 never deletes directories, symlinks, recorded targets, other unrecorded
 entries, or non-target-grammar names, and provides no automatic pruning,
-metadata re-auth, or crash-atomic transaction. `--install-state` is accepted
-by `tuf fetch-targets`, `tuf verify-installed-targets`,
-`tuf scan-installed-targets`, `tuf prune-installed-targets`, and
-`tuf prune-unrecorded-targets` only.
+metadata re-auth, or crash-atomic transaction. `tuf prune-unrecorded-entries`
+requires `--install-state <file>`, an existing directory `--output-dir <dir>`,
+and one or more `--entry <name>` (1..32 unique exact top-level entry names;
+1..255 UTF-8 bytes, not `.`/`..`, no `/`, `\`, or ASCII control characters,
+not starting with `--`, not ending with `.` or space, no `:`, and no Windows
+reserved device stems such as `CON`/`NUL`/`COM1`/`LPT1` including dot-suffixed
+forms), with optional `--max-entries` (1..4096, default 1024) and `--dry-run`. It is local-only (no network/API token; state is never
+modified): validates state/selection, rejects `--install-state` resolving to a
+selected entry path, scans top-level entries under the cap with the scan
+matching rule, and requires each selected name to match an exact unrecorded
+directory entry. It deletes only selected regular files (`file`), symbolic
+links (`symlink`, without following or deleting the target), and empty
+directories (`directory`, checked non-recursively); recorded
+(`TUF_UNRECORDED_ENTRY_RECORDED`), missing (`TUF_UNRECORDED_ENTRY_MISSING`),
+non-empty directory (`TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY`), special-file
+(`TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND`), or unreadable
+(`TUF_UNRECORDED_ENTRY_UNREADABLE`) selections abort the whole operation with a
+summary and no changes. File/symlink content is never read/hashed (directory
+emptiness checks read only directory entry metadata). `--dry-run` logs planned
+output only; apply renames validated entries to hidden
+`.tuf-prune-entry-<uuid>.bak` backups in `--output-dir`, verifies backup
+identity (device/inode plus size/mtime for files, link identity/target for
+symlinks, directory identity/emptiness for directories), then unlinks
+files/symlinks or removes empty directories non-recursively, rolling back
+best-effort on pre-deletion failure
+(`TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`, `rollback_complete`,
+`rollback_errors` with backup paths) and reporting post-move cleanup failures
+in `cleanup_errors` (messages include the selected entry name and backup path,
+`ENOENT` is treated as already removed, and leftovers may be hidden
+`.tuf-prune-entry-<uuid>.bak` entries). Summary fields: `valid`, `reason`
+(`planned`/`pruned`/`TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`/validation
+failure code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
+`output_dir`, `max_entries`, `entry_names`, `present_entry_names`,
+`deleted_entry_names`, `checked`/`verified`/`failed`/`missing` (`failed`
+includes missing), and per-entry `entries` verdicts (`entry_name`, `valid`, `status`
+`unrecorded`/`missing`/`recorded`/`directory_not_empty`/`unsupported_kind`/
+`unreadable`, `reason`, `message?`, `kind?`, `length?`). It never modifies
+install state, recorded targets, unselected entries, link targets, or
+non-empty directories, and does not delete special files (FIFOs/sockets/
+devices), recurse into directories, or provide automatic pruning, metadata
+re-auth, or a crash-atomic transaction. `--install-state` is accepted by
+`tuf fetch-targets`, `tuf verify-installed-targets`,
+`tuf scan-installed-targets`, `tuf prune-installed-targets`,
+`tuf prune-unrecorded-targets`, and `tuf prune-unrecorded-entries` only.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state

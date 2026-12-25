@@ -364,7 +364,15 @@ regular files with the scan rule and deletes only those files, leaving install
 state and recorded/directory/symlink entries untouched; backup identity
 verification with best-effort rollback; no automatic/wildcard/recursive/symlink
 deletion, content reads, network, metadata re-auth, or crash-atomic
-transaction).
+transaction). Explicit unrecorded entry pruning is available via CLI
+`tuf prune-unrecorded-entries [--dry-run]` (bounded safe single-segment names,
+including non-target-grammar names; validates named exact unrecorded regular
+files, symlinks, or empty directories with the scan rule and deletes only those
+entries without following symlinks, touching link targets, deleting non-empty
+directories/special files, or modifying install state; backup identity
+verification with best-effort rollback; no automatic/wildcard/recursive
+deletion, file/symlink content reads, network, metadata re-auth, or
+crash-atomic transaction).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows
