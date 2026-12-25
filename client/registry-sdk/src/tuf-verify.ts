@@ -4714,6 +4714,322 @@ export async function fetchTufVerifiedTarget(
   };
 }
 
+export type TufVerifiedTargetEntry = {
+  target_path: string;
+  valid: boolean;
+  reason: string;
+  message?: string;
+  targets_role?: string;
+  targets_version?: number;
+  target_sha256?: string;
+  length?: number;
+  failed_path?: string;
+  document?: TufVerifiedTargetDocument;
+  attempts: TufMirrorFetchAttempt[];
+};
+
+export type TufVerifiedTargetsResult = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+  root_sha256: string;
+  root_version?: number;
+  repository_id?: string;
+  consistent_snapshot?: boolean;
+  target_paths: string[];
+  targets: TufVerifiedTargetEntry[];
+  failed_path?: string;
+  failed_target_path?: string;
+  metadata?: TufMetadataSyncResult;
+  attempts: TufMirrorFetchAttempt[];
+};
+
+export type TufVerifiedTargetsInput = TufMetadataSyncInput & {
+  targetPaths: string[];
+};
+
+const TUF_TARGET_BATCH_MAX_PATHS = 32;
+
+function validateTufTargetBatchPaths(value: unknown): {
+  ok: true;
+  paths: string[];
+} | {
+  ok: false;
+  reason: string;
+  message: string;
+} {
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > TUF_TARGET_BATCH_MAX_PATHS
+  ) {
+    return {
+      ok: false,
+      reason: 'TUF_TARGET_PATHS_INVALID',
+      message: `targetPaths must contain between 1 and ${TUF_TARGET_BATCH_MAX_PATHS} target paths.`,
+    };
+  }
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index];
+    if (typeof entry !== 'string' || entry.length === 0) {
+      return {
+        ok: false,
+        reason: 'TUF_TARGET_PATHS_INVALID',
+        message: `targetPaths[${index}] must be a non-empty string.`,
+      };
+    }
+    if (seen.has(entry)) {
+      return {
+        ok: false,
+        reason: 'TUF_TARGET_PATHS_INVALID',
+        message: `targetPaths must not contain duplicate paths.`,
+      };
+    }
+    try {
+      assertTargetPath(entry);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        return {
+          ok: false,
+          reason: error.code,
+          message: `targetPaths[${index}]: ${error.message}`,
+        };
+      }
+      throw error;
+    }
+    seen.add(entry);
+    paths.push(entry);
+  }
+  return { ok: true, paths };
+}
+
+export async function fetchTufVerifiedTargets(
+  input: TufVerifiedTargetsInput,
+): Promise<TufVerifiedTargetsResult> {
+  const validatedPaths = validateTufTargetBatchPaths(input.targetPaths);
+  const base: TufVerifiedTargetsResult = {
+    valid: false,
+    reason: validatedPaths.ok ? 'TUF_TARGET_PATHS_INVALID' : validatedPaths.reason,
+    ...(!validatedPaths.ok ? { message: validatedPaths.message } : {}),
+    root_sha256: '',
+    target_paths: [],
+    targets: [],
+    attempts: [],
+  };
+  if (!validatedPaths.ok) return base;
+  const targetPaths = validatedPaths.paths;
+  const startedAt = performance.now();
+  const metadata = await fetchTufVerifiedMetadata(input);
+  const metadataContext = {
+    root_sha256: metadata.root_sha256,
+    ...(metadata.root_version !== undefined ? { root_version: metadata.root_version } : {}),
+    ...(metadata.repository_id !== undefined ? { repository_id: metadata.repository_id } : {}),
+    ...(metadata.consistent_snapshot !== undefined
+      ? { consistent_snapshot: metadata.consistent_snapshot }
+      : {}),
+  };
+  const resultBase: TufVerifiedTargetsResult = {
+    ...base,
+    ...metadataContext,
+    target_paths: targetPaths,
+    metadata,
+    attempts: metadata.attempts,
+  };
+  if (!metadata.valid) {
+    return {
+      ...resultBase,
+      valid: false,
+      reason: metadata.reason,
+      ...(metadata.message !== undefined ? { message: metadata.message } : {}),
+      ...(metadata.failed_path !== undefined ? { failed_path: metadata.failed_path } : {}),
+    };
+  }
+  const repositoryId = metadata.repository_id;
+  if (repositoryId === undefined || metadata.targets === undefined) {
+    return {
+      ...resultBase,
+      valid: false,
+      reason: 'TUF_STATE_INVALID',
+      message: 'Verified TUF metadata bundle is missing targets metadata.',
+    };
+  }
+  let resolvedEntries: Array<{
+    target_path: string;
+    targetFilename: string;
+    record: TufTarget;
+    role: string;
+    version: number;
+  }>;
+  let resolvingPath: string | undefined;
+  try {
+    const targets = parseTufMetadataBytes(
+      metadata.targets.bytes,
+      repositoryId,
+      'targets',
+    ) as ParsedTargets;
+    const delegated = new Map<string, ParsedTargets>();
+    for (const [roleName, document] of Object.entries(metadata.delegated ?? {})) {
+      delegated.set(
+        roleName,
+        parseTufMetadataBytes(document.bytes, repositoryId, 'targets') as ParsedTargets,
+      );
+    }
+    resolvedEntries = targetPaths.map((targetPath) => {
+      resolvingPath = targetPath;
+      const resolved = resolveVerifiedTufTarget({
+        targets,
+        delegated,
+        targetPath,
+      });
+      return {
+        target_path: targetPath,
+        targetFilename: metadata.consistent_snapshot
+          ? `${resolved.record.hashes.sha256}.${targetPath}`
+          : targetPath,
+        record: resolved.record,
+        role: resolved.role,
+        version: resolved.version,
+      };
+    });
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return {
+        ...resultBase,
+        valid: false,
+        reason: error.code,
+        message: error.message,
+        ...(resolvingPath !== undefined ? { failed_target_path: resolvingPath } : {}),
+      };
+    }
+    throw error;
+  }
+  const totalTimeoutMs = input.timeoutMs ?? 10_000;
+  const effectiveMaxBytes = input.maxBytes ?? 1024 * 1024;
+  const targets: TufVerifiedTargetEntry[] = [];
+  const attempts: TufMirrorFetchAttempt[] = [...metadata.attempts];
+  for (const resolved of resolvedEntries) {
+    const targetFields = {
+      targets_role: resolved.role,
+      targets_version: resolved.version,
+      target_sha256: resolved.record.hashes.sha256,
+      length: resolved.record.length,
+    };
+    const remaining = totalTimeoutMs - (performance.now() - startedAt);
+    if (remaining <= 0) {
+      const message = 'Verified target fetch timed out before downloading target content.';
+      targets.push({
+        target_path: resolved.target_path,
+        valid: false,
+        reason: 'TUF_TARGET_FETCH_TIMEOUT',
+        message,
+        failed_path: resolved.targetFilename,
+        ...targetFields,
+        attempts: [],
+      });
+      return {
+        ...resultBase,
+        valid: false,
+        reason: 'TUF_TARGET_FETCH_TIMEOUT',
+        message,
+        failed_path: resolved.targetFilename,
+        failed_target_path: resolved.target_path,
+        targets,
+        attempts,
+      };
+    }
+    if (resolved.record.length > effectiveMaxBytes) {
+      const message = `Target content length ${resolved.record.length} exceeds maxBytes ${effectiveMaxBytes}.`;
+      targets.push({
+        target_path: resolved.target_path,
+        valid: false,
+        reason: 'TUF_MIRROR_FETCH_TOO_LARGE',
+        message,
+        failed_path: resolved.targetFilename,
+        ...targetFields,
+        attempts: [],
+      });
+      return {
+        ...resultBase,
+        valid: false,
+        reason: 'TUF_MIRROR_FETCH_TOO_LARGE',
+        message,
+        failed_path: resolved.targetFilename,
+        failed_target_path: resolved.target_path,
+        targets,
+        attempts,
+      };
+    }
+    const fetched = await fetchTufMirrorResource({
+      root: input.root,
+      mirrors: input.mirrors,
+      expectedRootSha256: input.expectedRootSha256,
+      kind: 'target',
+      path: resolved.targetFilename,
+      ...(input.previousMirrors !== undefined ? { previousMirrors: input.previousMirrors } : {}),
+      ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+      expectedLength: resolved.record.length,
+      expectedSha256: resolved.record.hashes.sha256,
+      maxBytes: effectiveMaxBytes,
+      timeoutMs: Math.min(60_000, Math.max(1, Math.ceil(remaining))),
+      ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
+    });
+    attempts.push(...fetched.attempts);
+    const targetAttempts = [...fetched.attempts];
+    if (
+      !fetched.valid ||
+      !fetched.fetched ||
+      fetched.url === undefined ||
+      fetched.sha256 === undefined ||
+      fetched.length === undefined
+    ) {
+      targets.push({
+        target_path: resolved.target_path,
+        valid: false,
+        reason: fetched.reason,
+        ...(fetched.message !== undefined ? { message: fetched.message } : {}),
+        failed_path: resolved.targetFilename,
+        ...targetFields,
+        attempts: targetAttempts,
+      });
+      return {
+        ...resultBase,
+        valid: false,
+        reason: fetched.reason,
+        ...(fetched.message !== undefined ? { message: fetched.message } : {}),
+        failed_path: resolved.targetFilename,
+        failed_target_path: resolved.target_path,
+        targets,
+        attempts,
+      };
+    }
+    targets.push({
+      target_path: resolved.target_path,
+      valid: true,
+      reason: 'fetched',
+      ...targetFields,
+      document: {
+        path: resolved.targetFilename,
+        url: fetched.url,
+        sha256: fetched.sha256,
+        length: fetched.length,
+        attempts: targetAttempts,
+        bytes: fetched.bytes,
+      },
+      attempts: targetAttempts,
+    });
+  }
+  return {
+    ...resultBase,
+    valid: true,
+    reason: 'fetched',
+    targets,
+    attempts,
+  };
+}
+
 export type TufClientStateEntry = {
   version: number;
   sha256: string;

@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -4435,5 +4435,402 @@ describe('TUF fetch-target CLI command', () => {
         { fetchFn, log: () => {} },
       ),
     ).rejects.toThrow(/TUF verified target fetch failed: TUF_TARGET_PATH_INVALID/);
+  });
+});
+
+describe('TUF fetch-targets CLI command', () => {
+  const batchEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  function createBatchCliRepository() {
+    const alphaContent = '{"target":"alpha"}';
+    const betaContent = '{"target":"beta"}';
+    const alphaBytes = Buffer.from(alphaContent, 'utf8');
+    const betaBytes = Buffer.from(betaContent, 'utf8');
+    const alphaSha = sha256Hex(alphaBytes);
+    const betaSha = sha256Hex(betaBytes);
+    const alphaPath = 'alpha.json';
+    const betaPath = 'beta.json';
+    const alphaFilename = `${alphaSha}.${alphaPath}`;
+    const betaFilename = `${betaSha}.${betaPath}`;
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: {
+        [alphaPath]: {
+          ...makeTarget(),
+          length: alphaBytes.byteLength,
+          hashes: { sha256: alphaSha },
+        },
+        [betaPath]: {
+          ...makeTarget(),
+          length: betaBytes.byteLength,
+          hashes: { sha256: betaSha },
+        },
+      },
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': targets.text,
+      [`https://mirror.example.test/targets/${alphaFilename}`]: alphaContent,
+      [`https://mirror.example.test/targets/${betaFilename}`]: betaContent,
+    };
+    return {
+      root,
+      mirrors,
+      routes,
+      alphaPath,
+      betaPath,
+      alphaContent,
+      betaContent,
+      alphaBytes,
+      betaBytes,
+      alphaSha,
+      betaSha,
+      alphaFilename,
+      betaFilename,
+    };
+  }
+
+  async function writeBatchFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-targets-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  it('fetches and installs multiple verified targets into an output directory with optional state', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-targets-out-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const statePath = path.join(outDir, 'state.json');
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = repo.routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      batchEnv,
+      'fetch-targets',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'target-path': [repo.alphaPath, repo.betaPath],
+        'output-dir': outputDir,
+        state: statePath,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'fetched',
+      output_dir: outputDir,
+      state_file: statePath,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      metadata: { valid: true, reason: 'synced' },
+      targets: [
+        {
+          target_path: repo.alphaPath,
+          valid: true,
+          target_sha256: repo.alphaSha,
+          document: { path: repo.alphaFilename },
+        },
+        {
+          target_path: repo.betaPath,
+          valid: true,
+          target_sha256: repo.betaSha,
+          document: { path: repo.betaFilename },
+        },
+      ],
+    });
+    expect(result).not.toHaveProperty('bytes');
+    const targetSummaries = result['targets'] as Array<Record<string, unknown>>;
+    expect(targetSummaries[0]?.['document']).not.toHaveProperty('bytes');
+    expect(targetSummaries[1]?.['document']).not.toHaveProperty('bytes');
+    expect(result['metadata']).not.toHaveProperty('bytes');
+    expect((result['metadata'] as Record<string, unknown>)['targets']).not.toHaveProperty('bytes');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(calls).toEqual([
+      'https://mirror.example.test/meta/timestamp.json',
+      'https://mirror.example.test/meta/1.snapshot.json',
+      'https://mirror.example.test/meta/1.targets.json',
+      `https://mirror.example.test/targets/${repo.alphaFilename}`,
+      `https://mirror.example.test/targets/${repo.betaFilename}`,
+    ]);
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(repo.alphaContent);
+    expect(await readFile(path.join(outputDir, repo.betaPath), 'utf8')).toBe(repo.betaContent);
+    expect(JSON.parse(await readFile(statePath, 'utf8'))).toMatchObject({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: { version: 1 },
+    });
+  });
+
+  it('fails closed without writing target files and preserves existing output on batch failures', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-targets-fail-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(path.join(outputDir, 'sentinel.txt'), 'keep');
+    const routes = { ...repo.routes };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'output-dir': outputDir,
+      now: NOW,
+    };
+    const missingLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'target-path': [repo.alphaPath, 'missing.json'] },
+        { fetchFn, log: (line) => missingLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF verified target batch fetch failed: TUF_TARGET_NOT_FOUND/);
+    expect(JSON.parse(missingLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_TARGET_NOT_FOUND',
+      failed_target_path: 'missing.json',
+      targets: [],
+    });
+    expect(calls).toHaveLength(3);
+    await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
+
+    calls.length = 0;
+    const tampered = repo.betaContent.replace('beta', 'betA');
+    routes[`https://mirror.example.test/targets/${repo.betaFilename}`] = tampered;
+    const tamperedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'target-path': [repo.alphaPath, repo.betaPath] },
+        { fetchFn, log: (line) => tamperedLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF verified target batch fetch failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(JSON.parse(tamperedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: repo.betaFilename,
+      failed_target_path: repo.betaPath,
+      targets: [
+        { target_path: repo.alphaPath, valid: true },
+        { target_path: repo.betaPath, valid: false, reason: 'TUF_MIRROR_FETCH_FAILED' },
+      ],
+    });
+    await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
+    await expect(readFile(path.join(outputDir, repo.betaPath), 'utf8')).rejects.toThrow();
+    expect(await readFile(path.join(outputDir, 'sentinel.txt'), 'utf8')).toBe('keep');
+  });
+
+  it('validates fetch-targets usage and output path collisions before network', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-targets-usage-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      return new Response('unexpected', { status: 500 });
+    };
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'target-path': [repo.alphaPath],
+      'output-dir': outputDir,
+      now: NOW,
+    };
+    const previousTargetsPath = path.join(outDir, 'previous-targets.json');
+    await writeFile(previousTargetsPath, '{}');
+    const usageCases: Array<[Record<string, string | string[] | undefined>, RegExp]> = [
+      [{ ...baseArgs, 'target-path': undefined }, /missing required --target-path/],
+      [{ ...baseArgs, 'output-dir': undefined }, /missing required --output-dir/],
+      [{ ...baseArgs, 'target-path': ['../escape.json'] }, /--target-path must be one safe single-segment/],
+      [{ ...baseArgs, 'target-path': [repo.alphaPath, repo.alphaPath] }, /duplicate --target-path/],
+      [
+        { ...baseArgs, 'target-path': ['Alpha.json', 'alpha.json'] },
+        /duplicate --target-path/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': Array.from({ length: 33 }, (_, index) => `target-${index}.json`),
+        },
+        /--target-path may be repeated at most 32 times/,
+      ],
+      [
+        { ...baseArgs, 'target-path': ['root.json'], 'output-dir': path.dirname(files['root.json']!) },
+        /output paths must not overwrite --root/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': ['previous-targets.json'],
+          'output-dir': outDir,
+          'previous-targets': previousTargetsPath,
+        },
+        /output paths must not overwrite --previous-targets/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': [repo.alphaPath],
+          'output-dir': outDir,
+          'previous-delegated-role': `skill-targets=${path.join(outDir, repo.alphaPath)}`,
+        },
+        /output paths must not overwrite --previous-delegated-role/,
+      ],
+      [
+        { ...baseArgs, state: path.join(outputDir, repo.alphaPath) },
+        /--state must not resolve to a target output path/,
+      ],
+      [
+        { ...baseArgs, state: files['root.json']! },
+        /--state must not overwrite --root/,
+      ],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(batchEnv, 'fetch-targets', args as Record<string, string>, {
+          fetchFn,
+          log: () => {},
+        }),
+      ).rejects.toThrow(pattern);
+    }
+    expect(calls).toEqual([]);
+
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, state: path.join(outDir, 'state.json'), 'previous-targets': previousTargetsPath },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/--state cannot be combined with --previous-targets/);
+
+    const invalidStatePath = path.join(outDir, 'invalid-state.json');
+    await writeFile(invalidStatePath, '{not-json');
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, state: invalidStatePath },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/Invalid TUF client state file/);
+    expect(calls).toEqual([]);
+
+    if (process.platform !== 'win32') {
+      const rootAlias = path.join(outDir, 'root-alias.json');
+      await symlink(files['root.json']!, rootAlias);
+      await expect(
+        runTufCommand(
+          batchEnv,
+          'fetch-targets',
+          { ...baseArgs, state: rootAlias },
+          { fetchFn, log: () => {} },
+        ),
+      ).rejects.toThrow(/--state must not overwrite --root/);
+      expect(calls).toEqual([]);
+
+      const linkParent = path.join(outDir, 'link-parent');
+      await mkdir(linkParent, { recursive: true });
+      await symlink(outDir, path.join(linkParent, 'alias'));
+      await expect(
+        runTufCommand(
+          batchEnv,
+          'fetch-targets',
+          {
+            ...baseArgs,
+            'target-path': [repo.alphaPath],
+            'output-dir': path.join(linkParent, 'alias', 'newdir'),
+            state: path.join(outDir, 'newdir', repo.alphaPath),
+          },
+          { fetchFn, log: () => {} },
+        ),
+      ).rejects.toThrow(/--state must not resolve to a target output path/);
+      expect(calls).toEqual([]);
+    }
   });
 });

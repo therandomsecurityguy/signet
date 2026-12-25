@@ -19,6 +19,7 @@ from signet_registry import (
     fetch_tuf_verified_metadata,
     fetch_tuf_verified_root_update,
     fetch_tuf_verified_target,
+    fetch_tuf_verified_targets,
     parse_tuf_client_state,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
@@ -283,8 +284,31 @@ What you get:
   `TUF_MIRROR_FETCH_FAILED` with `TUF_MIRROR_FETCH_TIMEOUT`;
   `TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is exhausted
   before target download starts. Publication verification/revocation and
-  multi-target installation are not performed; `result.metadata` can be
-  persisted locally with `create_tuf_client_state`.
+  persistent target install state are not performed; `result.metadata` can be
+  persisted locally with `create_tuf_client_state`. Use
+  `fetch_tuf_verified_targets` for a bounded multi-target batch.
+- Bounded verified multi-target fetch — `fetch_tuf_verified_targets(...)`
+  validates 1..32 unique safe single-segment `target_paths` before any network
+  request, resolves all paths through top-level or pre-order delegated targets
+  before downloading any target, and runs one verified metadata sync plus
+  sequential verified target downloads with signed length/SHA-256 checks under
+  one shared timeout budget across metadata sync and all target downloads
+  (bounds fetch attempts; mirror selection/verification crypto overhead outside
+  fetch calls is not separately metered and is incurred per target).
+  `max_bytes` applies per metadata document and per target (retained bytes
+  bounded by `max_bytes × (up to 67 metadata documents + 32 targets)`). Returns
+  `TufVerifiedTargetsResult` (`valid`, `reason`, root/repository context,
+  `target_paths`, per-target `TufVerifiedTargetEntry` items with role/version/
+  digest/length/verified `document`/target-fetch `attempts`, aggregate
+  `attempts`, `metadata`, `failed_path` layout filename and `failed_target_path`
+  logical path). Invalid/duplicate/over-32 path batches fail
+  `TUF_TARGET_PATHS_INVALID` (or `TUF_TARGET_PATH_INVALID`) before network;
+  resolution failures fail before any target download; signed target length
+  above `max_bytes` is checked per target during the download loop (earlier
+  targets may already be fetched and retained in `targets` for diagnostics);
+  download failures return previously verified entries plus the failing entry
+  while overall `valid` is false. Persistent target install inventory/state and
+  publication verification/revocation are not performed.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing
