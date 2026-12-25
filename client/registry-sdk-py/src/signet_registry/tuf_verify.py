@@ -5071,6 +5071,369 @@ def tuf_client_state_previous_inputs(state: TufClientState) -> dict[str, Any]:
     return result
 
 
+
+@dataclass(frozen=True)
+class TufSyncedRootDocument:
+    path: str
+    url: str
+    version: int
+    sha256: str
+    length: int
+    attempts: Sequence[TufMirrorFetchAttempt]
+    bytes: bytes
+
+
+@dataclass(frozen=True)
+class TufVerifiedRootDocument:
+    version: int
+    sha256: str
+    length: int
+    bytes: bytes
+
+
+@dataclass(frozen=True)
+class TufRootUpdateResult:
+    valid: bool
+    reason: str
+    root_sha256: str
+    previous_root_sha256: str
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    repository_id: Optional[str] = None
+    consistent_snapshot: Optional[bool] = None
+    previous_root_version: Optional[int] = None
+    root_version: Optional[int] = None
+    updated: bool = False
+    root: Optional[TufVerifiedRootDocument] = None
+    updates: Sequence[TufSyncedRootDocument] = ()
+    failed_path: Optional[str] = None
+
+
+_TUF_ROOT_UPDATE_DEFAULT_MAX_UPDATES = 8
+_TUF_ROOT_UPDATE_MAX_UPDATES = 32
+
+
+
+def fetch_tuf_verified_root_update(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    previous_mirrors: Optional[BytesLike] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    max_root_updates: Optional[int] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+) -> TufRootUpdateResult:
+    """Fetch and verify bounded next-version TUF root updates from mirrors.
+
+    Verifies the pinned current root first, then fetches and verifies the next
+    root version(s) through root-pinned mirrors metadata. Consistent-snapshot
+    repositories fetch sequential version-prefixed ``<n>.root.json`` filenames
+    and stop when every matching mirror returns HTTP 404 for the next version.
+    Legacy roots fetch unversioned ``root.json`` once; if every matching mirror
+    returns HTTP 400 or 404, a bounded fallback probes the next version-prefixed
+    root filename (supporting legacy-to-consistent transitions and lagging
+    legacy clients where intermediate versioned roots remain available). Each
+    update must pass old-root and new-root thresholds, version ``+1``, expiry
+    progression, and consistent-snapshot downgrade checks. It does not
+    automatically re-sync metadata/state under a rotated root.
+    """
+    root_verification = verify_tuf_root_metadata(
+        root=root,
+        expected_sha256=expected_root_sha256,
+        repository_id=repository_id,
+        now=now,
+    )
+    previous_root_sha256 = root_verification.document_sha256
+    repository_id = root_verification.repository_id
+    base_kwargs: dict[str, Any] = {
+        "valid": False,
+        "reason": root_verification.reason,
+        "root_sha256": previous_root_sha256,
+        "previous_root_sha256": previous_root_sha256,
+        "message": root_verification.message,
+        "repository_id": repository_id,
+        "consistent_snapshot": root_verification.consistent_snapshot,
+        "previous_root_version": root_verification.version,
+        "root_version": root_verification.version,
+        "attempts": (),
+        "updated": False,
+        "updates": (),
+    }
+    if not root_verification.valid:
+        return TufRootUpdateResult(**base_kwargs)
+    if root_verification.version is None:
+        return TufRootUpdateResult(
+            **{
+                **base_kwargs,
+                "reason": "TUF_ROOT_UPDATE_INVALID",
+                "message": "Pinned root verification did not report a root version.",
+            }
+        )
+    (
+        option_error,
+        _,
+        _,
+        resolved_max_bytes,
+        resolved_timeout_ms,
+    ) = _validate_tuf_mirror_fetch_options(
+        expected_sha256=None,
+        expected_length=None,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+    )
+    if option_error is not None:
+        return TufRootUpdateResult(
+            **{
+                **base_kwargs,
+                "reason": "TUF_ROOT_UPDATE_INVALID",
+                "message": option_error,
+            }
+        )
+    resolved_max_updates = (
+        _TUF_ROOT_UPDATE_DEFAULT_MAX_UPDATES
+        if max_root_updates is None
+        else max_root_updates
+    )
+    if (
+        not _is_non_bool_int(resolved_max_updates)
+        or resolved_max_updates < 1
+        or resolved_max_updates > _TUF_ROOT_UPDATE_MAX_UPDATES
+    ):
+        return TufRootUpdateResult(
+            **{
+                **base_kwargs,
+                "reason": "TUF_ROOT_UPDATE_INVALID",
+                "message": (
+                    "TUF root update max_root_updates must be an integer between 1 and "
+                    f"{_TUF_ROOT_UPDATE_MAX_UPDATES}."
+                ),
+            }
+        )
+
+    initial_version = int(root_verification.version)
+    initial_consistent_snapshot = root_verification.consistent_snapshot
+    root_bytes = _to_bytes(root)
+    attempts: list[TufMirrorFetchAttempt] = []
+    updates: list[TufSyncedRootDocument] = []
+    deadline = time.monotonic() + resolved_timeout_ms / 1000.0
+    previous_root_bytes = root_bytes
+    current_version = initial_version
+    current_sha256 = previous_root_sha256
+    current_consistent_snapshot = initial_consistent_snapshot
+
+    def fail(
+        reason: str,
+        message: Optional[str] = None,
+        failed_path: Optional[str] = None,
+    ) -> TufRootUpdateResult:
+        return TufRootUpdateResult(
+            **{
+                **base_kwargs,
+                "valid": False,
+                "reason": reason,
+                "message": message,
+                "failed_path": failed_path,
+                "attempts": tuple(attempts),
+            }
+        )
+
+    def fetch_root_document(path: str) -> dict[str, Any]:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {"kind": "timeout"}
+        fetch_timeout_ms = min(
+            resolved_timeout_ms,
+            max(1, int(math.ceil(remaining * 1000))),
+        )
+        fetched = fetch_tuf_mirror_resource(
+            root=root,
+            mirrors=mirrors,
+            expected_root_sha256=expected_root_sha256,
+            kind="metadata",
+            path=path,
+            previous_mirrors=previous_mirrors,
+            repository_id=root_verification.repository_id,
+            now=now,
+            max_bytes=resolved_max_bytes,
+            timeout_ms=fetch_timeout_ms,
+        )
+        attempts.extend(fetched.attempts)
+        if (
+            fetched.valid
+            and fetched.fetched
+            and fetched.url is not None
+            and fetched.sha256 is not None
+            and fetched.length is not None
+        ):
+            return {
+                "kind": "ok",
+                "url": fetched.url,
+                "sha256": fetched.sha256,
+                "length": fetched.length,
+                "bytes": fetched.bytes,
+                "attempts": tuple(fetched.attempts),
+            }
+        all_candidates_failed = (
+            fetched.reason == "TUF_MIRROR_FETCH_FAILED"
+            and len(fetched.candidates) > 0
+            and len(fetched.attempts) == len(fetched.candidates)
+        )
+        all_404 = all_candidates_failed and all(
+            attempt.reason == "TUF_MIRROR_FETCH_HTTP_STATUS"
+            and attempt.http_status == 404
+            for attempt in fetched.attempts
+        )
+        all_400_or_404 = all_candidates_failed and all(
+            attempt.reason == "TUF_MIRROR_FETCH_HTTP_STATUS"
+            and attempt.http_status in (400, 404)
+            for attempt in fetched.attempts
+        )
+        return {
+            "kind": "failed",
+            "reason": fetched.reason,
+            "message": fetched.message
+            or f"Failed to fetch root metadata {path}.",
+            "all_404": all_404,
+            "all_400_or_404": all_400_or_404,
+        }
+
+    def verify_and_apply(
+        fetched: dict[str, Any], path: str
+    ) -> Optional[TufRootUpdateResult]:
+        nonlocal previous_root_bytes, current_version, current_sha256
+        nonlocal current_consistent_snapshot
+        verification = verify_tuf_root_metadata(
+            root=fetched["bytes"],
+            previous_root=previous_root_bytes,
+            expected_sha256=fetched["sha256"],
+            repository_id=root_verification.repository_id,
+            now=now,
+        )
+        if not verification.valid:
+            return fail(
+                verification.reason,
+                verification.message or "Root update verification failed.",
+                path,
+            )
+        if verification.version is None:
+            return fail(
+                "TUF_ROOT_UPDATE_INVALID",
+                "Verified root update did not report a root version.",
+                path,
+            )
+        updates.append(
+            TufSyncedRootDocument(
+                path=path,
+                url=fetched["url"],
+                version=int(verification.version),
+                sha256=fetched["sha256"],
+                length=fetched["length"],
+                attempts=fetched["attempts"],
+                bytes=fetched["bytes"],
+            )
+        )
+        previous_root_bytes = fetched["bytes"]
+        current_version = int(verification.version)
+        current_sha256 = fetched["sha256"]
+        current_consistent_snapshot = verification.consistent_snapshot
+        return None
+
+    while True:
+        if current_consistent_snapshot:
+            path = f"{current_version + 1}.root.json"
+            fetched = fetch_root_document(path)
+            if fetched["kind"] == "timeout":
+                return fail(
+                    "TUF_ROOT_UPDATE_TIMEOUT",
+                    f"Root update timed out before fetching {path}.",
+                    path,
+                )
+            if fetched["kind"] == "failed":
+                if fetched["all_404"]:
+                    break
+                return fail(fetched["reason"], fetched["message"], path)
+            if len(updates) >= resolved_max_updates:
+                return fail(
+                    "TUF_ROOT_UPDATE_LIMIT_EXCEEDED",
+                    f"Root update chain exceeds max_root_updates ({resolved_max_updates}).",
+                    path,
+                )
+            failure = verify_and_apply(fetched, path)
+            if failure is not None:
+                return failure
+            continue
+
+        legacy_path = "root.json"
+        legacy = fetch_root_document(legacy_path)
+        if legacy["kind"] == "timeout":
+            return fail(
+                "TUF_ROOT_UPDATE_TIMEOUT",
+                f"Root update timed out before fetching {legacy_path}.",
+                legacy_path,
+            )
+        if legacy["kind"] == "failed":
+            if not legacy["all_400_or_404"]:
+                return fail(legacy["reason"], legacy["message"], legacy_path)
+            fallback_path = f"{current_version + 1}.root.json"
+            fallback = fetch_root_document(fallback_path)
+            if fallback["kind"] == "timeout":
+                return fail(
+                    "TUF_ROOT_UPDATE_TIMEOUT",
+                    f"Root update timed out before fetching {fallback_path}.",
+                    fallback_path,
+                )
+            if fallback["kind"] == "failed":
+                if fallback["all_404"] and updates:
+                    break
+                return fail(fallback["reason"], fallback["message"], fallback_path)
+            if len(updates) >= resolved_max_updates:
+                return fail(
+                    "TUF_ROOT_UPDATE_LIMIT_EXCEEDED",
+                    f"Root update chain exceeds max_root_updates ({resolved_max_updates}).",
+                    fallback_path,
+                )
+            failure = verify_and_apply(fallback, fallback_path)
+            if failure is not None:
+                return failure
+            continue
+        if legacy["sha256"] == previous_root_sha256:
+            break
+        if len(updates) >= resolved_max_updates:
+            return fail(
+                "TUF_ROOT_UPDATE_LIMIT_EXCEEDED",
+                f"Root update chain exceeds max_root_updates ({resolved_max_updates}).",
+                legacy_path,
+            )
+        failure = verify_and_apply(legacy, legacy_path)
+        if failure is not None:
+            return failure
+        if not current_consistent_snapshot:
+            break
+
+    return TufRootUpdateResult(
+        valid=True,
+        reason="updated" if updates else "up_to_date",
+        root_sha256=current_sha256,
+        previous_root_sha256=previous_root_sha256,
+        attempts=tuple(attempts),
+        repository_id=root_verification.repository_id,
+        consistent_snapshot=current_consistent_snapshot,
+        previous_root_version=initial_version,
+        root_version=current_version,
+        updated=bool(updates),
+        root=TufVerifiedRootDocument(
+            version=current_version,
+            sha256=current_sha256,
+            length=len(previous_root_bytes),
+            bytes=previous_root_bytes,
+        ),
+        updates=tuple(updates),
+    )
+
+
 __all__ = [
     "TufClientState",
     "TufClientStateEntry",
@@ -5083,8 +5446,10 @@ __all__ = [
     "TufMirrorsChecks",
     "TufMetadataSyncResult",
     "TufSyncedMetadataDocument",
+    "TufSyncedRootDocument",
     "TufMirrorsVerification",
     "TufRootChecks",
+    "TufRootUpdateResult",
     "TufRootVerification",
     "TufSignatureVerdict",
     "TufSnapshotChecks",
@@ -5093,11 +5458,13 @@ __all__ = [
     "TufTargetsVerification",
     "TufTimestampChecks",
     "TufTimestampVerification",
+    "TufVerifiedRootDocument",
     "TufVerifiedTargetResult",
     "create_tuf_client_state",
     "fetch_tuf_mirror_resource",
     "fetch_tuf_verified_target",
     "fetch_tuf_verified_metadata",
+    "fetch_tuf_verified_root_update",
     "parse_tuf_client_state",
     "select_tuf_mirror_candidates",
     "serialize_tuf_client_state",

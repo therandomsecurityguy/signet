@@ -5166,3 +5166,367 @@ export function tufClientStatePreviousInputs(state: TufClientState): TufClientSt
   }
   return result;
 }
+
+export type TufSyncedRootDocument = {
+  path: string;
+  url: string;
+  version: number;
+  sha256: string;
+  length: number;
+  attempts: TufMirrorFetchAttempt[];
+  bytes: Uint8Array;
+};
+
+export type TufVerifiedRootDocument = {
+  version: number;
+  sha256: string;
+  length: number;
+  bytes: Uint8Array;
+};
+
+export type TufRootUpdateResult = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+  repository_id?: string;
+  consistent_snapshot?: boolean;
+  previous_root_sha256: string;
+  previous_root_version?: number;
+  root_sha256: string;
+  root_version?: number;
+  updated: boolean;
+  root?: TufVerifiedRootDocument;
+  updates: TufSyncedRootDocument[];
+  failed_path?: string;
+  attempts: TufMirrorFetchAttempt[];
+};
+
+export type TufRootUpdateInput = {
+  root: Uint8Array | string;
+  mirrors: Uint8Array | string;
+  expectedRootSha256: string;
+  previousMirrors?: Uint8Array | string;
+  repositoryId?: string;
+  now?: Date | number | string;
+  maxRootUpdates?: number;
+  maxBytes?: number;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+};
+
+const TUF_ROOT_UPDATE_DEFAULT_MAX_UPDATES = 8;
+const TUF_ROOT_UPDATE_MAX_UPDATES = 32;
+
+export async function fetchTufVerifiedRootUpdate(
+  input: TufRootUpdateInput,
+): Promise<TufRootUpdateResult> {
+  const rootVerification = verifyTufRootMetadata({
+    root: input.root,
+    expectedSha256: input.expectedRootSha256,
+    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+  });
+  const previousRootSha256 = rootVerification.document_sha256;
+  const base: TufRootUpdateResult = {
+    valid: false,
+    reason: rootVerification.reason,
+    ...(rootVerification.message !== undefined ? { message: rootVerification.message } : {}),
+    ...(rootVerification.repository_id !== undefined
+      ? { repository_id: rootVerification.repository_id }
+      : {}),
+    consistent_snapshot: rootVerification.consistent_snapshot,
+    previous_root_sha256: previousRootSha256,
+    ...(rootVerification.version !== undefined
+      ? { previous_root_version: rootVerification.version }
+      : {}),
+    root_sha256: previousRootSha256,
+    ...(rootVerification.version !== undefined
+      ? { root_version: rootVerification.version }
+      : {}),
+    updated: false,
+    updates: [],
+    attempts: [],
+  };
+  if (!rootVerification.valid) return base;
+  if (rootVerification.version === undefined) {
+    return {
+      ...base,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+      message: 'Pinned root verification did not report a root version.',
+    };
+  }
+  const fetchOptions = validateTufMirrorFetchOptions({
+    ...(input.maxBytes !== undefined ? { maxBytes: input.maxBytes } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  });
+  if (!fetchOptions.ok) {
+    return {
+      ...base,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+      message: fetchOptions.message,
+    };
+  }
+  const maxRootUpdates = input.maxRootUpdates ?? TUF_ROOT_UPDATE_DEFAULT_MAX_UPDATES;
+  if (
+    !Number.isSafeInteger(maxRootUpdates) ||
+    maxRootUpdates < 1 ||
+    maxRootUpdates > TUF_ROOT_UPDATE_MAX_UPDATES
+  ) {
+    return {
+      ...base,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+      message: `TUF root update maxRootUpdates must be an integer between 1 and ${TUF_ROOT_UPDATE_MAX_UPDATES}.`,
+    };
+  }
+  const fetchFn = input.fetchFn ?? globalThis.fetch;
+  if (typeof fetchFn !== 'function') {
+    return {
+      ...base,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+      message: 'TUF root update requires a fetch implementation.',
+    };
+  }
+
+  const initialVersion = rootVerification.version;
+  const initialConsistentSnapshot = rootVerification.consistent_snapshot;
+  const repositoryId = rootVerification.repository_id;
+  const rootBytes = toTufBytes(input.root);
+  const attempts: TufMirrorFetchAttempt[] = [];
+  const updates: TufSyncedRootDocument[] = [];
+  const deadline = performance.now() + fetchOptions.timeoutMs;
+  let previousRootBytes = rootBytes;
+  let currentVersion = initialVersion;
+  let currentSha256 = previousRootSha256;
+  let currentConsistentSnapshot = initialConsistentSnapshot;
+
+  const fail = (
+    reason: string,
+    message?: string,
+    failedPath?: string,
+  ): TufRootUpdateResult => ({
+    ...base,
+    valid: false,
+    reason,
+    ...(message !== undefined ? { message } : {}),
+    ...(failedPath !== undefined ? { failed_path: failedPath } : {}),
+    attempts: [...attempts],
+  });
+
+  type RootFetchOutcome =
+    | {
+        kind: 'ok';
+        url: string;
+        sha256: string;
+        length: number;
+        bytes: Uint8Array;
+        attempts: TufMirrorFetchAttempt[];
+      }
+    | { kind: 'timeout' }
+    | {
+        kind: 'failed';
+        reason: string;
+        message: string;
+        all404: boolean;
+        all400Or404: boolean;
+      };
+
+  const fetchRootDocument = async (path: string): Promise<RootFetchOutcome> => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return { kind: 'timeout' };
+    const fetchTimeoutMs = Math.min(
+      fetchOptions.timeoutMs,
+      Math.max(1, Math.ceil(remaining)),
+    );
+    const fetched = await fetchTufMirrorResource({
+      root: input.root,
+      mirrors: input.mirrors,
+      expectedRootSha256: input.expectedRootSha256,
+      kind: 'metadata',
+      path,
+      ...(input.previousMirrors !== undefined ? { previousMirrors: input.previousMirrors } : {}),
+      ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+      maxBytes: fetchOptions.maxBytes,
+      timeoutMs: fetchTimeoutMs,
+      fetchFn,
+    });
+    attempts.push(...fetched.attempts);
+    if (
+      fetched.valid &&
+      fetched.fetched &&
+      fetched.url !== undefined &&
+      fetched.sha256 !== undefined &&
+      fetched.length !== undefined
+    ) {
+      return {
+        kind: 'ok',
+        url: fetched.url,
+        sha256: fetched.sha256,
+        length: fetched.length,
+        bytes: fetched.bytes,
+        attempts: [...fetched.attempts],
+      };
+    }
+    const allCandidatesFailed =
+      fetched.reason === 'TUF_MIRROR_FETCH_FAILED' &&
+      fetched.candidates.length > 0 &&
+      fetched.attempts.length === fetched.candidates.length;
+    const all404 =
+      allCandidatesFailed &&
+      fetched.attempts.every(
+        (attempt) =>
+          attempt.reason === 'TUF_MIRROR_FETCH_HTTP_STATUS' &&
+          attempt.http_status === 404,
+      );
+    const all400Or404 =
+      allCandidatesFailed &&
+      fetched.attempts.every(
+        (attempt) =>
+          attempt.reason === 'TUF_MIRROR_FETCH_HTTP_STATUS' &&
+          (attempt.http_status === 400 || attempt.http_status === 404),
+      );
+    return {
+      kind: 'failed',
+      reason: fetched.reason,
+      message: fetched.message ?? `Failed to fetch root metadata ${path}.`,
+      all404,
+      all400Or404,
+    };
+  };
+
+  const verifyAndApply = (
+    fetched: Extract<RootFetchOutcome, { kind: 'ok' }>,
+    path: string,
+  ): TufRootUpdateResult | null => {
+    const verification = verifyTufRootMetadata({
+      root: fetched.bytes,
+      previousRoot: previousRootBytes,
+      expectedSha256: fetched.sha256,
+      ...(repositoryId !== undefined ? { repositoryId } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+    });
+    if (!verification.valid) {
+      return fail(
+        verification.reason,
+        verification.message ?? 'Root update verification failed.',
+        path,
+      );
+    }
+    if (verification.version === undefined) {
+      return fail(
+        'TUF_ROOT_UPDATE_INVALID',
+        'Verified root update did not report a root version.',
+        path,
+      );
+    }
+    updates.push({
+      path,
+      url: fetched.url,
+      version: verification.version,
+      sha256: fetched.sha256,
+      length: fetched.length,
+      attempts: fetched.attempts,
+      bytes: fetched.bytes,
+    });
+    previousRootBytes = fetched.bytes;
+    currentVersion = verification.version;
+    currentSha256 = fetched.sha256;
+    currentConsistentSnapshot = verification.consistent_snapshot;
+    return null;
+  };
+
+  for (;;) {
+    if (currentConsistentSnapshot) {
+      const path = `${currentVersion + 1}.root.json`;
+      const fetched = await fetchRootDocument(path);
+      if (fetched.kind === 'timeout') {
+        return fail(
+          'TUF_ROOT_UPDATE_TIMEOUT',
+          `Root update timed out before fetching ${path}.`,
+          path,
+        );
+      }
+      if (fetched.kind === 'failed') {
+        if (fetched.all404) break;
+        return fail(fetched.reason, fetched.message, path);
+      }
+      if (updates.length >= maxRootUpdates) {
+        return fail(
+          'TUF_ROOT_UPDATE_LIMIT_EXCEEDED',
+          `Root update chain exceeds maxRootUpdates (${maxRootUpdates}).`,
+          path,
+        );
+      }
+      const failure = verifyAndApply(fetched, path);
+      if (failure !== null) return failure;
+      continue;
+    }
+
+    const legacyPath = 'root.json';
+    const legacy = await fetchRootDocument(legacyPath);
+    if (legacy.kind === 'timeout') {
+      return fail(
+        'TUF_ROOT_UPDATE_TIMEOUT',
+        `Root update timed out before fetching ${legacyPath}.`,
+        legacyPath,
+      );
+    }
+    if (legacy.kind === 'failed') {
+      if (!legacy.all400Or404) {
+        return fail(legacy.reason, legacy.message, legacyPath);
+      }
+      const fallbackPath = `${currentVersion + 1}.root.json`;
+      const fallback = await fetchRootDocument(fallbackPath);
+      if (fallback.kind === 'timeout') {
+        return fail(
+          'TUF_ROOT_UPDATE_TIMEOUT',
+          `Root update timed out before fetching ${fallbackPath}.`,
+          fallbackPath,
+        );
+      }
+      if (fallback.kind === 'failed') {
+        if (fallback.all404 && updates.length > 0) break;
+        return fail(fallback.reason, fallback.message, fallbackPath);
+      }
+      if (updates.length >= maxRootUpdates) {
+        return fail(
+          'TUF_ROOT_UPDATE_LIMIT_EXCEEDED',
+          `Root update chain exceeds maxRootUpdates (${maxRootUpdates}).`,
+          fallbackPath,
+        );
+      }
+      const failure = verifyAndApply(fallback, fallbackPath);
+      if (failure !== null) return failure;
+      continue;
+    }
+    if (legacy.sha256 === previousRootSha256) break;
+    if (updates.length >= maxRootUpdates) {
+      return fail(
+        'TUF_ROOT_UPDATE_LIMIT_EXCEEDED',
+        `Root update chain exceeds maxRootUpdates (${maxRootUpdates}).`,
+        legacyPath,
+      );
+    }
+    const failure = verifyAndApply(legacy, legacyPath);
+    if (failure !== null) return failure;
+    if (!currentConsistentSnapshot) break;
+  }
+
+  return {
+    ...base,
+    valid: true,
+    reason: updates.length > 0 ? 'updated' : 'up_to_date',
+    consistent_snapshot: currentConsistentSnapshot,
+    root_sha256: currentSha256,
+    root_version: currentVersion,
+    updated: updates.length > 0,
+    root: {
+      version: currentVersion,
+      sha256: currentSha256,
+      length: previousRootBytes.byteLength,
+      bytes: previousRootBytes,
+    },
+    updates,
+    attempts: [...attempts],
+  };
+}

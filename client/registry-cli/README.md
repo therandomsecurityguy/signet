@@ -102,6 +102,13 @@ Its first job is local-first bootstrap:
   — bounded single-resource download from verified mirror candidates (redirect
   refusal, size/timeout caps, optional expected length/SHA-256, output written
   only on success)
+- `registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded verified root update chain (verifies pinned current root, fetches
+  sequential consistent-snapshot `<n>.root.json` files until next-version 404
+  or one legacy unversioned `root.json` with bounded versioned fallback on
+  400/404, verifies dual thresholds/version `+1`/strictly later expiry/
+  downgrade per step, rejects `--output` overwriting input files, writes
+  final verified root to `--output` only on success)
 - `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
   snapshot, targets, and snapshot-bound delegated metadata under one shared
@@ -761,6 +768,23 @@ root binding, expiry bounds, and optional previous-mirrors progression/replay.
 `registry-operator tuf fetch` verifies/selects mirror candidates and downloads
 one resource to a local output file (no API/MCP token; bounded redirect
 refusal, size/timeout caps, and optional expected length/SHA-256).
+`registry-operator tuf update-root` verifies the pinned current root and runs
+a bounded next-version root update chain through verified mirrors metadata:
+consistent-snapshot roots fetch sequential `<n>.root.json` files until every
+matching mirror returns 404 for the next version, legacy roots fetch
+unversioned `root.json` once (identical digest = up to date; skipped versions
+fail; when every mirror returns 400 or 404 a bounded fallback probes
+`<version+1>.root.json` and continues versioned updates for legacy→consistent
+transitions and lagging legacy clients; an unversioned root enabling
+`consistent_snapshot` continues versioned updates and all-404 after an applied
+fallback update ends the chain), and every step verifies dual thresholds,
+version `+1`, strictly later expiry progression, and no consistent-snapshot
+downgrade. It writes the final verified root atomically to
+`--output` (current root bytes when up to date), bounds updates with
+`--max-updates` (1..32, default 8) and one probe, rejects `--output` paths
+resolving to `--root`, `--mirrors`, or `--previous-mirrors`, and does not
+re-sync metadata or update client state after rotation (reissue mirrors
+metadata for the new root before further operations).
 `registry-operator tuf sync-metadata` verifies the pinned root and runs bounded
 verified metadata bundle sync, staging verified timestamp/snapshot/targets/
 delegated documents to temporary files and renaming them into `--output-dir`
@@ -768,8 +792,9 @@ only after full verification success, with best-effort rollback of files
 written/backed up on write failure (no API/MCP token; one shared fetch timeout
 budget; optional previous-metadata progression inputs or `--state <file>`
 caller-managed local client state; does not delete unrelated/older files; no
-root rotation/update or target-content install; state parsing is structural
-only and does not re-authenticate metadata signatures/root trust).
+automatic metadata/state transition after root rotation or target-content
+install; state parsing is structural only and does not re-authenticate
+metadata signatures/root trust).
 
 ```bash
 registry-operator verify tuf-root \
@@ -813,6 +838,10 @@ registry-operator tuf fetch \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --kind metadata --path 2.targets.json \
   --output 2.targets.json --sha256 <64-hex-sha256>
+
+registry-operator tuf update-root \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --output updated-root.json --max-updates 8
 
 registry-operator tuf sync-metadata \
   --root root.json --root-sha256 <64-hex-root-sha256> \
@@ -870,6 +899,33 @@ redirect refusal, a shared timeout budget (`--timeout-ms`, 1..60000, default
 `--length`/`--sha256` verification, writing `--output` only on success. On
 failure it logs the structured result and exits non-zero without modifying the
 output file. The fetch helper does not verify TUF metadata signatures itself.
+`tuf update-root` requires `--root`, `--root-sha256`, `--mirrors`, and
+`--output`. It verifies the pinned current root and runs bounded verified root
+update fetching with `--max-updates` (1..32, default 8), `--max-bytes`
+(1..16777216, default 1048576), `--timeout-ms` (1..60000, default 10000,
+shared across all attempts; selection/crypto overhead outside fetch calls is
+not separately metered), and optional `--previous-mirrors`, `--repository-id`,
+and `--now`. Consistent-snapshot roots fetch sequential version-prefixed
+`<n>.root.json` files until every matching mirror returns HTTP 404 for the next
+version; legacy roots fetch unversioned `root.json` once (same digest = up to
+date; skipped versions fail) and fall back to probing `<version+1>.root.json`
+when every matching mirror returns HTTP 400 or 404 (legacy→consistent
+transition and lagging legacy clients). `--output` must not resolve to
+`--root`, `--mirrors`, or `--previous-mirrors`. Unversioned roots that enable
+`consistent_snapshot` continue versioned updates, and all-404 after at least
+one applied fallback update ends the chain. Each applied update must verify
+old-root/new-root thresholds, version `+1`, strictly later expiry progression,
+and no consistent-snapshot downgrade. Success writes final verified root bytes
+atomically to `--output` (current root bytes when up to date) and logs a
+byte-stripped JSON summary (`reason: "updated"|"up_to_date"`, `root`,
+`updates`, `attempts`, `output`); failure is all-or-nothing base root context
+with empty `updates`, logs the summary, and exits non-zero without modifying
+`--output`. Fetch/verification failures carry `failed_path`; pre-network
+pinned-root/option failures do not. `TUF_ROOT_UPDATE_TIMEOUT` fires only when
+the shared budget is exhausted before a fetch starts; an in-fetch timeout
+propagates `TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT` attempt.
+It does not re-sync metadata or update client state after root rotation;
+reissue mirrors metadata for the new root before subsequent operations.
 `tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
 `--target-path`, and `--output`; it runs verified metadata sync and target
 fetch with the same optional previous-metadata flags (or `--state <file>`),

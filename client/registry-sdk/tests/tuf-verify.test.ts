@@ -7,6 +7,7 @@ import {
   createTufClientState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
+  fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
   parseTufClientState,
   serializeTufClientState,
@@ -4052,6 +4053,629 @@ describe('fetchTufVerifiedMetadata', () => {
     expectInvalid(delegatedWithoutChain);
   });
 
+});
+
+
+describe('fetchTufVerifiedRootUpdate', () => {
+  const createRootUpdateRepository = (input: { consistentSnapshot?: boolean } = {}) => {
+    const consistentSnapshot = input.consistentSnapshot ?? true;
+    const rootKey1 = generateKey('ed25519');
+    const rootKey2 = generateKey('ed25519');
+    const rootKey3 = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root1 = createRootDocument({
+      ...(consistentSnapshot ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey1],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const root2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      ...(consistentSnapshot ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey2],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey1, rootKey2],
+    });
+    const root3 = createRootDocument({
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      ...(consistentSnapshot ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey3],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey2, rootKey3],
+    });
+    const mirrors = createMirrorsDocument({
+      root: root1,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    return { rootKey1, rootKey2, rootKey3, targetsKey, mirrorsKey, root1, root2, root3, mirrors };
+  };
+
+  const makeRouteFetch = (routes: Record<string, string>) => {
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL
+          ? input.toString()
+          : typeof input === 'string'
+            ? input
+            : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    return { calls, fetchFn };
+  };
+
+  it('verifies a bounded consistent-snapshot root update chain and stops on next-version 404', async () => {
+    const repo = createRootUpdateRepository();
+    const base = 'https://mirror.example.test/meta/';
+    const { calls, fetchFn } = makeRouteFetch({
+      [`${base}2.root.json`]: repo.root2.text,
+      [`${base}3.root.json`]: repo.root3.text,
+    });
+    const result = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: true,
+      previous_root_sha256: repo.root1.document_sha256,
+      previous_root_version: 1,
+      root_sha256: repo.root3.document_sha256,
+      root_version: 3,
+      updated: true,
+      root: {
+        version: 3,
+        sha256: repo.root3.document_sha256,
+        length: Buffer.byteLength(repo.root3.text, 'utf8'),
+      },
+      updates: [
+        { path: '2.root.json', version: 2, sha256: repo.root2.document_sha256 },
+        { path: '3.root.json', version: 3, sha256: repo.root3.document_sha256 },
+      ],
+    });
+    expect(Buffer.from(result.root!.bytes).toString('utf8')).toBe(repo.root3.text);
+    expect(Buffer.from(result.updates[0]!.bytes).toString('utf8')).toBe(repo.root2.text);
+    expect(result.attempts).toHaveLength(3);
+    expect(calls).toEqual([
+      `${base}2.root.json`,
+      `${base}3.root.json`,
+      `${base}4.root.json`,
+    ]);
+  });
+
+  it('reports up_to_date when no next root version exists', async () => {
+    const repo = createRootUpdateRepository();
+    const base = 'https://mirror.example.test/meta/';
+    const { calls, fetchFn } = makeRouteFetch({});
+    const result = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'up_to_date',
+      previous_root_version: 1,
+      root_version: 1,
+      root_sha256: repo.root1.document_sha256,
+      updated: false,
+      updates: [],
+    });
+    expect(Buffer.from(result.root!.bytes).toString('utf8')).toBe(repo.root1.text);
+    expect(calls).toEqual([`${base}2.root.json`]);
+  });
+
+  it('supports one-step legacy unversioned root updates and rejects skipped versions', async () => {
+    const repo = createRootUpdateRepository({ consistentSnapshot: false });
+    const base = 'https://mirror.example.test/meta/';
+    const { calls, fetchFn } = makeRouteFetch({
+      [`${base}root.json`]: repo.root2.text,
+    });
+    const result = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      updated: true,
+      consistent_snapshot: false,
+      root_version: 2,
+      root_sha256: repo.root2.document_sha256,
+      updates: [{ path: 'root.json', version: 2 }],
+    });
+    expect(calls).toEqual([`${base}root.json`]);
+
+    const sameFetch = makeRouteFetch({ [`${base}root.json`]: repo.root1.text });
+    const same = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: sameFetch.fetchFn,
+    });
+    expect(same).toMatchObject({
+      valid: true,
+      reason: 'up_to_date',
+      updated: false,
+      root_version: 1,
+    });
+
+    const skippedKey = generateKey('ed25519');
+    const skippedRoot = createRootDocument({
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      rootKeys: [skippedKey],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey1, skippedKey],
+    });
+    const skippedFetch = makeRouteFetch({ [`${base}root.json`]: skippedRoot.text });
+    const skipped = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: skippedFetch.fetchFn,
+    });
+    expect(skipped).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      failed_path: 'root.json',
+      updated: false,
+      root_version: 1,
+    });
+    expect(skipped.root).toBeUndefined();
+
+    const missingFetch = makeRouteFetch({});
+    const missing = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: missingFetch.fetchFn,
+    });
+    expect(missing).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '2.root.json',
+    });
+    expect(missingFetch.calls).toEqual([
+      `${base}root.json`,
+      `${base}2.root.json`,
+    ]);
+  });
+
+  it('falls back to versioned next roots for legacy-to-consistent transitions and lagging legacy clients', async () => {
+    const repo = createRootUpdateRepository({ consistentSnapshot: false });
+    const base = 'https://mirror.example.test/meta/';
+    const transitionRoot2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      consistent_snapshot: true,
+      rootKeys: [repo.rootKey2],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey1, repo.rootKey2],
+    });
+    const transitionRoutes: Record<string, Response> = {
+      [`${base}root.json`]: new Response('layout invalid', { status: 400 }),
+      [`${base}2.root.json`]: new Response(transitionRoot2.text, { status: 200 }),
+    };
+    const transitionCalls: string[] = [];
+    const transitionFetch: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      transitionCalls.push(url);
+      return transitionRoutes[url]?.clone() ?? new Response('missing', { status: 404 });
+    };
+    const transitioned = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: transitionFetch,
+    });
+    expect(transitioned).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      consistent_snapshot: true,
+      root_version: 2,
+      root_sha256: transitionRoot2.document_sha256,
+      updates: [{ path: '2.root.json', version: 2 }],
+    });
+    expect(transitionCalls).toEqual([
+      `${base}root.json`,
+      `${base}2.root.json`,
+      `${base}3.root.json`,
+    ]);
+    expect(transitioned.attempts.map((attempt) => attempt.http_status)).toEqual([
+      400,
+      200,
+      404,
+    ]);
+
+    const laggingRoot2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      rootKeys: [repo.rootKey2],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey1, repo.rootKey2],
+    });
+    const laggingRoot3 = createRootDocument({
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      consistent_snapshot: true,
+      rootKeys: [repo.rootKey3],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey2, repo.rootKey3],
+    });
+    const laggingRoutes: Record<string, Response> = {
+      [`${base}root.json`]: new Response('layout invalid', { status: 400 }),
+      [`${base}2.root.json`]: new Response(laggingRoot2.text, { status: 200 }),
+      [`${base}3.root.json`]: new Response(laggingRoot3.text, { status: 200 }),
+    };
+    const laggingCalls: string[] = [];
+    const laggingFetch: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      laggingCalls.push(url);
+      return laggingRoutes[url]?.clone() ?? new Response('missing', { status: 404 });
+    };
+    const lagging = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: laggingFetch,
+    });
+    expect(lagging).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      consistent_snapshot: true,
+      root_version: 3,
+      root_sha256: laggingRoot3.document_sha256,
+      updates: [
+        { path: '2.root.json', version: 2 },
+        { path: '3.root.json', version: 3 },
+      ],
+    });
+    expect(laggingCalls).toEqual([
+      `${base}root.json`,
+      `${base}2.root.json`,
+      `${base}root.json`,
+      `${base}3.root.json`,
+      `${base}4.root.json`,
+    ]);
+
+    const legacyFallbackRoutes: Record<string, Response> = {
+      [`${base}root.json`]: new Response('layout invalid', { status: 400 }),
+      [`${base}2.root.json`]: new Response(repo.root2.text, { status: 200 }),
+    };
+    const legacyFallbackCalls: string[] = [];
+    const legacyFallbackFetch: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      legacyFallbackCalls.push(url);
+      return legacyFallbackRoutes[url]?.clone() ?? new Response('missing', { status: 404 });
+    };
+    const legacyFallback = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      maxRootUpdates: 1,
+      now: NOW,
+      fetchFn: legacyFallbackFetch,
+    });
+    expect(legacyFallback).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      consistent_snapshot: false,
+      root_version: 2,
+      root_sha256: repo.root2.document_sha256,
+      updates: [{ path: '2.root.json', version: 2 }],
+    });
+    expect(legacyFallbackCalls).toEqual([
+      `${base}root.json`,
+      `${base}2.root.json`,
+      `${base}root.json`,
+      `${base}3.root.json`,
+    ]);
+    expect(legacyFallback.attempts.map((attempt) => attempt.http_status)).toEqual([
+      400,
+      200,
+      400,
+      404,
+    ]);
+  });
+
+  it('fails closed on an invalid rotation, mixed mirror failures, and max-update limits', async () => {
+    const repo = createRootUpdateRepository();
+    const base = 'https://mirror.example.test/meta/';
+    const newRootKey = generateKey('ed25519');
+    const badRoot2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      consistent_snapshot: true,
+      rootKeys: [newRootKey],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [newRootKey],
+    });
+    const badFetch = makeRouteFetch({ [`${base}2.root.json`]: badRoot2.text });
+    const bad = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: badFetch.fetchFn,
+    });
+    expect(bad).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      failed_path: '2.root.json',
+      updated: false,
+      updates: [],
+    });
+    expect(badFetch.calls).toEqual([`${base}2.root.json`]);
+
+    const twoMirrorRepo = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [repo.rootKey1],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+    });
+    const twoMirrors = createMirrorsDocument({
+      root: twoMirrorRepo,
+      mirrorsKeys: [repo.mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror-a.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+        makeMirrorEntry({
+          urlbase: 'https://mirror-b.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    const mixedCalls: string[] = [];
+    const mixedFetch: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      mixedCalls.push(url);
+      if (url.startsWith('https://mirror-a.example.test/')) {
+        return new Response('missing', { status: 404 });
+      }
+      return new Response('broken', { status: 500 });
+    };
+    const mixed = await fetchTufVerifiedRootUpdate({
+      root: twoMirrorRepo.text,
+      mirrors: twoMirrors.text,
+      expectedRootSha256: twoMirrorRepo.document_sha256,
+      now: NOW,
+      fetchFn: mixedFetch,
+    });
+    expect(mixed).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '2.root.json',
+    });
+    expect(mixedCalls).toEqual([
+      'https://mirror-a.example.test/meta/2.root.json',
+      'https://mirror-b.example.test/meta/2.root.json',
+    ]);
+
+    const limitFetch = makeRouteFetch({
+      [`${base}2.root.json`]: repo.root2.text,
+      [`${base}3.root.json`]: repo.root3.text,
+    });
+    const limited = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      maxRootUpdates: 1,
+      now: NOW,
+      fetchFn: limitFetch.fetchFn,
+    });
+    expect(limited).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_UPDATE_LIMIT_EXCEEDED',
+      failed_path: '3.root.json',
+      updated: false,
+    });
+    expect(limitFetch.calls).toEqual([`${base}2.root.json`, `${base}3.root.json`]);
+
+    const noCalls = makeRouteFetch({});
+    const invalidOptions = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      maxRootUpdates: 0,
+      now: NOW,
+      fetchFn: noCalls.fetchFn,
+    });
+    expect(invalidOptions).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+    });
+    expect(noCalls.calls).toEqual([]);
+
+    const exactFetch = makeRouteFetch({ [`${base}2.root.json`]: repo.root2.text });
+    const exact = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      maxRootUpdates: 1,
+      now: NOW,
+      fetchFn: exactFetch.fetchFn,
+    });
+    expect(exact).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      root_version: 2,
+      updated: true,
+    });
+    expect(exactFetch.calls).toEqual([`${base}2.root.json`, `${base}3.root.json`]);
+
+    const badRoot3 = createRootDocument({
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      consistent_snapshot: true,
+      rootKeys: [repo.rootKey3],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey3],
+    });
+    const midChainFetch = makeRouteFetch({
+      [`${base}2.root.json`]: repo.root2.text,
+      [`${base}3.root.json`]: badRoot3.text,
+    });
+    const midChain = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: midChainFetch.fetchFn,
+    });
+    expect(midChain).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      failed_path: '3.root.json',
+      updated: false,
+      root_version: 1,
+      previous_root_version: 1,
+      updates: [],
+    });
+    expect(midChain.root).toBeUndefined();
+    expect(midChain.attempts.length).toBe(2);
+
+    const downgradedRoot2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      rootKeys: [repo.rootKey2],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey1, repo.rootKey2],
+    });
+    const downgradeFetch = makeRouteFetch({ [`${base}2.root.json`]: downgradedRoot2.text });
+    const downgraded = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: downgradeFetch.fetchFn,
+    });
+    expect(downgraded).toMatchObject({
+      valid: false,
+      reason: 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+      failed_path: '2.root.json',
+    });
+
+    const expiredRoot2 = createRootDocument({
+      version: 2,
+      expires: ROOT_EXPIRES,
+      consistent_snapshot: true,
+      rootKeys: [repo.rootKey2],
+      targetsKeys: [repo.targetsKey],
+      mirrorsKeys: [repo.mirrorsKey],
+      signers: [repo.rootKey1, repo.rootKey2],
+    });
+    const expiryFetch = makeRouteFetch({ [`${base}2.root.json`]: expiredRoot2.text });
+    const expiryRegression = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: expiryFetch.fetchFn,
+    });
+    expect(expiryRegression).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_EXPIRY_REGRESSION',
+      failed_path: '2.root.json',
+    });
+
+    const hanging: typeof fetch = () => new Promise(() => {});
+    const timeout = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      timeoutMs: 20,
+      now: NOW,
+      fetchFn: hanging,
+    });
+    expect(timeout).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: '2.root.json',
+      attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
+    });
+
+    const pinnedFetch = makeRouteFetch({});
+    const pinnedMismatch = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: '0'.repeat(64),
+      now: NOW,
+      fetchFn: pinnedFetch.fetchFn,
+    });
+    expect(pinnedMismatch).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_SHA256_MISMATCH',
+      updated: false,
+      updates: [],
+      attempts: [],
+    });
+    expect(pinnedMismatch.failed_path).toBeUndefined();
+    expect(pinnedFetch.calls).toEqual([]);
+
+    const wrongRepository = await fetchTufVerifiedRootUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      repositoryId: 'other-repository',
+      now: NOW,
+      fetchFn: pinnedFetch.fetchFn,
+    });
+    expect(wrongRepository.valid).toBe(false);
+    expect(wrongRepository.attempts).toEqual([]);
+    expect(pinnedFetch.calls).toEqual([]);
+  });
 });
 
 describe('fetchTufVerifiedTarget', () => {
