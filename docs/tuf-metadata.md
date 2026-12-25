@@ -704,7 +704,8 @@ readable, and reissuing binds it to the current root.
 - Bounded explicit unrecorded-entry pruning in CLI
   `registry-operator tuf prune-unrecorded-entries --install-state <file>
   --output-dir <dir> --entry <name> [--entry <name> ...]
-  [--max-entries <n>] [--dry-run]`: local-only (no network or API/MCP token)
+  [--max-entries <n>] [--allow-non-empty-directory] [--allow-special-file]
+  [--dry-run]`: local-only (no network or API/MCP token)
   and requires an existing valid install state plus an existing `--output-dir`
   directory. It selects 1..32 unique exact top-level directory entry names
   under a bounded safe single-segment name grammar (non-empty, at most 255
@@ -719,47 +720,60 @@ readable, and reissuing binds it to the current root.
   fail before entry inspection without a summary), and classifies recorded vs
   unrecorded entries with the same exact-first/single-ASCII-case-insensitive
   fallback rule as `tuf scan-installed-targets`. Each selected name must match
-  an exact unrecorded directory entry. Supported kinds are regular files
-  (`file`), symbolic links (`symlink`, removed without following the link or
-  touching its target), and empty directories (`directory`, checked for
-  emptiness without recursion). Recorded entries
+  an exact unrecorded directory entry. By default supported kinds are regular
+  files (`file`), symbolic links (`symlink`, removed without following the link
+  or touching its target), and empty directories (`directory`, checked for
+  emptiness without recursion). `--allow-non-empty-directory` additionally
+  permits selected non-empty unrecorded directories: apply recursively removes
+  the renamed directory tree using standard recursive-delete filesystem
+  semantics (nested symlinks are unlinked rather than followed; nested mount
+  points may be traversed). `--allow-special-file` additionally permits selected special
+  entries such as FIFOs/sockets/devices (`other`, identity-verified then
+  unlinked). Without those flags, recorded entries
   (`TUF_UNRECORDED_ENTRY_RECORDED`), missing entries
   (`TUF_UNRECORDED_ENTRY_MISSING`), non-empty directories
-  (`TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY`), special entries such as
-  FIFOs/sockets/devices (`TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND`), and
-  unreadable entries (`TUF_UNRECORDED_ENTRY_UNREADABLE`) fail the whole
-  operation with a summary and non-zero exit before any change. File/symlink
-  content is never read or hashed (directory emptiness checks read only
-  directory entry metadata); recorded targets, unselected entries, and install
-  state are never modified or deleted. `--dry-run` logs a planned summary
-  without writes. Apply renames each validated entry to a temporary hidden
-  `.tuf-prune-entry-<uuid>.bak` backup name in `--output-dir`, verifies the
-  backup still matches the original kind/identity (device/inode plus
-  size/mtime for files, symlink identity/target for links, directory
-  identity/emptiness for directories), then unlinks files/symlinks or removes
-  empty directories with non-recursive operations; pre-deletion failures roll
-  back moved backups best-effort and report `valid: false`, `reason:
+  (`TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY`), special entries
+  (`TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND`), and unreadable entries
+  (`TUF_UNRECORDED_ENTRY_UNREADABLE`) fail the whole operation with a summary
+  and non-zero exit before any change. File/symlink content is never read or
+  hashed; directory emptiness checks and recursive directory removal inspect
+  only directory entries without following nested symlinks; recorded targets,
+  unselected entries, and install state are never modified or deleted.
+  `--dry-run` logs a planned summary without writes. Apply renames each
+  validated entry to a temporary hidden `.tuf-prune-entry-<uuid>.bak` backup
+  name in `--output-dir`, verifies the backup still matches the original
+  kind/identity (device/inode plus size/mtime for files, symlink identity/target
+  for links, directory identity and (unless `--allow-non-empty-directory`)
+  emptiness for directories, type and device/inode for special entries), then
+  unlinks files/symlinks/special entries or removes directories (non-recursive
+  `rmdir` by default, recursive removal of the renamed tree only with
+  `--allow-non-empty-directory`); pre-deletion failures roll back moved backups
+  best-effort and report `valid: false`, `reason:
   TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`, `message`/`write_error`, empty
   `deleted_entry_names`, and `rollback_complete` (plus `rollback_errors`
   including backup paths when rollback is incomplete); post-move backup removal
   failures (including the selected entry name and backup path, with `ENOENT`
   treated as already removed) are reported in `cleanup_errors` and may leave
-  hidden `.tuf-prune-entry-<uuid>.bak` entries. The summary reports `valid`, `reason`
-  (`planned`, `pruned`, `TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`, or the
-  first validation failure code), `message?`, `dry_run`, `repository_id`,
-  `install_state_file`, `output_dir`, `max_entries`, `entry_names` (selected
-  sorted), `present_entry_names` (validated candidates), `deleted_entry_names`
-  (entries whose original names were removed; empty on dry-run/validation/commit
-  failure), `checked`/`verified`/`failed`/`missing` counts (`failed` includes
-  missing), per-entry `entries` verdicts (`entry_name`, `valid`, `status`
+  hidden `.tuf-prune-entry-<uuid>.bak` entries (including directory trees;
+  recursive cleanup failures can leave partially deleted hidden backup
+  trees).
+  The summary reports `valid`, `reason` (`planned`, `pruned`,
+  `TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`, or the first validation failure
+  code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
+  `output_dir`, `max_entries`, `allow_non_empty_directory`,
+  `allow_special_file`, `entry_names` (selected sorted), `present_entry_names`
+  (validated candidates), `deleted_entry_names` (entries whose original names
+  were removed; empty on dry-run/validation/commit failure),
+  `checked`/`verified`/`failed`/`missing` counts (`failed` includes missing),
+  per-entry `entries` verdicts (`entry_name`, `valid`, `status`
   `unrecorded`/`missing`/`recorded`/`directory_not_empty`/`unsupported_kind`/
   `unreadable`, `reason`, `message?`, `kind?`, `length?`),
   `write_error`/`rollback_complete`/`rollback_errors` on apply failure, and
   `cleanup_errors` on cleanup failure. It is explicit and bounded (only
-  selected regular files, symlinks, and empty directories; no
-  automatic/unattended deletion, wildcard, recursive directory deletion, or
-  special-file removal) and does not re-authenticate
-  metadata/signatures/root trust.
+  selected entries; recursive directory removal requires
+  `--allow-non-empty-directory`, special-file removal requires
+  `--allow-special-file`; no automatic/unattended deletion or wildcard
+  deletion) and does not re-authenticate metadata/signatures/root trust.
 
 ## What is not implemented
 
@@ -798,10 +812,11 @@ compatibility. In particular, it does not provide:
   bounded explicit-target pruning with pre-delete verification, a bounded
   read-only reconciliation scan that reports unrecorded entries, and bounded
   explicit pruning of named unrecorded regular files/entries (regular files,
-  symlinks, and empty directories including non-target-grammar names, without
-  modifying state); it does not provide automatic/unattended pruning or
-  deletion, non-empty directory or special-file (FIFO/socket/device) deletion,
-  crash-atomic multi-file transactions, or authorization semantics. Callers
+  symlinks, empty directories, and—with explicit opt-in flags—non-empty
+  directories and special FIFO/socket/device entries, including
+  non-target-grammar names, without modifying state); it does not provide
+  automatic/unattended pruning or deletion, crash-atomic multi-file
+  transactions, or authorization semantics. Callers
   must protect state files, retain only metadata they previously verified, and
   enforce their own trusted version high-water mark.
 
@@ -1586,6 +1601,17 @@ registry-operator tuf prune-unrecorded-entries \
 registry-operator tuf prune-unrecorded-entries \
   --install-state ./install-state.json --output-dir ./installed-targets \
   --entry "extra file.txt" --entry empty-dir
+
+# Extended explicit kinds require opt-in flags (plan first, then apply).
+registry-operator tuf prune-unrecorded-entries \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --entry scratch-tree --allow-non-empty-directory --dry-run
+registry-operator tuf prune-unrecorded-entries \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --entry scratch-tree --allow-non-empty-directory
+registry-operator tuf prune-unrecorded-entries \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --entry stale.pipe --allow-special-file --dry-run
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -1819,43 +1845,56 @@ registry-operator tuf prune-unrecorded-entries \
   `.`/`..`, no `/`, `\`, or ASCII control characters, not starting with
   `--`, not ending with `.` or space, no `:`, and no Windows reserved device
   stems such as `CON`/`NUL`/`COM1`/`LPT1` including dot-suffixed forms), with
-  optional `--max-entries` (1..4096, default 1024) and `--dry-run`.
+  optional `--max-entries` (1..4096, default 1024),
+  `--allow-non-empty-directory`, `--allow-special-file`, and `--dry-run`.
   It is local-only (no network/API/MCP token; state is never modified):
   validates state/selection, rejects `--install-state` resolving to a selected
   entry path, scans top-level entries under the entry cap using the same
   matching/classification rule as `tuf scan-installed-targets`, and requires
-  each selected name to match an exact unrecorded directory entry. It deletes
-  only selected regular files (`file`), symbolic links (`symlink`, without
-  following or deleting the link target), and empty directories (`directory`,
-  checked non-recursively via `opendir`); recorded (`TUF_UNRECORDED_ENTRY_RECORDED`),
+  each selected name to match an exact unrecorded directory entry. By default
+  it deletes only selected regular files (`file`), symbolic links (`symlink`,
+  without following or deleting the link target), and empty directories
+  (`directory`, checked non-recursively via `opendir`). With
+  `--allow-non-empty-directory`, selected non-empty unrecorded directories are
+  also permitted and apply recursively removes the renamed directory tree using
+  standard recursive-delete filesystem semantics (nested symlinks are unlinked
+  rather than followed; nested mount points may be traversed). With
+  `--allow-special-file`, selected special entries such as FIFOs/sockets/
+  devices (`other`) are permitted and removed via identity-verified unlink.
+  Without the corresponding flag, recorded (`TUF_UNRECORDED_ENTRY_RECORDED`),
   missing (`TUF_UNRECORDED_ENTRY_MISSING`), non-empty directory
   (`TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY`), special-file
   (`TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND`), or unreadable
   (`TUF_UNRECORDED_ENTRY_UNREADABLE`) selections abort the whole operation with
-  a summary and no changes. File/symlink content is never read/hashed
-  (directory emptiness checks read only directory entry metadata). `--dry-run`
-  logs planned output only; apply renames validated entries to hidden
-  `.tuf-prune-entry-<uuid>.bak` backups in `--output-dir`, verifies backup
-  identity (device/inode plus size/mtime for files, link identity/target for
-  symlinks, directory identity/emptiness for directories), then unlinks
-  files/symlinks or removes empty directories non-recursively, rolling back
-  best-effort on pre-deletion failure (`TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`,
-  `rollback_complete`, `rollback_errors` with backup paths) and reporting
-  post-move cleanup failures in `cleanup_errors` (messages include the
-  selected entry name and backup path, `ENOENT` is treated as already removed,
-  and leftovers may be hidden `.tuf-prune-entry-<uuid>.bak` entries). Summary
-  fields: `valid`, `reason`
+  a summary and no changes. File/symlink content is never read/hashed;
+  directory checks/removal inspect only directory entries and do not follow
+  nested symlinks. `--dry-run` logs planned output only; apply renames
+  validated entries to hidden `.tuf-prune-entry-<uuid>.bak` backups in
+  `--output-dir`, verifies backup identity (device/inode plus size/mtime for
+  files, link identity/target for symlinks, directory identity and—unless
+  allowed—emptiness for directories, type/device/inode for special entries),
+  then unlinks files/symlinks/special entries or removes directories
+  (non-recursive unless `--allow-non-empty-directory`), rolling back
+  best-effort on pre-deletion failure
+  (`TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`, `rollback_complete`,
+  `rollback_errors` with backup paths) and reporting post-move cleanup failures
+  in `cleanup_errors` (messages include the selected entry name and backup
+  path, `ENOENT` is treated as already removed, and leftovers may be hidden
+  `.tuf-prune-entry-<uuid>.bak` entries or partially/fully deleted directory
+  trees). Summary fields:
+  `valid`, `reason`
   (`planned`/`pruned`/`TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED`/validation
   failure code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
-  `output_dir`, `max_entries`, `entry_names`, `present_entry_names`,
+  `output_dir`, `max_entries`, `allow_non_empty_directory`,
+  `allow_special_file`, `entry_names`, `present_entry_names`,
   `deleted_entry_names`, `checked`/`verified`/`failed`/`missing` (`failed`
   includes missing), and per-entry `entries` verdicts (`entry_name`, `valid`, `status`
   `unrecorded`/`missing`/`recorded`/`directory_not_empty`/`unsupported_kind`/
   `unreadable`, `reason`, `message?`, `kind?`, `length?`). It never modifies
-  install state, recorded targets, unselected entries, link targets, or
-  non-empty directories, and does not delete special files (FIFOs/sockets/
-  devices), recurse into directories, or provide automatic pruning, metadata
-  re-auth, or a crash-atomic transaction.
+  install state, recorded targets, unselected entries, or link targets, and
+  does not perform automatic/unattended or wildcard deletion; recursive
+  directory removal and special-file removal require their explicit opt-in
+  flags. It provides no metadata re-auth or crash-atomic transaction.
 - `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
@@ -2084,7 +2123,8 @@ target entry.
   without modifying `--install-state`,
   `tuf prune-unrecorded-entries --dry-run` writes/deletes nothing while apply
   removes selected validated unrecorded regular files/symlinks/empty
-  directories without modifying `--install-state`,
+  directories (and, with explicit opt-in flags, selected non-empty directory
+  trees or special files) without modifying `--install-state`,
   `tuf sync-metadata` writes verified metadata files into `--output-dir` on
   success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write
   `--state` files only on success).
@@ -2103,9 +2143,9 @@ target entry.
   bundles, bounded target install inventory, bounded read-only installed-target
   verification, bounded explicit-target pruning, read-only reconciliation
   scanning, explicit unrecorded regular-file pruning, explicit unrecorded entry
-  pruning (regular files, symlinks, and empty directories including
-  non-target-grammar names), and consistent-snapshot downgrade checks are
-  implemented. Authenticated client state custody, a complete install/update
-  client protocol, automatic/unattended pruning or deletion, non-empty
-  directory/special-file deletion, and crash-atomic multi-file prune
+  pruning (regular files, symlinks, empty directories, and opt-in explicit
+  non-empty directories/special files including non-target-grammar names), and
+  consistent-snapshot downgrade checks are implemented. Authenticated client
+  state custody, a complete install/update client protocol,
+  automatic/unattended pruning or deletion, and crash-atomic multi-file prune
   transactions remain follow-up work.

@@ -347,20 +347,22 @@ Honest boundaries:
   state never modified, content never read, backup identity verification with
   best-effort rollback, no automatic/wildcard/recursive/symlink deletion),
   bounded explicit unrecorded entry pruning (`registry-operator tuf
-  prune-unrecorded-entries [--dry-run]`; exact named unrecorded regular files,
-  symlinks, and empty directories including non-target-grammar names, state
-  never modified, file/symlink content never read, directory emptiness checked
-  non-recursively, backup identity verification with best-effort rollback, no
-  automatic/wildcard/recursive-directory/special-file deletion), and bounded
-  local
+  prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
+  [--dry-run]`; exact named unrecorded regular files, symlinks, and empty
+  directories including non-target-grammar names, explicit opt-ins for
+  recursive removal of selected non-empty directory trees after identity
+  verification with nested symlinks unlinked not followed and identity-verified
+  special FIFO/socket/device unlink, state never modified, file/symlink content
+  never read, directory checks inspect entries, backup identity verification
+  with best-effort rollback, no automatic/wildcard deletion or unflagged
+  recursive-directory/special-file removal), and bounded local
   TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Authenticated
   client state custody, a complete install/update protocol, online timestamp
-  scheduling, automatic/unattended pruning or deletion, non-empty
-  directory/special-file deletion, crash-atomic
+  scheduling, automatic/unattended pruning or deletion, crash-atomic
   multi-file prune transactions, and `python-tuf`/`go-tuf` updater
   interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys

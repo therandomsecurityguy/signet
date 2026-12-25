@@ -7919,6 +7919,8 @@ describe('TUF installed target CLI commands', () => {
       install_state_file: installStatePath,
       output_dir: outputDir,
       max_entries: 16,
+      allow_non_empty_directory: false,
+      allow_special_file: false,
       entry_names: selected,
       present_entry_names: selected,
       deleted_entry_names: [],
@@ -8252,6 +8254,14 @@ describe('TUF installed target CLI commands', () => {
         /--dry-run does not take a value/,
       ],
       [
+        { ...baseArgs, 'allow-non-empty-directory': 'yes' },
+        /--allow-non-empty-directory does not take a value/,
+      ],
+      [
+        { ...baseArgs, 'allow-special-file': 'yes' },
+        /--allow-special-file does not take a value/,
+      ],
+      [
         { ...baseArgs, 'max-entries': '2' },
         /TUF output directory contains more than --max-entries \(2\) entries/,
       ],
@@ -8529,6 +8539,463 @@ describe('TUF installed target CLI commands', () => {
     expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
       repo.alphaContent,
     );
+  });
+
+  it('requires an explicit flag to prune non-empty unrecorded directory trees without following nested symlinks', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const keepName = 'keep.txt';
+    const keepPath = path.join(outputDir, keepName);
+    await writeFile(keepPath, 'keep', 'utf8');
+    const outsideName = 'outside.txt';
+    const outsidePath = path.join(outputDir, outsideName);
+    const outsideContent = 'outside';
+    await writeFile(outsidePath, outsideContent, 'utf8');
+    const treeName = 'unrecorded-tree';
+    const treePath = path.join(outputDir, treeName);
+    const nestedDirPath = path.join(treePath, 'nested');
+    const nestedFilePath = path.join(nestedDirPath, 'inside.txt');
+    const topFilePath = path.join(treePath, 'top.txt');
+    await mkdir(nestedDirPath, { recursive: true });
+    await writeFile(nestedFilePath, 'nested', 'utf8');
+    await writeFile(topFilePath, 'top', 'utf8');
+    const hasSymlink = process.platform !== 'win32';
+    if (hasSymlink) {
+      await symlink(path.join('..', outsideName), path.join(treePath, 'escape'));
+    }
+    const entriesBefore = (await readdir(outputDir)).sort();
+
+    const deniedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-entries',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          entry: treeName,
+        },
+        { log: (line) => deniedLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded entry prune failed: TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY/,
+    );
+    expect(JSON.parse(deniedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY',
+      allow_non_empty_directory: false,
+      allow_special_file: false,
+      entries: [
+        {
+          entry_name: treeName,
+          valid: false,
+          status: 'directory_not_empty',
+          reason: 'TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY',
+          kind: 'directory',
+        },
+      ],
+    });
+    expect(await readFile(nestedFilePath, 'utf8')).toBe('nested');
+    expect((await readdir(outputDir)).sort()).toEqual(entriesBefore);
+
+    const wrongFlagLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-entries',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          entry: treeName,
+          'allow-special-file': true,
+        },
+        { log: (line) => wrongFlagLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded entry prune failed: TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY/,
+    );
+    expect(JSON.parse(wrongFlagLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY',
+      allow_non_empty_directory: false,
+      allow_special_file: true,
+    });
+    expect((await readdir(outputDir)).sort()).toEqual(entriesBefore);
+
+    const planLogs: string[] = [];
+    const plan = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: treeName,
+        'allow-non-empty-directory': true,
+        'dry-run': true,
+      },
+      { log: (line) => planLogs.push(line) },
+    );
+    expect(plan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      dry_run: true,
+      allow_non_empty_directory: true,
+      allow_special_file: false,
+      entry_names: [treeName],
+      present_entry_names: [treeName],
+      deleted_entry_names: [],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+      entries: [
+        {
+          entry_name: treeName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'directory',
+        },
+      ],
+    });
+    expect(JSON.parse(planLogs[0]!)).toEqual(plan);
+    expect(await readFile(nestedFilePath, 'utf8')).toBe('nested');
+    expect((await readdir(outputDir)).sort()).toEqual(entriesBefore);
+
+    const pruneLogs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: treeName,
+        'allow-non-empty-directory': true,
+      },
+      { log: (line) => pruneLogs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      allow_non_empty_directory: true,
+      allow_special_file: false,
+      entry_names: [treeName],
+      present_entry_names: [treeName],
+      deleted_entry_names: [treeName],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+      entries: [
+        {
+          entry_name: treeName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'directory',
+        },
+      ],
+    });
+    expect(JSON.parse(pruneLogs[0]!)).toEqual(pruned);
+    expect(pruned).not.toHaveProperty('cleanup_errors');
+    await expect(lstat(treePath)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(outsidePath, 'utf8')).toBe(outsideContent);
+    expect(await readFile(keepPath, 'utf8')).toBe('keep');
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
+      repo.alphaContent,
+    );
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath, keepName, outsideName].sort(),
+    );
+  });
+
+  it('requires an explicit flag to prune unrecorded FIFOs', async () => {
+    if (process.platform === 'win32') return;
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const fifoName = 'entry.pipe';
+    try {
+      execFileSync('mkfifo', [path.join(outputDir, fifoName)], {
+        stdio: 'ignore',
+      });
+    } catch {
+      return;
+    }
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const entriesBefore = (await readdir(outputDir)).sort();
+
+    const deniedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-entries',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          entry: fifoName,
+        },
+        { log: (line) => deniedLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded entry prune failed: TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND/,
+    );
+    expect(JSON.parse(deniedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
+      allow_non_empty_directory: false,
+      allow_special_file: false,
+      entries: [
+        {
+          entry_name: fifoName,
+          valid: false,
+          status: 'unsupported_kind',
+          reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
+          kind: 'other',
+        },
+      ],
+    });
+    expect((await lstat(path.join(outputDir, fifoName))).isFIFO()).toBe(true);
+
+    const wrongFlagLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-entries',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          entry: fifoName,
+          'allow-non-empty-directory': true,
+        },
+        { log: (line) => wrongFlagLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded entry prune failed: TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND/,
+    );
+    expect(JSON.parse(wrongFlagLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
+      allow_non_empty_directory: true,
+      allow_special_file: false,
+      entries: [
+        {
+          entry_name: fifoName,
+          valid: false,
+          status: 'unsupported_kind',
+          reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
+          kind: 'other',
+          message:
+            'Unrecorded special entry (FIFO/socket/device) is not permitted (pass --allow-special-file to unlink it).',
+        },
+      ],
+    });
+    expect((await lstat(path.join(outputDir, fifoName))).isFIFO()).toBe(true);
+
+    const planLogs: string[] = [];
+    const plan = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: fifoName,
+        'allow-special-file': true,
+        'dry-run': true,
+      },
+      { log: (line) => planLogs.push(line) },
+    );
+    expect(plan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      dry_run: true,
+      allow_non_empty_directory: false,
+      allow_special_file: true,
+      entry_names: [fifoName],
+      present_entry_names: [fifoName],
+      deleted_entry_names: [],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+      entries: [
+        {
+          entry_name: fifoName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'other',
+        },
+      ],
+    });
+    expect(JSON.parse(planLogs[0]!)).toEqual(plan);
+    expect((await readdir(outputDir)).sort()).toEqual(entriesBefore);
+
+    const pruneLogs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: fifoName,
+        'allow-special-file': true,
+      },
+      { log: (line) => pruneLogs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      allow_non_empty_directory: false,
+      allow_special_file: true,
+      entry_names: [fifoName],
+      present_entry_names: [fifoName],
+      deleted_entry_names: [fifoName],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+      entries: [
+        {
+          entry_name: fifoName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'other',
+        },
+      ],
+    });
+    expect(JSON.parse(pruneLogs[0]!)).toEqual(pruned);
+    expect(pruned).not.toHaveProperty('cleanup_errors');
+    await expect(lstat(path.join(outputDir, fifoName))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath].sort(),
+    );
+  });
+
+  it('does not follow root-level symlinks to directories even with recursive-directory opt-in', async () => {
+    if (process.platform === 'win32') return;
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const targetDirName = 'linked-directory';
+    const targetDirPath = path.join(outputDir, targetDirName);
+    const keepPath = path.join(targetDirPath, 'keep.txt');
+    await mkdir(targetDirPath);
+    await writeFile(keepPath, 'linked-keep', 'utf8');
+    const linkName = 'directory-link';
+    const linkPath = path.join(outputDir, linkName);
+    await symlink(targetDirName, linkPath);
+
+    const plan = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: linkName,
+        'allow-non-empty-directory': true,
+        'dry-run': true,
+      },
+      { log: () => {} },
+    );
+    expect(plan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      allow_non_empty_directory: true,
+      entries: [
+        {
+          entry_name: linkName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'symlink',
+        },
+      ],
+    });
+
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-entries',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        entry: linkName,
+        'allow-non-empty-directory': true,
+      },
+      { log: () => {} },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      deleted_entry_names: [linkName],
+    });
+    await expect(lstat(linkPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(keepPath, 'utf8')).toBe('linked-keep');
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath, targetDirName].sort(),
+    );
+  });
+
+  it('reports recursive cleanup failures with entry/backup diagnostics and leaves a hidden backup', async () => {
+    if (
+      process.platform === 'win32' ||
+      (typeof process.getuid === 'function' && process.getuid() === 0)
+    ) {
+      return;
+    }
+    const { outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const treeName = 'stubborn-tree';
+    const treePath = path.join(outputDir, treeName);
+    const readOnlyDir = path.join(treePath, 'readonly');
+    await mkdir(readOnlyDir, { recursive: true });
+    await writeFile(path.join(readOnlyDir, 'inside.txt'), 'inside', 'utf8');
+    await chmod(readOnlyDir, 0o555);
+    const logs: string[] = [];
+    try {
+      const result = await runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-entries',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          entry: treeName,
+          'allow-non-empty-directory': true,
+        },
+        { log: (line) => logs.push(line) },
+      );
+      expect(result).toMatchObject({
+        valid: true,
+        reason: 'pruned',
+        allow_non_empty_directory: true,
+        deleted_entry_names: [treeName],
+      });
+      expect(JSON.parse(logs[0]!)).toEqual(result);
+      const cleanupErrors = result['cleanup_errors'] as string[];
+      expect(Array.isArray(cleanupErrors)).toBe(true);
+      expect(cleanupErrors).toHaveLength(1);
+      expect(cleanupErrors[0]).toContain(treeName);
+      expect(cleanupErrors[0]).toMatch(/\.tuf-prune-entry-.*\.bak/);
+      expect(cleanupErrors[0]).toMatch(/permission denied|operation not permitted/);
+      await expect(lstat(treePath)).rejects.toMatchObject({ code: 'ENOENT' });
+      const remaining = await readdir(outputDir);
+      const backupNames = remaining.filter(
+        (name) => name.startsWith('.tuf-prune-entry-') && name.endsWith('.bak'),
+      );
+      expect(backupNames).toHaveLength(1);
+      expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    } finally {
+      for (const name of await readdir(outputDir).catch(() => [])) {
+        if (name.startsWith('.tuf-prune-entry-') && name.endsWith('.bak')) {
+          await chmod(path.join(outputDir, name, 'readonly'), 0o755).catch(() => {});
+        }
+      }
+    }
   });
 
 });

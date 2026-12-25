@@ -100,7 +100,7 @@ const USAGE = {
   'prune-unrecorded-targets':
     'registry-operator tuf prune-unrecorded-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-entries <n>] [--dry-run]',
   'prune-unrecorded-entries':
-    'registry-operator tuf prune-unrecorded-entries --install-state <file> --output-dir <dir> --entry <name> [--entry <name> ...] [--max-entries <n>] [--dry-run]',
+    'registry-operator tuf prune-unrecorded-entries --install-state <file> --output-dir <dir> --entry <name> [--entry <name> ...] [--max-entries <n>] [--allow-non-empty-directory] [--allow-special-file] [--dry-run]',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'update-root':
@@ -1115,16 +1115,18 @@ async function isTufDirectoryEmpty(directoryPath: string): Promise<boolean> {
   }
 }
 
-type TufPruneEntrySupportKind = 'file' | 'symlink' | 'directory';
+type TufPruneEntrySupportKind = 'file' | 'symlink' | 'directory' | 'other';
 
 type TufPruneEntryIdentity =
   | { kind: 'file'; dev: number; ino: number; size: number; mtimeMs: number }
   | { kind: 'symlink'; dev: number; ino: number; linkTarget: string }
-  | { kind: 'directory'; dev: number; ino: number };
+  | { kind: 'directory'; dev: number; ino: number }
+  | { kind: 'other'; dev: number; ino: number; fileType: number };
 
 async function verifyTufPruneEntryBackup(
   backupPath: string,
   identity: TufPruneEntryIdentity,
+  requireEmptyDirectory: boolean,
 ): Promise<boolean> {
   const stats = await lstat(backupPath);
   if (identity.kind === 'file') {
@@ -1144,11 +1146,21 @@ async function verifyTufPruneEntryBackup(
       (await readlink(backupPath)) === identity.linkTarget
     );
   }
+  if (identity.kind === 'directory') {
+    return (
+      stats.isDirectory() &&
+      stats.dev === identity.dev &&
+      stats.ino === identity.ino &&
+      (!requireEmptyDirectory || (await isTufDirectoryEmpty(backupPath)))
+    );
+  }
   return (
-    stats.isDirectory() &&
+    !stats.isFile() &&
+    !stats.isSymbolicLink() &&
+    !stats.isDirectory() &&
     stats.dev === identity.dev &&
     stats.ino === identity.ino &&
-    (await isTufDirectoryEmpty(backupPath))
+    (stats.mode & 0o170000) === identity.fileType
   );
 }
 
@@ -1612,6 +1624,16 @@ export async function runTufCommand(
         max: TUF_INSTALL_DIRECTORY_MAX_ENTRIES,
       }) ?? TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES;
     const dryRun = readOptionalBooleanFlag(args, 'dry-run', usage);
+    const allowNonEmptyDirectory = readOptionalBooleanFlag(
+      args,
+      'allow-non-empty-directory',
+      usage,
+    );
+    const allowSpecialFile = readOptionalBooleanFlag(
+      args,
+      'allow-special-file',
+      usage,
+    );
     const state = await readOptionalTufInstallStateFile(installStatePath);
     if (state === undefined) {
       throw new Error(
@@ -1781,13 +1803,14 @@ export async function runTufCommand(
           });
           continue;
         }
-        if (!empty) {
+        if (!empty && !allowNonEmptyDirectory) {
           verdicts.push({
             entry_name: entryName,
             valid: false,
             status: 'directory_not_empty',
             reason: 'TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY',
-            message: 'Unrecorded entry pruning only deletes empty directories.',
+            message:
+              'Unrecorded directory is not empty (pass --allow-non-empty-directory to remove its tree).',
             kind: 'directory',
           });
           continue;
@@ -1811,13 +1834,34 @@ export async function runTufCommand(
         });
         continue;
       }
+      if (allowSpecialFile) {
+        candidates.push({
+          entryName,
+          entryPath,
+          kind: 'other',
+          identity: {
+            kind: 'other',
+            dev: stats.dev,
+            ino: stats.ino,
+            fileType: stats.mode & 0o170000,
+          },
+        });
+        verdicts.push({
+          entry_name: entryName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'other',
+        });
+        continue;
+      }
       verdicts.push({
         entry_name: entryName,
         valid: false,
         status: 'unsupported_kind',
         reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
         message:
-          'Unrecorded entry pruning supports regular files, symbolic links, and empty directories only.',
+          'Unrecorded special entry (FIFO/socket/device) is not permitted (pass --allow-special-file to unlink it).',
         kind: 'other',
       });
     }
@@ -1835,6 +1879,8 @@ export async function runTufCommand(
       install_state_file: installStatePath,
       output_dir: outputDir,
       max_entries: maxEntries,
+      allow_non_empty_directory: allowNonEmptyDirectory,
+      allow_special_file: allowSpecialFile,
       entry_names: entryNames,
       present_entry_names: candidates.map((entry) => entry.entryName).sort(),
       deleted_entry_names: [] as string[],
@@ -1860,7 +1906,11 @@ export async function runTufCommand(
         await rename(item.entryPath, backupPath);
         moved.push({ ...item, backupPath });
         if (
-          !(await verifyTufPruneEntryBackup(backupPath, item.identity))
+          !(await verifyTufPruneEntryBackup(
+            backupPath,
+            item.identity,
+            !allowNonEmptyDirectory,
+          ))
         ) {
           throw new Error(
             `Unrecorded entry ${item.entryName} changed before prune.`,
@@ -1901,7 +1951,11 @@ export async function runTufCommand(
     for (const item of moved) {
       try {
         if (item.kind === 'directory') {
-          await rmdir(item.backupPath);
+          if (allowNonEmptyDirectory) {
+            await rm(item.backupPath, { recursive: true });
+          } else {
+            await rmdir(item.backupPath);
+          }
         } else {
           await unlink(item.backupPath);
         }

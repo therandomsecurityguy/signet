@@ -329,11 +329,15 @@ recorded/missing/not-regular/unreadable selections abort all changes, state
 never modified, content never read, backup identity verification with
 best-effort rollback, no automatic/wildcard/recursive/symlink deletion),
 bounded explicit unrecorded entry pruning (`registry-operator tuf
-prune-unrecorded-entries [--dry-run]`; exact named unrecorded regular files,
-symlinks, and empty directories including non-target-grammar names, state
-never modified, file/symlink content never read, directory emptiness checked
-non-recursively, backup identity verification with best-effort rollback, no
-automatic/wildcard/recursive-directory/special-file deletion), and bounded local
+prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
+[--dry-run]`; exact named unrecorded regular files, symlinks, and empty
+directories including non-target-grammar names, explicit opt-ins for recursive
+removal of selected non-empty directory trees after identity verification with
+nested symlinks unlinked not followed and for identity-verified special
+FIFO/socket/device unlink, state never modified, file/symlink content never
+read, directory checks inspect entries, backup identity verification with
+best-effort rollback, no automatic/wildcard deletion or unflagged
+recursive-directory/special-file removal), and bounded local
 client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
@@ -343,9 +347,8 @@ Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. Authenticated client state custody,
 a complete install/update client protocol, online timestamp scheduling,
-automatic/unattended pruning or deletion, non-empty directory/special-file
-deletion, crash-atomic multi-file prune transactions, and full updater
-interoperability remain follow-up work.
+automatic/unattended pruning or deletion, crash-atomic multi-file prune
+transactions, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)

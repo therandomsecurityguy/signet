@@ -365,14 +365,18 @@ state and recorded/directory/symlink entries untouched; backup identity
 verification with best-effort rollback; no automatic/wildcard/recursive/symlink
 deletion, content reads, network, metadata re-auth, or crash-atomic
 transaction). Explicit unrecorded entry pruning is available via CLI
-`tuf prune-unrecorded-entries [--dry-run]` (bounded safe single-segment names,
-including non-target-grammar names; validates named exact unrecorded regular
-files, symlinks, or empty directories with the scan rule and deletes only those
-entries without following symlinks, touching link targets, deleting non-empty
-directories/special files, or modifying install state; backup identity
-verification with best-effort rollback; no automatic/wildcard/recursive
-deletion, file/symlink content reads, network, metadata re-auth, or
-crash-atomic transaction).
+`tuf prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
+[--dry-run]` (bounded safe single-segment names, including non-target-grammar
+names; validates named exact unrecorded regular files, symlinks, or empty
+directories with the scan rule and deletes only those entries without following
+symlinks, touching link targets, or modifying install state; explicit
+`--allow-non-empty-directory` permits recursive removal of selected renamed
+directory trees with nested symlinks unlinked rather than followed, and
+`--allow-special-file` permits identity-verified unlink of selected
+FIFO/socket/device entries; backup identity verification with best-effort
+rollback; no automatic/wildcard deletion, unflagged recursive/special-file
+removal, file/symlink content reads, network, metadata re-auth, or crash-atomic
+transaction).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows
