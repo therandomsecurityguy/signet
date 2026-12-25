@@ -7264,4 +7264,562 @@ describe('TUF installed target CLI commands', () => {
     await writeFile(alphaFile, repo.alphaContent, 'utf8');
   });
 
+
+  it('plans and prunes explicitly selected unrecorded regular files without touching state', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const extraFile = path.join(outputDir, 'extra.json');
+    const secondFile = path.join(outputDir, 'second.json');
+    const nestedDir = path.join(outputDir, 'nested');
+    await writeFile(extraFile, '{"extra":true}', 'utf8');
+    await writeFile(secondFile, '{"second":true}', 'utf8');
+    await mkdir(nestedDir);
+    const extraSize = Buffer.byteLength('{"extra":true}', 'utf8');
+
+    const planLogs: string[] = [];
+    const plan = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': 'extra.json',
+        'max-entries': '5',
+        'dry-run': true,
+      },
+      { log: (line) => planLogs.push(line) },
+    );
+    expect(plan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      dry_run: true,
+      repository_id: 'signet-local-test',
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_entries: 5,
+      target_paths: ['extra.json'],
+      present_target_paths: ['extra.json'],
+      deleted_target_paths: [],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+      targets: [
+        {
+          target_path: 'extra.json',
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'file',
+          length: extraSize,
+        },
+      ],
+    });
+    expect(plan).not.toHaveProperty('message');
+    expect(JSON.parse(planLogs[0]!)).toEqual(plan);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+    expect(await readFile(secondFile, 'utf8')).toBe('{"second":true}');
+    expect((await lstat(nestedDir)).isDirectory()).toBe(true);
+
+    const pruneLogs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': ['second.json', 'extra.json'],
+        'max-entries': '5',
+      },
+      { log: (line) => pruneLogs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      target_paths: ['extra.json', 'second.json'],
+      present_target_paths: ['extra.json', 'second.json'],
+      deleted_target_paths: ['extra.json', 'second.json'],
+      checked: 2,
+      verified: 2,
+      failed: 0,
+      missing: 0,
+    });
+    expect(JSON.parse(pruneLogs[0]!)).toEqual(pruned);
+    expect(pruned).not.toHaveProperty('cleanup_errors');
+    await expect(lstat(extraFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(secondFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await lstat(nestedDir)).isDirectory()).toBe(true);
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
+      repo.alphaContent,
+    );
+    expect(await readFile(path.join(outputDir, repo.betaPath), 'utf8')).toBe(
+      repo.betaContent,
+    );
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath, 'nested'].sort(),
+    );
+  });
+
+  it('rejects recorded, missing, and non-regular unrecorded-target selections without changes', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const extraFile = path.join(outputDir, 'extra.json');
+    const nestedDir = path.join(outputDir, 'nested');
+    await writeFile(extraFile, '{"extra":true}', 'utf8');
+    await mkdir(nestedDir);
+    let aliasFile: string | undefined;
+    if (process.platform !== 'win32') {
+      aliasFile = path.join(outputDir, 'alias.json');
+      await symlink(extraFile, aliasFile);
+    }
+
+    const recordedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.alphaPath,
+        },
+        { log: (line) => recordedLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_RECORDED/,
+    );
+    expect(JSON.parse(recordedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+      dry_run: false,
+      present_target_paths: [],
+      deleted_target_paths: [],
+      checked: 1,
+      verified: 0,
+      failed: 1,
+      missing: 0,
+      targets: [
+        {
+          target_path: repo.alphaPath,
+          valid: false,
+          status: 'recorded',
+          reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+        },
+      ],
+    });
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
+      repo.alphaContent,
+    );
+
+    const missingLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'missing.json',
+        },
+        { log: (line) => missingLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_MISSING/,
+    );
+    expect(JSON.parse(missingLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_TARGET_MISSING',
+      checked: 1,
+      verified: 0,
+      failed: 1,
+      missing: 1,
+      targets: [
+        {
+          target_path: 'missing.json',
+          valid: false,
+          status: 'missing',
+          reason: 'TUF_UNRECORDED_TARGET_MISSING',
+        },
+      ],
+    });
+
+    const directoryLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'nested',
+        },
+        { log: (line) => directoryLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_NOT_REGULAR/,
+    );
+    expect(JSON.parse(directoryLogs[0]!).targets[0]).toMatchObject({
+      target_path: 'nested',
+      valid: false,
+      status: 'not_regular',
+      reason: 'TUF_UNRECORDED_TARGET_NOT_REGULAR',
+      kind: 'directory',
+    });
+    expect((await lstat(nestedDir)).isDirectory()).toBe(true);
+
+    if (aliasFile !== undefined) {
+      const symlinkLogs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'prune-unrecorded-targets',
+          {
+            'install-state': installStatePath,
+            'output-dir': outputDir,
+            'target-path': 'alias.json',
+          },
+          { log: (line) => symlinkLogs.push(line) },
+        ),
+      ).rejects.toThrow(
+        /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_NOT_REGULAR/,
+      );
+      expect(JSON.parse(symlinkLogs[0]!).targets[0]).toMatchObject({
+        target_path: 'alias.json',
+        status: 'not_regular',
+        kind: 'symlink',
+      });
+      expect((await lstat(aliasFile)).isSymbolicLink()).toBe(true);
+    }
+
+    const mixedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': [repo.alphaPath, 'extra.json'],
+        },
+        { log: (line) => mixedLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_RECORDED/,
+    );
+    expect(JSON.parse(mixedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+      target_paths: [repo.alphaPath, 'extra.json'],
+      present_target_paths: ['extra.json'],
+      deleted_target_paths: [],
+      checked: 2,
+      verified: 1,
+      failed: 1,
+      missing: 0,
+    });
+    expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+  });
+
+  it('guards unrecorded-target pruning usage, entry caps, collisions, and commit failures', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const extraFile = path.join(outputDir, 'extra.json');
+    await writeFile(extraFile, '{"extra":true}', 'utf8');
+
+    const missingStatePath = path.join(outDir, 'missing-unrecorded-state.json');
+    const invalidStatePath = path.join(outDir, 'invalid-unrecorded-state.json');
+    await writeFile(invalidStatePath, '{not-json');
+    const notDirectoryPath = path.join(outDir, 'not-an-unrecorded-directory');
+    await writeFile(notDirectoryPath, 'file', 'utf8');
+    const cases: Array<[Record<string, string | boolean | string[] | undefined>, RegExp]> = [
+      [
+        { 'install-state': missingStatePath, 'output-dir': outputDir, 'target-path': 'extra.json' },
+        /Unable to read TUF install state file .*: file does not exist/,
+      ],
+      [
+        { 'install-state': invalidStatePath, 'output-dir': outputDir, 'target-path': 'extra.json' },
+        /Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': notDirectoryPath, 'target-path': 'extra.json' },
+        /Unable to access TUF output directory .*: path is not a directory/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        /missing required --target-path/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': ['extra.json', 'EXTRA.JSON'],
+        },
+        /duplicate --target-path/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': Array.from({ length: 33 }, (_, index) => `f${index}.json`),
+        },
+        /--target-path may be repeated at most 32 times/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir, 'target-path': '' },
+        /--target-path requires a non-empty value/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'extra.json',
+          'max-entries': '0',
+        },
+        /--max-entries must be between 1 and 4096/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'extra.json',
+          'max-entries': '4097',
+        },
+        /--max-entries must be between 1 and 4096/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'extra.json',
+          'dry-run': 'yes',
+        },
+        /--dry-run does not take a value/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'extra.json',
+          'max-entries': '2',
+        },
+        /TUF output directory contains more than --max-entries \(2\) entries/,
+      ],
+    ];
+    for (const [args, pattern] of cases) {
+      const logs: string[] = [];
+      await expect(
+        runTufCommand(verifyEnv, 'prune-unrecorded-targets', args, {
+          log: (line) => logs.push(line),
+        }),
+      ).rejects.toThrow(pattern);
+      expect(logs).toHaveLength(0);
+    }
+    expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+
+    const collisionStatePath = path.join(outputDir, 'state.json');
+    await writeFile(collisionStatePath, stateBefore, 'utf8');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': collisionStatePath,
+          'output-dir': outputDir,
+          'target-path': 'state.json',
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--install-state must not resolve to a selected target file path/);
+    expect(await readFile(collisionStatePath, 'utf8')).toBe(stateBefore);
+    await rm(collisionStatePath);
+
+    if (
+      process.platform !== 'win32' &&
+      !(typeof process.getuid === 'function' && process.getuid() === 0)
+    ) {
+      await chmod(outputDir, 0o555);
+      const commitLogs: string[] = [];
+      try {
+        await expect(
+          runTufCommand(
+            verifyEnv,
+            'prune-unrecorded-targets',
+            {
+              'install-state': installStatePath,
+              'output-dir': outputDir,
+              'target-path': 'extra.json',
+            },
+            { log: (line) => commitLogs.push(line) },
+          ),
+        ).rejects.toThrow(
+          /Unable to commit TUF unrecorded target prune: .*(permission denied|operation not permitted)/,
+        );
+      } finally {
+        await chmod(outputDir, 0o755);
+      }
+      const commitSummary = JSON.parse(commitLogs[0]!) as Record<string, unknown>;
+      expect(commitSummary).toMatchObject({
+        valid: false,
+        reason: 'TUF_UNRECORDED_PRUNE_COMMIT_FAILED',
+        dry_run: false,
+        present_target_paths: ['extra.json'],
+        deleted_target_paths: [],
+        rollback_complete: true,
+        checked: 1,
+        verified: 1,
+        failed: 0,
+        missing: 0,
+      });
+      expect(commitSummary['message']).toEqual(expect.any(String));
+      expect(commitSummary['write_error']).toEqual(expect.any(String));
+      expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+      expect((await readdir(outputDir)).sort()).toEqual(
+        [repo.alphaPath, repo.betaPath, 'extra.json'].sort(),
+      );
+    }
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+  });
+
+  it('prunes an explicitly named case-variant unrecorded duplicate on case-sensitive filesystems', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const probePath = path.join(outputDir, '.case-probe');
+    const upperProbePath = path.join(outputDir, '.CASE-PROBE');
+    await writeFile(probePath, '1', 'utf8');
+    let caseSensitive = false;
+    try {
+      await writeFile(upperProbePath, '2', { flag: 'wx' });
+      caseSensitive = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await rm(probePath, { force: true });
+    await rm(upperProbePath, { force: true });
+    if (!caseSensitive) return;
+
+    const upperAlpha = path.join(outputDir, 'ALPHA.JSON');
+    await writeFile(upperAlpha, '{"extra":"case-variant"}', { flag: 'wx' });
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': 'ALPHA.JSON',
+      },
+      { log: () => {} },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      target_paths: ['ALPHA.JSON'],
+      present_target_paths: ['ALPHA.JSON'],
+      deleted_target_paths: ['ALPHA.JSON'],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+    });
+    await expect(lstat(upperAlpha)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
+      repo.alphaContent,
+    );
+  });
+
+
+  it('prunes maximum-length unrecorded target names with short hidden backups', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const longName = `${'a'.repeat(195)}.json`;
+    expect(longName).toHaveLength(200);
+    const longFile = path.join(outputDir, longName);
+    await writeFile(longFile, '{"long":true}', 'utf8');
+    const logs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': longName,
+        'max-entries': '3',
+      },
+      { log: (line) => logs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      target_paths: [longName],
+      present_target_paths: [longName],
+      deleted_target_paths: [longName],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(pruned);
+    await expect(lstat(longFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath].sort(),
+    );
+  });
+
+  it('conservatively rejects a sole case-variant entry matching a recorded path', async () => {
+    const { outDir, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const parsedState = JSON.parse(stateBefore) as {
+      state_version: number;
+      repository_id: string;
+      targets: Record<string, unknown>;
+    };
+    const upperStatePath = path.join(outDir, 'upper-unrecorded-state.json');
+    await writeFile(
+      upperStatePath,
+      JSON.stringify({
+        ...parsedState,
+        targets: Object.fromEntries(
+          Object.entries(parsedState.targets).map(([key, value]) => [
+            key.toUpperCase(),
+            value,
+          ]),
+        ),
+      }),
+      'utf8',
+    );
+    const logs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-unrecorded-targets',
+        {
+          'install-state': upperStatePath,
+          'output-dir': outputDir,
+          'target-path': 'alpha.json',
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF unrecorded target prune failed: TUF_UNRECORDED_TARGET_RECORDED/,
+    );
+    expect(JSON.parse(logs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+      deleted_target_paths: [],
+      targets: [
+        {
+          target_path: 'alpha.json',
+          valid: false,
+          status: 'recorded',
+          reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+        },
+      ],
+    });
+    expect(await readFile(path.join(outputDir, 'alpha.json'), 'utf8')).toBe(
+      '{"target":"alpha"}',
+    );
+    expect(await readFile(upperStatePath, 'utf8')).toEqual(expect.any(String));
+  });
+
 });

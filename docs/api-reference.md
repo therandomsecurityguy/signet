@@ -358,6 +358,13 @@ state + existing output-dir, non-recursive opendir top-level scan under
 bounded inspection, sorted unrecorded `file`/`directory`/`symlink`/`other`
 entries reported without reading content; exits non-zero on drift or
 unrecorded entries; no writes/deletions/network or metadata re-auth).
+Explicit unrecorded regular-file pruning is available via CLI
+`tuf prune-unrecorded-targets [--dry-run]` (validates named exact unrecorded
+regular files with the scan rule and deletes only those files, leaving install
+state and recorded/directory/symlink entries untouched; backup identity
+verification with best-effort rollback; no automatic/wildcard/recursive/symlink
+deletion, content reads, network, metadata re-auth, or crash-atomic
+transaction).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

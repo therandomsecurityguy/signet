@@ -145,6 +145,15 @@ Its first job is local-first bootstrap:
   any recorded target fails/missing or unrecorded entries exist; no network,
   API token, writes, deletion/pruning, metadata re-auth, or unrecorded content
   reads
+- `registry-operator tuf prune-unrecorded-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-entries <n>] [--dry-run]`
+  — local explicit deletion of named unrecorded regular files: validates state,
+  scans top-level entries under the entry cap using the scan matching rule,
+  deletes only exact selected unrecorded regular files (recorded/missing/
+  directory/symlink/unreadable selections abort all changes), supports
+  `--dry-run`, leaves install state and other entries untouched, verifies
+  backup identity and rolls back best-effort on pre-deletion failure; no
+  network/API token, automatic/wildcard/recursive/symlink deletion, content
+  reads, metadata re-auth, or crash-atomic transaction
 - `registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]`
   — local bounded pruning of explicitly selected recorded installed targets:
   verifies selected files (regular-file/no-follow/bounded reads/length/SHA-256,
@@ -958,6 +967,14 @@ registry-operator tuf prune-installed-targets \
 registry-operator tuf prune-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets \
   --target-path skill-beta.json
+
+# Explicitly delete named unrecorded regular files (state stays unchanged).
+registry-operator tuf prune-unrecorded-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path extra.json --dry-run
+registry-operator tuf prune-unrecorded-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path extra.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -1107,12 +1124,14 @@ ordering). Other TUF actions reject `--install-state` as unsupported. Install
 state is caller-managed local inventory with structural validation, optional
 read-only installed-target verification via `tuf verify-installed-targets` (or
 SDK `verifyTufInstallState`), read-only directory reconciliation via
-`tuf scan-installed-targets`, and explicit-target pruning via
+`tuf scan-installed-targets`, explicit recorded-target pruning via
 `tuf prune-installed-targets` (or SDK `pruneTufInstallState` for in-memory
-state entries): `fetch-targets`, verification, and pruning do not
-re-authenticate metadata/signatures, authorize skipping metadata/target
-verification, delete files, scan/reconcile unrecorded files (scanning is the
-separate read-only command), or prune automatically.
+state entries), and explicit unrecorded regular-file pruning via
+`tuf prune-unrecorded-targets` (which never edits state): `fetch-targets`,
+verification, and recorded-target pruning do not re-authenticate
+metadata/signatures, authorize skipping metadata/target verification, delete
+files, scan/reconcile unrecorded files (scanning is the separate read-only
+command), or prune automatically.
 `tuf verify-installed-targets` requires `--install-state <file>` and
 `--output-dir <dir>` with optional `--max-bytes` (1..16777216, default 1048576).
 It is local/read-only and writes nothing: it validates the install state
@@ -1146,9 +1165,11 @@ entry; any existing file failure (length/digest mismatch, `too_large`,
 changing files or state, logging a byte-stripped summary and exiting non-zero.
 `--dry-run` logs the planned summary with no writes/deletions. On apply, the
 command stages new state bytes next to `--install-state`, renames verified
-target files to temporary backups in `--output-dir` and re-verifies moved
+target files to temporary hidden `.tuf-prune-<uuid>.bak` backups in
+`--output-dir` and re-verifies moved
 backup bytes, commits the state via state backup replace, then best-effort
-removes backups; failures before commit roll back moved targets/state
+removes backups (cleanup failures may leave hidden `.tuf-prune-<uuid>.bak`
+entries); failures before commit roll back moved targets/state
 best-effort (commit/staging failure summaries report `valid: false`, `reason:
 TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, and
 `rollback_complete`; incomplete rollback adds `rollback_errors` and omits
@@ -1165,7 +1186,7 @@ entries on verification failure or complete commit-failure rollback, omitted
 on incomplete rollback; commit failure uses `rollback_complete`/`rollback_errors`),
 `checked`/`verified`/`failed`/`missing` counts (`failed` excludes missing), and
 per-target `targets` verdicts. Unrecorded files are
-never scanned or deleted by pruning; metadata/signatures/root trust are not
+never scanned or deleted by recorded-target pruning; metadata/signatures/root trust are not
 re-authenticated. `tuf scan-installed-targets` requires `--install-state
 <file>` and an existing directory `--output-dir <dir>`, with optional
 `--max-bytes` (1..16777216, default 1048576) and `--max-entries` (1..4096,
@@ -1188,9 +1209,36 @@ no unrecorded entries exist; otherwise the first target failure code or
 `unrecorded_count`, `unrecorded_entries`, and
 `targets` verdicts. It logs the summary and exits non-zero when not valid;
 unrecorded entry content is never opened/read and nothing is modified,
-deleted, or pruned. `--install-state` is accepted by `tuf fetch-targets`,
-`tuf verify-installed-targets`, `tuf scan-installed-targets`, and
-`tuf prune-installed-targets` only.
+deleted, or pruned. `tuf prune-unrecorded-targets` requires `--install-state
+<file>`, an existing directory `--output-dir <dir>`, and one or more
+`--target-path <path>` (1..32 unique safe single-target-path names matching
+exact directory entry names), with optional `--max-entries` (1..4096, default
+1024) and `--dry-run`. It is local-only (no network/API token; state is never
+modified): validates state/selection, rejects `--install-state` resolving to a
+selected target file path, scans top-level entries under the cap with the scan
+matching rule, and requires each selected name to be an exact unrecorded
+regular file; recorded (`TUF_UNRECORDED_TARGET_RECORDED`), missing
+(`TUF_UNRECORDED_TARGET_MISSING`), non-regular (`TUF_UNRECORDED_TARGET_NOT_REGULAR`
+for directories/symlinks/other), or unreadable (`TUF_UNRECORDED_TARGET_UNREADABLE`)
+selections abort the whole operation with a summary and no changes. Unrecorded
+content is never read/hashed. `--dry-run` logs planned output only; apply
+renames validated files to temporary backups, verifies same regular-file
+identity, then deletes backups, rolling back best-effort on pre-deletion
+failure (`TUF_UNRECORDED_PRUNE_COMMIT_FAILED`, `rollback_complete`,
+`rollback_errors`) and reporting post-move cleanup failures in
+`cleanup_errors` (which may leave hidden `.tuf-prune-unrecorded-<uuid>.bak`
+entries in `--output-dir`). Summary fields: `valid`, `reason`
+(`planned`/`pruned`/`TUF_UNRECORDED_PRUNE_COMMIT_FAILED`/validation failure
+code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
+`output_dir`, `max_entries`, `target_paths`, `present_target_paths`,
+`deleted_target_paths`, `checked`/`verified`/`failed`/`missing`, and per-target
+verdicts (`unrecorded`/`missing`/`recorded`/`not_regular`/`unreadable`). It
+never deletes directories, symlinks, recorded targets, other unrecorded
+entries, or non-target-grammar names, and provides no automatic pruning,
+metadata re-auth, or crash-atomic transaction. `--install-state` is accepted
+by `tuf fetch-targets`, `tuf verify-installed-targets`,
+`tuf scan-installed-targets`, `tuf prune-installed-targets`, and
+`tuf prune-unrecorded-targets` only.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state
