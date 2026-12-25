@@ -137,6 +137,14 @@ Its first job is local-first bootstrap:
   not-regular/too-large statuses, per-file `--max-bytes` cap default 1 MiB max
   16 MiB, JSON summary with counts/paths; no network, API token, writes, or
   deletion/pruning)
+- `registry-operator tuf scan-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>] [--max-entries <n>]`
+  — local read-only installed-directory reconciliation: verifies recorded
+  targets with the same bounded inspection, streams non-recursive directory
+  entries under a cap (default 1024, max 4096), reports sorted unrecorded
+  entries by kind (`file`/`directory`/`symlink`/`other`), exits non-zero when
+  any recorded target fails/missing or unrecorded entries exist; no network,
+  API token, writes, deletion/pruning, metadata re-auth, or unrecorded content
+  reads
 - `registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]`
   — local bounded pruning of explicitly selected recorded installed targets:
   verifies selected files (regular-file/no-follow/bounded reads/length/SHA-256,
@@ -939,6 +947,9 @@ registry-operator tuf fetch-targets \
 registry-operator tuf verify-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets
 
+registry-operator tuf scan-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets
+
 registry-operator tuf prune-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets \
   --target-path skill-beta.json --dry-run
@@ -1089,11 +1100,13 @@ SDK's deterministic key order, with TS integer-index-like keys using JavaScript
 ordering). Other TUF actions reject `--install-state` as unsupported. Install
 state is caller-managed local inventory with structural validation, optional
 read-only installed-target verification via `tuf verify-installed-targets` (or
-SDK `verifyTufInstallState`), and explicit-target pruning via
+SDK `verifyTufInstallState`), read-only directory reconciliation via
+`tuf scan-installed-targets`, and explicit-target pruning via
 `tuf prune-installed-targets` (or SDK `pruneTufInstallState` for in-memory
-state entries): `fetch-targets` and verification do not re-authenticate
-metadata/signatures, authorize skipping metadata/target verification, delete
-files, scan/reconcile unrecorded files, or prune automatically.
+state entries): `fetch-targets`, verification, and pruning do not
+re-authenticate metadata/signatures, authorize skipping metadata/target
+verification, delete files, scan/reconcile unrecorded files (scanning is the
+separate read-only command), or prune automatically.
 `tuf verify-installed-targets` requires `--install-state <file>` and
 `--output-dir <dir>` with optional `--max-bytes` (1..16777216, default 1048576).
 It is local/read-only and writes nothing: it validates the install state
@@ -1146,9 +1159,32 @@ entries on verification failure or complete commit-failure rollback, omitted
 on incomplete rollback; commit failure uses `rollback_complete`/`rollback_errors`),
 `checked`/`verified`/`failed`/`missing` counts (`failed` excludes missing), and
 per-target `targets` verdicts. Unrecorded files are
-never scanned or deleted; metadata/signatures/root trust are not
-re-authenticated. `--install-state` is accepted by `tuf fetch-targets`,
-`tuf verify-installed-targets`, and `tuf prune-installed-targets` only.
+never scanned or deleted by pruning; metadata/signatures/root trust are not
+re-authenticated. `tuf scan-installed-targets` requires `--install-state
+<file>` and an existing directory `--output-dir <dir>`, with optional
+`--max-bytes` (1..16777216, default 1048576) and `--max-entries` (1..4096,
+default 1024). It is local and read-only (no network/API token/writes): it
+validates state and output directory, streams non-recursive directory entries
+with `opendir` under the entry cap (failing before target inspection if
+exceeded), verifies recorded targets with the same bounded sequential
+inspection, and classifies non-recorded entries without following symlinks as
+`file`/`directory`/`symlink`/`other` (entry-type fallback `other`;
+`unrecorded_entries` sorted by name). Entry matching is exact-first with a
+single ASCII-only case-insensitive fallback only when the exact-cased recorded
+path is absent, so case-variant duplicates and non-ASCII/Unicode fold variants
+are reported unrecorded. Summary fields include
+`valid`, `reason` (`reconciled` only when every recorded target verifies and
+no unrecorded entries exist; otherwise the first target failure code or
+`TUF_INSTALLED_TARGET_UNRECORDED`), `message?`, `repository_id`,
+`install_state_file`, `output_dir`, `max_bytes`, `max_entries`,
+`directory_entries`, `target_paths` (all recorded state target paths sorted),
+`checked`/`verified`/`failed`/`missing` (`failed` includes missing),
+`unrecorded_count`, `unrecorded_entries`, and
+`targets` verdicts. It logs the summary and exits non-zero when not valid;
+unrecorded entry content is never opened/read and nothing is modified,
+deleted, or pruned. `--install-state` is accepted by `tuf fetch-targets`,
+`tuf verify-installed-targets`, `tuf scan-installed-targets`, and
+`tuf prune-installed-targets` only.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state

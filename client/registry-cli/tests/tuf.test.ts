@@ -223,6 +223,29 @@ describe('tuf CLI parsing', () => {
     expect(
       parseArgs([
         'tuf',
+        'scan-installed-targets',
+        '--install-state',
+        '/tmp/install-state.json',
+        '--output-dir',
+        '/tmp/installed',
+        '--max-bytes',
+        '4096',
+        '--max-entries',
+        '64',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'scan-installed-targets',
+      args: {
+        'install-state': '/tmp/install-state.json',
+        'output-dir': '/tmp/installed',
+        'max-bytes': '4096',
+        'max-entries': '64',
+      },
+    });
+    expect(
+      parseArgs([
+        'tuf',
         'prune-installed-targets',
         '--install-state',
         '/tmp/install-state.json',

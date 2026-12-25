@@ -350,7 +350,13 @@ selected recorded files, missing files state-only removal, any existing file
 failure aborts all changes, apply stages/re-verifies backups and commits
 rewritten state with best-effort rollback/cleanup; never scans/deletes
 unrecorded files, re-authenticates metadata/signatures/root trust, or provides
-a crash-atomic multi-file transaction).
+a crash-atomic multi-file transaction). Read-only installed-directory
+reconciliation is available via CLI `tuf scan-installed-targets` (existing
+state + existing output-dir, non-recursive opendir top-level scan under
+`--max-entries` 1..4096 default 1024, recorded targets verified with the same
+bounded inspection, sorted unrecorded `file`/`directory`/`symlink`/`other`
+entries reported without reading content; exits non-zero on drift or
+unrecorded entries; no writes/deletions/network or metadata re-auth).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

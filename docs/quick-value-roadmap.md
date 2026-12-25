@@ -317,7 +317,12 @@ removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
 selected recorded files, allows missing state-only removal, aborts all changes
 on any existing file failure, stages/re-verifies file backups and commits
 rewritten state with best-effort rollback/cleanup; no unrecorded scanning or
-deletion, metadata re-auth, or crash-atomic transaction), and bounded local
+deletion, metadata re-auth, or crash-atomic transaction), and bounded
+read-only installed-directory reconciliation scanning (`registry-operator tuf
+scan-installed-targets`; entry-capped non-recursive top-level scan, recorded
+targets verified with the same bounded inspection, sorted unrecorded
+`file`/`directory`/`symlink`/`other` entries reported without reading content,
+zero writes/deletions/network, report-only), and bounded local
 client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
@@ -327,7 +332,7 @@ Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. Authenticated client state custody,
 a complete install/update client protocol, online timestamp scheduling,
-automatic/unrecorded-file prune reconciliation, crash-atomic multi-file prune
+automatic pruning/deletion of unrecorded files, crash-atomic multi-file prune
 transactions, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 

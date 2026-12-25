@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
@@ -43,6 +43,7 @@ export type TufAction =
   | 'target-content'
   | 'verify-target'
   | 'verify-installed-targets'
+  | 'scan-installed-targets'
   | 'prune-installed-targets'
   | 'fetch'
   | 'update-root'
@@ -75,6 +76,8 @@ const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const TUF_MIRROR_FETCH_MAX_BYTES = 16 * 1024 * 1024;
 const TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES = 1024 * 1024;
 const TUF_MIRROR_FETCH_MAX_TIMEOUT_MS = 60_000;
+const TUF_INSTALL_DIRECTORY_MAX_ENTRIES = 4096;
+const TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES = 1024;
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
@@ -86,6 +89,8 @@ const USAGE = {
     'registry-operator tuf verify-target --repository-id <id> --target-path <path>',
   'verify-installed-targets':
     'registry-operator tuf verify-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>]',
+  'scan-installed-targets':
+    'registry-operator tuf scan-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>] [--max-entries <n>]',
   'prune-installed-targets':
     'registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]',
   fetch:
@@ -980,11 +985,12 @@ export async function runTufCommand(
   if (
     action !== 'fetch-targets' &&
     action !== 'verify-installed-targets' &&
+    action !== 'scan-installed-targets' &&
     action !== 'prune-installed-targets' &&
     args['install-state'] !== undefined
   ) {
     throw new Error(
-      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, and tuf prune-installed-targets)`,
+      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, tuf scan-installed-targets, and tuf prune-installed-targets)`,
     );
   }
   if (action !== 'refresh' && args['mirrors-output'] !== undefined) {
@@ -1049,6 +1055,161 @@ export async function runTufCommand(
     log(redactTufSummary(summary));
     if (!result.valid) {
       throw new Error(`TUF installed target verification failed: ${result.reason}`);
+    }
+    return summary;
+  }
+
+  if (action === 'scan-installed-targets') {
+    const usage = USAGE['scan-installed-targets'];
+    const installStatePath = requireStringArg(args, 'install-state', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const maxBytes =
+      readOptionalIntegerArg(args, 'max-bytes', usage, {
+        min: 1,
+        max: TUF_MIRROR_FETCH_MAX_BYTES,
+      }) ?? TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES;
+    const maxEntries =
+      readOptionalIntegerArg(args, 'max-entries', usage, {
+        min: 1,
+        max: TUF_INSTALL_DIRECTORY_MAX_ENTRIES,
+      }) ?? TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES;
+    const state = await readOptionalTufInstallStateFile(installStatePath);
+    if (state === undefined) {
+      throw new Error(
+        `Unable to read TUF install state file ${installStatePath}: file does not exist`,
+      );
+    }
+    try {
+      const outputDirStats = await stat(outputDir);
+      if (!outputDirStats.isDirectory()) {
+        throw new Error('path is not a directory');
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Unable to access TUF output directory ${outputDir}: ${detail}`, {
+        cause: error,
+      });
+    }
+
+    const entries: Array<{ name: string; kind: 'file' | 'directory' | 'symlink' | 'other' }> = [];
+    let directory;
+    try {
+      directory = await opendir(outputDir);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Unable to scan TUF output directory ${outputDir}: ${detail}`, {
+        cause: error,
+      });
+    }
+    try {
+      for await (const entry of directory) {
+        if (entries.length >= maxEntries) {
+          throw new Error(
+            `TUF output directory contains more than --max-entries (${maxEntries}) entries`,
+          );
+        }
+        const kind = entry.isFile()
+          ? 'file'
+          : entry.isDirectory()
+            ? 'directory'
+            : entry.isSymbolicLink()
+              ? 'symlink'
+              : 'other';
+        entries.push({ name: entry.name, kind });
+      }
+    } finally {
+      await directory.close().catch(() => {
+        // Closing the read-only directory handle is best-effort after scanning.
+      });
+    }
+
+    const asciiLower = (value: string): string | undefined =>
+      /^[A-Za-z0-9._-]+$/.test(value)
+        ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+        : undefined;
+    const caseCandidates = new Map<string, number[]>();
+    for (const [index, entry] of entries.entries()) {
+      const lower = asciiLower(entry.name);
+      if (lower === undefined) continue;
+      const existing = caseCandidates.get(lower);
+      if (existing !== undefined) existing.push(index);
+      else caseCandidates.set(lower, [index]);
+    }
+    const recordedEntryIndexes = new Set<number>();
+    for (const targetPath of Object.keys(state.targets)) {
+      const exactIndex = entries.findIndex((entry) => entry.name === targetPath);
+      if (exactIndex !== -1) {
+        recordedEntryIndexes.add(exactIndex);
+        continue;
+      }
+      const lower = asciiLower(targetPath);
+      const candidates = lower !== undefined ? caseCandidates.get(lower) : undefined;
+      if (candidates !== undefined && candidates.length === 1) {
+        recordedEntryIndexes.add(candidates[0]!);
+      }
+    }
+    const unrecordedEntries = entries
+      .map((entry, index) => ({ ...entry, index }))
+      .filter((entry) => !recordedEntryIndexes.has(entry.index))
+      .sort((left, right) =>
+        left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+      )
+      .map(({ name, kind }) => ({ name, kind }));
+
+    const openFlags =
+      constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0);
+    const readBuffer = Buffer.allocUnsafe(maxBytes + 1);
+    const targetPathList = Object.keys(state.targets).sort();
+    const verdicts: TufInstallStateVerificationResult['targets'] = [];
+    for (const targetPath of targetPathList) {
+      const inspected = await inspectTufInstalledTargetFile(
+        join(outputDir, targetPath),
+        targetPath,
+        state.targets[targetPath]!,
+        maxBytes,
+        readBuffer,
+        openFlags,
+      );
+      verdicts.push(inspected.verdict);
+    }
+    const verified = verdicts.filter((verdict) => verdict.valid).length;
+    const failed = verdicts.filter((verdict) => !verdict.valid).length;
+    const missing = verdicts.filter((verdict) => verdict.status === 'missing').length;
+    const firstFailure = verdicts.find((verdict) => !verdict.valid);
+    const unrecordedCount = unrecordedEntries.length;
+    const valid = firstFailure === undefined && unrecordedCount === 0;
+    const reason =
+      firstFailure?.reason ??
+      (unrecordedCount > 0 ? 'TUF_INSTALLED_TARGET_UNRECORDED' : 'reconciled');
+    const message =
+      firstFailure?.message ??
+      (unrecordedCount > 0
+        ? `TUF output directory contains ${unrecordedCount} unrecorded ${unrecordedCount === 1 ? 'entry' : 'entries'}.`
+        : undefined);
+    const summary: Record<string, unknown> = {
+      valid,
+      reason,
+      ...(message !== undefined ? { message } : {}),
+      repository_id: state.repository_id,
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_bytes: maxBytes,
+      max_entries: maxEntries,
+      directory_entries: entries.length,
+      target_paths: targetPathList,
+      checked: verdicts.length,
+      verified,
+      failed,
+      missing,
+      unrecorded_count: unrecordedCount,
+      unrecorded_entries: unrecordedEntries,
+      targets: verdicts,
+    };
+    log(redactTufSummary(summary));
+    if (!valid) {
+      throw new Error(`TUF installed target reconciliation failed: ${reason}`);
     }
     return summary;
   }

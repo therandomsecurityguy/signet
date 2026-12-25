@@ -63,8 +63,10 @@ readable, and reissuing binds it to the current root.
   verified multi-target batch results, can verify caller-supplied installed
   target bytes against that inventory, can prune explicitly selected recorded
   targets from that inventory (CLI verifies and deletes selected files with
-  state update), can fetch and verify a bounded next-version root update chain
-  from verified mirrors, and can refresh the
+  state update), can scan an installed directory read-only to reconcile
+  recorded targets and report unrecorded entries, can fetch and verify a
+  bounded next-version root update chain from verified mirrors, and can
+  refresh the
   client across root rotation (root update → reissued mirrors verification →
   metadata sync → new client state, with automatic next-version mirrors fetch
   or caller-supplied updated mirrors); they do not implement authenticated
@@ -465,11 +467,12 @@ readable, and reissuing binds it to the current root.
   does not itself inspect installed files on disk, and is not an authorization
   proof to skip metadata/target verification. Read-only installed-file
   verification is provided by the separate installed-target verification
-  helper below, and bounded explicit-target pruning is provided by the prune
-  helpers/command below; `tuf fetch-targets --install-state` still does not
-  delete/prune files, scan for unrecorded files, or reconcile files absent from
-  the inventory, and callers remain responsible for managing installed files
-  and trusted version high-water marks. CLI
+  helper below, bounded explicit-target pruning by the prune helpers/command,
+  and read-only directory reconciliation by the scan command below;
+  `tuf fetch-targets --install-state` still does not delete/prune files, scan
+  for unrecorded files, or reconcile files absent from the inventory, and
+  callers remain responsible for managing installed files and trusted version
+  high-water marks. CLI
   `--install-state` on `tuf fetch-targets` reads an existing file as bytes
   before network (missing starts empty; invalid UTF-8/schema or
   `repository_id` mismatch with `--repository-id` fails before network), merges
@@ -597,8 +600,43 @@ readable, and reissuing binds it to the current root.
   `checked`/`verified`/`failed`/`missing` counts (`failed` excludes missing),
   per-target `targets` verdicts, `write_error` on commit failure, and
   `cleanup_errors` when post-commit backup cleanup fails. Unrecorded files are
-  never scanned or deleted; no metadata/signatures/root trust are
+  never scanned or deleted by pruning; no metadata/signatures/root trust are
   re-authenticated.
+- Bounded read-only installed-target reconciliation scan in CLI
+  `registry-operator tuf scan-installed-targets --install-state <file>
+  --output-dir <dir> [--max-bytes <n>] [--max-entries <n>]`: local-only (no
+  network, API token, writes, or deletions) and requires an existing valid
+  install state plus an existing `--output-dir` directory (missing/invalid
+  state or output-dir fails before scanning without a summary). It streams
+  direct top-level directory entries with `opendir` (not recursive), enforces
+  `--max-entries` (1..4096, default 1024) and fails closed before target
+  inspection if the directory contains more entries, and classifies each entry
+  from its directory-entry type without following symlinks as `file`,
+  `directory`, `symlink`, or `other` (filesystems without a usable entry type
+  fall back to `other`). Entry names are matched exactly to recorded target
+  paths first; only when the exact-cased recorded path is absent does a single
+  ASCII-only case-insensitive candidate absorb as recorded (preserving
+  case-insensitive filesystem behavior). Case-variant duplicates when the exact
+  entry is present, multiple case-insensitive candidates, and non-ASCII or
+  Unicode fold-equivalent names are reported as unrecorded. All remaining
+  entries are reported sorted in `unrecorded_entries` as `{name, kind}` without
+  opening or hashing their content. Recorded targets are verified sequentially
+  in lexicographic order
+  with the same bounded regular-file/no-follow/non-blocking/fstat/read and
+  `--max-bytes` (1..16777216, default 1048576) length/SHA-256 inspection as
+  `tuf verify-installed-targets`, retaining one `maxBytes + 1` buffer. The
+  summary reports `valid`, `reason` (`reconciled` only when every recorded
+  target verifies and no unrecorded entries exist; otherwise the first target
+  failure code, or `TUF_INSTALLED_TARGET_UNRECORDED` when only unrecorded
+  entries exist), `message?`, `repository_id`, `install_state_file`,
+  `output_dir`, `max_bytes`, `max_entries`, `directory_entries`, `target_paths`
+  (all recorded state target paths sorted), `checked`/`verified`/`failed`/
+  `missing` counts (`failed` includes missing), `unrecorded_count`,
+  `unrecorded_entries`, and per-target
+  `targets` verdicts. It logs the summary and exits non-zero when not valid;
+  it never modifies, deletes, or prunes files or state, does not scan
+  recursively, does not authenticate metadata/signatures/root trust, and does
+  not delete unrecorded entries (reconciliation is report-only).
 
 ## What is not implemented
 
@@ -612,7 +650,8 @@ compatibility. In particular, it does not provide:
   fetched mirrors + metadata sync + state creation, bounded verified metadata
   bundle sync, bounded verified single-target and multi-target content fetch,
   bounded local client state persistence, and bounded target install inventory
-  with verification and explicit-target pruning are available; see above);
+  with verification, explicit-target pruning, and read-only reconciliation
+  scanning are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -630,10 +669,12 @@ compatibility. In particular, it does not provide:
   and metadata/binding consistency without re-authenticating signatures or
   root trust, and previous-metadata inputs remain caller-trusted progression
   hints. Install state is likewise caller-managed local inventory with
-  structural validation, optional read-only installed-target verification, and
-  bounded explicit-target pruning with pre-delete verification; it does not
-  provide automatic/unattended pruning, unrecorded-file scanning/reconciliation,
-  crash-atomic multi-file transactions, or authorization semantics. Callers
+  structural validation, optional read-only installed-target verification,
+  bounded explicit-target pruning with pre-delete verification, and a bounded
+  read-only reconciliation scan that reports unrecorded entries without
+  deleting them; it does not provide automatic/unattended pruning, deletion of
+  unrecorded files, crash-atomic multi-file transactions, or authorization
+  semantics. Callers
   must protect state files, retain only metadata they previously verified, and
   enforce their own trusted version high-water mark.
 
@@ -1397,6 +1438,10 @@ registry-operator tuf prune-installed-targets \
 registry-operator tuf prune-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets \
   --target-path skill-beta.json
+
+# Read-only reconciliation: verify recorded targets and report unrecorded entries.
+registry-operator tuf scan-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -1579,6 +1624,20 @@ registry-operator tuf prune-installed-targets \
   scan/delete unrecorded files, re-authenticate metadata/signatures/root trust,
   or provide a crash-atomic transaction across process termination/power
   loss.
+- `tuf scan-installed-targets` requires `--install-state <file>` and an
+  existing directory `--output-dir <dir>`, with optional `--max-bytes`
+  (1..16777216, default 1048576) and `--max-entries` (1..4096, default 1024).
+  It is local and read-only (no network, API/MCP token, writes, or
+  deletions): validates state/output-dir, streams non-recursive directory
+  entries under the entry cap, classifies unrecorded entries as
+  `file`/`directory`/`symlink`/`other` without following symlinks, verifies
+  recorded targets with the same bounded inspection, logs the summary, and
+  exits non-zero when any recorded target fails/missing or unrecorded entries
+  exist (`reason: reconciled` only when clean). Unrecorded entries are never
+  opened/read/deleted; entry matching is exact-first with a single ASCII-only
+  case-insensitive fallback only when the exact-cased recorded path is absent;
+  `target_paths` lists all recorded state target paths sorted; it does not
+  re-authenticate metadata/signatures/root trust.
 - `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
@@ -1786,7 +1845,8 @@ target entry.
   installed-target verification (SDK `verifyTufInstallState`/
   `verify_tuf_install_state` plus CLI `tuf verify-installed-targets`), bounded
   explicit-target installed-target pruning (SDK `pruneTufInstallState`/
-  `prune_tuf_install_state` plus CLI `tuf prune-installed-targets`), and
+  `prune_tuf_install_state` plus CLI `tuf prune-installed-targets`), read-only
+  installed-target reconciliation scan (CLI `tuf scan-installed-targets`), and
   offline TypeScript/Python SDK verifier helpers are implemented and expose no
   API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
@@ -1795,7 +1855,8 @@ target entry.
   `--mirrors-output`, metadata documents into `--output-dir`, and optional
   `--state` atomically,
   `tuf fetch-targets` writes target files and optional install state into
-  `--output-dir`/paths, `tuf verify-installed-targets` writes nothing,
+  `--output-dir`/paths, `tuf verify-installed-targets` and
+  `tuf scan-installed-targets` write nothing,
   `tuf prune-installed-targets --dry-run` writes/deletes nothing while apply
   deletes selected verified files and updates `--install-state` (preserving
   unrecorded files),
@@ -1815,8 +1876,8 @@ target entry.
   verified single-target and multi-target content fetch with atomic directory
   installation, bounded local client state persistence for verified metadata
   bundles, bounded target install inventory, bounded read-only installed-target
-  verification, bounded explicit-target pruning, and consistent-snapshot
-  downgrade checks are implemented. Authenticated client state custody, a
-  complete install/update client protocol, automatic/unrecorded-file pruning
-  reconciliation, and crash-atomic multi-file prune transactions remain
-  follow-up work.
+  verification, bounded explicit-target pruning, read-only reconciliation
+  scanning, and consistent-snapshot downgrade checks are implemented.
+  Authenticated client state custody, a complete install/update client
+  protocol, automatic pruning/deletion of unrecorded files, and crash-atomic
+  multi-file prune transactions remain follow-up work.
