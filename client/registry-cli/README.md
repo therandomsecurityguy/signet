@@ -109,6 +109,8 @@ Its first job is local-first bootstrap:
   400/404, verifies dual thresholds/version `+1`/strictly later expiry/
   downgrade per step, rejects `--output` overwriting input files, writes
   final verified root to `--output` only on success)
+- `registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded client refresh across root rotation (root update → reissued/auto-fetched mirrors verification → metadata sync → new client state under one shared fetch-attempt timeout; writes final root to `--root-output`, final verified mirrors metadata to `--mirrors-output`, repository-layout metadata files into `--output-dir`, and optional `--state` atomically with rollback)
 - `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
   snapshot, targets, and snapshot-bound delegated metadata under one shared
@@ -791,8 +793,36 @@ downgrade. It writes the final verified root atomically to
 `--output` (current root bytes when up to date), bounds updates with
 `--max-updates` (1..32, default 8) and one probe, rejects `--output` paths
 resolving to `--root`, `--mirrors`, or `--previous-mirrors`, and does not
-re-sync metadata or update client state after rotation (reissue mirrors
-metadata for the new root before further operations).
+itself re-sync metadata or update client state after rotation; use
+`registry-operator tuf refresh` to compose root update, reissued mirrors,
+metadata sync, and new state.
+`registry-operator tuf refresh` runs bounded client refresh across root
+rotation under one shared timeout budget (`--max-updates` 1..32 default 8,
+`--max-bytes`, `--timeout-ms`): bounded root update using the input mirrors,
+final mirrors verification (auto-fetching the next-version reissued mirrors
+document through the initial mirrors, or verifying `--updated-mirrors` locally
+under the final root), metadata sync under the final root/mirrors, and new
+client state creation. Multi-root chains where intermediate roots each had
+separately reissued mirrors metadata fail closed (mirrors progression advances
+exactly one version from input mirrors to the final root; failure is a mirrors
+root/version progression error such as `TUF_MIRRORS_*` or
+`TUF_VERSION_ROLLBACK`). Optional
+`--state <file>` loads/validates previous state before network (root context
+must match `--root-sha256`, repository context must match `--repository-id`
+when supplied, conflicts with `--previous-*`) and writes the new state;
+otherwise use `--previous-*` progression inputs. `--root-output`,
+`--mirrors-output`, and `--state` must not resolve to any input file
+(`--root`, `--mirrors`, `--updated-mirrors`, `--previous-*` including
+delegated-role files) or each other before network; metadata output paths are
+checked for collisions with inputs and other outputs before writing. On
+success final root (`--root-output`), final verified mirrors metadata
+(`--mirrors-output`, required for the next CLI operation after rotation),
+metadata documents (`--output-dir`), and optional state are committed together
+atomically with best-effort rollback; fetch/verification failures log a
+byte-stripped summary and exit non-zero without writing outputs; write
+failures log `write_error` and exit non-zero without committing files. Summary
+strips raw document bytes and inline state, reporting `root_output`,
+`mirrors_output`, `output_dir`, and `state_file` when requested.
 `registry-operator tuf fetch-targets` verifies metadata once, resolves 1..32
 unique safe target paths before downloading any target, then downloads each
 target under one shared timeout budget (bounds fetch attempts; per-target mirror
@@ -818,7 +848,7 @@ only after full verification success, with best-effort rollback of files
 written/backed up on write failure (no API/MCP token; one shared fetch timeout
 budget; optional previous-metadata progression inputs or `--state <file>`
 caller-managed local client state; does not delete unrelated/older files; no
-automatic metadata/state transition after root rotation; bounded multi-target
+client refresh across root rotation via `tuf refresh`; bounded multi-target
 directory installation and target install inventory are available via
 `tuf fetch-targets --install-state`, not `sync-metadata`; state parsing is
 structural only and does not re-authenticate metadata signatures/root trust).
@@ -869,6 +899,12 @@ registry-operator tuf fetch \
 registry-operator tuf update-root \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --output updated-root.json --max-updates 8
+
+registry-operator tuf refresh \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --root-output root-v2.json \
+  --mirrors-output mirrors-v2.json \
+  --output-dir ./tuf-metadata --state ./tuf-state.json
 
 registry-operator tuf sync-metadata \
   --root root.json --root-sha256 <64-hex-root-sha256> \
@@ -958,8 +994,31 @@ with empty `updates`, logs the summary, and exits non-zero without modifying
 pinned-root/option failures do not. `TUF_ROOT_UPDATE_TIMEOUT` fires only when
 the shared budget is exhausted before a fetch starts; an in-fetch timeout
 propagates `TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT` attempt.
-It does not re-sync metadata or update client state after root rotation;
-reissue mirrors metadata for the new root before subsequent operations.
+It does not itself re-sync metadata or update client state after root
+rotation; `tuf refresh` composes root update, reissued mirrors verification,
+metadata sync, and new state.
+`tuf refresh` requires `--root`, `--root-sha256`, `--mirrors`,
+`--root-output <file>`, `--mirrors-output <file>`, and `--output-dir <dir>`.
+It runs bounded client refresh with shared `--timeout-ms` fetch-attempt
+budget, `--max-updates` (1..32, default 8), and `--max-bytes` per document.
+Optional `--updated-mirrors <file>` supplies reissued mirrors metadata under
+the final root (verified locally without a mirrors fetch); otherwise root
+updates auto-fetch the next-version reissued mirrors document through the
+initial verified mirrors. Multi-root chains where intermediate roots each had
+separately reissued mirrors metadata fail closed. Optional `--state <file>`
+reads/writes caller-managed client state (starting root context must match
+`--root-sha256`, repository context must match `--repository-id` when
+supplied; conflicts with `--previous-*`), or use `--previous-*` progression
+flags. `--root-output`, `--mirrors-output`, and `--state` collisions with
+input files or each other are rejected before network; metadata output path
+collisions are rejected before writing. Success writes final root bytes to
+`--root-output`, final verified mirrors metadata to `--mirrors-output`,
+verified metadata documents with repository-layout filenames into
+`--output-dir`, and optional new state to `--state` in one atomic multi-file
+commit with best-effort rollback; failures log a byte-stripped summary and
+exit non-zero without writing outputs (write failures add `write_error`).
+Summary reports `root_output`, `mirrors_output`, `output_dir`, and
+`state_file` when requested, with raw bytes/inline state stripped.
 `tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
 `--target-path`, and `--output`; it runs verified metadata sync and target
 fetch with the same optional previous-metadata flags (or `--state <file>`),
@@ -1016,8 +1075,9 @@ validation and its `root_sha256` must match `--root-sha256` (otherwise the
 command fails without fetching or modifying the file). State supplies previous
 timestamp/snapshot/targets/delegated progression inputs and cannot be combined
 with any `--previous-*` flag. State JSON (`state_version: 1`) records verified
-bundle metadata plus repository/root context but no mirrors metadata, target
-install inventory (stored separately via `--install-state`), or
+bundle metadata plus repository/root context but no mirrors metadata (CLI
+`tuf refresh` persists final verified mirrors separately via `--mirrors-output`),
+target install inventory (stored separately via `--install-state`), or
 root-rotation state; validation is structural (including root-context and
 chain/delegation bindings) and does not re-authenticate metadata signatures/root
 trust. Verified outputs and state are staged to temporary files

@@ -4884,6 +4884,15 @@ describe('TUF fetch-targets CLI command', () => {
         ),
       ).rejects.toThrow(/--install-state is only supported by tuf fetch-targets/);
     }
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'sync-metadata',
+        { 'mirrors-output': path.join(outDir, 'unsupported-mirrors.json') },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/--mirrors-output is only supported by tuf refresh/);
+    expect(calls).toEqual([]);
     expect(calls).toEqual([]);
 
     if (process.platform !== 'win32') {
@@ -5166,5 +5175,470 @@ describe('TUF fetch-targets CLI command', () => {
     expect(summary).not.toHaveProperty('install_state_targets');
     await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
     expect(await readFile(path.join(outputDir, 'sentinel.txt'), 'utf8')).toBe('keep');
+  });
+});
+
+describe('TUF refresh CLI command', () => {
+  const refreshEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  function createRefreshCliRepository() {
+    const rootKey1 = generateKey('ed25519');
+    const rootKey2 = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root1 = createRootDocument({
+      rootKeys: [rootKey1],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const root2 = createRootDocument({
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      rootKeys: [rootKey2],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey1, rootKey2],
+    });
+    const targets1 = createTargetsDocument({ root: root1, targetsKeys: [targetsKey] });
+    const targets2 = createTargetsDocument({
+      root: root2,
+      targetsKeys: [targetsKey],
+      version: 2,
+    });
+    const mirrorEntry = makeMirrorEntry({
+      urlbase: 'https://mirror.example.test',
+      metapath: 'meta/',
+      targetspath: 'targets/',
+      metacontent: ['*.json'],
+      targetscontent: ['*.json'],
+    });
+    const mirrors1 = createMirrorsDocument({
+      root: root1,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [mirrorEntry],
+    });
+    const mirrors2 = createMirrorsDocument({
+      root: root2,
+      mirrorsKeys: [mirrorsKey],
+      version: 2,
+      mirrors: [mirrorEntry],
+    });
+    return { root1, root2, targets1, targets2, mirrors1, mirrors2 };
+  }
+
+  async function writeRefreshFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-files-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  it('refreshes a rotated root with reissued mirrors, metadata, root output, and state atomically', async () => {
+    const repo = createRefreshCliRepository();
+    const files = await writeRefreshFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-'));
+    tempDirs.push(outDir);
+    const initialStateDir = path.join(outDir, 'initial-metadata');
+    const outputDir = path.join(outDir, 'metadata');
+    const rootOutputPath = path.join(outDir, 'root-v2.json');
+    const mirrorsOutputPath = path.join(outDir, 'mirrors-v2.json');
+    const statePath = path.join(outDir, 'state.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/root.json': repo.root2.text,
+      'https://mirror.example.test/meta/mirrors.json': repo.mirrors2.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets2.text,
+    };
+    const calls: string[] = [];
+    let phaseRoutes: Record<string, string> = {
+      'https://mirror.example.test/meta/root.json': repo.root1.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets1.text,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = phaseRoutes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const initial = await runTufCommand(
+      refreshEnv,
+      'sync-metadata',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'output-dir': initialStateDir,
+        state: statePath,
+        now: NOW,
+      },
+      { fetchFn, log: () => {} },
+    );
+    expect(initial).toMatchObject({ valid: true, state_file: statePath });
+    calls.length = 0;
+    phaseRoutes = routes;
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      refreshEnv,
+      'refresh',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'root-output': rootOutputPath,
+        'mirrors-output': mirrorsOutputPath,
+        'output-dir': outputDir,
+        state: statePath,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: true,
+      root_output: rootOutputPath,
+      mirrors_output: mirrorsOutputPath,
+      output_dir: outputDir,
+      state_file: statePath,
+      previous_root_version: 1,
+      root_version: 2,
+      root_sha256: repo.root2.document_sha256,
+      mirrors: { version: 2, sha256: repo.mirrors2.document_sha256 },
+      mirrors_verification: { valid: true, version: 2 },
+      root_update: { valid: true, updated: true, updates: [{ version: 2 }] },
+      metadata: { valid: true, reason: 'synced', targets: { path: 'targets.json' } },
+    });
+    expect(result).not.toHaveProperty('state');
+    const json = JSON.stringify(result);
+    expect(json).not.toContain('"bytes"');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(calls).toEqual([
+      'https://mirror.example.test/meta/root.json',
+      'https://mirror.example.test/meta/mirrors.json',
+      'https://mirror.example.test/meta/targets.json',
+    ]);
+    expect(await readFile(rootOutputPath, 'utf8')).toBe(repo.root2.text);
+    expect(await readFile(mirrorsOutputPath, 'utf8')).toBe(repo.mirrors2.text);
+    expect(await readFile(path.join(outputDir, 'targets.json'), 'utf8')).toBe(
+      repo.targets2.text,
+    );
+    const state = JSON.parse(await readFile(statePath, 'utf8'));
+    expect(state).toMatchObject({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      consistent_snapshot: false,
+      targets: { version: 2, sha256: repo.targets2.document_sha256, text: repo.targets2.text },
+    });
+    const root2Input = path.join(outDir, 'root2-input.json');
+    const mirrors2Input = path.join(outDir, 'mirrors2-input.json');
+    await writeFile(root2Input, repo.root2.text, 'utf8');
+    await writeFile(mirrors2Input, repo.mirrors2.text, 'utf8');
+    const callCountBefore = calls.length;
+    await expect(
+      runTufCommand(
+        refreshEnv,
+        'refresh',
+        {
+          root: root2Input,
+          'root-sha256': repo.root2.document_sha256,
+          mirrors: mirrors2Input,
+          'root-output': path.join(outDir, 'root3-output.json'),
+          'mirrors-output': path.join(outDir, 'mirrors3-output.json'),
+          'output-dir': path.join(outDir, 'metadata-next'),
+          state: statePath,
+          'repository-id': 'other-repo',
+          now: NOW,
+        },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/repository_id does not match --repository-id/);
+    expect(calls).toHaveLength(callCountBefore);
+  });
+
+  it('accepts explicit updated mirrors and writes up-to-date root output without state', async () => {
+    const repo = createRefreshCliRepository();
+    const files = await writeRefreshFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+      'updated-mirrors.json': repo.mirrors2.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-update-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    const rootOutputPath = path.join(outDir, 'root-v2.json');
+    const mirrorsOutputPath = path.join(outDir, 'mirrors-v2.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/root.json': repo.root2.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets2.text,
+    };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const result = await runTufCommand(
+      refreshEnv,
+      'refresh',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'updated-mirrors': files['updated-mirrors.json']!,
+        'root-output': rootOutputPath,
+        'mirrors-output': mirrorsOutputPath,
+        'output-dir': outputDir,
+        now: NOW,
+      },
+      { fetchFn, log: () => {} },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: true,
+      mirrors_verification: { valid: true, version: 2 },
+    });
+    expect(result).not.toHaveProperty('state_file');
+    expect(calls).toEqual([
+      'https://mirror.example.test/meta/root.json',
+      'https://mirror.example.test/meta/targets.json',
+    ]);
+    expect(await readFile(rootOutputPath, 'utf8')).toBe(repo.root2.text);
+    expect(await readFile(mirrorsOutputPath, 'utf8')).toBe(repo.mirrors2.text);
+
+    const upToDateRoutes: Record<string, string> = {
+      'https://mirror.example.test/meta/root.json': repo.root1.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets1.text,
+    };
+    const upToDateCalls: string[] = [];
+    const upToDateFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      upToDateCalls.push(url);
+      const body = upToDateRoutes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const upToDateRootOutput = path.join(outDir, 'root-current.json');
+    const upToDateMirrorsOutput = path.join(outDir, 'mirrors-current.json');
+    const upToDate = await runTufCommand(
+      refreshEnv,
+      'refresh',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'root-output': upToDateRootOutput,
+        'mirrors-output': upToDateMirrorsOutput,
+        'output-dir': path.join(outDir, 'metadata-current'),
+        now: NOW,
+      },
+      { fetchFn: upToDateFetch, log: () => {} },
+    );
+    expect(upToDate).toMatchObject({
+      valid: true,
+      root_updated: false,
+      root_version: 1,
+      mirrors_verification: { valid: true, version: 1 },
+    });
+    expect(upToDateCalls).toEqual([
+      'https://mirror.example.test/meta/root.json',
+      'https://mirror.example.test/meta/targets.json',
+    ]);
+    expect(await readFile(upToDateRootOutput, 'utf8')).toBe(repo.root1.text);
+    expect(await readFile(upToDateMirrorsOutput, 'utf8')).toBe(repo.mirrors1.text);
+  });
+
+  it('preserves existing outputs on refresh failures and enforces usage/collision guards', async () => {
+    const repo = createRefreshCliRepository();
+    const files = await writeRefreshFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+      'previous-targets.json': repo.targets1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-fail-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    await mkdir(outputDir, { recursive: true });
+    const rootOutputPath = path.join(outDir, 'root-v2.json');
+    const mirrorsOutputPath = path.join(outDir, 'mirrors-v2.json');
+    await writeFile(rootOutputPath, 'sentinel-root');
+    await writeFile(mirrorsOutputPath, 'sentinel-mirrors');
+    await writeFile(path.join(outputDir, 'targets.json'), 'sentinel-targets');
+    const statePath = path.join(outDir, 'state.json');
+    const routeCalls: string[] = [];
+    let routes: Record<string, string> = {
+      'https://mirror.example.test/meta/root.json': repo.root2.text,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      routeCalls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root1.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'root-output': rootOutputPath,
+      'mirrors-output': mirrorsOutputPath,
+      'output-dir': outputDir,
+      now: NOW,
+    };
+    const failureLogs: string[] = [];
+    await expect(
+      runTufCommand(refreshEnv, 'refresh', baseArgs, {
+        fetchFn,
+        log: (line) => failureLogs.push(line),
+      }),
+    ).rejects.toThrow(/TUF client refresh failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(JSON.parse(failureLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: 'mirrors.json',
+      root_updated: true,
+      root_output: rootOutputPath,
+      mirrors_output: mirrorsOutputPath,
+      output_dir: outputDir,
+    });
+    expect(routeCalls).toEqual([
+      'https://mirror.example.test/meta/root.json',
+      'https://mirror.example.test/meta/mirrors.json',
+    ]);
+    expect(await readFile(rootOutputPath, 'utf8')).toBe('sentinel-root');
+    expect(await readFile(mirrorsOutputPath, 'utf8')).toBe('sentinel-mirrors');
+    expect(await readFile(path.join(outputDir, 'targets.json'), 'utf8')).toBe(
+      'sentinel-targets',
+    );
+
+    routes = {
+      'https://mirror.example.test/meta/root.json': repo.root2.text,
+      'https://mirror.example.test/meta/mirrors.json': repo.mirrors2.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets2.text,
+    };
+    routeCalls.length = 0;
+    const missingParentRootOutput = path.join(outDir, 'missing-parent', 'root.json');
+    const writeLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        refreshEnv,
+        'refresh',
+        { ...baseArgs, 'root-output': missingParentRootOutput },
+        { fetchFn, log: (line) => writeLogs.push(line) },
+      ),
+    ).rejects.toThrow(/Unable to write TUF refresh outputs/);
+    expect(JSON.parse(writeLogs[0]!)).toMatchObject({
+      valid: true,
+      write_error: expect.stringContaining('Unable to write TUF file'),
+    });
+    await expect(readFile(missingParentRootOutput, 'utf8')).rejects.toThrow();
+    expect(await readFile(mirrorsOutputPath, 'utf8')).toBe('sentinel-mirrors');
+    expect(await readFile(path.join(outputDir, 'targets.json'), 'utf8')).toBe(
+      'sentinel-targets',
+    );
+
+    routeCalls.length = 0;
+    routes = {
+      'https://mirror.example.test/meta/root.json': repo.root1.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets1.text,
+    };
+    const collisionRootOutput = path.join(outputDir, 'targets.json');
+    await expect(
+      runTufCommand(
+        refreshEnv,
+        'refresh',
+        { ...baseArgs, 'root-output': collisionRootOutput },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/must not collide/);
+    expect(await readFile(path.join(outputDir, 'targets.json'), 'utf8')).toBe(
+      'sentinel-targets',
+    );
+
+    const noCallCalls: string[] = [];
+    const noCallFetch: typeof fetch = async () => {
+      noCallCalls.push('called');
+      return new Response('unexpected', { status: 500 });
+    };
+    const usageCases: Array<[Record<string, string | undefined>, RegExp]> = [
+      [{ ...baseArgs, 'root-output': undefined }, /missing required --root-output/],
+      [{ ...baseArgs, 'mirrors-output': undefined }, /missing required --mirrors-output/],
+      [{ ...baseArgs, 'output-dir': undefined }, /missing required --output-dir/],
+      [{ ...baseArgs, 'root-output': files['root.json']! }, /--root-output must not overwrite --root/],
+      [{ ...baseArgs, 'mirrors-output': files['mirrors.json']! }, /--mirrors-output must not overwrite --mirrors/],
+      [
+        { ...baseArgs, 'mirrors-output': rootOutputPath },
+        /--mirrors-output must not resolve to --root-output path/,
+      ],
+      [
+        { ...baseArgs, state: mirrorsOutputPath },
+        /--state must not resolve to --mirrors-output path/,
+      ],
+      [{ ...baseArgs, state: files['root.json']! }, /--state must not overwrite --root/],
+      [
+        { ...baseArgs, state: rootOutputPath },
+        /--state must not resolve to --root-output path/,
+      ],
+      [
+        { ...baseArgs, 'root-output': files['mirrors.json']! },
+        /--root-output must not overwrite --mirrors/,
+      ],
+      [
+        { ...baseArgs, state: statePath, 'previous-targets': files['previous-targets.json']! },
+        /--state cannot be combined with --previous-targets/,
+      ],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(refreshEnv, 'refresh', args as Record<string, string>, {
+          fetchFn: noCallFetch,
+          log: () => {},
+        }),
+      ).rejects.toThrow(pattern);
+    }
+    expect(noCallCalls).toEqual([]);
+
+    routes = {
+      'https://mirror.example.test/meta/root.json': repo.root2.text,
+      'https://mirror.example.test/meta/mirrors.json': repo.mirrors2.text,
+      'https://mirror.example.test/meta/targets.json': repo.targets2.text,
+    };
+    await writeFile(path.join(outputDir, 'targets.json'), repo.targets1.text);
+    routeCalls.length = 0;
+    await expect(
+      runTufCommand(
+        refreshEnv,
+        'refresh',
+        {
+          ...baseArgs,
+          'output-dir': outputDir,
+          'previous-targets': path.join(outputDir, 'targets.json'),
+        },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/output paths must not overwrite --previous-targets/);
+    expect(await readFile(path.join(outputDir, 'targets.json'), 'utf8')).toBe(
+      repo.targets1.text,
+    );
   });
 });

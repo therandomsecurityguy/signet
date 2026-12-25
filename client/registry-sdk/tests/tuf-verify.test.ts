@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   TufVerificationError,
+  type TufClientState,
   createTufClientState,
   createTufInstallState,
   fetchTufMirrorResource,
@@ -13,6 +14,7 @@ import {
   fetchTufVerifiedTargets,
   parseTufClientState,
   parseTufInstallState,
+  refreshTufClient,
   serializeTufClientState,
   serializeTufInstallState,
   tufClientStatePreviousInputs,
@@ -5811,5 +5813,543 @@ describe('fetchTufVerifiedTargets', () => {
         serializeTufInstallState({ ...state, state_version: 2 } as unknown as typeof state),
       );
     });
+  });
+});
+
+describe('refreshTufClient', () => {
+  const base = 'https://mirror.example.test/meta/';
+
+  const createRefreshRepository = (input: { consistentSnapshot?: boolean } = {}) => {
+    const consistent = input.consistentSnapshot ?? false;
+    const rootKey1 = generateKey('ed25519');
+    const rootKey2 = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const root1 = createRootDocument({
+      ...(consistent ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey1],
+      targetsKeys: [targetsKey],
+      ...(consistent ? { snapshotKeys: [snapshotKey], timestampKeys: [timestampKey] } : {}),
+      mirrorsKeys: [mirrorsKey],
+    });
+    const root2 = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      ...(consistent ? { consistent_snapshot: true } : {}),
+      rootKeys: [rootKey2],
+      targetsKeys: [targetsKey],
+      ...(consistent ? { snapshotKeys: [snapshotKey], timestampKeys: [timestampKey] } : {}),
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey1, rootKey2],
+    });
+    const mirrorEntry = makeMirrorEntry({
+      urlbase: 'https://mirror.example.test',
+      metapath: 'meta/',
+      targetspath: 'targets/',
+      metacontent: ['*.json'],
+      targetscontent: ['*.json'],
+    });
+    const targets1 = createTargetsDocument({ root: root1, targetsKeys: [targetsKey] });
+    const targets2 = createTargetsDocument({
+      root: root2,
+      targetsKeys: [targetsKey],
+      version: 2,
+    });
+    const mirrors1 = createMirrorsDocument({
+      root: root1,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [mirrorEntry],
+    });
+    const mirrors2 = createMirrorsDocument({
+      root: root2,
+      mirrorsKeys: [mirrorsKey],
+      version: 2,
+      mirrors: [mirrorEntry],
+    });
+    const snapshot1 = consistent
+      ? createSnapshotDocument({ root: root1, targets: targets1, snapshotKeys: [snapshotKey] })
+      : undefined;
+    const snapshot2 = consistent
+      ? createSnapshotDocument({
+          root: root2,
+          targets: targets2,
+          snapshotKeys: [snapshotKey],
+          version: 2,
+        })
+      : undefined;
+    const timestamp1 =
+      consistent && snapshot1 !== undefined
+        ? createTimestampDocument({
+            root: root1,
+            snapshot: snapshot1,
+            timestampKeys: [timestampKey],
+          })
+        : undefined;
+    const timestamp2 =
+      consistent && snapshot2 !== undefined
+        ? createTimestampDocument({
+            root: root2,
+            snapshot: snapshot2,
+            timestampKeys: [timestampKey],
+            version: 2,
+          })
+        : undefined;
+    return {
+      consistent,
+      rootKey1,
+      rootKey2,
+      targetsKey,
+      mirrorsKey,
+      snapshotKey,
+      timestampKey,
+      root1,
+      root2,
+      targets1,
+      targets2,
+      mirrors1,
+      mirrors2,
+      snapshot1,
+      snapshot2,
+      timestamp1,
+      timestamp2,
+    };
+  };
+
+  const makeRouteFetch = (routes: Record<string, string>) => {
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL
+          ? input.toString()
+          : typeof input === 'string'
+            ? input
+            : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    return { calls, fetchFn };
+  };
+
+  const initialStateFor = async (
+    repo: ReturnType<typeof createRefreshRepository>,
+  ): Promise<TufClientState> => {
+    const routes = repo.consistent
+      ? {
+          [`${base}timestamp.json`]: repo.timestamp1!.text,
+          [`${base}1.snapshot.json`]: repo.snapshot1!.text,
+          [`${base}1.targets.json`]: repo.targets1.text,
+        }
+      : { [`${base}targets.json`]: repo.targets1.text };
+    const route = makeRouteFetch(routes);
+    const initial = await fetchTufVerifiedMetadata({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: route.fetchFn,
+    });
+    expect(initial.valid).toBe(true);
+    return createTufClientState(initial);
+  };
+
+  it('rotates a legacy root, fetches reissued mirrors, syncs metadata, and returns new state', async () => {
+    const repo = createRefreshRepository();
+    const oldState = await initialStateFor(repo);
+    const routes = makeRouteFetch({
+      [`${base}root.json`]: repo.root2.text,
+      [`${base}mirrors.json`]: repo.mirrors2.text,
+      [`${base}targets.json`]: repo.targets2.text,
+    });
+    const result = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      now: NOW,
+      fetchFn: routes.fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: false,
+      previous_root_sha256: repo.root1.document_sha256,
+      previous_root_version: 1,
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      root_updated: true,
+      root_update: {
+        valid: true,
+        reason: 'updated',
+        updated: true,
+        updates: [{ version: 2 }],
+      },
+      mirrors_verification: { valid: true, version: 2 },
+      mirrors: {
+        version: 2,
+        sha256: repo.mirrors2.document_sha256,
+        length: Buffer.byteLength(repo.mirrors2.text, 'utf8'),
+      },
+      metadata: { valid: true, reason: 'synced' },
+      state: {
+        state_version: 1,
+        repository_id: REPOSITORY_ID,
+        root_sha256: repo.root2.document_sha256,
+        root_version: 2,
+        consistent_snapshot: false,
+        targets: { version: 2, sha256: repo.targets2.document_sha256 },
+      },
+    });
+    expect(result.state!.targets.text).toBe(repo.targets2.text);
+    expect(result.attempts).toHaveLength(3);
+    expect(routes.calls).toEqual([
+      `${base}root.json`,
+      `${base}mirrors.json`,
+      `${base}targets.json`,
+    ]);
+  });
+
+  it('rotates a consistent-snapshot root and fetches versioned reissued mirrors/metadata', async () => {
+    const repo = createRefreshRepository({ consistentSnapshot: true });
+    const oldState = await initialStateFor(repo);
+    const routes = makeRouteFetch({
+      [`${base}2.root.json`]: repo.root2.text,
+      [`${base}2.mirrors.json`]: repo.mirrors2.text,
+      [`${base}timestamp.json`]: repo.timestamp2!.text,
+      [`${base}2.snapshot.json`]: repo.snapshot2!.text,
+      [`${base}2.targets.json`]: repo.targets2.text,
+    });
+    const result = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      now: NOW,
+      fetchFn: routes.fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: true,
+      root_version: 2,
+      root_sha256: repo.root2.document_sha256,
+      consistent_snapshot: true,
+      mirrors_verification: { valid: true, version: 2 },
+      metadata: {
+        valid: true,
+        reason: 'synced',
+        timestamp: { path: 'timestamp.json' },
+        snapshot: { path: '2.snapshot.json' },
+        targets: { path: '2.targets.json' },
+      },
+      state: {
+        root_sha256: repo.root2.document_sha256,
+        root_version: 2,
+        consistent_snapshot: true,
+        timestamp: { version: 2 },
+        snapshot: { version: 2 },
+        targets: { version: 2 },
+      },
+    });
+    expect(result.attempts).toHaveLength(6);
+    expect(routes.calls).toEqual([
+      `${base}2.root.json`,
+      `${base}3.root.json`,
+      `${base}2.mirrors.json`,
+      `${base}timestamp.json`,
+      `${base}2.snapshot.json`,
+      `${base}2.targets.json`,
+    ]);
+  });
+
+  it('reuses mirrors when up-to-date and uses explicit updated mirrors without fetching them', async () => {
+    const repo = createRefreshRepository();
+    const oldState = await initialStateFor(repo);
+    const upToDateRoutes = makeRouteFetch({
+      [`${base}root.json`]: repo.root1.text,
+      [`${base}targets.json`]: repo.targets1.text,
+    });
+    const upToDate = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: upToDateRoutes.fetchFn,
+    });
+    expect(upToDate).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: false,
+      root_version: 1,
+      root_sha256: repo.root1.document_sha256,
+      mirrors_verification: { valid: true, version: 1 },
+      mirrors: { version: 1, sha256: repo.mirrors1.document_sha256 },
+      metadata: { valid: true },
+      state: {
+        root_sha256: repo.root1.document_sha256,
+        root_version: 1,
+        targets: { version: 1 },
+      },
+    });
+    expect(upToDate.attempts).toHaveLength(2);
+    expect(upToDateRoutes.calls).toEqual([`${base}root.json`, `${base}targets.json`]);
+
+    const explicitRoutes = makeRouteFetch({
+      [`${base}root.json`]: repo.root2.text,
+      [`${base}targets.json`]: repo.targets2.text,
+    });
+    const explicit = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      updatedMirrors: repo.mirrors2.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      now: NOW,
+      fetchFn: explicitRoutes.fetchFn,
+    });
+    expect(explicit).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: true,
+      mirrors_verification: { valid: true, version: 2 },
+      state: { root_version: 2, targets: { version: 2 } },
+    });
+    expect(explicit.attempts).toHaveLength(2);
+    expect(explicitRoutes.calls).toEqual([`${base}root.json`, `${base}targets.json`]);
+  });
+
+  it('fails closed for missing/invalid mirrors, metadata failures, and invalid input state', async () => {
+    const repo = createRefreshRepository();
+    const oldState = await initialStateFor(repo);
+
+    const missingMirrorsRoutes = makeRouteFetch({
+      [`${base}root.json`]: repo.root2.text,
+    });
+    const missingMirrors = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: missingMirrorsRoutes.fetchFn,
+    });
+    expect(missingMirrors).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      failed_path: 'mirrors.json',
+      root_updated: true,
+      root_update: { valid: true, updated: true },
+    });
+    expect(missingMirrors.state).toBeUndefined();
+    expect(missingMirrors.metadata).toBeUndefined();
+    expect(missingMirrors.mirrors_verification).toBeUndefined();
+    expect(missingMirrors.attempts).toHaveLength(2);
+    expect(missingMirrors.attempts[1]).toMatchObject({
+      reason: 'TUF_MIRROR_FETCH_HTTP_STATUS',
+      http_status: 404,
+    });
+
+    const invalidUpdatedRoutes = makeRouteFetch({ [`${base}root.json`]: repo.root2.text });
+    const invalidUpdated = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      updatedMirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: invalidUpdatedRoutes.fetchFn,
+    });
+    expect(invalidUpdated).toMatchObject({
+      valid: false,
+      root_updated: true,
+      root_update: { valid: true, updated: true },
+      mirrors_verification: { valid: false },
+    });
+    expect(invalidUpdated.state).toBeUndefined();
+    expect(invalidUpdated.metadata).toBeUndefined();
+    expect(invalidUpdated.reason).toMatch(/^TUF_MIRRORS_/);
+    expect(invalidUpdated.attempts).toHaveLength(1);
+    expect(invalidUpdatedRoutes.calls).toEqual([`${base}root.json`]);
+
+    const metadataFailureRoutes = makeRouteFetch({
+      [`${base}root.json`]: repo.root2.text,
+      [`${base}targets.json`]: 'not-json',
+    });
+    const metadataFailure = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      updatedMirrors: repo.mirrors2.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      now: NOW,
+      fetchFn: metadataFailureRoutes.fetchFn,
+    });
+    expect(metadataFailure).toMatchObject({
+      valid: false,
+      root_updated: true,
+      metadata: { valid: false },
+    });
+    expect(metadataFailure.state).toBeUndefined();
+    expect(metadataFailure.reason).toBeTruthy();
+    expect(metadataFailure.attempts).toHaveLength(2);
+
+    const conflictRoutes = makeRouteFetch({});
+    const conflict = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      previousTargets: repo.targets1.text,
+      now: NOW,
+      fetchFn: conflictRoutes.fetchFn,
+    });
+    expect(conflict).toMatchObject({
+      valid: false,
+      reason: 'TUF_CLIENT_REFRESH_INVALID',
+      attempts: [],
+    });
+    const stateMismatch = await refreshTufClient({
+      root: repo.root2.text,
+      mirrors: repo.mirrors2.text,
+      expectedRootSha256: repo.root2.document_sha256,
+      previousState: oldState,
+      now: NOW,
+      fetchFn: conflictRoutes.fetchFn,
+    });
+    expect(stateMismatch).toMatchObject({
+      valid: false,
+      reason: 'TUF_CLIENT_STATE_INVALID',
+      attempts: [],
+    });
+    const invalidTimeout = await refreshTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      timeoutMs: 0,
+      now: NOW,
+      fetchFn: conflictRoutes.fetchFn,
+    });
+    expect(invalidTimeout).toMatchObject({
+      valid: false,
+      reason: 'TUF_ROOT_UPDATE_INVALID',
+      root_update: { valid: false, reason: 'TUF_ROOT_UPDATE_INVALID' },
+      attempts: [],
+    });
+    expect(conflictRoutes.calls).toEqual([]);
+  });
+
+  it('fails closed for multi-root chains whose intermediate mirrors advanced more than once', async () => {
+    const rootKey1 = generateKey('ed25519');
+    const rootKey2 = generateKey('ed25519');
+    const rootKey3 = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root1 = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey1],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const root2 = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      consistent_snapshot: true,
+      rootKeys: [rootKey2],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey1, rootKey2],
+    });
+    const root3 = createRootDocument({
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      consistent_snapshot: true,
+      rootKeys: [rootKey3],
+      targetsKeys: [targetsKey],
+      mirrorsKeys: [mirrorsKey],
+      signers: [rootKey2, rootKey3],
+    });
+    const mirrorEntry = makeMirrorEntry({
+      urlbase: 'https://mirror.example.test',
+      metapath: 'meta/',
+      targetspath: 'targets/',
+      metacontent: ['*.json'],
+      targetscontent: ['*.json'],
+    });
+    const mirrors1 = createMirrorsDocument({
+      root: root1,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [mirrorEntry],
+    });
+    const mirrors2 = createMirrorsDocument({
+      root: root2,
+      mirrorsKeys: [mirrorsKey],
+      version: 2,
+      mirrors: [mirrorEntry],
+    });
+    const mirrors3 = createMirrorsDocument({
+      root: root3,
+      mirrorsKeys: [mirrorsKey],
+      version: 3,
+      mirrors: [mirrorEntry],
+    });
+    const routes = makeRouteFetch({
+      [`${base}2.root.json`]: root2.text,
+      [`${base}3.root.json`]: root3.text,
+      [`${base}2.mirrors.json`]: mirrors2.text,
+    });
+    const auto = await refreshTufClient({
+      root: root1.text,
+      mirrors: mirrors1.text,
+      expectedRootSha256: root1.document_sha256,
+      now: NOW,
+      fetchFn: routes.fetchFn,
+    });
+    expect(auto).toMatchObject({
+      valid: false,
+      root_updated: true,
+      root_version: 3,
+      root_sha256: root3.document_sha256,
+      root_update: { valid: true, updated: true },
+      mirrors_verification: { valid: false },
+    });
+    expect(auto.reason).toMatch(/^TUF_MIRRORS_/);
+    expect(auto.failed_path).toBeUndefined();
+    expect(auto.state).toBeUndefined();
+    expect(auto.metadata).toBeUndefined();
+    expect(auto.attempts).toHaveLength(4);
+    expect(routes.calls).toEqual([
+      `${base}2.root.json`,
+      `${base}3.root.json`,
+      `${base}4.root.json`,
+      `${base}2.mirrors.json`,
+    ]);
+
+    const suppliedRoutes = makeRouteFetch({
+      [`${base}2.root.json`]: root2.text,
+      [`${base}3.root.json`]: root3.text,
+    });
+    const supplied = await refreshTufClient({
+      root: root1.text,
+      mirrors: mirrors1.text,
+      updatedMirrors: mirrors3.text,
+      expectedRootSha256: root1.document_sha256,
+      now: NOW,
+      fetchFn: suppliedRoutes.fetchFn,
+    });
+    expect(supplied).toMatchObject({
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      root_updated: true,
+      root_version: 3,
+      mirrors_verification: { valid: false },
+    });
+    expect(supplied.state).toBeUndefined();
+    expect(supplied.attempts).toHaveLength(3);
+    expect(suppliedRoutes.calls).toEqual([
+      `${base}2.root.json`,
+      `${base}3.root.json`,
+      `${base}4.root.json`,
+    ]);
   });
 });

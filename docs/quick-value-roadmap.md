@@ -293,7 +293,11 @@ bounded next-version chain with dual-threshold/version/expiry/downgrade checks,
 bounded verified target fetch (`fetchTufVerifiedTarget`/
 `fetch_tuf_verified_target`, `registry-operator tuf fetch-target`) resolving
 top-level/delegated targets and downloading verified target content with
-signed length/SHA-256 checks, bounded multi-target verified fetch and atomic
+signed length/SHA-256 checks, bounded client refresh across root rotation
+(`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`;
+root update → reissued/auto-fetched mirrors verification → metadata sync → new
+state under one shared fetch-attempt timeout, atomic CLI
+root/mirrors-output/metadata/state writes), bounded multi-target verified fetch and atomic
 directory installation (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`,
 `registry-operator tuf fetch-targets`; 1..32 unique targets, one metadata
 sync, shared fetch-attempt timeout budget with per-target mirror selection
@@ -311,10 +315,9 @@ equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
 validation only, atomic write only on success). TUF writes remain API-only.
 Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. Automatic metadata/state transition after root rotation,
-authenticated client state custody, a complete install/update client protocol,
-online timestamp scheduling, and full updater interoperability remain
-follow-up work.
+are unchanged. Authenticated client state custody,
+a complete install/update client protocol, online timestamp scheduling, and
+full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)

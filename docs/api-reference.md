@@ -283,12 +283,12 @@ UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads requir
 no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
-layout and delegated-target rules, and explicit limitations (automatic
-metadata/state transition after root rotation, authenticated client state
-custody, and a complete install/update protocol, online timestamp scheduling,
-and full updater compatibility remain follow-up; bounded multi-target verified
-fetch and atomic directory installation plus bounded target install inventory
-are available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+layout and delegated-target rules, and explicit limitations (authenticated
+client state custody, and a complete install/update protocol, online timestamp
+scheduling, and full updater compatibility remain follow-up; bounded
+multi-target verified fetch and atomic directory installation, bounded target
+install inventory, and bounded client refresh across root rotation are
+available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
 `verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
@@ -306,7 +306,11 @@ and timeout bounds, and optional expected length/SHA-256 verification, and
 bounded verified root update (`fetchTufVerifiedRootUpdate`/
 `fetch_tuf_verified_root_update`, `registry-operator tuf update-root`) advances
 the pinned root through a bounded next-version chain with dual-threshold/
-version/expiry/downgrade checks, verified metadata bundle sync
+version/expiry/downgrade checks, bounded client refresh across root rotation
+(`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`)
+composes root update, reissued/auto-fetched mirrors verification, metadata
+sync, and new client state under one shared fetch-attempt timeout with atomic
+CLI root/mirrors-output/metadata/state writes, verified metadata bundle sync
 (`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
 tuf sync-metadata`) fetches and verifies timestamp/snapshot/targets/delegated
 metadata in dependency order under a shared fetch timeout budget, and verified

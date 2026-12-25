@@ -15,9 +15,11 @@ import {
   fetchTufVerifiedTargets,
   parseTufClientState,
   parseTufInstallState,
+  refreshTufClient,
   serializeTufClientState,
   serializeTufInstallState,
   tufClientStatePreviousInputs,
+  type TufClientRefreshResult,
   type TufClientState,
   type TufClientStatePreviousInputs,
   type TufInstallState,
@@ -38,6 +40,7 @@ export type TufAction =
   | 'verify-target'
   | 'fetch'
   | 'update-root'
+  | 'refresh'
   | 'sync-metadata'
   | 'fetch-target'
   | 'fetch-targets';
@@ -79,6 +82,8 @@ const USAGE = {
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'update-root':
     'registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
+  refresh:
+    'registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'sync-metadata':
     'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'fetch-target':
@@ -273,11 +278,8 @@ function stripTufRootDocument(
   return copy;
 }
 
-function redactTufRootUpdateSummary(
-  result: TufRootUpdateResult,
-  outputPath: string,
-): Record<string, unknown> {
-  const summary: Record<string, unknown> = { ...result, output: outputPath };
+function redactTufRootUpdateResult(result: TufRootUpdateResult): Record<string, unknown> {
+  const summary: Record<string, unknown> = { ...result };
   const root = stripTufRootDocument(result.root);
   if (root !== undefined) summary['root'] = root;
   summary['updates'] = result.updates.map((update) => {
@@ -285,6 +287,42 @@ function redactTufRootUpdateSummary(
     delete copy['bytes'];
     return copy;
   });
+  return summary;
+}
+
+function redactTufRootUpdateSummary(
+  result: TufRootUpdateResult,
+  outputPath: string,
+): Record<string, unknown> {
+  return { ...redactTufRootUpdateResult(result), output: outputPath };
+}
+
+function redactTufClientRefreshSummary(
+  result: TufClientRefreshResult,
+  rootOutput: string,
+  mirrorsOutput: string,
+  outputDir: string,
+  stateFile?: string,
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = {
+    ...result,
+    root_output: rootOutput,
+    mirrors_output: mirrorsOutput,
+    output_dir: outputDir,
+    ...(stateFile !== undefined ? { state_file: stateFile } : {}),
+  };
+  delete summary['state'];
+  if (result.root_update !== undefined) {
+    summary['root_update'] = redactTufRootUpdateResult(result.root_update);
+  }
+  if (result.metadata !== undefined) {
+    summary['metadata'] = redactTufSyncResult(result.metadata);
+  }
+  if (result.mirrors !== undefined) {
+    const copy: Record<string, unknown> = { ...result.mirrors };
+    delete copy['bytes'];
+    summary['mirrors'] = copy;
+  }
   return summary;
 }
 
@@ -410,6 +448,7 @@ async function readTufStatePreviousInputs(
   args: TufCliArgs,
   usage: string,
   expectedRootSha256: string,
+  expectedRepositoryId?: string,
 ): Promise<TufClientStatePreviousInputs | undefined> {
   if (statePath === undefined) return undefined;
   const conflicting = [
@@ -427,6 +466,11 @@ async function readTufStatePreviousInputs(
   if (state.root_sha256 !== expectedRootSha256) {
     throw new Error(
       `Invalid TUF client state file ${statePath}: root_sha256 does not match --root-sha256`,
+    );
+  }
+  if (expectedRepositoryId !== undefined && state.repository_id !== expectedRepositoryId) {
+    throw new Error(
+      `Invalid TUF client state file ${statePath}: repository_id does not match --repository-id`,
     );
   }
   return tufClientStatePreviousInputs(state);
@@ -719,6 +763,11 @@ export async function runTufCommand(
   if (action !== 'fetch-targets' && args['install-state'] !== undefined) {
     throw new Error(
       `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets)`,
+    );
+  }
+  if (action !== 'refresh' && args['mirrors-output'] !== undefined) {
+    throw new Error(
+      `Usage: ${USAGE[action]} (--mirrors-output is only supported by tuf refresh)`,
     );
   }
 
@@ -1139,6 +1188,216 @@ export async function runTufCommand(
       const detail = formatTufCliError(error);
       log(redactTufSummary({ ...summary, write_error: detail }));
       throw new Error(`Unable to write TUF targets/state: ${detail}`, { cause: error });
+    }
+    log(redactTufSummary(summary));
+    return summary;
+  }
+
+  if (action === 'refresh') {
+    const usage = USAGE.refresh;
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
+    }
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const rootOutputPath = requireStringArg(args, 'root-output', usage);
+    const mirrorsOutputPath = requireStringArg(args, 'mirrors-output', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const updatedMirrorsPath = readOptionalStringArg(args, 'updated-mirrors', usage);
+    const statePath = readOptionalStringArg(args, 'state', usage);
+    const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
+    const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', usage);
+    const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', usage);
+    const previousTimestampPath = readOptionalStringArg(args, 'previous-timestamp', usage);
+    const protectedInputs: Array<[string, string]> = [
+      ['root', rootPath],
+      ['mirrors', mirrorsPath],
+    ];
+    for (const [flag, inputPath] of [
+      ['updated-mirrors', updatedMirrorsPath],
+      ['previous-mirrors', previousMirrorsPath],
+      ['previous-targets', previousTargetsPath],
+      ['previous-snapshot', previousSnapshotPath],
+      ['previous-timestamp', previousTimestampPath],
+    ] as const) {
+      if (inputPath !== undefined) protectedInputs.push([flag, inputPath]);
+    }
+    for (const filePath of previousDelegatedRoleFilePaths(args)) {
+      protectedInputs.push(['previous-delegated-role', filePath]);
+    }
+    const canonicalRootOutput = await canonicalTufPathForCollision(rootOutputPath);
+    for (const [flag, inputPath] of protectedInputs) {
+      if (canonicalRootOutput === (await canonicalTufPathForCollision(inputPath))) {
+        throw new Error(`Usage: ${usage} (--root-output must not overwrite --${flag})`);
+      }
+    }
+    const canonicalMirrorsOutput = await canonicalTufPathForCollision(mirrorsOutputPath);
+    for (const [flag, inputPath] of protectedInputs) {
+      if (canonicalMirrorsOutput === (await canonicalTufPathForCollision(inputPath))) {
+        throw new Error(`Usage: ${usage} (--mirrors-output must not overwrite --${flag})`);
+      }
+    }
+    if (canonicalMirrorsOutput === canonicalRootOutput) {
+      throw new Error(`Usage: ${usage} (--mirrors-output must not resolve to --root-output path)`);
+    }
+    if (statePath !== undefined) {
+      const canonicalState = await canonicalTufPathForCollision(statePath);
+      for (const [flag, inputPath] of protectedInputs) {
+        if (canonicalState === (await canonicalTufPathForCollision(inputPath))) {
+          throw new Error(`Usage: ${usage} (--state must not overwrite --${flag})`);
+        }
+      }
+      if (canonicalState === canonicalRootOutput) {
+        throw new Error(`Usage: ${usage} (--state must not resolve to --root-output path)`);
+      }
+      if (canonicalState === canonicalMirrorsOutput) {
+        throw new Error(`Usage: ${usage} (--state must not resolve to --mirrors-output path)`);
+      }
+    }
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const statePreviousInputs = await readTufStatePreviousInputs(
+      statePath,
+      args,
+      usage,
+      expectedRootSha256,
+      repositoryId,
+    );
+    const previousDelegatedRoles = await readPreviousDelegatedRoleArgs(args, usage);
+    const maxUpdates = readOptionalIntegerArg(args, 'max-updates', usage, {
+      min: 1,
+      max: 32,
+    });
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const now = readOptionalNowArg(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const updatedMirrors =
+      updatedMirrorsPath !== undefined
+        ? await readTufFetchInputFile(updatedMirrorsPath, 'updated-mirrors')
+        : undefined;
+    const previousMirrors =
+      previousMirrorsPath !== undefined
+        ? await readTufFetchInputFile(previousMirrorsPath, 'previous-mirrors')
+        : undefined;
+    const previousTargets =
+      statePreviousInputs?.previousTargets ??
+      (previousTargetsPath !== undefined
+        ? await readTufFetchInputFile(previousTargetsPath, 'previous-targets')
+        : undefined);
+    const previousSnapshot =
+      statePreviousInputs?.previousSnapshot ??
+      (previousSnapshotPath !== undefined
+        ? await readTufFetchInputFile(previousSnapshotPath, 'previous-snapshot')
+        : undefined);
+    const previousTimestamp =
+      statePreviousInputs?.previousTimestamp ??
+      (previousTimestampPath !== undefined
+        ? await readTufFetchInputFile(previousTimestampPath, 'previous-timestamp')
+        : undefined);
+    const effectivePreviousDelegatedRoles =
+      statePreviousInputs?.previousDelegatedRoles ?? previousDelegatedRoles;
+    const result = await refreshTufClient({
+      root,
+      mirrors,
+      expected_root_sha256: expectedRootSha256,
+      ...(updatedMirrors !== undefined ? { updated_mirrors: updatedMirrors } : {}),
+      ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
+      ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
+      ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
+      ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
+      ...(effectivePreviousDelegatedRoles !== undefined
+        ? { previous_delegated_roles: effectivePreviousDelegatedRoles }
+        : {}),
+      ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+      ...(now !== undefined ? { now } : {}),
+      ...(maxUpdates !== undefined ? { max_root_updates: maxUpdates } : {}),
+      ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+      ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+      ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    });
+    const summary = redactTufClientRefreshSummary(
+      result,
+      rootOutputPath,
+      mirrorsOutputPath,
+      outputDir,
+      statePath,
+    );
+    if (
+      !result.valid ||
+      result.root_update?.root === undefined ||
+      result.mirrors === undefined ||
+      result.metadata === undefined ||
+      result.state === undefined
+    ) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF client refresh failed: ${result.reason}`);
+    }
+    const metadataDocuments: TufSyncedMetadataDocument[] = [];
+    const addDocument = (document: TufSyncedMetadataDocument | undefined): void => {
+      if (document !== undefined) metadataDocuments.push(document);
+    };
+    addDocument(result.metadata.timestamp);
+    addDocument(result.metadata.snapshot);
+    addDocument(result.metadata.targets);
+    for (const document of Object.values(result.metadata.delegated ?? {})) {
+      addDocument(document);
+    }
+    for (const document of metadataDocuments) assertSafeSyncOutputFilename(document.path);
+    const outputEntries: Array<{ label: string; path: string; bytes: Uint8Array }> = [
+      {
+        label: '--root-output',
+        path: rootOutputPath,
+        bytes: result.root_update.root.bytes,
+      },
+      {
+        label: '--mirrors-output',
+        path: mirrorsOutputPath,
+        bytes: result.mirrors.bytes,
+      },
+      ...metadataDocuments.map((document) => ({
+        label: `metadata output ${document.path}`,
+        path: join(outputDir, basename(document.path)),
+        bytes: document.bytes,
+      })),
+    ];
+    if (statePath !== undefined) {
+      outputEntries.push({
+        label: '--state',
+        path: statePath,
+        bytes: new TextEncoder().encode(serializeTufClientState(result.state)),
+      });
+    }
+    const seenOutputs = new Map<string, string>();
+    for (const entry of outputEntries) {
+      const canonical = await canonicalTufPathForCollision(entry.path);
+      for (const [flag, inputPath] of protectedInputs) {
+        if (canonical === (await canonicalTufPathForCollision(inputPath))) {
+          throw new Error(`Usage: ${usage} (output paths must not overwrite --${flag})`);
+        }
+      }
+      const existing = seenOutputs.get(canonical);
+      if (existing !== undefined) {
+        throw new Error(`Usage: ${usage} (${entry.label} must not collide with ${existing})`);
+      }
+      seenOutputs.set(canonical, entry.label);
+    }
+    try {
+      await mkdir(outputDir, { recursive: true });
+      await writeTufFilesAtomically(
+        outputEntries.map((entry) => ({ path: entry.path, bytes: entry.bytes })),
+      );
+    } catch (error) {
+      const detail = formatTufCliError(error);
+      log(redactTufSummary({ ...summary, write_error: detail }));
+      throw new Error(`Unable to write TUF refresh outputs: ${detail}`, { cause: error });
     }
     log(redactTufSummary(summary));
     return summary;

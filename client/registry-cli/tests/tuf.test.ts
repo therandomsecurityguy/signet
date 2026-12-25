@@ -203,6 +203,38 @@ describe('tuf CLI parsing', () => {
     expect(
       parseArgs([
         'tuf',
+        'refresh',
+        '--root',
+        '/tmp/root.json',
+        '--root-sha256',
+        'a'.repeat(64),
+        '--mirrors',
+        '/tmp/mirrors.json',
+        '--root-output',
+        '/tmp/root-v2.json',
+        '--output-dir',
+        '/tmp/tuf-meta',
+        '--updated-mirrors',
+        '/tmp/mirrors-v2.json',
+        '--state',
+        '/tmp/state.json',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'refresh',
+      args: {
+        root: '/tmp/root.json',
+        'root-sha256': 'a'.repeat(64),
+        mirrors: '/tmp/mirrors.json',
+        'root-output': '/tmp/root-v2.json',
+        'output-dir': '/tmp/tuf-meta',
+        'updated-mirrors': '/tmp/mirrors-v2.json',
+        state: '/tmp/state.json',
+      },
+    });
+    expect(
+      parseArgs([
+        'tuf',
         'fetch-targets',
         '--root',
         '/tmp/root.json',
