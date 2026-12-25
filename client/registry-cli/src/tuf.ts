@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, opendir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readFile, readlink, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
@@ -46,6 +46,7 @@ export type TufAction =
   | 'scan-installed-targets'
   | 'prune-installed-targets'
   | 'prune-unrecorded-targets'
+  | 'prune-unrecorded-entries'
   | 'fetch'
   | 'update-root'
   | 'refresh'
@@ -67,6 +68,8 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   'PRN',
   'AUX',
   'NUL',
+  'CONIN$',
+  'CONOUT$',
   ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
@@ -96,6 +99,8 @@ const USAGE = {
     'registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]',
   'prune-unrecorded-targets':
     'registry-operator tuf prune-unrecorded-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-entries <n>] [--dry-run]',
+  'prune-unrecorded-entries':
+    'registry-operator tuf prune-unrecorded-entries --install-state <file> --output-dir <dir> --entry <name> [--entry <name> ...] [--max-entries <n>] [--dry-run]',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'update-root':
@@ -752,6 +757,72 @@ function requireTargetPaths(args: TufCliArgs, usage: string): string[] {
   return paths;
 }
 
+function hasWindowsReservedDeviceStem(value: string): boolean {
+  const stem = value
+    .split('.')[0]!
+    .replace(/[. ]+$/g, '')
+    .toUpperCase();
+  return WINDOWS_RESERVED_TARGET_NAMES.has(stem);
+}
+
+function validateEntryNameValue(entryName: string, usage: string): string {
+  let hasControlCharacter = false;
+  for (const character of entryName) {
+    const codePoint = character.codePointAt(0)!;
+    if (codePoint < 0x20 || codePoint === 0x7f) {
+      hasControlCharacter = true;
+      break;
+    }
+  }
+  if (
+    entryName.length === 0 ||
+    entryName === '.' ||
+    entryName === '..' ||
+    entryName.startsWith('--') ||
+    entryName.endsWith('.') ||
+    entryName.endsWith(' ') ||
+    entryName.includes(':') ||
+    entryName.includes('/') ||
+    entryName.includes('\\') ||
+    hasControlCharacter ||
+    hasWindowsReservedDeviceStem(entryName) ||
+    Buffer.byteLength(entryName, 'utf8') > 255
+  ) {
+    throw new Error(
+      `Usage: ${usage} (--entry must be one safe single-segment directory entry name)`,
+    );
+  }
+  return entryName;
+}
+
+function requireEntryNames(args: TufCliArgs, usage: string): string[] {
+  const raw = args['entry'];
+  if (raw === undefined) {
+    throw new Error(`Usage: ${usage} (missing required --entry)`);
+  }
+  const entries = Array.isArray(raw) ? raw : [raw];
+  if (entries.length === 0) {
+    throw new Error(`Usage: ${usage} (missing required --entry)`);
+  }
+  if (entries.length > 32) {
+    throw new Error(`Usage: ${usage} (--entry may be repeated at most 32 times)`);
+  }
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry !== 'string' || entry.length === 0) {
+      throw new Error(`Usage: ${usage} (--entry requires a non-empty value)`);
+    }
+    const entryName = validateEntryNameValue(entry, usage);
+    if (seen.has(entryName)) {
+      throw new Error(`Usage: ${usage} (duplicate --entry ${entryName})`);
+    }
+    seen.add(entryName);
+    names.push(entryName);
+  }
+  return names;
+}
+
 // RFC 9530 Content-Digest structured field: sha-256=:BASE64:
 function contentDigestMatches(header: string, sha256HexValue: string): boolean {
   const match = /sha-256=:([^:]+):/.exec(header);
@@ -1033,6 +1104,54 @@ async function scanTufDirectoryEntries(
   return entries;
 }
 
+async function isTufDirectoryEmpty(directoryPath: string): Promise<boolean> {
+  const directory = await opendir(directoryPath);
+  try {
+    return (await directory.read()) === null;
+  } finally {
+    await directory.close().catch(() => {
+      // Closing the read-only directory handle is best-effort after inspection.
+    });
+  }
+}
+
+type TufPruneEntrySupportKind = 'file' | 'symlink' | 'directory';
+
+type TufPruneEntryIdentity =
+  | { kind: 'file'; dev: number; ino: number; size: number; mtimeMs: number }
+  | { kind: 'symlink'; dev: number; ino: number; linkTarget: string }
+  | { kind: 'directory'; dev: number; ino: number };
+
+async function verifyTufPruneEntryBackup(
+  backupPath: string,
+  identity: TufPruneEntryIdentity,
+): Promise<boolean> {
+  const stats = await lstat(backupPath);
+  if (identity.kind === 'file') {
+    return (
+      stats.isFile() &&
+      stats.dev === identity.dev &&
+      stats.ino === identity.ino &&
+      stats.size === identity.size &&
+      stats.mtimeMs === identity.mtimeMs
+    );
+  }
+  if (identity.kind === 'symlink') {
+    return (
+      stats.isSymbolicLink() &&
+      stats.dev === identity.dev &&
+      stats.ino === identity.ino &&
+      (await readlink(backupPath)) === identity.linkTarget
+    );
+  }
+  return (
+    stats.isDirectory() &&
+    stats.dev === identity.dev &&
+    stats.ino === identity.ino &&
+    (await isTufDirectoryEmpty(backupPath))
+  );
+}
+
 function classifyTufDirectoryEntries(
   entries: TufDirectoryEntry[],
   state: TufInstallState,
@@ -1093,10 +1212,11 @@ export async function runTufCommand(
     action !== 'scan-installed-targets' &&
     action !== 'prune-installed-targets' &&
     action !== 'prune-unrecorded-targets' &&
+    action !== 'prune-unrecorded-entries' &&
     args['install-state'] !== undefined
   ) {
     throw new Error(
-      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, tuf scan-installed-targets, tuf prune-installed-targets, and tuf prune-unrecorded-targets)`,
+      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, tuf scan-installed-targets, tuf prune-installed-targets, tuf prune-unrecorded-targets, and tuf prune-unrecorded-entries)`,
     );
   }
   if (action !== 'refresh' && args['mirrors-output'] !== undefined) {
@@ -1473,6 +1593,327 @@ export async function runTufCommand(
     }
     summary['deleted_target_paths'] = filesToDelete
       .map((entry) => entry.targetPath)
+      .sort();
+    if (cleanupErrors.length > 0) {
+      summary['cleanup_errors'] = cleanupErrors;
+    }
+    log(redactTufSummary(summary));
+    return summary;
+  }
+
+  if (action === 'prune-unrecorded-entries') {
+    const usage = USAGE['prune-unrecorded-entries'];
+    const installStatePath = requireStringArg(args, 'install-state', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const entryNames = requireEntryNames(args, usage).slice().sort();
+    const maxEntries =
+      readOptionalIntegerArg(args, 'max-entries', usage, {
+        min: 1,
+        max: TUF_INSTALL_DIRECTORY_MAX_ENTRIES,
+      }) ?? TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES;
+    const dryRun = readOptionalBooleanFlag(args, 'dry-run', usage);
+    const state = await readOptionalTufInstallStateFile(installStatePath);
+    if (state === undefined) {
+      throw new Error(
+        `Unable to read TUF install state file ${installStatePath}: file does not exist`,
+      );
+    }
+    const canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
+    for (const entryName of entryNames) {
+      if (
+        (await canonicalTufPathForCollision(join(outputDir, entryName))) ===
+        canonicalInstallState
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not resolve to a selected directory entry)`,
+        );
+      }
+    }
+    const entries = await scanTufDirectoryEntries(outputDir, maxEntries);
+    const { unrecordedIndexes } = classifyTufDirectoryEntries(entries, state);
+
+    type TufUnrecordedEntryVerdict = {
+      entry_name: string;
+      valid: boolean;
+      status:
+        | 'unrecorded'
+        | 'missing'
+        | 'recorded'
+        | 'directory_not_empty'
+        | 'unsupported_kind'
+        | 'unreadable';
+      reason: string;
+      message?: string;
+      kind?: TufDirectoryEntryKind;
+      length?: number;
+    };
+    type TufPruneEntryCandidate = {
+      entryName: string;
+      entryPath: string;
+      kind: TufPruneEntrySupportKind;
+      identity: TufPruneEntryIdentity;
+    };
+    const verdicts: TufUnrecordedEntryVerdict[] = [];
+    const candidates: TufPruneEntryCandidate[] = [];
+    for (const entryName of entryNames) {
+      const index = entries.findIndex((entry) => entry.name === entryName);
+      if (index === -1) {
+        verdicts.push({
+          entry_name: entryName,
+          valid: false,
+          status: 'missing',
+          reason: 'TUF_UNRECORDED_ENTRY_MISSING',
+          message: 'Selected unrecorded entry was not found in the output directory.',
+        });
+        continue;
+      }
+      if (!unrecordedIndexes.has(index)) {
+        verdicts.push({
+          entry_name: entryName,
+          valid: false,
+          status: 'recorded',
+          reason: 'TUF_UNRECORDED_ENTRY_RECORDED',
+          message:
+            'Selected entry is recorded in install state; use tuf prune-installed-targets for recorded targets.',
+          kind: entries[index]!.kind,
+        });
+        continue;
+      }
+      const entry = entries[index]!;
+      const entryPath = join(outputDir, entryName);
+      let stats;
+      try {
+        stats = await lstat(entryPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          verdicts.push({
+            entry_name: entryName,
+            valid: false,
+            status: 'missing',
+            reason: 'TUF_UNRECORDED_ENTRY_MISSING',
+            message: 'Selected unrecorded entry was not found in the output directory.',
+          });
+        } else {
+          const detail = error instanceof Error ? error.message : String(error);
+          verdicts.push({
+            entry_name: entryName,
+            valid: false,
+            status: 'unreadable',
+            reason: 'TUF_UNRECORDED_ENTRY_UNREADABLE',
+            message: `Unable to inspect unrecorded entry: ${detail}.`,
+            kind: entry.kind,
+          });
+        }
+        continue;
+      }
+      if (stats.isFile()) {
+        candidates.push({
+          entryName,
+          entryPath,
+          kind: 'file',
+          identity: {
+            kind: 'file',
+            dev: stats.dev,
+            ino: stats.ino,
+            size: stats.size,
+            mtimeMs: stats.mtimeMs,
+          },
+        });
+        verdicts.push({
+          entry_name: entryName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'file',
+          length: stats.size,
+        });
+        continue;
+      }
+      if (stats.isSymbolicLink()) {
+        let linkTarget: string;
+        try {
+          linkTarget = await readlink(entryPath);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          verdicts.push({
+            entry_name: entryName,
+            valid: false,
+            status: 'unreadable',
+            reason: 'TUF_UNRECORDED_ENTRY_UNREADABLE',
+            message: `Unable to inspect unrecorded symbolic link: ${detail}.`,
+            kind: 'symlink',
+          });
+          continue;
+        }
+        candidates.push({
+          entryName,
+          entryPath,
+          kind: 'symlink',
+          identity: {
+            kind: 'symlink',
+            dev: stats.dev,
+            ino: stats.ino,
+            linkTarget,
+          },
+        });
+        verdicts.push({
+          entry_name: entryName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'symlink',
+        });
+        continue;
+      }
+      if (stats.isDirectory()) {
+        let empty: boolean;
+        try {
+          empty = await isTufDirectoryEmpty(entryPath);
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          verdicts.push({
+            entry_name: entryName,
+            valid: false,
+            status: 'unreadable',
+            reason: 'TUF_UNRECORDED_ENTRY_UNREADABLE',
+            message: `Unable to inspect unrecorded directory: ${detail}.`,
+            kind: 'directory',
+          });
+          continue;
+        }
+        if (!empty) {
+          verdicts.push({
+            entry_name: entryName,
+            valid: false,
+            status: 'directory_not_empty',
+            reason: 'TUF_UNRECORDED_ENTRY_DIRECTORY_NOT_EMPTY',
+            message: 'Unrecorded entry pruning only deletes empty directories.',
+            kind: 'directory',
+          });
+          continue;
+        }
+        candidates.push({
+          entryName,
+          entryPath,
+          kind: 'directory',
+          identity: {
+            kind: 'directory',
+            dev: stats.dev,
+            ino: stats.ino,
+          },
+        });
+        verdicts.push({
+          entry_name: entryName,
+          valid: true,
+          status: 'unrecorded',
+          reason: 'unrecorded',
+          kind: 'directory',
+        });
+        continue;
+      }
+      verdicts.push({
+        entry_name: entryName,
+        valid: false,
+        status: 'unsupported_kind',
+        reason: 'TUF_UNRECORDED_ENTRY_UNSUPPORTED_KIND',
+        message:
+          'Unrecorded entry pruning supports regular files, symbolic links, and empty directories only.',
+        kind: 'other',
+      });
+    }
+    const verified = candidates.length;
+    const failed = verdicts.filter((verdict) => !verdict.valid).length;
+    const missing = verdicts.filter((verdict) => verdict.status === 'missing').length;
+    const firstFailure = verdicts.find((verdict) => !verdict.valid);
+    const valid = firstFailure === undefined;
+    const summary: Record<string, unknown> = {
+      valid,
+      reason: valid ? (dryRun ? 'planned' : 'pruned') : firstFailure!.reason,
+      ...(firstFailure?.message !== undefined ? { message: firstFailure.message } : {}),
+      dry_run: dryRun,
+      repository_id: state.repository_id,
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_entries: maxEntries,
+      entry_names: entryNames,
+      present_entry_names: candidates.map((entry) => entry.entryName).sort(),
+      deleted_entry_names: [] as string[],
+      checked: verdicts.length,
+      verified,
+      failed,
+      missing,
+      entries: verdicts,
+    };
+    if (!valid) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF unrecorded entry prune failed: ${firstFailure!.reason}`);
+    }
+    if (dryRun) {
+      log(redactTufSummary(summary));
+      return summary;
+    }
+
+    const moved: Array<TufPruneEntryCandidate & { backupPath: string }> = [];
+    try {
+      for (const item of candidates) {
+        const backupPath = join(outputDir, `.tuf-prune-entry-${randomUUID()}.bak`);
+        await rename(item.entryPath, backupPath);
+        moved.push({ ...item, backupPath });
+        if (
+          !(await verifyTufPruneEntryBackup(backupPath, item.identity))
+        ) {
+          throw new Error(
+            `Unrecorded entry ${item.entryName} changed before prune.`,
+          );
+        }
+      }
+    } catch (error) {
+      const rollbackErrors: string[] = [];
+      for (const item of moved.slice().reverse()) {
+        try {
+          await rename(item.backupPath, item.entryPath);
+        } catch (rollbackError) {
+          rollbackErrors.push(
+            `Unable to restore unrecorded entry ${item.entryName} from backup ${item.backupPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+          );
+        }
+      }
+      const detail = formatTufCliError(error);
+      const rollbackComplete = rollbackErrors.length === 0;
+      const writeError = rollbackComplete
+        ? detail
+        : `${detail}; rollback errors: ${rollbackErrors.join('; ')}`;
+      summary['valid'] = false;
+      summary['reason'] = 'TUF_UNRECORDED_ENTRY_PRUNE_COMMIT_FAILED';
+      summary['message'] = writeError;
+      summary['deleted_entry_names'] = [];
+      summary['rollback_complete'] = rollbackComplete;
+      if (!rollbackComplete) {
+        summary['rollback_errors'] = rollbackErrors;
+      }
+      log(redactTufSummary({ ...summary, write_error: writeError }));
+      throw new Error(`Unable to commit TUF unrecorded entry prune: ${writeError}`, {
+        cause: error,
+      });
+    }
+
+    const cleanupErrors: string[] = [];
+    for (const item of moved) {
+      try {
+        if (item.kind === 'directory') {
+          await rmdir(item.backupPath);
+        } else {
+          await unlink(item.backupPath);
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        cleanupErrors.push(
+          `Unable to remove TUF unrecorded prune backup for entry ${item.entryName} (${item.backupPath}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    summary['deleted_entry_names'] = candidates
+      .map((entry) => entry.entryName)
       .sort();
     if (cleanupErrors.length > 0) {
       summary['cleanup_errors'] = cleanupErrors;
