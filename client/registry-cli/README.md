@@ -121,13 +121,14 @@ Its first job is local-first bootstrap:
   top-level/delegated target path, downloads signed length/SHA-256-verified
   target content under a shared timeout budget, writes `--output` only on
   success, and optionally loads/writes caller-managed local client state)
-- `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+- `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
   — bounded verified multi-target fetch and atomic directory installation
   (1..32 unique safe target paths, case-insensitively unique on disk; metadata
   synced once; all paths resolved before downloads; target fetch attempts share
   one timeout budget, excluding per-target mirror selection/verification crypto
   overhead outside fetch calls; logical `<target-path>` files staged with
-  optional state and committed only if every target verifies)
+  optional client state and bounded install inventory (`--install-state`), and
+  committed only if every target verifies)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -797,13 +798,19 @@ unique safe target paths before downloading any target, then downloads each
 target under one shared timeout budget (bounds fetch attempts; per-target mirror
 selection/verification crypto overhead outside fetch calls is not separately
 metered) and stages logical `<target-path>` files (plus optional `--state`
-metadata cache) into `--output-dir`, committing only when every target verifies
-with best-effort rollback on write failure. Failures log a byte-stripped
-summary and exit non-zero without writing target files; output/state paths
-colliding (case-insensitively or via existing-path/symlink aliases) with any
-input file (`--root`, `--mirrors`, `--previous-*` files) or target outputs are
-rejected before network. Persistent target install inventory/state is not
-written.
+metadata cache and `--install-state` inventory) into `--output-dir`/paths,
+committing only when every target verifies with best-effort rollback on write
+failure. Failures log a byte-stripped summary and exit non-zero without writing
+target files; output/state/install-state paths colliding (case-insensitively
+or via existing-path/symlink aliases) with any input file (`--root`,
+`--mirrors`, `--previous-*` files), target outputs, or each other are rejected
+before network. With `--install-state <file>`, an existing inventory is
+loaded/validated before network (missing starts empty), merged with the
+verified batch preserving unrequested entries, and committed atomically with
+targets and optional `--state`; summary fields `install_state_file` and sorted
+`install_state_targets` report the inventory, and post-verification merge
+failures (for example repository mismatch) log `write_error` and exit non-zero
+without committing files.
 `registry-operator tuf sync-metadata` verifies the pinned root and runs bounded
 verified metadata bundle sync, staging verified timestamp/snapshot/targets/
 delegated documents to temporary files and renaming them into `--output-dir`
@@ -811,10 +818,10 @@ only after full verification success, with best-effort rollback of files
 written/backed up on write failure (no API/MCP token; one shared fetch timeout
 budget; optional previous-metadata progression inputs or `--state <file>`
 caller-managed local client state; does not delete unrelated/older files; no
-automatic metadata/state transition after root rotation or persistent target
-install inventory/state (bounded multi-target directory installation is
-available); state parsing is structural only and does not re-authenticate
-metadata signatures/root trust).
+automatic metadata/state transition after root rotation; bounded multi-target
+directory installation and target install inventory are available via
+`tuf fetch-targets --install-state`, not `sync-metadata`; state parsing is
+structural only and does not re-authenticate metadata signatures/root trust).
 
 ```bash
 registry-operator verify tuf-root \
@@ -877,7 +884,8 @@ registry-operator tuf fetch-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json \
   --target-path alpha.json --target-path skill-beta.json \
-  --output-dir ./installed-targets --state ./tuf-state.json
+  --output-dir ./installed-targets --state ./tuf-state.json \
+  --install-state ./install-state.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -975,17 +983,32 @@ downloading any target, and downloads targets sequentially with signed
 length/SHA-256 checks under one shared `--timeout-ms` fetch-attempt budget
 (`--max-bytes` applies per document and target; mirror selection/verification
 crypto overhead outside fetch calls is not separately metered and is incurred
-per target). On full success it stages logical `<target-path>` files and
-optional `--state` metadata cache into `--output-dir` and commits them together
-with best-effort rollback; on failure it logs a byte-stripped summary (`targets`
-entries including partial successes/failing entry,
-`failed_target_path`/`failed_path`) and exits non-zero without writing target
-files. Output/state paths resolving (including case-insensitive/existing-path/
-symlink aliases) to any input file (`--root`, `--mirrors`, `--previous-*`
-including delegated-role files) or a target output path are rejected before
-network. Signed target length above `--max-bytes` is checked per target during
-the download loop (earlier targets may be fetched/retained for diagnostics).
-Persistent target install inventory/state is not written.
+per target). On full success it stages logical `<target-path>` files plus
+optional `--state` metadata cache and `--install-state` inventory into
+`--output-dir`/paths and commits them together with best-effort rollback; on
+failure it logs a byte-stripped summary (`targets` entries including partial
+successes/failing entry, `failed_target_path`/`failed_path`; `write_error` on
+write/state failure) and exits non-zero without writing target files or state.
+Output/state/install-state paths resolving (including case-insensitive/
+existing-path/symlink aliases) to any input file (`--root`, `--mirrors`,
+`--previous-*` including delegated-role files), a target output path, or each
+other are rejected before network. Signed target length above `--max-bytes` is
+checked per target during the download loop (earlier targets may be
+fetched/retained for diagnostics). `--install-state <file>` loads an existing
+inventory before network (missing starts empty; invalid UTF-8/schema or
+`repository_id` mismatch with `--repository-id` fails before network), merges
+the verified batch with existing entries (preserving unrequested previously
+recorded targets, replacing requested paths, rejecting repository mismatch and
+case-insensitive conflicts, capped at 256 accumulated entries), and commits it
+atomically with target files and optional `--state`; the summary reports
+`install_state_file` and (only after a successful commit) `install_state_targets`
+(summary ordering is lexicographic; serialized install-state maps follow each
+SDK's deterministic key order, with TS integer-index-like keys using JavaScript
+ordering). Other TUF actions reject `--install-state` as unsupported. Install state is caller-managed local
+inventory with structural validation only: it does not re-authenticate
+metadata/signatures, inspect files on disk, authorize skipping metadata/target
+verification, delete/prune files, or reconcile files absent from the
+inventory.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state
@@ -993,10 +1016,11 @@ validation and its `root_sha256` must match `--root-sha256` (otherwise the
 command fails without fetching or modifying the file). State supplies previous
 timestamp/snapshot/targets/delegated progression inputs and cannot be combined
 with any `--previous-*` flag. State JSON (`state_version: 1`) records verified
-bundle metadata plus repository/root context but no mirrors metadata or
-install/root-rotation state; validation is structural (including root-context
-and chain/delegation bindings) and does not re-authenticate metadata
-signatures/root trust. Verified outputs and state are staged to temporary files
+bundle metadata plus repository/root context but no mirrors metadata, target
+install inventory (stored separately via `--install-state`), or
+root-rotation state; validation is structural (including root-context and
+chain/delegation bindings) and does not re-authenticate metadata signatures/root
+trust. Verified outputs and state are staged to temporary files
 and committed together with best-effort rollback of prior files on write/rename
 failure; the JSON summary includes `state_file`, and write failures exit
 non-zero with structured `write_error` logging without committing new outputs.

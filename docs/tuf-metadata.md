@@ -57,12 +57,13 @@ readable, and reissuing binds it to the current root.
   from those candidates, can sync/verify the current metadata bundle
   (timestamp, snapshot, targets, and snapshot-bound delegated roles), can
   fetch verified target content resolved from that bundle for a pinned root
-  (including bounded multi-target sets), and can persist/restore bounded local
+  (including bounded multi-target sets), can persist/restore bounded local
   client state from a verified bundle and convert it into previous-metadata
-  progression inputs, and can fetch and verify a bounded next-version root
-  update chain from verified mirrors; they do not implement automatic
-  metadata/state transition after root rotation, persistent target install
-  inventory/state, authenticated client state custody, or a full updater.
+  progression inputs, can persist/restore bounded target install inventory from
+  verified multi-target batch results, and can fetch and verify a bounded
+  next-version root update chain from verified mirrors; they do not implement
+  automatic metadata/state transition after root rotation, authenticated client
+  state custody, or a full updater.
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -278,8 +279,8 @@ readable, and reissuing binds it to the current root.
   state are staged to temporary files and committed together with best-effort
   rollback of prior files on write/rename failure; write failures exit non-zero
   with structured `write_error` logging and do not leave new outputs committed.
-  State does not include mirrors metadata, persistent target install
-  inventory/state, or root rotation state.
+  State does not include mirrors metadata, target install inventory (kept
+  separately in install state), or root rotation state.
 - Bounded single-resource mirror fetching (`fetchTufMirrorResource`/
   `fetch_tuf_mirror_resource` and `registry-operator tuf fetch`) layered on
   verified mirrors candidate selection: tries matching mirrors in declared
@@ -345,8 +346,56 @@ readable, and reissuing binds it to the current root.
   any input file (`--root`, `--mirrors`, `--previous-mirrors`,
   `--previous-targets`, `--previous-snapshot`, `--previous-timestamp`,
   `--previous-delegated-role` files) or target outputs. Registry publication
-  verification/revocation and persistent target install inventory/state are
-  not performed.
+  verification/revocation are not performed; bounded target install inventory
+  is handled by the separate install-state helpers below.
+
+- Bounded target install inventory/state in TypeScript (`createTufInstallState`,
+  `serializeTufInstallState`, `parseTufInstallState`, `TufInstallState`,
+  `TufInstallStateTarget`, error code `TUF_INSTALL_STATE_INVALID` via
+  `TufVerificationError`) and Python (`create_tuf_install_state`,
+  `serialize_tuf_install_state`, `parse_tuf_install_state`, `TufInstallState`,
+  `TufInstallStateTarget`, `TufInstallStateError`) plus optional
+  `--install-state <file>` on `registry-operator tuf fetch-targets`: persists a
+  deterministic JSON inventory (`state_version: 1`, `repository_id`, and a
+  `targets` object keyed by safe single-segment target path; each entry records
+  `sha256`, `length`, `targets_role`, `targets_version`, `root_sha256`, and
+  `root_version` from the verified batch that installed/updated it).
+  `createTufInstallState(result)` requires a successful verified multi-target
+  batch result (1..32 entries), validates each entry's document digest, length,
+  and layout, and optionally accepts a previous state to merge: repository ID
+  must match, previously recorded entries not in the new batch are preserved,
+  requested paths replace their entries with the new verification context, and
+  case-insensitive path conflicts are rejected. Parsing/serializing validates
+  strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
+  case-insensitively unique safe single-segment target paths, 64-hex digests,
+  at most 256 accumulated target entries, and a 1 MiB document size cap
+  (Python parsing also applies bounded JSON depth/node/string limits);
+  serialization orders target paths for deterministic output (JavaScript object
+  key ordering places integer-index-like target paths numerically, so TS and
+  Python serialized bytes may differ in key order for such paths; each SDK is
+  deterministic and parsing is order-independent). State is
+  caller-managed local inventory, not authenticated server state: parsing is
+  structural only, does not re-authenticate metadata signatures or root trust,
+  does not inspect installed files on disk, and is not an authorization proof
+  to skip metadata/target verification. It does not delete/prune files or
+  reconcile files absent from the inventory; callers remain responsible for
+  managing installed files and trusted version high-water marks. CLI
+  `--install-state` on `tuf fetch-targets` reads an existing file as bytes
+  before network (missing starts empty; invalid UTF-8/schema or
+  `repository_id` mismatch with `--repository-id` fails before network), merges
+  the verified batch with existing entries, and stages target files plus
+  optional `--state` metadata cache and install state together with best-effort
+  rollback; failures (including repository mismatch discovered after
+  verification) log a byte-stripped summary with `write_error` and exit
+  non-zero without committing target files or state. The summary reports
+  `install_state_file` and `install_state_targets` after a successful commit
+  (on fetch or write failure it echoes only `install_state_file` when
+  requested). Output/state/
+  install-state paths that collide (including case-insensitive/existing-path/
+  symlink aliases) with any input file (`--root`, `--mirrors`, `--previous-*`
+  including delegated-role files), target outputs, or each other are rejected
+  before network. `tuf sync-metadata` and `tuf fetch-target` do not write
+  install state.
 
 ## What is not implemented
 
@@ -354,12 +403,12 @@ This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
 - a complete root-rotation/install/update client protocol (automatic
-  metadata/state transition after root rotation, persistent target install
-  inventory/state, or full update orchestration) or an online timestamp
-  signer/scheduler (bounded single-resource mirror fetch, bounded verified
-  root update chains, bounded verified metadata bundle sync, bounded verified
-  single-target and multi-target content fetch, and bounded local client state
-  persistence are available; see above);
+  metadata/state transition after root rotation or full update orchestration)
+  or an online timestamp signer/scheduler (bounded single-resource mirror
+  fetch, bounded verified root update chains, bounded verified metadata bundle
+  sync, bounded verified single-target and multi-target content fetch, bounded
+  local client state persistence, and bounded target install inventory are
+  available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -374,8 +423,11 @@ compatibility. In particular, it does not provide:
   but the state file is caller-managed local cache: parsing validates schema
   and metadata/binding consistency without re-authenticating signatures or
   root trust, and previous-metadata inputs remain caller-trusted progression
-  hints. Callers must protect the state file, retain only metadata they
-  previously verified, and enforce their own trusted version high-water mark.
+  hints. Install state is likewise caller-managed local inventory with
+  structural validation only (no on-disk verification, file deletion/pruning,
+  or authorization semantics). Callers must protect state files, retain only
+  metadata they previously verified, and enforce their own trusted version
+  high-water mark.
 
 Root/targets-only clients must retain their own version high-water marks and
 reject versions lower than the highest version they have already trusted.
@@ -828,6 +880,22 @@ state = create_tuf_client_state(synced)
 state_text = serialize_tuf_client_state(state)
 previous_inputs = tuf_client_state_previous_inputs(parse_tuf_client_state(state_text))
 # Pass previous_inputs keys to fetch_tuf_verified_metadata/fetch_tuf_verified_target.
+
+# Persist a bounded target install inventory from a verified multi-target batch
+# and merge a later batch while preserving unrequested installed entries:
+targets_batch = fetch_tuf_verified_targets(
+    root=root_bytes,
+    mirrors=mirrors_bytes,
+    expected_root_sha256="<64-hex-root-sha256>",
+    target_paths=["alpha.json", "skill-beta.json"],
+    now=datetime.now(timezone.utc),
+)
+install_state = create_tuf_install_state(targets_batch)
+install_state_text = serialize_tuf_install_state(install_state)
+merged_install_state = create_tuf_install_state(
+    later_batch,
+    parse_tuf_install_state(install_state_text),
+)
 ```
 
 Root verification requires either `expectedSha256`/`expected_sha256` (root
@@ -975,11 +1043,12 @@ unset (the failing link may be a delegated role). Success returns `reason:
 `timestamp`/`snapshot`/`targets`/`delegated` documents (`path`, `url`,
 `sha256`, `length`, per-document `attempts`, `bytes`), root context, aggregate
 `attempts`, and the full `verification` result. Automatic metadata/state
-transition after root rotation, target-content installation/install state,
-authenticated client state custody, and online timestamp scheduling are not
-performed; callers can persist the verified bundle locally with the SDK state
-helpers or CLI `--state`, and use the separate root update helper to advance
-the pinned root. Verified target fetch
+transition after root rotation, authenticated client state custody, and online
+timestamp scheduling are not performed; callers can persist the verified bundle
+locally with the SDK state helpers or CLI `--state`, use the separate root
+update helper to advance the pinned root, and persist verified multi-target
+install inventory with the separate install-state helpers or CLI
+`--install-state`. Verified target fetch
 (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`) runs the same metadata
 sync first, validates the safe single-segment target path
 (`TUF_TARGET_PATH_INVALID`), resolves it through top-level targets or pre-order
@@ -1100,7 +1169,7 @@ registry-operator tuf fetch-targets \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json \
   --target-path alpha.json --target-path skill-beta.json \
-  --output-dir ./installed-targets
+  --output-dir ./installed-targets --install-state ./install-state.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -1206,12 +1275,18 @@ registry-operator tuf fetch-targets \
   crypto overhead outside fetch calls is not separately metered and is incurred
   per target) with `--max-bytes` per document/target, writing logical
   `<target-path>` files into `--output-dir` (and optional `--state` metadata
-  cache) atomically only when every target succeeds. Failures log a
-  byte-stripped summary (`targets` entries/`failed_target_path`/`failed_path`)
-  and exit non-zero without committing target files; output/state paths that
-  collide (including case-insensitive/existing-path/symlink aliases) with any
-  input file (`--root`, `--mirrors`, `--previous-*` including delegated-role
-  files) or each other are rejected before network.
+  cache and `--install-state` inventory) atomically only when every target
+  succeeds. Failures log a byte-stripped summary (`targets`
+  entries/`failed_target_path`/`failed_path`; `write_error` on write/state
+  failure) and exit non-zero without committing target files or state; output/
+  state/install-state paths that collide (including case-insensitive/
+  existing-path/symlink aliases) with any input file (`--root`, `--mirrors`,
+  `--previous-*` including delegated-role files), target outputs, or each
+  other are rejected before network. `--install-state <file>` reads an existing
+  inventory before network (missing starts empty; invalid state or
+  `repository_id` mismatch with `--repository-id` fails closed), merges the
+  verified batch preserving unrequested entries, and reports
+  `install_state_file`/`install_state_targets` in the summary.
 - `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
@@ -1220,13 +1295,13 @@ registry-operator tuf fetch-targets \
   timestamp/snapshot/targets/delegated progression inputs and cannot be
   combined with any `--previous-*` flag. State JSON (`state_version: 1`) stores
   the verified bundle metadata and root/repository context but not mirrors
-  metadata or install/root-rotation state. On success, verified output files and
-  state are staged and committed together (best-effort rollback restores prior
-  files on write/rename failure), and the JSON summary reports `state_file`;
-  state write failures exit non-zero with structured `write_error` logging
-  without committing new outputs. State parsing is structural/consistency
-  validation only and does not re-authenticate metadata signatures or root
-  trust.
+  metadata, target install inventory (stored separately via `--install-state`),
+  or root-rotation state. On success, verified output files and state are staged
+  and committed together (best-effort rollback restores prior files on
+  write/rename failure), and the JSON summary reports `state_file`; state write
+  failures exit non-zero with structured `write_error` logging without
+  committing new outputs. State parsing is structural/consistency validation
+  only and does not re-authenticate metadata signatures or root trust.
 - Optional `--repository-id` pins the expected repository ID and `--now`
   accepts a deterministic UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`). The commands
   re-use the bounded `signet-root-targets-v1` parser (strict JSON/UTF-8,
@@ -1408,16 +1483,19 @@ target entry.
   `fetch_tuf_verified_metadata`), verified target fetch (`tuf fetch-target`,
   `fetchTufVerifiedTarget`, `fetch_tuf_verified_target`), bounded multi-target verified fetch and atomic
   directory installation (`tuf fetch-targets`, `fetchTufVerifiedTargets`,
-  `fetch_tuf_verified_targets`), bounded local client
-  state persistence (SDK `createTufClientState`/`create_tuf_client_state` and
-  related helpers plus CLI `--state`), and offline TypeScript/Python SDK
-  verifier helpers are implemented and expose no API writes
+  `fetch_tuf_verified_targets`), bounded local client state persistence (SDK
+  `createTufClientState`/`create_tuf_client_state` and related helpers plus CLI
+  `--state`), bounded target install inventory (SDK
+  `createTufInstallState`/`create_tuf_install_state` and related helpers plus
+  CLI `--install-state` on `tuf fetch-targets`), and offline TypeScript/Python
+  SDK verifier helpers are implemented and expose no API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
   stay API-only; `tuf fetch`, `tuf update-root`, and `tuf fetch-target` write
   only their local `--output` files, `tuf fetch-targets` writes target files
-  into `--output-dir`, `tuf sync-metadata` writes verified metadata files into
-  `--output-dir` on success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf
-  fetch-targets` write `--state` files only on success).
+  and optional install state into `--output-dir`/paths, `tuf sync-metadata`
+  writes verified metadata files into `--output-dir` on success, and `tuf
+  sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write `--state` files
+  only on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
@@ -1429,8 +1507,8 @@ target entry.
   fetching/downloading, bounded verified root update chains, bounded verified
   metadata bundle sync, bounded verified single-target and multi-target
   content fetch with atomic directory installation, bounded local client state
-  persistence for verified metadata bundles, and consistent-snapshot downgrade
-  checks are implemented. Automatic metadata/state transition after root
-  rotation, persistent target install inventory/state, authenticated client
-  state custody, and a complete install/update client protocol remain
-  follow-up work.
+  persistence for verified metadata bundles, bounded target install inventory,
+  and consistent-snapshot downgrade checks are implemented. Automatic
+  metadata/state transition after root rotation, authenticated client state
+  custody, and a complete install/update client protocol remain follow-up
+  work.

@@ -216,6 +216,8 @@ describe('tuf CLI parsing', () => {
         'beta.json',
         '--output-dir',
         '/tmp/installed',
+        '--install-state',
+        '/tmp/install-state.json',
       ]),
     ).toEqual({
       group: 'tuf',
@@ -226,6 +228,7 @@ describe('tuf CLI parsing', () => {
         mirrors: '/tmp/mirrors.json',
         'target-path': ['alpha.json', 'beta.json'],
         'output-dir': '/tmp/installed',
+        'install-state': '/tmp/install-state.json',
       },
     });
     expect(

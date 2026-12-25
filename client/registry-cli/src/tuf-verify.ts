@@ -5825,6 +5825,355 @@ export function tufClientStatePreviousInputs(state: TufClientState): TufClientSt
   }
   return result;
 }
+export type TufInstallStateTarget = {
+  sha256: string;
+  length: number;
+  targets_role: string;
+  targets_version: number;
+  root_sha256: string;
+  root_version: number;
+};
+
+export type TufInstallState = {
+  state_version: 1;
+  repository_id: string;
+  targets: Record<string, TufInstallStateTarget>;
+};
+
+const TUF_INSTALL_STATE_MAX_BYTES = 1024 * 1024;
+const TUF_INSTALL_STATE_MAX_TARGETS = 256;
+
+function invalidTufInstallState(message: string): never {
+  fail('TUF_INSTALL_STATE_INVALID', message);
+}
+
+function isPlainTufInstallStateRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as object | null;
+  return prototype === Object.prototype || prototype === null;
+}
+
+function strictUtf8TufInstallStateText(bytes: Uint8Array): string {
+  const buffer = Buffer.from(bytes);
+  const text = buffer.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(buffer)) {
+    invalidTufInstallState('TUF install state document must be valid UTF-8.');
+  }
+  return text;
+}
+
+function isValidTufInstallStateRole(value: unknown): value is string {
+  return value === 'targets' || isValidTufDelegatedRoleName(value);
+}
+
+function validateTufInstallStateTarget(
+  value: unknown,
+  label: string,
+): TufInstallStateTarget {
+  if (!isPlainTufInstallStateRecord(value)) {
+    invalidTufInstallState(`${label} must be an object.`);
+  }
+  const allowed = new Set([
+    'sha256',
+    'length',
+    'targets_role',
+    'targets_version',
+    'root_sha256',
+    'root_version',
+  ]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      invalidTufInstallState(`${label} contains an unsupported field.`);
+    }
+  }
+  const sha256 = value['sha256'];
+  const length = value['length'];
+  const targetsRole = value['targets_role'];
+  const targetsVersion = value['targets_version'];
+  const rootSha256 = value['root_sha256'];
+  const rootVersion = value['root_version'];
+  if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) {
+    invalidTufInstallState(`${label}.sha256 must be 64 lowercase hex characters.`);
+  }
+  if (!Number.isSafeInteger(length) || (length as number) < 0) {
+    invalidTufInstallState(`${label}.length must be a non-negative integer.`);
+  }
+  if (!isValidTufInstallStateRole(targetsRole)) {
+    invalidTufInstallState(`${label}.targets_role is invalid.`);
+  }
+  if (!Number.isSafeInteger(targetsVersion) || (targetsVersion as number) < 1) {
+    invalidTufInstallState(`${label}.targets_version must be a positive integer.`);
+  }
+  if (typeof rootSha256 !== 'string' || !SHA256_HEX.test(rootSha256)) {
+    invalidTufInstallState(`${label}.root_sha256 must be 64 lowercase hex characters.`);
+  }
+  if (!Number.isSafeInteger(rootVersion) || (rootVersion as number) < 1) {
+    invalidTufInstallState(`${label}.root_version must be a positive integer.`);
+  }
+  return {
+    sha256,
+    length: length as number,
+    targets_role: targetsRole,
+    targets_version: targetsVersion as number,
+    root_sha256: rootSha256,
+    root_version: rootVersion as number,
+  };
+}
+
+function validateTufInstallStateValue(value: unknown): TufInstallState {
+  if (!isPlainTufInstallStateRecord(value)) {
+    invalidTufInstallState('TUF install state must be a JSON object.');
+  }
+  const allowed = new Set(['state_version', 'repository_id', 'targets']);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) {
+      invalidTufInstallState('TUF install state contains an unsupported field.');
+    }
+  }
+  if (value['state_version'] !== 1) {
+    invalidTufInstallState('TUF install state.state_version must be 1.');
+  }
+  const repositoryId = value['repository_id'];
+  if (typeof repositoryId !== 'string' || !REPOSITORY_ID_PATTERN.test(repositoryId)) {
+    invalidTufInstallState('TUF install state.repository_id is invalid.');
+  }
+  const rawTargets = value['targets'];
+  if (!isPlainTufInstallStateRecord(rawTargets)) {
+    invalidTufInstallState('TUF install state.targets must be an object.');
+  }
+  const targetPaths = Object.keys(rawTargets);
+  if (targetPaths.length > TUF_INSTALL_STATE_MAX_TARGETS) {
+    invalidTufInstallState(
+      `TUF install state.targets must contain at most ${TUF_INSTALL_STATE_MAX_TARGETS} entries.`,
+    );
+  }
+  const seenPaths = new Set<string>();
+  const targets: Record<string, TufInstallStateTarget> = {};
+  for (const targetPath of targetPaths.sort()) {
+    const collisionKey = targetPath.toLowerCase();
+    if (seenPaths.has(collisionKey)) {
+      invalidTufInstallState(
+        'TUF install state target paths must be unique case-insensitively.',
+      );
+    }
+    seenPaths.add(collisionKey);
+    try {
+      assertTargetPath(targetPath);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        invalidTufInstallState(
+          `TUF install state target path ${JSON.stringify(targetPath)} is invalid.`,
+        );
+      }
+      throw error;
+    }
+    targets[targetPath] = validateTufInstallStateTarget(
+      rawTargets[targetPath],
+      `TUF install state.targets.${targetPath}`,
+    );
+  }
+  return {
+    state_version: 1,
+    repository_id: repositoryId,
+    targets,
+  };
+}
+
+export function parseTufInstallState(document: Uint8Array | string): TufInstallState {
+  if (typeof document !== 'string' && !(document instanceof Uint8Array)) {
+    invalidTufInstallState(
+      'TUF install state document must be bytes or valid UTF-8 text.',
+    );
+  }
+  if (
+    (typeof document === 'string' && Buffer.byteLength(document, 'utf8') > TUF_INSTALL_STATE_MAX_BYTES) ||
+    (document instanceof Uint8Array && document.byteLength > TUF_INSTALL_STATE_MAX_BYTES)
+  ) {
+    invalidTufInstallState('TUF install state document exceeds the 1 MiB size limit.');
+  }
+  const text =
+    typeof document === 'string'
+      ? document
+      : strictUtf8TufInstallStateText(document);
+  let parsed: unknown;
+  try {
+    parsed = parseStrictJson(text);
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      invalidTufInstallState(`TUF install state is invalid: ${error.message}`);
+    }
+    throw error;
+  }
+  return validateTufInstallStateValue(parsed);
+}
+
+export function serializeTufInstallState(state: TufInstallState): string {
+  return `${JSON.stringify(validateTufInstallStateValue(state), null, 2)}\n`;
+}
+
+export function createTufInstallState(
+  result: TufVerifiedTargetsResult,
+  previousState?: TufInstallState,
+): TufInstallState {
+  if (
+    typeof result !== 'object' ||
+    result === null ||
+    result.valid !== true
+  ) {
+    invalidTufInstallState(
+      'A successful verified TUF target batch fetch result is required to create TUF install state.',
+    );
+  }
+  const repositoryId = result.repository_id;
+  if (typeof repositoryId !== 'string' || !REPOSITORY_ID_PATTERN.test(repositoryId)) {
+    invalidTufInstallState('TUF install state.repository_id is invalid.');
+  }
+  const rootSha256 = result.root_sha256;
+  if (typeof rootSha256 !== 'string' || !SHA256_HEX.test(rootSha256)) {
+    invalidTufInstallState('TUF install state root_sha256 is invalid.');
+  }
+  const rootVersion = result.root_version;
+  if (!Number.isSafeInteger(rootVersion) || (rootVersion as number) < 1) {
+    invalidTufInstallState('TUF install state root_version must be a positive integer.');
+  }
+  const consistentSnapshot = result.consistent_snapshot;
+  if (typeof consistentSnapshot !== 'boolean') {
+    invalidTufInstallState('TUF install state consistent_snapshot must be a boolean.');
+  }
+  if (
+    !Array.isArray(result.targets) ||
+    result.targets.length < 1 ||
+    result.targets.length > TUF_TARGET_BATCH_MAX_PATHS
+  ) {
+    invalidTufInstallState(
+      `Verified TUF target batch result must contain between 1 and ${TUF_TARGET_BATCH_MAX_PATHS} target entries.`,
+    );
+  }
+  const previous =
+    previousState !== undefined
+      ? validateTufInstallStateValue(previousState)
+      : undefined;
+  if (previous !== undefined && previous.repository_id !== repositoryId) {
+    invalidTufInstallState(
+      'TUF install state.repository_id does not match the verified result repository.',
+    );
+  }
+  const merged: Record<string, TufInstallStateTarget> = {
+    ...(previous?.targets ?? {}),
+  };
+  const pathsByLower = new Map<string, string>();
+  for (const existingPath of Object.keys(merged)) {
+    pathsByLower.set(existingPath.toLowerCase(), existingPath);
+  }
+  const seenBatchPaths = new Set<string>();
+  for (let index = 0; index < result.targets.length; index += 1) {
+    const entry = result.targets[index] as TufVerifiedTargetEntry | undefined;
+    if (typeof entry !== 'object' || entry === null || entry.valid !== true) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} must be a successfully verified target.`,
+      );
+    }
+    const targetPath = entry.target_path;
+    if (typeof targetPath !== 'string') {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} target_path must be a string.`,
+      );
+    }
+    try {
+      assertTargetPath(targetPath);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        invalidTufInstallState(
+          `Verified TUF target batch result entry ${index} target path is invalid.`,
+        );
+      }
+      throw error;
+    }
+    const collisionKey = targetPath.toLowerCase();
+    if (seenBatchPaths.has(collisionKey)) {
+      invalidTufInstallState(
+        'Verified TUF target batch result target paths must be unique case-insensitively.',
+      );
+    }
+    seenBatchPaths.add(collisionKey);
+    const targetSha256 = entry.target_sha256;
+    if (typeof targetSha256 !== 'string' || !SHA256_HEX.test(targetSha256)) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} target_sha256 is invalid.`,
+      );
+    }
+    const length = entry.length;
+    if (!Number.isSafeInteger(length) || (length as number) < 0) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} length must be a non-negative integer.`,
+      );
+    }
+    const targetsRole = entry.targets_role;
+    if (!isValidTufInstallStateRole(targetsRole)) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} targets_role is invalid.`,
+      );
+    }
+    const targetsVersion = entry.targets_version;
+    if (!Number.isSafeInteger(targetsVersion) || (targetsVersion as number) < 1) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} targets_version must be a positive integer.`,
+      );
+    }
+    const document = entry.document;
+    if (
+      typeof document !== 'object' ||
+      document === null ||
+      !(document.bytes instanceof Uint8Array)
+    ) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} is missing its verified target document.`,
+      );
+    }
+    const expectedPath = consistentSnapshot
+      ? `${targetSha256}.${targetPath}`
+      : targetPath;
+    if (
+      document.path !== expectedPath ||
+      document.sha256 !== targetSha256 ||
+      document.length !== length ||
+      document.bytes.byteLength !== length ||
+      sha256Hex(document.bytes) !== targetSha256
+    ) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} document does not match its recorded target digest, length, and layout.`,
+      );
+    }
+    const existingPath = pathsByLower.get(collisionKey);
+    if (existingPath !== undefined && existingPath !== targetPath) {
+      invalidTufInstallState(
+        `Verified TUF target batch result entry ${index} conflicts case-insensitively with existing install state entry ${existingPath}.`,
+      );
+    }
+    pathsByLower.set(collisionKey, targetPath);
+    merged[targetPath] = {
+      sha256: targetSha256,
+      length: length as number,
+      targets_role: targetsRole,
+      targets_version: targetsVersion as number,
+      root_sha256: rootSha256,
+      root_version: rootVersion as number,
+    };
+  }
+  if (Object.keys(merged).length > TUF_INSTALL_STATE_MAX_TARGETS) {
+    invalidTufInstallState(
+      `TUF install state.targets must contain at most ${TUF_INSTALL_STATE_MAX_TARGETS} entries.`,
+    );
+  }
+  return validateTufInstallStateValue({
+    state_version: 1,
+    repository_id: repositoryId,
+    targets: merged,
+  });
+}
+
 export type TufSyncedRootDocument = {
   path: string;
   url: string;

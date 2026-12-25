@@ -454,6 +454,33 @@ class TufClientState:
     delegated: Optional[Mapping[str, TufClientStateEntry]] = None
 
 
+class TufInstallStateError(ValueError):
+    """Raised when a persisted TUF install state document is invalid."""
+
+    code = "TUF_INSTALL_STATE_INVALID"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class TufInstallStateTarget:
+    sha256: str
+    length: int
+    targets_role: str
+    targets_version: int
+    root_sha256: str
+    root_version: int
+
+
+@dataclass(frozen=True)
+class TufInstallState:
+    state_version: int
+    repository_id: str
+    targets: Mapping[str, TufInstallStateTarget]
+
+
 @dataclass(frozen=True)
 class TufDelegatedRoleSummary:
     role_name: str
@@ -5421,6 +5448,373 @@ def tuf_client_state_previous_inputs(state: TufClientState) -> dict[str, Any]:
 
 
 
+_TUF_INSTALL_STATE_MAX_BYTES = 1024 * 1024
+_TUF_INSTALL_STATE_MAX_TARGETS = 256
+_TUF_INSTALL_STATE_LIMITS = {
+    "max_depth": 32,
+    "max_nodes": 8192,
+    "max_object_fields": 4096,
+    "max_array_items": 2048,
+    "max_json_string_characters": 8 * 1024 * 1024,
+}
+
+
+def _invalid_install_state(message: str) -> None:
+    raise TufInstallStateError(message)
+
+
+def _parse_install_state_json(document: str) -> Any:
+    try:
+        parsed = json.loads(
+            document,
+            object_pairs_hook=_strict_pairs,
+            parse_constant=_reject_constant,
+            parse_int=_parse_js_number,
+            parse_float=_parse_js_number,
+        )
+    except _TufError as error:
+        raise TufInstallStateError(f"TUF install state is invalid: {error.message}")
+    except RecursionError:
+        raise TufInstallStateError("TUF install state exceeds JSON nesting limits.")
+    except (json.JSONDecodeError, ValueError, OverflowError):
+        raise TufInstallStateError("TUF install state must be valid JSON.")
+    try:
+        _validate_json_limits(
+            parsed,
+            0,
+            {"nodes": 0, "object_fields": 0, "array_items": 0},
+            _TUF_INSTALL_STATE_LIMITS,
+        )
+    except _TufError as error:
+        raise TufInstallStateError(f"TUF install state is invalid: {error.message}")
+    return parsed
+
+
+def _is_valid_install_state_role(value: Any) -> bool:
+    return value == "targets" or _is_valid_delegated_role_name(value)
+
+
+def _validate_install_state_target(
+    value: Any,
+    label: str,
+) -> TufInstallStateTarget:
+    if not isinstance(value, dict):
+        _invalid_install_state(f"{label} must be an object.")
+    allowed = {
+        "sha256",
+        "length",
+        "targets_role",
+        "targets_version",
+        "root_sha256",
+        "root_version",
+    }
+    if any(key not in allowed for key in value):
+        _invalid_install_state(f"{label} contains an unsupported field.")
+    sha256 = value.get("sha256")
+    length = value.get("length")
+    targets_role = value.get("targets_role")
+    targets_version = value.get("targets_version")
+    root_sha256 = value.get("root_sha256")
+    root_version = value.get("root_version")
+    if not isinstance(sha256, str) or _SHA256_HEX.fullmatch(sha256) is None:
+        _invalid_install_state(f"{label}.sha256 must be 64 lowercase hex characters.")
+    if not _is_safe_integer(length) or float(length) < 0:
+        _invalid_install_state(f"{label}.length must be a non-negative integer.")
+    if not isinstance(targets_role, str) or not _is_valid_install_state_role(
+        targets_role
+    ):
+        _invalid_install_state(f"{label}.targets_role is invalid.")
+    if not _is_positive_safe_integer(targets_version):
+        _invalid_install_state(f"{label}.targets_version must be a positive integer.")
+    if (
+        not isinstance(root_sha256, str)
+        or _SHA256_HEX.fullmatch(root_sha256) is None
+    ):
+        _invalid_install_state(
+            f"{label}.root_sha256 must be 64 lowercase hex characters."
+        )
+    if not _is_positive_safe_integer(root_version):
+        _invalid_install_state(f"{label}.root_version must be a positive integer.")
+    return TufInstallStateTarget(
+        sha256=sha256,
+        length=int(length),
+        targets_role=targets_role,
+        targets_version=int(targets_version),
+        root_sha256=root_sha256,
+        root_version=int(root_version),
+    )
+
+
+def _validate_install_state_value(value: Any) -> TufInstallState:
+    if not isinstance(value, dict):
+        _invalid_install_state("TUF install state must be a JSON object.")
+    allowed = {"state_version", "repository_id", "targets"}
+    if any(key not in allowed for key in value):
+        _invalid_install_state("TUF install state contains an unsupported field.")
+    state_version = value.get("state_version")
+    if state_version != 1 or isinstance(state_version, bool):
+        _invalid_install_state("TUF install state.state_version must be 1.")
+    repository_id = value.get("repository_id")
+    if (
+        not isinstance(repository_id, str)
+        or _REPOSITORY_ID_PATTERN.fullmatch(repository_id) is None
+    ):
+        _invalid_install_state("TUF install state.repository_id is invalid.")
+    raw_targets = value.get("targets")
+    if not isinstance(raw_targets, dict):
+        _invalid_install_state("TUF install state.targets must be an object.")
+    if len(raw_targets) > _TUF_INSTALL_STATE_MAX_TARGETS:
+        _invalid_install_state(
+            f"TUF install state.targets must contain at most {_TUF_INSTALL_STATE_MAX_TARGETS} entries."
+        )
+    if any(not isinstance(key, str) for key in raw_targets):
+        _invalid_install_state("TUF install state.targets keys must be strings.")
+    seen_paths: set[str] = set()
+    targets: dict[str, TufInstallStateTarget] = {}
+    for target_path in sorted(raw_targets):
+        collision_key = target_path.lower()
+        if collision_key in seen_paths:
+            _invalid_install_state(
+                "TUF install state target paths must be unique case-insensitively."
+            )
+        seen_paths.add(collision_key)
+        try:
+            _assert_target_path(target_path)
+        except _TufError:
+            _invalid_install_state(
+                f"TUF install state target path {json.dumps(target_path)} is invalid."
+            )
+        targets[target_path] = _validate_install_state_target(
+            raw_targets[target_path],
+            f"TUF install state.targets.{target_path}",
+        )
+    return TufInstallState(
+        state_version=1,
+        repository_id=repository_id,
+        targets=targets,
+    )
+
+
+def _install_state_target_payload(
+    target: TufInstallStateTarget,
+) -> dict[str, Any]:
+    if not isinstance(target, TufInstallStateTarget):
+        _invalid_install_state("TUF install state target entry is invalid.")
+    return {
+        "sha256": target.sha256,
+        "length": target.length,
+        "targets_role": target.targets_role,
+        "targets_version": target.targets_version,
+        "root_sha256": target.root_sha256,
+        "root_version": target.root_version,
+    }
+
+
+def _install_state_payload(state: TufInstallState) -> dict[str, Any]:
+    if not isinstance(state, TufInstallState):
+        _invalid_install_state("TUF install state is invalid.")
+    if not isinstance(state.targets, Mapping):
+        _invalid_install_state("TUF install state.targets must be an object.")
+    if any(not isinstance(path, str) for path in state.targets):
+        _invalid_install_state("TUF install state.targets keys must be strings.")
+    return {
+        "state_version": state.state_version,
+        "repository_id": state.repository_id,
+        "targets": {
+            target_path: _install_state_target_payload(state.targets[target_path])
+            for target_path in sorted(state.targets)
+        },
+    }
+
+
+def parse_tuf_install_state(document: BytesLike) -> TufInstallState:
+    """Parse and structurally validate a persisted TUF install state document."""
+    if isinstance(document, str):
+        try:
+            raw = document.encode("utf-8")
+        except UnicodeEncodeError:
+            raise TufInstallStateError(
+                "TUF install state document must be valid UTF-8."
+            )
+        text = document
+    elif isinstance(document, (bytes, bytearray)):
+        raw = bytes(document)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise TufInstallStateError(
+                "TUF install state document must be valid UTF-8."
+            )
+    else:
+        raise TufInstallStateError(
+            "TUF install state document must be bytes or valid UTF-8 text."
+        )
+    if len(raw) > _TUF_INSTALL_STATE_MAX_BYTES:
+        raise TufInstallStateError(
+            "TUF install state document exceeds the 1 MiB size limit."
+        )
+    parsed = _parse_install_state_json(text)
+    return _validate_install_state_value(parsed)
+
+
+def serialize_tuf_install_state(state: TufInstallState) -> str:
+    """Validate and serialize a TUF install state document deterministically."""
+    normalized = _validate_install_state_value(_install_state_payload(state))
+    return json.dumps(_install_state_payload(normalized), indent=2, ensure_ascii=False) + "\n"
+
+
+def create_tuf_install_state(
+    result: TufVerifiedTargetsResult,
+    previous_state: Optional[TufInstallState] = None,
+) -> TufInstallState:
+    """Create or merge bounded target install inventory from a verified batch result."""
+    if not isinstance(result, TufVerifiedTargetsResult) or result.valid is not True:
+        _invalid_install_state(
+            "A successful verified TUF target batch fetch result is required to create TUF install state."
+        )
+    repository_id = result.repository_id
+    if (
+        not isinstance(repository_id, str)
+        or _REPOSITORY_ID_PATTERN.fullmatch(repository_id) is None
+    ):
+        _invalid_install_state("TUF install state.repository_id is invalid.")
+    root_sha256 = result.root_sha256
+    if not isinstance(root_sha256, str) or _SHA256_HEX.fullmatch(root_sha256) is None:
+        _invalid_install_state("TUF install state root_sha256 is invalid.")
+    root_version = result.root_version
+    if not _is_positive_safe_integer(root_version):
+        _invalid_install_state(
+            "TUF install state root_version must be a positive integer."
+        )
+    consistent_snapshot = result.consistent_snapshot
+    if not isinstance(consistent_snapshot, bool):
+        _invalid_install_state(
+            "TUF install state consistent_snapshot must be a boolean."
+        )
+    targets_entries = result.targets
+    if (
+        isinstance(targets_entries, (str, bytes, bytearray))
+        or not isinstance(targets_entries, Sequence)
+        or len(targets_entries) < 1
+        or len(targets_entries) > 32
+    ):
+        _invalid_install_state(
+            "Verified TUF target batch result must contain between 1 and 32 target entries."
+        )
+    previous = (
+        _validate_install_state_value(_install_state_payload(previous_state))
+        if previous_state is not None
+        else None
+    )
+    if previous is not None and previous.repository_id != repository_id:
+        _invalid_install_state(
+            "TUF install state.repository_id does not match the verified result repository."
+        )
+    merged: dict[str, TufInstallStateTarget] = (
+        dict(previous.targets) if previous is not None else {}
+    )
+    paths_by_lower = {path.lower(): path for path in merged}
+    seen_batch_paths: set[str] = set()
+    for index, entry in enumerate(targets_entries):
+        if not isinstance(entry, TufVerifiedTargetEntry) or entry.valid is not True:
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} must be a successfully verified target."
+            )
+        target_path = entry.target_path
+        if not isinstance(target_path, str):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} target_path must be a string."
+            )
+        try:
+            _assert_target_path(target_path)
+        except _TufError:
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} target path is invalid."
+            )
+        collision_key = target_path.lower()
+        if collision_key in seen_batch_paths:
+            _invalid_install_state(
+                "Verified TUF target batch result target paths must be unique case-insensitively."
+            )
+        seen_batch_paths.add(collision_key)
+        target_sha256 = entry.target_sha256
+        if (
+            not isinstance(target_sha256, str)
+            or _SHA256_HEX.fullmatch(target_sha256) is None
+        ):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} target_sha256 is invalid."
+            )
+        length = entry.length
+        if not _is_safe_integer(length) or float(length) < 0:
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} length must be a non-negative integer."
+            )
+        targets_role = entry.targets_role
+        if not isinstance(targets_role, str) or not _is_valid_install_state_role(
+            targets_role
+        ):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} targets_role is invalid."
+            )
+        targets_version = entry.targets_version
+        if not _is_positive_safe_integer(targets_version):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} targets_version must be a positive integer."
+            )
+        document = entry.document
+        if (
+            not isinstance(document, TufSyncedMetadataDocument)
+            or not isinstance(document.bytes, (bytes, bytearray))
+        ):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} is missing its verified target document."
+            )
+        document_bytes = bytes(document.bytes)
+        expected_path = (
+            f"{target_sha256}.{target_path}" if consistent_snapshot else target_path
+        )
+        if (
+            document.path != expected_path
+            or document.sha256 != target_sha256
+            or document.length != int(length)
+            or len(document_bytes) != int(length)
+            or _sha256_hex(document_bytes) != target_sha256
+        ):
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} document does not match its recorded target digest, length, and layout."
+            )
+        existing_path = paths_by_lower.get(collision_key)
+        if existing_path is not None and existing_path != target_path:
+            _invalid_install_state(
+                f"Verified TUF target batch result entry {index} conflicts case-insensitively with existing install state entry {existing_path}."
+            )
+        paths_by_lower[collision_key] = target_path
+        merged[target_path] = TufInstallStateTarget(
+            sha256=target_sha256,
+            length=int(length),
+            targets_role=targets_role,
+            targets_version=int(targets_version),
+            root_sha256=root_sha256,
+            root_version=int(root_version),
+        )
+    if len(merged) > _TUF_INSTALL_STATE_MAX_TARGETS:
+        _invalid_install_state(
+            f"TUF install state.targets must contain at most {_TUF_INSTALL_STATE_MAX_TARGETS} entries."
+        )
+    return _validate_install_state_value(
+        {
+            "state_version": 1,
+            "repository_id": repository_id,
+            "targets": {
+                target_path: _install_state_target_payload(merged[target_path])
+                for target_path in sorted(merged)
+            },
+        }
+    )
+
+
+
 @dataclass(frozen=True)
 class TufSyncedRootDocument:
     path: str
@@ -5788,6 +6182,9 @@ __all__ = [
     "TufClientStateEntry",
     "TufClientStateError",
     "TufDelegatedRoleSummary",
+    "TufInstallState",
+    "TufInstallStateError",
+    "TufInstallStateTarget",
     "TufMirrorCandidate",
     "TufMirrorFetchAttempt",
     "TufMirrorFetchResult",
@@ -5812,14 +6209,17 @@ __all__ = [
     "TufVerifiedTargetResult",
     "TufVerifiedTargetsResult",
     "create_tuf_client_state",
+    "create_tuf_install_state",
     "fetch_tuf_mirror_resource",
     "fetch_tuf_verified_target",
     "fetch_tuf_verified_metadata",
     "fetch_tuf_verified_root_update",
     "fetch_tuf_verified_targets",
     "parse_tuf_client_state",
+    "parse_tuf_install_state",
     "select_tuf_mirror_candidates",
     "serialize_tuf_client_state",
+    "serialize_tuf_install_state",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",
     "verify_tuf_snapshot_metadata",

@@ -7,16 +7,20 @@ import { HttpRegistryOperatorApiClient } from './clients/api.js';
 import { sha256Hex } from './clients/verify.js';
 import {
   createTufClientState,
+  createTufInstallState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
   fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
   fetchTufVerifiedTargets,
   parseTufClientState,
+  parseTufInstallState,
   serializeTufClientState,
+  serializeTufInstallState,
   tufClientStatePreviousInputs,
   type TufClientState,
   type TufClientStatePreviousInputs,
+  type TufInstallState,
   type TufMetadataSyncResult,
   type TufMirrorTargetKind,
   type TufRootUpdateResult,
@@ -80,7 +84,7 @@ const USAGE = {
   'fetch-target':
     'registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'fetch-targets':
-    'registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
+    'registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
 } as const;
 
 function readOptionalStringArg(
@@ -361,6 +365,46 @@ async function readOptionalTufStateFile(
   }
 }
 
+function formatTufCliError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  const detail = error instanceof Error ? error.message : String(error);
+  return typeof code === 'string' ? `${code}: ${detail}` : detail;
+}
+
+async function readOptionalTufInstallStateFile(
+  installStatePath: string | undefined,
+): Promise<TufInstallState | undefined> {
+  if (installStatePath === undefined) return undefined;
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await readFile(installStatePath));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Unable to read TUF install state file ${installStatePath}: ${detail}`,
+      { cause: error },
+    );
+  }
+  try {
+    return parseTufInstallState(bytes);
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    const detail = error instanceof Error ? error.message : String(error);
+    const prefix = typeof code === 'string' ? `${code}: ` : '';
+    throw new Error(
+      `Invalid TUF install state file ${installStatePath}: ${prefix}${detail}`,
+      { cause: error },
+    );
+  }
+}
+
 async function readTufStatePreviousInputs(
   statePath: string | undefined,
   args: TufCliArgs,
@@ -539,7 +583,7 @@ async function writeTufMetadataBundle(
 async function writeTufTargetBundle(
   outputDir: string,
   targets: TufVerifiedTargetEntry[],
-  stateFile?: { path: string; bytes: Uint8Array },
+  extraFiles: Array<{ path: string; bytes: Uint8Array }> = [],
 ): Promise<void> {
   const files: Array<{ path: string; bytes: Uint8Array }> = [];
   const seenTargets = new Set<string>();
@@ -562,7 +606,7 @@ async function writeTufTargetBundle(
     files.push({ path: join(outputDir, target.target_path), bytes: target.document.bytes });
   }
   await mkdir(outputDir, { recursive: true });
-  if (stateFile !== undefined) files.push(stateFile);
+  files.push(...extraFiles);
   await writeTufFilesAtomically(files);
 }
 
@@ -671,6 +715,12 @@ export async function runTufCommand(
   options: RunTufOptions = {},
 ): Promise<Record<string, unknown>> {
   const log = options.log ?? console.log;
+
+  if (action !== 'fetch-targets' && args['install-state'] !== undefined) {
+    throw new Error(
+      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets)`,
+    );
+  }
 
   if (action === 'fetch') {
     const usage = USAGE.fetch;
@@ -919,6 +969,7 @@ export async function runTufCommand(
     const targetPaths = requireTargetPaths(args, usage);
     const outputDir = requireStringArg(args, 'output-dir', usage);
     const statePath = readOptionalStringArg(args, 'state', usage);
+    const installStatePath = readOptionalStringArg(args, 'install-state', usage);
     const previousMirrorsPath = readOptionalStringArg(args, 'previous-mirrors', usage);
     const previousTargetsPath = readOptionalStringArg(args, 'previous-targets', usage);
     const previousSnapshotPath = readOptionalStringArg(args, 'previous-snapshot', usage);
@@ -952,8 +1003,9 @@ export async function runTufCommand(
         throw new Error(`Usage: ${usage} (output paths must not overwrite --${flag})`);
       }
     }
+    let canonicalState: string | undefined;
     if (statePath !== undefined) {
-      const canonicalState = await canonicalTufPathForCollision(statePath);
+      canonicalState = await canonicalTufPathForCollision(statePath);
       for (const [flag, inputPath] of protectedInputs) {
         if (canonicalState === (await canonicalTufPathForCollision(inputPath))) {
           throw new Error(`Usage: ${usage} (--state must not overwrite --${flag})`);
@@ -963,6 +1015,22 @@ export async function runTufCommand(
         throw new Error(`Usage: ${usage} (--state must not resolve to a target output path)`);
       }
     }
+    if (installStatePath !== undefined) {
+      const canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
+      for (const [flag, inputPath] of protectedInputs) {
+        if (canonicalInstallState === (await canonicalTufPathForCollision(inputPath))) {
+          throw new Error(`Usage: ${usage} (--install-state must not overwrite --${flag})`);
+        }
+      }
+      if (plannedOutputs.includes(canonicalInstallState)) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not resolve to a target output path)`,
+        );
+      }
+      if (canonicalState !== undefined && canonicalInstallState === canonicalState) {
+        throw new Error(`Usage: ${usage} (--install-state must not resolve to --state path)`);
+      }
+    }
     const statePreviousInputs = await readTufStatePreviousInputs(
       statePath,
       args,
@@ -970,6 +1038,7 @@ export async function runTufCommand(
       expectedRootSha256,
     );
     const previousDelegatedRoles = await readPreviousDelegatedRoleArgs(args, usage);
+    const previousInstallState = await readOptionalTufInstallStateFile(installStatePath);
     const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
       min: 1,
       max: TUF_MIRROR_FETCH_MAX_BYTES,
@@ -979,6 +1048,16 @@ export async function runTufCommand(
       max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
     });
     const repositoryId = readOptionalRepositoryId(args, usage);
+    if (
+      installStatePath !== undefined &&
+      previousInstallState !== undefined &&
+      repositoryId !== undefined &&
+      previousInstallState.repository_id !== repositoryId
+    ) {
+      throw new Error(
+        `Invalid TUF install state file ${installStatePath}: repository_id does not match --repository-id`,
+      );
+    }
     const now = readOptionalNowArg(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
@@ -1024,6 +1103,7 @@ export async function runTufCommand(
     });
     const summary = redactTufVerifiedTargetsSummary(result, outputDir);
     if (statePath !== undefined) summary['state_file'] = statePath;
+    if (installStatePath !== undefined) summary['install_state_file'] = installStatePath;
     if (
       !result.valid ||
       result.metadata === undefined ||
@@ -1033,18 +1113,30 @@ export async function runTufCommand(
       throw new Error(`TUF verified target batch fetch failed: ${result.reason}`);
     }
     try {
-      const stateFile =
-        statePath !== undefined
-          ? {
-              path: statePath,
-              bytes: new TextEncoder().encode(
-                serializeTufClientState(createTufClientState(result.metadata)),
-              ),
-            }
-          : undefined;
-      await writeTufTargetBundle(outputDir, [...result.targets], stateFile);
+      const extraFiles: Array<{ path: string; bytes: Uint8Array }> = [];
+      if (statePath !== undefined) {
+        extraFiles.push({
+          path: statePath,
+          bytes: new TextEncoder().encode(
+            serializeTufClientState(createTufClientState(result.metadata)),
+          ),
+        });
+      }
+      let installStateTargets: string[] | undefined;
+      if (installStatePath !== undefined) {
+        const nextInstallState = createTufInstallState(result, previousInstallState);
+        extraFiles.push({
+          path: installStatePath,
+          bytes: new TextEncoder().encode(serializeTufInstallState(nextInstallState)),
+        });
+        installStateTargets = Object.keys(nextInstallState.targets).sort();
+      }
+      await writeTufTargetBundle(outputDir, [...result.targets], extraFiles);
+      if (installStateTargets !== undefined) {
+        summary['install_state_targets'] = installStateTargets;
+      }
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = formatTufCliError(error);
       log(redactTufSummary({ ...summary, write_error: detail }));
       throw new Error(`Unable to write TUF targets/state: ${detail}`, { cause: error });
     }

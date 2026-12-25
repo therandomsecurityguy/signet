@@ -284,11 +284,11 @@ no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (automatic
-metadata/state transition after root rotation, persistent target install
-inventory/state, authenticated client state custody, and a complete
-install/update protocol, online timestamp scheduling, and full updater
-compatibility remain follow-up; bounded multi-target verified fetch and atomic
-directory installation are available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+metadata/state transition after root rotation, authenticated client state
+custody, and a complete install/update protocol, online timestamp scheduling,
+and full updater compatibility remain follow-up; bounded multi-target verified
+fetch and atomic directory installation plus bounded target install inventory
+are available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
 `verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
@@ -322,8 +322,15 @@ through SDK state helpers (`createTufClientState`/
 `parseTufClientState`/`serializeTufClientState`/`tufClientStatePreviousInputs`
 and Python `create_tuf_client_state`/`parse_tuf_client_state`/
 `serialize_tuf_client_state`/`tuf_client_state_previous_inputs`) and CLI
-`--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` (caller-managed
-local cache, structural validation only, atomic write only on success).
+`--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`
+(caller-managed local cache, structural validation only, atomic write only on
+success); bounded target install inventory is available through SDK
+`createTufInstallState`/`parseTufInstallState`/`serializeTufInstallState` and
+Python `create_tuf_install_state`/`parse_tuf_install_state`/
+`serialize_tuf_install_state` plus CLI `--install-state <file>` on
+`tuf fetch-targets` (deterministic bounded target map with per-entry verification
+context, max 256 entries, structural validation only, atomic co-commit with
+targets/state, no on-disk verification or pruning).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

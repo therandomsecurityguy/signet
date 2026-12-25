@@ -314,15 +314,19 @@ Honest boundaries:
   (`registry-operator tuf fetch-target`, `fetchTufVerifiedTarget`/
   `fetch_tuf_verified_target`), bounded multi-target verified fetch and atomic
   directory installation (`registry-operator tuf fetch-targets`,
-  `fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`; shared fetch-attempt timeout budget, per-target mirror selection crypto outside fetch calls not metered), and bounded local
+  `fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`; shared fetch-attempt timeout budget, per-target mirror selection crypto outside fetch calls not metered), bounded target install inventory (SDK
+  `createTufInstallState`/`parseTufInstallState`/`serializeTufInstallState` and
+  Python equivalents plus `--install-state <file>` on `tuf fetch-targets`;
+  bounded deterministic target map with per-entry root/target context, merge
+  preserving unrequested entries, structural validation only, atomic co-commit
+  with targets/state, no on-disk verification/pruning), and bounded local
   TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Automatic
-  metadata/state transition after root rotation, persistent target install
-  inventory/state, authenticated client state custody, a complete
-  install/update protocol, online timestamp
+  metadata/state transition after root rotation, authenticated client state
+  custody, a complete install/update protocol, online timestamp
   scheduling, and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
