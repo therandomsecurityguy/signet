@@ -61,8 +61,10 @@ readable, and reissuing binds it to the current root.
   client state from a verified bundle and convert it into previous-metadata
   progression inputs, can persist/restore bounded target install inventory from
   verified multi-target batch results, can verify caller-supplied installed
-  target bytes against that inventory, can fetch and verify a bounded
-  next-version root update chain from verified mirrors, and can refresh the
+  target bytes against that inventory, can prune explicitly selected recorded
+  targets from that inventory (CLI verifies and deletes selected files with
+  state update), can fetch and verify a bounded next-version root update chain
+  from verified mirrors, and can refresh the
   client across root rotation (root update → reissued mirrors verification →
   metadata sync → new client state, with automatic next-version mirrors fetch
   or caller-supplied updated mirrors); they do not implement authenticated
@@ -463,9 +465,11 @@ readable, and reissuing binds it to the current root.
   does not itself inspect installed files on disk, and is not an authorization
   proof to skip metadata/target verification. Read-only installed-file
   verification is provided by the separate installed-target verification
-  helper below; install state/CLI install still does not delete/prune files or
-  reconcile files absent from the inventory, and callers remain responsible for
-  managing installed files and trusted version high-water marks. CLI
+  helper below, and bounded explicit-target pruning is provided by the prune
+  helpers/command below; `tuf fetch-targets --install-state` still does not
+  delete/prune files, scan for unrecorded files, or reconcile files absent from
+  the inventory, and callers remain responsible for managing installed files
+  and trusted version high-water marks. CLI
   `--install-state` on `tuf fetch-targets` reads an existing file as bytes
   before network (missing starts empty; invalid UTF-8/schema or
   `repository_id` mismatch with `--repository-id` fails before network), merges
@@ -529,6 +533,72 @@ readable, and reissuing binds it to the current root.
   `--max-bytes`. The CLI does not scan for unrecorded files or check state
   against metadata/signatures/root trust; it never modifies, deletes, or
   prunes installed files or state.
+- Bounded installed-target prune state helper and CLI command in TypeScript
+  (`pruneTufInstallState(state, targetPaths)`,
+  `TufInstallStatePruneResult`, `TufInstallStateRemovedTarget`, error code
+  `TUF_INSTALL_PRUNE_INVALID` via `TufVerificationError`) and Python
+  (`prune_tuf_install_state(state, target_paths)`,
+  `TufInstallStatePruneResult`, `TufInstallStateRemovedTarget`,
+  `TufInstallPruneError`), plus CLI
+  `registry-operator tuf prune-installed-targets --install-state <file>
+  --output-dir <dir> --target-path <path> [--target-path <path> ...]
+  [--max-bytes <n>] [--dry-run]`. The SDK helpers are pure in-memory state
+  transformations: they validate state structurally (invalid state throws
+  `TUF_INSTALL_STATE_INVALID`), require 1..32 unique safe single-segment target
+  paths (case-insensitive duplicate rejection) that are all recorded in state
+  (invalid selection throws `TUF_INSTALL_PRUNE_INVALID`), and return a new
+  normalized `state` without mutating the input, sorted `removed` entries
+  (`target_path` plus the recorded `sha256`, `length`, `targets_role`,
+  `targets_version`, `root_sha256`, and `root_version`), and sorted
+  `remaining_target_paths`; pruning all entries yields an empty `targets` map.
+  The SDK helpers do not inspect, verify, or delete files on disk and do not
+  re-authenticate metadata/signatures/root trust.
+- CLI `tuf prune-installed-targets` is local-only (no network or API/MCP token)
+  and requires an existing valid install state and an existing `--output-dir`
+  directory; missing/invalid state or invalid selection/usage fails before
+  file inspection, and `--install-state` resolving to any recorded target
+  file path is rejected. It selects 1..32 recorded targets, verifies them
+  sequentially in lexicographic order with the same bounded regular-file,
+  `lstat`/open no-follow/non-blocking/fstat, `--max-bytes` (1..16777216,
+  default 1048576), and length/SHA-256 inspection as
+  `tuf verify-installed-targets`, retaining one `maxBytes + 1` buffer. Missing
+  files are allowed and result in state-entry removal only; any existing
+  selected file failing verification (length/digest mismatch, `too_large`,
+  `not_regular`, `unreadable`, or `invalid`) aborts the whole operation without
+  changing files or state, logs a byte-stripped summary, and exits non-zero.
+  `--dry-run` performs the same inspection and logs a planned summary without
+  any writes or deletions. On apply, the command stages the new state bytes to
+  a temporary file, renames each verified target file to a temporary backup
+  name in `--output-dir` and re-verifies the moved backup bytes, commits the
+  state via temporary file plus state-backup replace, then best-effort removes
+  the target and state backups; failures before the state commit roll back
+  moved targets and state backups best-effort; staged-state cleanup failures
+  are reported with rollback errors, and there is no crash-atomic multi-file
+  transaction across process termination/power loss. A commit/staging failure
+  returns a summary with `valid: false`, `reason:
+  TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, `state_updated:
+  false`, empty `removed_target_paths`/`deleted_target_paths`, and
+  `rollback_complete`; when rollback completes, `remaining_target_paths` is
+  the original set, while an incomplete rollback sets `rollback_complete:
+  false`, records `rollback_errors`, and omits `remaining_target_paths`. The
+  JSON summary reports `valid`, `reason` (`planned` for dry-run success,
+  `pruned` on apply success, `TUF_INSTALL_PRUNE_COMMIT_FAILED` on commit
+  failure, otherwise the first verification failure code), `dry_run`,
+  `state_updated`, `repository_id`,
+  `install_state_file`, `output_dir`, `max_bytes`, `target_paths`,
+  `verified_target_paths` (files passing pre-prune inspection, including on
+  failure), `missing_target_paths`, `removed_target_paths` and
+  `deleted_target_paths` (empty on dry-run/verification failure; actually
+  removed/deleted on apply success; commit failures use the
+  `rollback_complete`/`rollback_errors` fields above),
+  `remaining_target_paths` (planned remaining on dry-run success, actual
+  remaining after apply, original entries on verification failure or complete
+  commit-failure rollback, omitted on incomplete rollback),
+  `checked`/`verified`/`failed`/`missing` counts (`failed` excludes missing),
+  per-target `targets` verdicts, `write_error` on commit failure, and
+  `cleanup_errors` when post-commit backup cleanup fails. Unrecorded files are
+  never scanned or deleted; no metadata/signatures/root trust are
+  re-authenticated.
 
 ## What is not implemented
 
@@ -542,7 +612,7 @@ compatibility. In particular, it does not provide:
   fetched mirrors + metadata sync + state creation, bounded verified metadata
   bundle sync, bounded verified single-target and multi-target content fetch,
   bounded local client state persistence, and bounded target install inventory
-  are available; see above);
+  with verification and explicit-target pruning are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -560,8 +630,10 @@ compatibility. In particular, it does not provide:
   and metadata/binding consistency without re-authenticating signatures or
   root trust, and previous-metadata inputs remain caller-trusted progression
   hints. Install state is likewise caller-managed local inventory with
-  structural validation and optional read-only installed-target verification;
-  it does not provide file deletion/pruning or authorization semantics. Callers
+  structural validation, optional read-only installed-target verification, and
+  bounded explicit-target pruning with pre-delete verification; it does not
+  provide automatic/unattended pruning, unrecorded-file scanning/reconciliation,
+  crash-atomic multi-file transactions, or authorization semantics. Callers
   must protect state files, retain only metadata they previously verified, and
   enforce their own trusted version high-water mark.
 
@@ -1317,6 +1389,14 @@ registry-operator tuf fetch-targets \
 # Verify installed files on disk against the recorded install inventory (read-only).
 registry-operator tuf verify-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets
+
+# Plan and apply bounded pruning of explicitly selected installed targets.
+registry-operator tuf prune-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path skill-beta.json --dry-run
+registry-operator tuf prune-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path skill-beta.json
 ```
 
 - `verify tuf-root` requires `--sha256` (exact root document pin) or
@@ -1471,6 +1551,34 @@ registry-operator tuf verify-installed-targets \
   summary and exits non-zero when any entry fails; it does not scan unrecorded
   files, modify/delete/prune files, or re-authenticate metadata/signatures/root
   trust.
+- `tuf prune-installed-targets` requires `--install-state <file>`,
+  `--output-dir <dir>` (an existing directory), and one or more `--target-path
+  <path>` (1..32 unique recorded safe single-segment paths), with optional
+  `--max-bytes` (1..16777216, default 1048576) and `--dry-run`. It is local
+  (no network or API/MCP token), validates state/selection/output directory
+  and rejects `--install-state` resolving to any recorded target file path,
+  then verifies selected files sequentially with the same bounded regular-file/
+  no-follow/non-blocking/fstat/read and length/SHA-256 checks; missing files
+  remove only the state entry, and any existing file failure aborts the whole
+  operation with no file/state changes. `--dry-run` logs the planned summary
+  without writes/deletions; apply stages the new state, renames verified files
+  to temporary backups in `--output-dir` and re-verifies backup bytes, commits
+  the state via backup replace, then best-effort removes backups, rolling back
+  prior moves/state best-effort on pre-commit failure (`valid: false` with
+  `reason: TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, and
+  `rollback_complete`; incomplete rollback adds `rollback_errors` and omits
+  `remaining_target_paths`; `cleanup_errors` reports post-commit backup cleanup
+  failure). The summary includes `valid`, `reason`
+  (`planned`/`pruned`/`TUF_INSTALL_PRUNE_COMMIT_FAILED`/verification failure
+  code), `dry_run`,
+  `state_updated`, `repository_id`, `install_state_file`, `output_dir`,
+  `max_bytes`, `target_paths`, `verified_target_paths`,
+  `missing_target_paths`, `removed_target_paths`, `deleted_target_paths`,
+  `remaining_target_paths`, `checked`/`verified`/`failed`/`missing` counts
+  (`failed` excludes missing), and per-target `targets` verdicts. It does not
+  scan/delete unrecorded files, re-authenticate metadata/signatures/root trust,
+  or provide a crash-atomic transaction across process termination/power
+  loss.
 - `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
@@ -1676,7 +1784,9 @@ target entry.
   `createTufInstallState`/`create_tuf_install_state` and related helpers plus
   CLI `--install-state` on `tuf fetch-targets`), bounded read-only
   installed-target verification (SDK `verifyTufInstallState`/
-  `verify_tuf_install_state` plus CLI `tuf verify-installed-targets`), and
+  `verify_tuf_install_state` plus CLI `tuf verify-installed-targets`), bounded
+  explicit-target installed-target pruning (SDK `pruneTufInstallState`/
+  `prune_tuf_install_state` plus CLI `tuf prune-installed-targets`), and
   offline TypeScript/Python SDK verifier helpers are implemented and expose no
   API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
@@ -1686,6 +1796,9 @@ target entry.
   `--state` atomically,
   `tuf fetch-targets` writes target files and optional install state into
   `--output-dir`/paths, `tuf verify-installed-targets` writes nothing,
+  `tuf prune-installed-targets --dry-run` writes/deletes nothing while apply
+  deletes selected verified files and updates `--install-state` (preserving
+  unrecorded files),
   `tuf sync-metadata` writes verified metadata files into `--output-dir` on
   success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write
   `--state` files only on success).
@@ -1702,6 +1815,8 @@ target entry.
   verified single-target and multi-target content fetch with atomic directory
   installation, bounded local client state persistence for verified metadata
   bundles, bounded target install inventory, bounded read-only installed-target
-  verification, and consistent-snapshot downgrade checks are implemented.
-  Authenticated client state custody and a complete install/update client
-  protocol remain follow-up work.
+  verification, bounded explicit-target pruning, and consistent-snapshot
+  downgrade checks are implemented. Authenticated client state custody, a
+  complete install/update client protocol, automatic/unrecorded-file pruning
+  reconciliation, and crash-atomic multi-file prune transactions remain
+  follow-up work.

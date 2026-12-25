@@ -14,6 +14,7 @@ import {
   fetchTufVerifiedTargets,
   parseTufClientState,
   parseTufInstallState,
+  pruneTufInstallState,
   refreshTufClient,
   serializeTufClientState,
   serializeTufInstallState,
@@ -6002,6 +6003,149 @@ describe('fetchTufVerifiedTargets', () => {
         'length_mismatch',
         'invalid',
       ]);
+    });
+
+    it('prunes selected install state entries without mutating the input', () => {
+      const alphaPath = 'alpha.json';
+      const betaPath = 'beta.json';
+      const alpha = {
+        sha256: sha256Hex(Buffer.from('alpha', 'utf8')),
+        length: 5,
+        targets_role: 'targets',
+        targets_version: 1,
+        root_sha256: 'a'.repeat(64),
+        root_version: 1,
+      };
+      const beta = {
+        sha256: sha256Hex(Buffer.from('beta', 'utf8')),
+        length: 4,
+        targets_role: 'skill-targets',
+        targets_version: 2,
+        root_sha256: 'b'.repeat(64),
+        root_version: 2,
+      };
+      const state = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: { [alphaPath]: alpha, [betaPath]: beta },
+        }),
+      );
+      const before = JSON.stringify(state);
+
+      const single = pruneTufInstallState(state, [betaPath]);
+      expect(single.state).toEqual({
+        state_version: 1,
+        repository_id: REPOSITORY_ID,
+        targets: { [alphaPath]: alpha },
+      });
+      expect(single.removed).toEqual([
+        { target_path: betaPath, ...beta },
+      ]);
+      expect(single.remaining_target_paths).toEqual([alphaPath]);
+      expect(JSON.stringify(state)).toBe(before);
+
+      const all = pruneTufInstallState(state, [betaPath, alphaPath]);
+      expect(all.state.targets).toEqual({});
+      expect(all.removed.map((entry) => entry.target_path)).toEqual([
+        alphaPath,
+        betaPath,
+      ]);
+      expect(all.remaining_target_paths).toEqual([]);
+      expect(parseTufInstallState(serializeTufInstallState(all.state))).toEqual(
+        all.state,
+      );
+    });
+
+    it('rejects invalid prune selections and states with stable error codes', () => {
+      const alphaPath = 'alpha.json';
+      const alpha = {
+        sha256: sha256Hex(Buffer.from('alpha', 'utf8')),
+        length: 5,
+        targets_role: 'targets',
+        targets_version: 1,
+        root_sha256: 'a'.repeat(64),
+        root_version: 1,
+      };
+      const state = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: { [alphaPath]: alpha },
+        }),
+      );
+      const expectPruneInvalid = (fn: () => unknown) => {
+        let thrown: unknown;
+        try {
+          fn();
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(TufVerificationError);
+        expect(thrown).toMatchObject({ code: 'TUF_INSTALL_PRUNE_INVALID' });
+      };
+      expectPruneInvalid(() => pruneTufInstallState(state, []));
+      expectPruneInvalid(() =>
+        pruneTufInstallState(
+          state,
+          Array.from({ length: 33 }, () => alphaPath),
+        ),
+      );
+      expectPruneInvalid(() => pruneTufInstallState(state, ['unknown.json']));
+      expectPruneInvalid(() => pruneTufInstallState(state, ['../alpha.json']));
+      expectPruneInvalid(() =>
+        pruneTufInstallState(state, [alphaPath, alphaPath]),
+      );
+      expectPruneInvalid(() =>
+        pruneTufInstallState(state, [alphaPath, 'ALPHA.JSON']),
+      );
+      expectPruneInvalid(() =>
+        pruneTufInstallState(state, [123 as unknown as string]),
+      );
+      expectPruneInvalid(() =>
+        pruneTufInstallState(
+          state,
+          'alpha.json' as unknown as string[],
+        ),
+      );
+      const emptyState = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: {},
+        }),
+      );
+      expectPruneInvalid(() => pruneTufInstallState(emptyState, [alphaPath]));
+      expectInstallStateInvalid(() =>
+        pruneTufInstallState({ ...state, state_version: 2 } as unknown as typeof state, [
+          alphaPath,
+        ]),
+      );
+    });
+
+    it('prunes numeric-only target paths in lexicographic order', () => {
+      const entry = {
+        sha256: sha256Hex(Buffer.from('ten', 'utf8')),
+        length: 3,
+        targets_role: 'targets',
+        targets_version: 1,
+        root_sha256: 'a'.repeat(64),
+        root_version: 1,
+      };
+      const state = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: { '10': entry, '2': entry },
+        }),
+      );
+      const one = pruneTufInstallState(state, ['2']);
+      expect(one.removed.map((removed) => removed.target_path)).toEqual(['2']);
+      expect(one.remaining_target_paths).toEqual(['10']);
+      expect(Object.keys(one.state.targets)).toEqual(['10']);
+      const all = pruneTufInstallState(state, ['2', '10']);
+      expect(all.removed.map((removed) => removed.target_path)).toEqual(['10', '2']);
+      expect(all.remaining_target_paths).toEqual([]);
     });
   });
 });

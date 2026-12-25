@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign as signBytes, type KeyObject } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -5643,7 +5643,7 @@ describe('TUF refresh CLI command', () => {
   });
 });
 
-describe('TUF verify-installed-targets CLI command', () => {
+describe('TUF installed target CLI commands', () => {
   const verifyEnv = {
     API_ORIGIN: 'https://api.example.test',
     MCP_ORIGIN: 'https://mcp.example.test',
@@ -6089,4 +6089,568 @@ describe('TUF verify-installed-targets CLI command', () => {
       ).rejects.toThrow(pattern);
     }
   });
+
+  it('plans and prunes explicitly selected installed targets and state entries', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const extraPath = path.join(outputDir, 'extra.json');
+    await writeFile(extraPath, '{"extra":true}', 'utf8');
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const alphaBefore = await readFile(alphaFile, 'utf8');
+
+    const planLogs: string[] = [];
+    const plan = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': repo.betaPath,
+        'dry-run': true,
+      },
+      { log: (line) => planLogs.push(line) },
+    );
+    expect(plan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      dry_run: true,
+      state_updated: false,
+      repository_id: 'signet-local-test',
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_bytes: 1048576,
+      target_paths: [repo.betaPath],
+      verified_target_paths: [repo.betaPath],
+      missing_target_paths: [],
+      removed_target_paths: [],
+      deleted_target_paths: [],
+      remaining_target_paths: [repo.alphaPath],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+    });
+    expect(JSON.parse(planLogs[0]!)).toEqual(plan);
+    expect((plan['targets'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      target_path: repo.betaPath,
+      valid: true,
+      status: 'verified',
+      reason: 'verified',
+      expected_sha256: repo.betaSha,
+      actual_sha256: repo.betaSha,
+      expected_length: repo.betaBytes.byteLength,
+      actual_length: repo.betaBytes.byteLength,
+      targets_role: 'targets',
+      targets_version: 1,
+      root_sha256: repo.root.document_sha256,
+      root_version: 1,
+    });
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect(await readFile(betaFile, 'utf8')).toBe(repo.betaContent);
+    expect(await readFile(extraPath, 'utf8')).toBe('{"extra":true}');
+
+    const pruneLogs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': repo.betaPath,
+      },
+      { log: (line) => pruneLogs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      state_updated: true,
+      repository_id: 'signet-local-test',
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_bytes: 1048576,
+      target_paths: [repo.betaPath],
+      verified_target_paths: [repo.betaPath],
+      missing_target_paths: [],
+      removed_target_paths: [repo.betaPath],
+      deleted_target_paths: [repo.betaPath],
+      remaining_target_paths: [repo.alphaPath],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+    });
+    expect(JSON.parse(pruneLogs[0]!)).toEqual(pruned);
+    await expect(readFile(betaFile, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(alphaFile, 'utf8')).toBe(alphaBefore);
+    expect(await readFile(extraPath, 'utf8')).toBe('{"extra":true}');
+    const nextState = JSON.parse(await readFile(installStatePath, 'utf8')) as {
+      state_version: number;
+      repository_id: string;
+      targets: Record<string, unknown>;
+    };
+    expect(nextState).toEqual({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {
+        [repo.alphaPath]: {
+          sha256: repo.alphaSha,
+          length: repo.alphaBytes.byteLength,
+          targets_role: 'targets',
+          targets_version: 1,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+      },
+    });
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, 'extra.json'].sort(),
+    );
+    expect((await readdir(outDir)).sort()).toEqual(
+      ['install-state.json', 'installed'].sort(),
+    );
+
+    await rm(alphaFile);
+    const missingPlanLogs: string[] = [];
+    const missingPlan = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': repo.alphaPath,
+        'dry-run': true,
+      },
+      { log: (line) => missingPlanLogs.push(line) },
+    );
+    expect(missingPlan).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      dry_run: true,
+      state_updated: false,
+      target_paths: [repo.alphaPath],
+      verified_target_paths: [],
+      missing_target_paths: [repo.alphaPath],
+      removed_target_paths: [],
+      deleted_target_paths: [],
+      remaining_target_paths: [],
+      checked: 1,
+      verified: 0,
+      failed: 0,
+      missing: 1,
+      targets: [
+        {
+          target_path: repo.alphaPath,
+          valid: false,
+          status: 'missing',
+          reason: 'TUF_INSTALLED_TARGET_MISSING',
+        },
+      ],
+    });
+    expect(JSON.parse(await readFile(installStatePath, 'utf8'))).toEqual(nextState);
+
+    const missingPruneLogs: string[] = [];
+    const missingPrune = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': repo.alphaPath,
+      },
+      { log: (line) => missingPruneLogs.push(line) },
+    );
+    expect(missingPrune).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      state_updated: true,
+      target_paths: [repo.alphaPath],
+      verified_target_paths: [],
+      missing_target_paths: [repo.alphaPath],
+      removed_target_paths: [repo.alphaPath],
+      deleted_target_paths: [],
+      remaining_target_paths: [],
+      checked: 1,
+      verified: 0,
+      failed: 0,
+      missing: 1,
+    });
+    expect(JSON.parse(await readFile(installStatePath, 'utf8'))).toEqual({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {},
+    });
+    expect(await readFile(extraPath, 'utf8')).toBe('{"extra":true}');
+    expect((await readdir(outputDir)).sort()).toEqual(['extra.json']);
+    expect((await readdir(outDir)).sort()).toEqual(
+      ['install-state.json', 'installed'].sort(),
+    );
+  });
+
+  it('blocks prune without changes on verification, file-type, cap, and usage errors', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const betaBefore = await readFile(betaFile, 'utf8');
+    const tampered = repo.alphaContent.replace('alpha', 'alphA');
+    expect(Buffer.byteLength(tampered, 'utf8')).toBe(repo.alphaBytes.byteLength);
+    await writeFile(alphaFile, tampered, 'utf8');
+
+    const digestLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': [repo.betaPath, repo.alphaPath],
+        },
+        { log: (line) => digestLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target prune failed: TUF_INSTALLED_TARGET_DIGEST_MISMATCH/);
+    expect(JSON.parse(digestLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+      dry_run: false,
+      state_updated: false,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      verified_target_paths: [repo.betaPath],
+      missing_target_paths: [],
+      removed_target_paths: [],
+      deleted_target_paths: [],
+      remaining_target_paths: [repo.alphaPath, repo.betaPath],
+      checked: 2,
+      verified: 1,
+      failed: 1,
+      missing: 0,
+    });
+    const digestSummary = JSON.parse(digestLogs[0]!);
+    expect(digestSummary.targets[0]).toMatchObject({
+      target_path: repo.alphaPath,
+      status: 'digest_mismatch',
+      reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+    });
+    expect(digestSummary.targets[1]).toMatchObject({
+      target_path: repo.betaPath,
+      status: 'verified',
+    });
+    expect(await readFile(alphaFile, 'utf8')).toBe(tampered);
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+
+    const capLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.betaPath,
+          'max-bytes': '4',
+        },
+        { log: (line) => capLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF installed target prune failed: TUF_INSTALLED_TARGET_TOO_LARGE/);
+    expect(JSON.parse(capLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_TOO_LARGE',
+      max_bytes: 4,
+      state_updated: false,
+      deleted_target_paths: [],
+      removed_target_paths: [],
+    });
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+    if (process.platform !== 'win32') {
+      await rm(alphaFile);
+      await symlink(betaFile, alphaFile);
+      const symlinkLogs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'prune-installed-targets',
+          {
+            'install-state': installStatePath,
+            'output-dir': outputDir,
+            'target-path': repo.alphaPath,
+          },
+          { log: (line) => symlinkLogs.push(line) },
+        ),
+      ).rejects.toThrow(/TUF installed target prune failed: TUF_INSTALLED_TARGET_NOT_REGULAR/);
+      expect(JSON.parse(symlinkLogs[0]!).targets[0]).toMatchObject({
+        target_path: repo.alphaPath,
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_NOT_REGULAR',
+      });
+      expect((await lstat(alphaFile)).isSymbolicLink()).toBe(true);
+      expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+      expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    }
+    await rm(alphaFile, { force: true });
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+
+    const notDirectoryPath = path.join(outDir, 'not-a-directory');
+    await writeFile(notDirectoryPath, 'file', 'utf8');
+    for (const outputPath of [notDirectoryPath, path.join(outDir, 'missing-dir')]) {
+      const logs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'prune-installed-targets',
+          {
+            'install-state': installStatePath,
+            'output-dir': outputPath,
+            'target-path': repo.alphaPath,
+          },
+          { log: (line) => logs.push(line) },
+        ),
+      ).rejects.toThrow(/Unable to access TUF output directory/);
+      expect(logs).toHaveLength(0);
+    }
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+
+    const unknownLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': 'unknown.json',
+        },
+        { log: (line) => unknownLogs.push(line) },
+      ),
+    ).rejects.toThrow(/Invalid TUF install prune request: TUF_INSTALL_PRUNE_INVALID/);
+    expect(unknownLogs).toHaveLength(0);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+
+    const collisionStatePath = path.join(outputDir, repo.alphaPath);
+    await writeFile(collisionStatePath, stateBefore, 'utf8');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': collisionStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.alphaPath,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--install-state must not resolve to a recorded target file path/);
+    expect(await readFile(collisionStatePath, 'utf8')).toBe(stateBefore);
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': collisionStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.betaPath,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/--install-state must not resolve to a recorded target file path/);
+    expect(await readFile(collisionStatePath, 'utf8')).toBe(stateBefore);
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+
+    const usageCases: Array<[Record<string, string | boolean | string[] | undefined>, RegExp]> = [
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        /missing required --target-path/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': [repo.alphaPath, repo.alphaPath],
+        },
+        /duplicate --target-path/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.alphaPath,
+          'dry-run': 'yes',
+        },
+        /--dry-run does not take a value/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.alphaPath,
+          'max-bytes': '0',
+        },
+        /--max-bytes must be between 1 and 16777216/,
+      ],
+    ];
+    for (const [args, pattern] of usageCases) {
+      await expect(
+        runTufCommand(verifyEnv, 'prune-installed-targets', args, { log: () => {} }),
+      ).rejects.toThrow(pattern);
+    }
+    expect(await readFile(alphaFile, 'utf8')).toBe(repo.alphaContent);
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+  });
+
+  it('prunes mixed verified and missing targets atomically in one batch', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    await rm(betaFile);
+    const logs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': [repo.betaPath, repo.alphaPath],
+      },
+      { log: (line) => logs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      dry_run: false,
+      state_updated: true,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      verified_target_paths: [repo.alphaPath],
+      missing_target_paths: [repo.betaPath],
+      removed_target_paths: [repo.alphaPath, repo.betaPath],
+      deleted_target_paths: [repo.alphaPath],
+      remaining_target_paths: [],
+      checked: 2,
+      verified: 1,
+      failed: 0,
+      missing: 1,
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(pruned);
+    expect((await readdir(outputDir)).sort()).toEqual([]);
+    expect(JSON.parse(await readFile(installStatePath, 'utf8'))).toEqual({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {},
+    });
+    await expect(lstat(alphaFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(betaFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('reports structured commit failures and leaves files/state unchanged', async () => {
+    if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) {
+      return;
+    }
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const alphaBefore = await readFile(alphaFile, 'utf8');
+    const betaBefore = await readFile(betaFile, 'utf8');
+    await chmod(outDir, 0o555);
+    const logs: string[] = [];
+    try {
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'prune-installed-targets',
+          {
+            'install-state': installStatePath,
+            'output-dir': outputDir,
+            'target-path': repo.alphaPath,
+          },
+          { log: (line) => logs.push(line) },
+        ),
+      ).rejects.toThrow(
+        /Unable to commit TUF installed target prune: Unable to stage TUF install state update/,
+      );
+    } finally {
+      await chmod(outDir, 0o755);
+    }
+    const summary = JSON.parse(logs[0]!) as Record<string, unknown>;
+    expect(summary).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALL_PRUNE_COMMIT_FAILED',
+      dry_run: false,
+      state_updated: false,
+      rollback_complete: true,
+      target_paths: [repo.alphaPath],
+      verified_target_paths: [repo.alphaPath],
+      missing_target_paths: [],
+      removed_target_paths: [],
+      deleted_target_paths: [],
+      remaining_target_paths: [repo.alphaPath, repo.betaPath],
+      checked: 1,
+      verified: 1,
+      failed: 0,
+      missing: 0,
+    });
+    expect(summary['message']).toEqual(expect.stringContaining('Unable to stage TUF install state update'));
+    expect(summary['write_error']).toEqual(expect.stringContaining('Unable to stage TUF install state update'));
+    expect(summary).not.toHaveProperty('rollback_errors');
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect(await readFile(alphaFile, 'utf8')).toBe(alphaBefore);
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+    expect((await readdir(outDir)).sort()).toEqual(
+      ['install-state.json', 'installed'].sort(),
+    );
+  });
+
+  it('rejects prune usage and state-file errors before inspection', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const missingStatePath = path.join(outDir, 'missing-state.json');
+    const invalidStatePath = path.join(outDir, 'invalid-state.json');
+    await writeFile(invalidStatePath, '{not-json');
+    const cases: Array<[Record<string, string | boolean | string[] | undefined>, RegExp]> = [
+      [
+        { 'install-state': missingStatePath, 'output-dir': outputDir, 'target-path': repo.alphaPath },
+        /Unable to read TUF install state file .*: file does not exist/,
+      ],
+      [
+        { 'install-state': invalidStatePath, 'output-dir': outputDir, 'target-path': repo.alphaPath },
+        /Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': repo.alphaPath,
+          'max-bytes': '16777217',
+        },
+        /--max-bytes must be between 1 and 16777216/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': Array.from({ length: 33 }, () => repo.alphaPath),
+        },
+        /--target-path may be repeated at most 32 times/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir, 'target-path': '' },
+        /--target-path requires a non-empty value/,
+      ],
+    ];
+    for (const [args, pattern] of cases) {
+      const logs: string[] = [];
+      await expect(
+        runTufCommand(verifyEnv, 'prune-installed-targets', args, {
+          log: (line) => logs.push(line),
+        }),
+      ).rejects.toThrow(pattern);
+      expect(logs).toHaveLength(0);
+    }
+  });
+
 });

@@ -287,8 +287,9 @@ layout and delegated-target rules, and explicit limitations (authenticated
 client state custody, and a complete install/update protocol, online timestamp
 scheduling, and full updater compatibility remain follow-up; bounded
 multi-target verified fetch and atomic directory installation, bounded target
-install inventory with read-only installed-target verification, and bounded
-client refresh across root rotation are available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+install inventory with read-only installed-target verification and bounded
+explicit-target pruning, and bounded client refresh across root rotation are
+available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
 `verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
@@ -334,12 +335,22 @@ Python `create_tuf_install_state`/`parse_tuf_install_state`/
 `serialize_tuf_install_state` plus CLI `--install-state <file>` on
 `tuf fetch-targets` (deterministic bounded target map with per-entry verification
 context, max 256 entries, structural validation only, atomic co-commit with
-targets/state, no pruning); read-only installed-target verification is
-available through SDK `verifyTufInstallState`/`verify_tuf_install_state` and
-CLI `tuf verify-installed-targets` (hashes caller-supplied bytes or bounded
+targets/state; target pruning is a separate explicit operation); read-only
+installed-target verification is available through SDK
+`verifyTufInstallState`/`verify_tuf_install_state` and CLI
+`tuf verify-installed-targets` (hashes caller-supplied bytes or bounded
 regular files under `--output-dir` against recorded length/SHA-256, reports
 verified/missing/length_mismatch/digest_mismatch/too_large/invalid verdicts
-without writes or deletion).
+without writes or deletion). Bounded explicit-target pruning is available
+through SDK `pruneTufInstallState`/`prune_tuf_install_state` (pure in-memory
+state-entry removal requiring 1..32 unique recorded target paths; invalid
+selection `TUF_INSTALL_PRUNE_INVALID`) and CLI
+`tuf prune-installed-targets [--dry-run]` (local-only bounded verification of
+selected recorded files, missing files state-only removal, any existing file
+failure aborts all changes, apply stages/re-verifies backups and commits
+rewritten state with best-effort rollback/cleanup; never scans/deletes
+unrecorded files, re-authenticates metadata/signatures/root trust, or provides
+a crash-atomic multi-file transaction).
 
 **Key rotation policy.** Registration validates the declared algorithm against
 the actual key material (`PUBLIC_KEY_ALGORITHM_MISMATCH`), validity windows

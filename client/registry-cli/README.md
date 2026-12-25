@@ -137,6 +137,13 @@ Its first job is local-first bootstrap:
   not-regular/too-large statuses, per-file `--max-bytes` cap default 1 MiB max
   16 MiB, JSON summary with counts/paths; no network, API token, writes, or
   deletion/pruning)
+- `registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]`
+  — local bounded pruning of explicitly selected recorded installed targets:
+  verifies selected files (regular-file/no-follow/bounded reads/length/SHA-256,
+  missing allowed as state-only removal), aborts all changes on any file
+  failure, stages/commits state and verified file backups with best-effort
+  rollback, supports `--dry-run`; no network/API token, never scans or deletes
+  unrecorded files, no metadata/signature re-auth or crash-atomic transaction
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -931,6 +938,13 @@ registry-operator tuf fetch-targets \
 
 registry-operator tuf verify-installed-targets \
   --install-state ./install-state.json --output-dir ./installed-targets
+
+registry-operator tuf prune-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path skill-beta.json --dry-run
+registry-operator tuf prune-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets \
+  --target-path skill-beta.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -1073,11 +1087,13 @@ atomically with target files and optional `--state`; the summary reports
 (summary ordering is lexicographic; serialized install-state maps follow each
 SDK's deterministic key order, with TS integer-index-like keys using JavaScript
 ordering). Other TUF actions reject `--install-state` as unsupported. Install
-state is caller-managed local inventory with structural validation and optional
+state is caller-managed local inventory with structural validation, optional
 read-only installed-target verification via `tuf verify-installed-targets` (or
-SDK `verifyTufInstallState`): it does not re-authenticate
-metadata/signatures, authorize skipping metadata/target verification,
-delete/prune files, or reconcile files absent from the inventory.
+SDK `verifyTufInstallState`), and explicit-target pruning via
+`tuf prune-installed-targets` (or SDK `pruneTufInstallState` for in-memory
+state entries): `fetch-targets` and verification do not re-authenticate
+metadata/signatures, authorize skipping metadata/target verification, delete
+files, scan/reconcile unrecorded files, or prune automatically.
 `tuf verify-installed-targets` requires `--install-state <file>` and
 `--output-dir <dir>` with optional `--max-bytes` (1..16777216, default 1048576).
 It is local/read-only and writes nothing: it validates the install state
@@ -1097,8 +1113,42 @@ inspection/open/read errors, or `TUF_INSTALLED_TARGET_INVALID`); summary carries
 summary and exit non-zero; unrecorded files are not scanned and files/state are
 never modified or pruned. The default cap matches the default fetch cap; pass a
 matching/larger `--max-bytes` when verifying installs fetched with a larger
-`tuf fetch-targets --max-bytes`. `--install-state` is accepted by
-`tuf fetch-targets` and `tuf verify-installed-targets` only.
+`tuf fetch-targets --max-bytes`. `tuf prune-installed-targets` requires
+`--install-state <file>`, an existing directory `--output-dir`, and one or more
+`--target-path <path>` (1..32 unique recorded safe single-segment paths), with
+optional `--max-bytes` (1..16777216, default 1048576) and `--dry-run`. It is
+local-only (no network or API/MCP token): it validates state/selection and
+rejects `--install-state` resolving to any recorded target file path before
+inspection, then verifies selected targets sequentially in lexicographic order
+using the same bounded regular-file/no-follow/non-blocking/fstat/read and
+length/SHA-256 checks. Missing files are allowed and remove only the state
+entry; any existing file failure (length/digest mismatch, `too_large`,
+`not_regular`, `unreadable`, `invalid`) aborts the entire operation without
+changing files or state, logging a byte-stripped summary and exiting non-zero.
+`--dry-run` logs the planned summary with no writes/deletions. On apply, the
+command stages new state bytes next to `--install-state`, renames verified
+target files to temporary backups in `--output-dir` and re-verifies moved
+backup bytes, commits the state via state backup replace, then best-effort
+removes backups; failures before commit roll back moved targets/state
+best-effort (commit/staging failure summaries report `valid: false`, `reason:
+TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, and
+`rollback_complete`; incomplete rollback adds `rollback_errors` and omits
+`remaining_target_paths`; `cleanup_errors` reports post-commit backup cleanup
+failure; no crash-atomic transaction across process termination/power loss).
+Summary fields: `valid`, `reason`
+(`planned`/`pruned`/`TUF_INSTALL_PRUNE_COMMIT_FAILED`/verification failure
+code), `dry_run`,
+`state_updated`, `repository_id`, `install_state_file`, `output_dir`,
+`max_bytes`, `target_paths`, `verified_target_paths`, `missing_target_paths`,
+`removed_target_paths`, `deleted_target_paths`, `remaining_target_paths`
+(planned remaining on dry-run success, actual remaining after apply, original
+entries on verification failure or complete commit-failure rollback, omitted
+on incomplete rollback; commit failure uses `rollback_complete`/`rollback_errors`),
+`checked`/`verified`/`failed`/`missing` counts (`failed` excludes missing), and
+per-target `targets` verdicts. Unrecorded files are
+never scanned or deleted; metadata/signatures/root trust are not
+re-authenticated. `--install-state` is accepted by `tuf fetch-targets`,
+`tuf verify-installed-targets`, and `tuf prune-installed-targets` only.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state
