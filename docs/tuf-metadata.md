@@ -60,10 +60,12 @@ readable, and reissuing binds it to the current root.
   (including bounded multi-target sets), can persist/restore bounded local
   client state from a verified bundle and convert it into previous-metadata
   progression inputs, can persist/restore bounded target install inventory from
-  verified multi-target batch results, and can fetch and verify a bounded
-  next-version root update chain from verified mirrors; they do not implement
-  automatic metadata/state transition after root rotation, authenticated client
-  state custody, or a full updater.
+  verified multi-target batch results, can fetch and verify a bounded
+  next-version root update chain from verified mirrors, and can refresh the
+  client across root rotation (root update → reissued mirrors verification →
+  metadata sync → new client state, with automatic next-version mirrors fetch
+  or caller-supplied updated mirrors); they do not implement authenticated
+  client state custody or a full updater.
 - Optional TUF `consistent_snapshot` boolean in root metadata (absent/false by
   default). Once enabled, a later root rotation cannot disable it
   (`TUF_CONSISTENT_SNAPSHOT_DOWNGRADE`). Consistent repositories expose a
@@ -239,13 +241,94 @@ readable, and reissuing binds it to the current root.
   fires only when the shared budget is exhausted before a fetch starts; an
   in-fetch mirror/body timeout yields `TUF_MIRROR_FETCH_FAILED` with a
   `TUF_MIRROR_FETCH_TIMEOUT` attempt (matching metadata sync). It does not
-  automatically re-sync metadata under the rotated root, update client state,
-  or persist root state; after rotation mirrors metadata must be reissued bound
-  to the new root, callers should pin the new root, and create a fresh state
-  file (prior state root context is rejected). `tuf update-root` writes the
+  itself re-sync metadata or update client state after rotation (use the
+  client-refresh helper below to compose root update + reissued mirrors +
+  metadata sync + new state); after rotation mirrors metadata must be reissued
+  bound to the new root. `tuf update-root` writes the
   final verified root atomically to `--output` (current root bytes when up to
   date), rejects `--output` paths that overwrite `--root`, `--mirrors`, or
   `--previous-mirrors`, and strips raw bytes from its JSON summary.
+- Bounded client refresh across root rotation (`refreshTufClient`/
+  `refresh_tuf_client` and `registry-operator tuf refresh`): composes bounded
+  verified root update, reissued mirrors verification, verified metadata bundle
+  sync, and `TufClientState` creation in one call under one shared
+  fetch-attempt timeout budget (`timeoutMs`/`timeout_ms`, default 10,000 ms;
+  root-update fetch attempts, optional reissued mirrors fetch, and metadata
+  fetch attempts share the budget; mirror selection/verification crypto
+  overhead outside fetch calls is not separately metered). It verifies the
+  pinned root, applies the bounded root-update chain using the input
+  root-pinned `mirrors` metadata, verifies the input mirrors against the
+  starting root (with optional `previousMirrors`/`previous_mirrors`
+  progression), then chooses final mirrors: when the root updated and
+  `updatedMirrors`/`updated_mirrors` is omitted, it fetches the next-version
+  reissued mirrors document automatically (`<oldMirrorsVersion+1>.mirrors.json`
+  for consistent-snapshot final roots or `mirrors.json` for legacy roots)
+  through the initial verified mirror candidates within the shared budget
+  (the initial mirrors metadata must authorize that mirrors path, and callers
+  can supply `updatedMirrors` instead when it does not). Multi-root update
+  chains where intermediate roots each received their own reissued mirrors
+  metadata (mirrors versions advancing more than once across the chain) are
+  not traversed: auto-fetch of the next version fails closed under the final
+  root (for example `TUF_MIRRORS_*` for consistent snapshots or
+  `TUF_VERSION_ROLLBACK` for a legacy final mirrors document) and supplying
+  later-version mirrors fails closed with previous-mirrors progression
+  (`TUF_VERSION_ROLLBACK`); keep
+  mirrors metadata version progression aligned with the bounded profile or
+  use separate explicit intermediate-root steps. When `updatedMirrors` is
+  supplied, it is verified locally under the final
+  root without a mirrors network fetch; when the root is unchanged and
+  `updatedMirrors` is omitted, the input mirrors metadata is reused. Final
+  mirrors metadata must verify under the final root with previous-mirrors
+  progression from the input mirrors (`+1` or identical replay; root rotation
+  requires a new version). Metadata sync then runs under the final root and
+  verified mirrors with remaining shared budget, optional previous metadata
+  inputs, optional `previousState`/`previous_state` (which converts to
+  previous inputs and must carry starting-root context; conflicts with raw
+  previous inputs), and produces a new `TufClientState`. Options include
+  `repositoryId`/`repository_id`, `now`, `maxRootUpdates`/`max_root_updates`,
+  `maxBytes`/`max_bytes`, and `fetchFn` (TS/CLI). Results report `valid`,
+  `reason` (`refreshed` on success), `root_updated`, final/previous root
+  context, `root_update`, `mirrors_verification`, verified `mirrors` document
+  bytes (`version`, `sha256`, `length`, `bytes`), `metadata`, `state`,
+  `failed_path`, and aggregate `attempts`. Failure reasons propagate from the
+  failing stage (root update codes such as `TUF_ROOT_UPDATE_INVALID`/timeout,
+  `TUF_MIRROR_FETCH_FAILED`/`TUF_MIRROR_NOT_FOUND` for automatic reissued
+  mirrors fetch, `TUF_MIRRORS_*` verification failures, metadata sync failure
+  codes such as `TUF_METADATA_SYNC_TIMEOUT`), `TUF_CLIENT_REFRESH_TIMEOUT`
+  when the shared budget is exhausted before a subsequent stage fetch,
+  `TUF_CLIENT_REFRESH_INVALID` for invalid input/state-conflict contracts, and
+  `TUF_CLIENT_STATE_INVALID` for invalid or root-mismatched previous state;
+  failures retain completed earlier-stage context (for example a valid
+  `root_update` when metadata sync fails) but omit `state` and never write
+  local files in SDK helpers. CLI `tuf refresh` requires `--root`,
+  `--root-sha256`, `--mirrors`, `--root-output <file>`,
+  `--mirrors-output <file>`, and `--output-dir <dir>`, with optional
+  `--updated-mirrors <file>`, `--state <file>`, `--previous-*`,
+  `--max-updates` (1..32, default 8), `--max-bytes`, `--timeout-ms`,
+  `--repository-id`, and `--now`. It reads previous client state before
+  network (root context must match `--root-sha256`; repository context must
+  match `--repository-id` when supplied; conflicts with any `--previous-*`
+  flag), rejects `--root-output`, `--mirrors-output`, and `--state` paths
+  colliding with any input file (`--root`, `--mirrors`, `--updated-mirrors`,
+  `--previous-*` including delegated-role files) or each other before
+  network, and rejects metadata output paths that would collide with input
+  files, root/mirrors/state outputs, or each other before writing. On success
+  it writes the final verified root to `--root-output`, the final verified
+  mirrors metadata (auto-fetched, supplied, or reused) to `--mirrors-output`,
+  verified metadata documents with repository-layout filenames into
+  `--output-dir`, and (when requested) the new state to `--state` in one
+  atomic multi-file commit with best-effort rollback; on fetch/verification
+  failure it logs a byte-stripped summary and exits non-zero without writing
+  any output; on write failure it logs `write_error` and exits non-zero
+  without committing new files/state. The summary strips raw bytes
+  (root/update/metadata/mirrors documents and drops the inline `state` object)
+  and reports `root_output`, `mirrors_output`, `output_dir`, and
+  `state_file` when requested. `--mirrors-output` supplies the verified
+  mirrors document needed by the next CLI operation after rotation (state still
+  excludes mirrors metadata). Client refresh does not write target content or
+  install inventory, does not authenticate state custody remotely, and does
+  not schedule timestamps.
+
 - Bounded local client state persistence in TypeScript
   (`createTufClientState`, `serializeTufClientState`, `parseTufClientState`,
   `tufClientStatePreviousInputs`, error code `TUF_CLIENT_STATE_INVALID` via
@@ -402,13 +485,14 @@ readable, and reissuing binds it to the current root.
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- a complete root-rotation/install/update client protocol (automatic
-  metadata/state transition after root rotation or full update orchestration)
-  or an online timestamp signer/scheduler (bounded single-resource mirror
-  fetch, bounded verified root update chains, bounded verified metadata bundle
-  sync, bounded verified single-target and multi-target content fetch, bounded
-  local client state persistence, and bounded target install inventory are
-  available; see above);
+- a complete root-rotation/install/update client protocol (full update
+  orchestration beyond bounded refresh) or an online timestamp
+  signer/scheduler (bounded single-resource mirror fetch, bounded verified root
+  update chains, bounded client refresh with root rotation + reissued/auto-
+  fetched mirrors + metadata sync + state creation, bounded verified metadata
+  bundle sync, bounded verified single-target and multi-target content fetch,
+  bounded local client state persistence, and bounded target install inventory
+  are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
@@ -417,8 +501,10 @@ compatibility. In particular, it does not provide:
   gates, read gates, transparency/witness trust, or trust ranking;
 - automatic revocation when a target disappears from a newer targets document
   or delegation is removed from a newer targets document;
-- authenticated/remote client state custody or automatic root/staged state
-  transitions. Bounded local client state persistence (including delegated
+- authenticated/remote client state custody or a full staged/authenticated
+  update protocol (bounded local client refresh across root rotation is
+  implemented via `refreshTufClient`/`refresh_tuf_client` and CLI
+  `tuf refresh`). Bounded local client state persistence (including delegated
   target metadata) is implemented via the SDK state helpers and CLI `--state`,
   but the state file is caller-managed local cache: parsing validates schema
   and metadata/binding consistency without re-authenticating signatures or
@@ -1042,13 +1128,12 @@ unset (the failing link may be a delegated role). Success returns `reason:
 "synced"` with verified
 `timestamp`/`snapshot`/`targets`/`delegated` documents (`path`, `url`,
 `sha256`, `length`, per-document `attempts`, `bytes`), root context, aggregate
-`attempts`, and the full `verification` result. Automatic metadata/state
-transition after root rotation, authenticated client state custody, and online
-timestamp scheduling are not performed; callers can persist the verified bundle
-locally with the SDK state helpers or CLI `--state`, use the separate root
-update helper to advance the pinned root, and persist verified multi-target
-install inventory with the separate install-state helpers or CLI
-`--install-state`. Verified target fetch
+`attempts`, and the full `verification` result. Authenticated client state
+custody and online timestamp scheduling are not performed; callers can persist
+the verified bundle locally with the SDK state helpers or CLI `--state`, use
+the separate root update and client-refresh helpers to advance the pinned root
+and transition state across rotation, and persist verified multi-target install
+inventory with the separate install-state helpers or CLI `--install-state`. Verified target fetch
 (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`) runs the same metadata
 sync first, validates the safe single-segment target path
 (`TUF_TARGET_PATH_INVALID`), resolves it through top-level targets or pre-order
@@ -1091,9 +1176,9 @@ document is not authenticated, so protect it as local trust state and do not
 treat parsing as signature/root re-verification.
 
 The operator CLI verifies TUF metadata files without network access, fetches
-one metadata/target resource from verified mirror candidates, and syncs and
-verifies metadata bundles (bounded; not a root-rotation/install/update
-protocol):
+one metadata/target resource from verified mirror candidates, syncs and
+verifies metadata bundles, and provides bounded root-update and client-refresh
+helpers (not a full install/update protocol):
 
 ```bash
 registry-operator verify tuf-root \
@@ -1163,6 +1248,14 @@ registry-operator tuf fetch-target \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --target-path skill-publication.json \
   --output skill-publication.json --state ./tuf-state.json
+
+# Refresh across root rotation: bounded root update, automatic next-version
+# reissued mirrors fetch (or --updated-mirrors), metadata sync, and state.
+registry-operator tuf refresh \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json --root-output root-v2.json \
+  --mirrors-output mirrors-v2.json \
+  --output-dir ./tuf-metadata --state ./tuf-state.json
 
 # Fetch and atomically install multiple verified targets into a directory.
 registry-operator tuf fetch-targets \
@@ -1241,8 +1334,33 @@ registry-operator tuf fetch-targets \
   `TUF_ROOT_UPDATE_TIMEOUT` fires only when the shared budget is exhausted
   before a fetch starts; an in-fetch timeout propagates
   `TUF_MIRROR_FETCH_FAILED` with a `TUF_MIRROR_FETCH_TIMEOUT` attempt. It does
-  not re-sync metadata or update client state after root rotation; reissue
-  mirrors metadata for the new root before subsequent operations.
+  not itself re-sync metadata or update client state after root rotation; use
+  `tuf refresh` (or reissue mirrors metadata for the new root and run the
+  metadata/state helpers separately).
+- `tuf refresh` requires `--root`, `--root-sha256`, `--mirrors`,
+  `--root-output <file>`, `--mirrors-output <file>`, and `--output-dir <dir>`.
+  It runs bounded client refresh (root update → final mirrors
+  verification/reissued mirrors fetch → metadata sync → new state) under one
+  shared `--timeout-ms` fetch-attempt budget with `--max-updates` (1..32,
+  default 8) and per-document/target `--max-bytes`. Optional
+  `--updated-mirrors <file>` supplies reissued mirrors metadata under the
+  final root; otherwise root updates auto-fetch the next-version mirrors
+  document through the initial mirrors (multi-root chains where intermediate
+  roots had separately reissued mirrors metadata fail closed, matching the
+  SDK helper). Optional `--state <file>` reads/tracks previous state (root
+  context must match `--root-sha256`, repository context must match
+  `--repository-id` when supplied, conflicts with `--previous-*`) and writes
+  the new state; alternatively use `--previous-*` progression inputs.
+  `--root-output`, `--mirrors-output`, and `--state` are rejected if they
+  resolve to any input file or each other before network; metadata output
+  paths are checked for collisions (including canonical/symlink/
+  case-insensitive aliases) with inputs and other outputs before writing. On
+  success the final verified root, final verified mirrors metadata, metadata
+  documents, and optional state are committed together atomically with
+  best-effort rollback; failures log a byte-stripped summary and exit non-zero
+  without committing files (write failures log `write_error`). The summary
+  reports `root_output`, `mirrors_output`, `output_dir`, and `state_file` when
+  requested.
 - `tuf sync-metadata` requires `--root`, `--root-sha256`, `--mirrors`, and
   `--output-dir`. It runs verified metadata bundle sync and writes the verified
   documents into `--output-dir` (created as needed before staging) using their
@@ -1287,7 +1405,7 @@ registry-operator tuf fetch-targets \
   `repository_id` mismatch with `--repository-id` fails closed), merges the
   verified batch preserving unrequested entries, and reports
   `install_state_file`/`install_state_targets` in the summary.
-- `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads a persisted
+- `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh` loads a persisted
   client state document before any network request. A missing file starts with
   no previous inputs; an existing file must pass strict state validation and
   its `root_sha256` must match `--root-sha256`, otherwise the command fails
@@ -1296,7 +1414,8 @@ registry-operator tuf fetch-targets \
   combined with any `--previous-*` flag. State JSON (`state_version: 1`) stores
   the verified bundle metadata and root/repository context but not mirrors
   metadata, target install inventory (stored separately via `--install-state`),
-  or root-rotation state. On success, verified output files and state are staged
+  or root-rotation state; CLI `tuf refresh` persists final verified mirrors
+  metadata separately via `--mirrors-output`. On success, verified output files and state are staged
   and committed together (best-effort rollback restores prior files on
   write/rename failure), and the JSON summary reports `state_file`; state write
   failures exit non-zero with structured `write_error` logging without
@@ -1483,19 +1602,23 @@ target entry.
   `fetch_tuf_verified_metadata`), verified target fetch (`tuf fetch-target`,
   `fetchTufVerifiedTarget`, `fetch_tuf_verified_target`), bounded multi-target verified fetch and atomic
   directory installation (`tuf fetch-targets`, `fetchTufVerifiedTargets`,
-  `fetch_tuf_verified_targets`), bounded local client state persistence (SDK
-  `createTufClientState`/`create_tuf_client_state` and related helpers plus CLI
-  `--state`), bounded target install inventory (SDK
+  `fetch_tuf_verified_targets`), bounded client refresh across root rotation
+  (SDK `refreshTufClient`/`refresh_tuf_client` plus CLI `tuf refresh`), bounded
+  local client state persistence (SDK `createTufClientState`/
+  `create_tuf_client_state` and related helpers plus CLI `--state`), bounded
+  target install inventory (SDK
   `createTufInstallState`/`create_tuf_install_state` and related helpers plus
   CLI `--install-state` on `tuf fetch-targets`), and offline TypeScript/Python
   SDK verifier helpers are implemented and expose no API writes
   (bootstrap/root/targets/delegated-targets/snapshot/timestamp/mirrors writes
   stay API-only; `tuf fetch`, `tuf update-root`, and `tuf fetch-target` write
-  only their local `--output` files, `tuf fetch-targets` writes target files
-  and optional install state into `--output-dir`/paths, `tuf sync-metadata`
-  writes verified metadata files into `--output-dir` on success, and `tuf
-  sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` write `--state` files
-  only on success).
+  only their local `--output` files, `tuf refresh` writes `--root-output`,
+  `--mirrors-output`, metadata documents into `--output-dir`, and optional
+  `--state` atomically,
+  `tuf fetch-targets` writes target files and optional install state into
+  `--output-dir`/paths, `tuf sync-metadata` writes verified metadata files into
+  `--output-dir` on success, and `tuf sync-metadata`/`tuf fetch-target`/`tuf
+  fetch-targets` write `--state` files only on success).
 - Interoperability testing against a complete TUF updater remains follow-up
   work; server-side snapshot/timestamp roles, consistent snapshot layout
   endpoints (including version-prefixed timestamp copies), root-authorized
@@ -1505,10 +1628,9 @@ target entry.
   offline mirrors metadata verification and candidate selection (including
   optional previous-mirrors progression), bounded single-resource mirror
   fetching/downloading, bounded verified root update chains, bounded verified
-  metadata bundle sync, bounded verified single-target and multi-target
-  content fetch with atomic directory installation, bounded local client state
-  persistence for verified metadata bundles, bounded target install inventory,
-  and consistent-snapshot downgrade checks are implemented. Automatic
-  metadata/state transition after root rotation, authenticated client state
-  custody, and a complete install/update client protocol remain follow-up
-  work.
+  metadata bundle sync, bounded client refresh across root rotation, bounded
+  verified single-target and multi-target content fetch with atomic directory
+  installation, bounded local client state persistence for verified metadata
+  bundles, bounded target install inventory, and consistent-snapshot downgrade
+  checks are implemented. Authenticated client state custody and a complete
+  install/update client protocol remain follow-up work.

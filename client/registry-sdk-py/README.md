@@ -23,6 +23,7 @@ from signet_registry import (
     fetch_tuf_verified_targets,
     parse_tuf_client_state,
     parse_tuf_install_state,
+    refresh_tuf_client,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
     serialize_tuf_install_state,
@@ -381,9 +382,44 @@ What you get:
   `TUF_ROOT_UPDATE_INVALID`. `TUF_ROOT_UPDATE_TIMEOUT` fires only when the
   shared budget is exhausted before a fetch starts; an in-fetch mirror/body
   timeout yields `TUF_MIRROR_FETCH_FAILED` with a
-  `TUF_MIRROR_FETCH_TIMEOUT` attempt. It does not automatically re-sync
-  metadata or update client state after rotation; reissue mirrors metadata for
-  the new root, pin the new root, and create a fresh state file.
+  `TUF_MIRROR_FETCH_TIMEOUT` attempt. It does not itself re-sync metadata or
+  update client state after rotation; use `refresh_tuf_client` below to compose
+  root update, reissued mirrors verification, metadata sync, and new state.
+- Bounded client refresh across root rotation — `refresh_tuf_client(root=...,
+  mirrors=..., expected_root_sha256=..., updated_mirrors=None,
+  previous_state=None, previous_mirrors=None, previous_targets=None,
+  previous_snapshot=None, previous_timestamp=None,
+  previous_delegated_roles=None, repository_id=None, now=None,
+  max_root_updates=None, max_bytes=None, timeout_ms=None)` composes bounded
+  root update, final mirrors verification, metadata sync, and
+  `TufClientState` creation under one shared fetch-attempt timeout budget. It
+  verifies input mirrors against the starting root, then on root update
+  auto-fetches the next-version reissued mirrors document
+  (`<old_mirrors_version+1>.mirrors.json` for consistent-snapshot final roots
+  or `mirrors.json` for legacy) through initial verified mirror candidates
+  unless `updated_mirrors` is supplied (verified locally under the final root
+  without a mirrors fetch); when the root is unchanged and `updated_mirrors` is
+  omitted, reuses input mirrors. Final mirrors verify under the final root with
+  previous-mirrors progression from input mirrors (`+1`/identical replay).
+  Metadata sync runs under final root/verified mirrors with remaining budget
+  and optional previous inputs or `previous_state` (converted to previous
+  inputs; must match starting root context and conflicts with raw previous
+  inputs). Returns `TufClientRefreshResult` (`valid`, `reason="refreshed"` on
+  success, `root_updated`, previous/final root context, `root_update`,
+  `mirrors_verification`, `mirrors` `TufVerifiedMirrorsDocument`, `metadata`,
+  `state`, `failed_path`, aggregate `attempts`). Failures propagate stage
+  reasons (`TUF_ROOT_UPDATE_*`, `TUF_MIRROR_FETCH_*`/`TUF_MIRROR_NOT_FOUND` for
+  auto mirrors fetch, `TUF_MIRRORS_*`, metadata sync codes), use
+  `TUF_CLIENT_REFRESH_TIMEOUT` when shared budget is exhausted before a
+  subsequent stage fetch, `TUF_CLIENT_REFRESH_INVALID` for invalid input/state
+  conflicts, and `TufClientStateError` code `TUF_CLIENT_STATE_INVALID` for
+  invalid/mismatched previous state; failures retain completed earlier-stage
+  context but omit state. Multi-root chains where intermediate roots each
+  received separately reissued mirrors metadata are not traversed and fail
+  closed (mirrors root/version progression codes such as `TUF_MIRRORS_*` or
+  `TUF_VERSION_ROLLBACK` on auto-fetch, or `TUF_VERSION_ROLLBACK` for supplied
+  later-version mirrors). State is returned
+  but not persisted; target content and install inventory are untouched.
 - Bounded local TUF client state — `create_tuf_client_state(metadata)`,
   `serialize_tuf_client_state(state)`, `parse_tuf_client_state(document)`, and
   `tuf_client_state_previous_inputs(state)` persist/restore a successful

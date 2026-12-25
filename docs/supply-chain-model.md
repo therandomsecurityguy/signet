@@ -308,7 +308,12 @@ Honest boundaries:
   fetch (`registry-operator tuf fetch`, `fetchTufMirrorResource`/
   `fetch_tuf_mirror_resource`), bounded verified root update
   (`registry-operator tuf update-root`, `fetchTufVerifiedRootUpdate`/
-  `fetch_tuf_verified_root_update`), bounded verified metadata bundle sync
+  `fetch_tuf_verified_root_update`), bounded client refresh across root
+  rotation (`registry-operator tuf refresh`, `refreshTufClient`/
+  `refresh_tuf_client`; root update → reissued/auto-fetched mirrors
+  verification → metadata sync → new state under one shared fetch-attempt
+  timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded verified metadata
+  bundle sync
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
   `fetch_tuf_verified_metadata`), bounded verified target fetch
   (`registry-operator tuf fetch-target`, `fetchTufVerifiedTarget`/
@@ -324,9 +329,8 @@ Honest boundaries:
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
-  replace `PUBLIC_KEY` or existing publication verification. Automatic
-  metadata/state transition after root rotation, authenticated client state
-  custody, a complete install/update protocol, online timestamp
+  replace `PUBLIC_KEY` or existing publication verification. Authenticated
+  client state custody, a complete install/update protocol, online timestamp
   scheduling, and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
