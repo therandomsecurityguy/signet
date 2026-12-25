@@ -4769,6 +4769,35 @@ describe('TUF fetch-targets CLI command', () => {
         { ...baseArgs, state: files['root.json']! },
         /--state must not overwrite --root/,
       ],
+      [
+        { ...baseArgs, 'install-state': files['root.json']! },
+        /--install-state must not overwrite --root/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': ['install-state.json'],
+          'output-dir': outDir,
+          'install-state': path.join(outDir, 'install-state.json'),
+        },
+        /--install-state must not resolve to a target output path/,
+      ],
+      [
+        {
+          ...baseArgs,
+          state: path.join(outDir, 'shared.json'),
+          'install-state': path.join(outDir, 'shared.json'),
+        },
+        /--install-state must not resolve to --state path/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'previous-targets': previousTargetsPath,
+          'install-state': previousTargetsPath,
+        },
+        /--install-state must not overwrite --previous-targets/,
+      ],
     ];
     for (const [args, pattern] of usageCases) {
       await expect(
@@ -4801,6 +4830,62 @@ describe('TUF fetch-targets CLI command', () => {
     ).rejects.toThrow(/Invalid TUF client state file/);
     expect(calls).toEqual([]);
 
+    const invalidInstallStatePath = path.join(outDir, 'invalid-install-state.json');
+    await writeFile(invalidInstallStatePath, '{not-json');
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'install-state': invalidInstallStatePath },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/);
+
+    const mismatchedInstallStatePath = path.join(outDir, 'mismatched-install-state.json');
+    await writeFile(
+      mismatchedInstallStatePath,
+      JSON.stringify({ state_version: 1, repository_id: 'other-repo', targets: {} }),
+    );
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        {
+          ...baseArgs,
+          'install-state': mismatchedInstallStatePath,
+          'repository-id': 'signet-local-test',
+        },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/repository_id does not match --repository-id/);
+    expect(calls).toEqual([]);
+
+    const duplicateKeyNewState = JSON.stringify({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {},
+    }).replace('"state_version":1', '"state_version":1,"state_version":1');
+    await writeFile(invalidInstallStatePath, duplicateKeyNewState);
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'install-state': invalidInstallStatePath },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/);
+    for (const unsupportedAction of ['fetch-target', 'sync-metadata'] as const) {
+      await expect(
+        runTufCommand(
+          batchEnv,
+          unsupportedAction,
+          { 'install-state': path.join(outDir, 'unsupported.json') },
+          { fetchFn, log: () => {} },
+        ),
+      ).rejects.toThrow(/--install-state is only supported by tuf fetch-targets/);
+    }
+    expect(calls).toEqual([]);
+
     if (process.platform !== 'win32') {
       const rootAlias = path.join(outDir, 'root-alias.json');
       await symlink(files['root.json']!, rootAlias);
@@ -4812,6 +4897,15 @@ describe('TUF fetch-targets CLI command', () => {
           { fetchFn, log: () => {} },
         ),
       ).rejects.toThrow(/--state must not overwrite --root/);
+      expect(calls).toEqual([]);
+      await expect(
+        runTufCommand(
+          batchEnv,
+          'fetch-targets',
+          { ...baseArgs, 'install-state': rootAlias },
+          { fetchFn, log: () => {} },
+        ),
+      ).rejects.toThrow(/--install-state must not overwrite --root/);
       expect(calls).toEqual([]);
 
       const linkParent = path.join(outDir, 'link-parent');
@@ -4832,5 +4926,245 @@ describe('TUF fetch-targets CLI command', () => {
       ).rejects.toThrow(/--state must not resolve to a target output path/);
       expect(calls).toEqual([]);
     }
+  });
+
+
+  it('writes and merges bounded install state atomically with optional client state', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-install-state-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const statePath = path.join(outDir, 'state.json');
+    const installStatePath = path.join(outDir, 'install-state.json');
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = repo.routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'output-dir': outputDir,
+      state: statePath,
+      'install-state': installStatePath,
+      now: NOW,
+    };
+    const firstLogs: string[] = [];
+    const first = await runTufCommand(
+      batchEnv,
+      'fetch-targets',
+      {
+        ...baseArgs,
+        'target-path': [repo.alphaPath, repo.betaPath],
+      },
+      { fetchFn, log: (line) => firstLogs.push(line) },
+    );
+    expect(first).toMatchObject({
+      valid: true,
+      state_file: statePath,
+      install_state_file: installStatePath,
+      install_state_targets: [repo.alphaPath, repo.betaPath],
+    });
+    expect(JSON.parse(firstLogs[0]!)).toEqual(first);
+    const installState = JSON.parse(await readFile(installStatePath, 'utf8'));
+    expect(installState).toEqual({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {
+        [repo.alphaPath]: {
+          sha256: repo.alphaSha,
+          length: repo.alphaBytes.byteLength,
+          targets_role: 'targets',
+          targets_version: 1,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+        [repo.betaPath]: {
+          sha256: repo.betaSha,
+          length: repo.betaBytes.byteLength,
+          targets_role: 'targets',
+          targets_version: 1,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+      },
+    });
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(repo.alphaContent);
+    expect(await readFile(path.join(outputDir, repo.betaPath), 'utf8')).toBe(repo.betaContent);
+
+    const secondLogs: string[] = [];
+    const second = await runTufCommand(
+      batchEnv,
+      'fetch-targets',
+      {
+        ...baseArgs,
+        state: path.join(outDir, 'state-second.json'),
+        'target-path': [repo.alphaPath],
+        'output-dir': path.join(outDir, 'installed-second'),
+      },
+      { fetchFn, log: (line) => secondLogs.push(line) },
+    );
+    expect(second).toMatchObject({
+      valid: true,
+      install_state_file: installStatePath,
+      install_state_targets: [repo.alphaPath, repo.betaPath],
+    });
+    expect(JSON.parse(secondLogs[0]!)).toEqual(second);
+    expect(JSON.parse(await readFile(installStatePath, 'utf8'))).toEqual(installState);
+    expect(
+      await readFile(path.join(outDir, 'installed-second', repo.alphaPath), 'utf8'),
+    ).toBe(repo.alphaContent);
+    await expect(
+      readFile(path.join(outDir, 'installed-second', repo.betaPath), 'utf8'),
+    ).rejects.toThrow();
+    expect(await readFile(path.join(outputDir, repo.betaPath), 'utf8')).toBe(repo.betaContent);
+  });
+
+  it('fails closed on install state mismatches and preserves existing state and outputs', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-install-fail-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(path.join(outputDir, 'sentinel.txt'), 'keep');
+    const routes = { ...repo.routes };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const installStatePath = path.join(outDir, 'install-state.json');
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'target-path': [repo.alphaPath],
+      'output-dir': outputDir,
+      'install-state': installStatePath,
+      now: NOW,
+    };
+    const mismatchedState = JSON.stringify({
+      state_version: 1,
+      repository_id: 'other-repo',
+      targets: {},
+    });
+    await writeFile(installStatePath, mismatchedState);
+    const mismatchLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'target-path': [repo.alphaPath, repo.betaPath] },
+        { fetchFn, log: (line) => mismatchLogs.push(line) },
+      ),
+    ).rejects.toThrow(/Unable to write TUF targets\/state: TUF_INSTALL_STATE_INVALID/);
+    expect(JSON.parse(mismatchLogs[0]!)).toMatchObject({
+      valid: true,
+      install_state_file: installStatePath,
+      write_error: expect.stringContaining('TUF_INSTALL_STATE_INVALID'),
+    });
+    expect(await readFile(installStatePath, 'utf8')).toBe(mismatchedState);
+    await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
+    await expect(readFile(path.join(outputDir, repo.betaPath), 'utf8')).rejects.toThrow();
+    expect(await readFile(path.join(outputDir, 'sentinel.txt'), 'utf8')).toBe('keep');
+    expect(calls).toHaveLength(5);
+
+    calls.length = 0;
+    const validState = JSON.stringify({
+      state_version: 1,
+      repository_id: 'signet-local-test',
+      targets: {
+        [repo.alphaPath]: {
+          sha256: repo.alphaSha,
+          length: repo.alphaBytes.byteLength,
+          targets_role: 'targets',
+          targets_version: 1,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+      },
+    });
+    await writeFile(installStatePath, validState);
+    const tampered = repo.betaContent.replace('beta', 'betA');
+    routes[`https://mirror.example.test/targets/${repo.betaFilename}`] = tampered;
+    const tamperedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        { ...baseArgs, 'target-path': [repo.alphaPath, repo.betaPath] },
+        { fetchFn, log: (line) => tamperedLogs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF verified target batch fetch failed: TUF_MIRROR_FETCH_FAILED/);
+    expect(JSON.parse(tamperedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_FETCH_FAILED',
+      install_state_file: installStatePath,
+    });
+    expect(await readFile(installStatePath, 'utf8')).toBe(validState);
+    await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
+    await expect(readFile(path.join(outputDir, repo.betaPath), 'utf8')).rejects.toThrow();
+    expect(await readFile(path.join(outputDir, 'sentinel.txt'), 'utf8')).toBe('keep');
+  });
+
+  it('preserves existing outputs and omits install_state_targets when staging install state fails', async () => {
+    const repo = createBatchCliRepository();
+    const files = await writeBatchFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-install-write-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    await mkdir(outputDir, { recursive: true });
+    await writeFile(path.join(outputDir, 'sentinel.txt'), 'keep');
+    const installStatePath = path.join(outDir, 'missing-parent', 'install-state.json');
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = repo.routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    await expect(
+      runTufCommand(
+        batchEnv,
+        'fetch-targets',
+        {
+          root: files['root.json']!,
+          'root-sha256': repo.root.document_sha256,
+          mirrors: files['mirrors.json']!,
+          'target-path': [repo.alphaPath],
+          'output-dir': outputDir,
+          'install-state': installStatePath,
+          now: NOW,
+        },
+        { fetchFn, log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/Unable to write TUF targets\/state/);
+    const summary = JSON.parse(logs[0]!);
+    expect(summary).toMatchObject({
+      valid: true,
+      install_state_file: installStatePath,
+      write_error: expect.stringContaining('Unable to write TUF file'),
+    });
+    expect(summary).not.toHaveProperty('install_state_targets');
+    await expect(readFile(path.join(outputDir, repo.alphaPath), 'utf8')).rejects.toThrow();
+    expect(await readFile(path.join(outputDir, 'sentinel.txt'), 'utf8')).toBe('keep');
   });
 });

@@ -5,13 +5,16 @@ import { describe, expect, it } from 'vitest';
 import {
   TufVerificationError,
   createTufClientState,
+  createTufInstallState,
   fetchTufMirrorResource,
   fetchTufVerifiedMetadata,
   fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
   fetchTufVerifiedTargets,
   parseTufClientState,
+  parseTufInstallState,
   serializeTufClientState,
+  serializeTufInstallState,
   tufClientStatePreviousInputs,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
@@ -5534,6 +5537,279 @@ describe('fetchTufVerifiedTargets', () => {
       target_paths: [repo.alphaPath],
       targets: [],
       attempts: [{ reason: 'TUF_MIRROR_FETCH_TIMEOUT' }],
+    });
+  });
+
+  describe('TUF install state helpers', () => {
+    const expectInstallStateInvalid = (fn: () => unknown) => {
+      let thrown: unknown;
+      try {
+        fn();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(TufVerificationError);
+      expect(thrown).toMatchObject({ code: 'TUF_INSTALL_STATE_INVALID' });
+    };
+
+    const fetchBatch = async (
+      repo: ReturnType<typeof createBatchRepository>,
+      targetPaths: string[],
+      routes = makeRouteFetch(chainRoutes(repo)),
+    ) =>
+      fetchTufVerifiedTargets({
+        root: repo.root.text,
+        mirrors: repo.mirrors.text,
+        expectedRootSha256: repo.root.document_sha256,
+        targetPaths,
+        now: NOW,
+        fetchFn: routes.fetchFn,
+      });
+
+    it('creates, serializes, parses, and merges bounded install inventory', async () => {
+      const repo = createBatchRepository();
+      const firstResult = await fetchBatch(repo, [repo.betaPath, repo.alphaPath]);
+      expect(firstResult.valid).toBe(true);
+      const state = createTufInstallState(firstResult);
+      expect(state).toEqual({
+        state_version: 1,
+        repository_id: REPOSITORY_ID,
+        targets: {
+          [repo.alphaPath]: {
+            sha256: repo.alphaSha,
+            length: repo.alphaBytes.byteLength,
+            targets_role: 'targets',
+            targets_version: 1,
+            root_sha256: repo.root.document_sha256,
+            root_version: 1,
+          },
+          [repo.betaPath]: {
+            sha256: repo.betaSha,
+            length: repo.betaBytes.byteLength,
+            targets_role: 'skill-targets',
+            targets_version: 2,
+            root_sha256: repo.root.document_sha256,
+            root_version: 1,
+          },
+        },
+      });
+      const serialized = serializeTufInstallState(state);
+      expect(serialized.endsWith('\n')).toBe(true);
+      expect(serialized.indexOf(repo.alphaPath)).toBeLessThan(serialized.indexOf(repo.betaPath));
+      expect(parseTufInstallState(serialized)).toEqual(state);
+      expect(parseTufInstallState(new TextEncoder().encode(serialized))).toEqual(state);
+      expect(serializeTufInstallState(parseTufInstallState(serialized))).toBe(serialized);
+
+      const updatedRepo = createBatchRepository({ alphaContent: '{"target":"alpha-v2"}' });
+      const alphaResult = await fetchBatch(updatedRepo, [updatedRepo.alphaPath]);
+      expect(alphaResult.valid).toBe(true);
+      const merged = createTufInstallState(alphaResult, state);
+      expect(Object.keys(merged.targets)).toEqual([
+        updatedRepo.alphaPath,
+        updatedRepo.betaPath,
+      ]);
+      expect(merged.targets[updatedRepo.alphaPath]).toMatchObject({
+        sha256: updatedRepo.alphaSha,
+        length: updatedRepo.alphaBytes.byteLength,
+        targets_role: 'targets',
+        targets_version: 1,
+        root_sha256: updatedRepo.root.document_sha256,
+        root_version: 1,
+      });
+      expect(merged.targets[updatedRepo.alphaPath]!.sha256).not.toBe(repo.alphaSha);
+      expect(merged.targets[updatedRepo.betaPath]).toEqual(state.targets[updatedRepo.betaPath]);
+      expect(serializeTufInstallState(merged)).toBe(
+        serializeTufInstallState(parseTufInstallState(serializeTufInstallState(merged))),
+      );
+    });
+
+    it('rejects invalid results, merges, and state documents', async () => {
+      const repo = createBatchRepository();
+      const routes = makeRouteFetch(chainRoutes(repo));
+      const result = await fetchBatch(repo, [repo.alphaPath, repo.betaPath], routes);
+      expect(result.valid).toBe(true);
+      const state = createTufInstallState(result);
+
+      expectInstallStateInvalid(() => createTufInstallState({ ...result, valid: false }));
+      expectInstallStateInvalid(() => createTufInstallState({ ...result, targets: [] }));
+      expectInstallStateInvalid(() =>
+        createTufInstallState({
+          ...result,
+          targets: [{ ...result.targets[0]!, document: undefined }],
+        }),
+      );
+      const alphaEntry = result.targets[0]!;
+      const tampered = Buffer.from(alphaEntry.document!.bytes);
+      tampered[0] = tampered[0] === 0x7b ? 0x5b : 0x7b;
+      expectInstallStateInvalid(() =>
+        createTufInstallState({
+          ...result,
+          targets: [
+            {
+              ...alphaEntry,
+              document: { ...alphaEntry.document!, bytes: new Uint8Array(tampered) },
+            },
+            result.targets[1]!,
+          ],
+        }),
+      );
+      expectInstallStateInvalid(() =>
+        createTufInstallState({
+          ...result,
+          targets: [alphaEntry, alphaEntry],
+        }),
+      );
+      expectInstallStateInvalid(() =>
+        createTufInstallState({
+          ...result,
+          targets: [
+            alphaEntry,
+            {
+              ...alphaEntry,
+              target_path: repo.alphaPath.toUpperCase(),
+              document: {
+                ...alphaEntry.document!,
+                path: `${alphaEntry.target_sha256}.${repo.alphaPath.toUpperCase()}`,
+              },
+            },
+          ],
+        }),
+      );
+      expectInstallStateInvalid(() =>
+        createTufInstallState(result, {
+          ...state,
+          repository_id: 'other-repo',
+        }),
+      );
+      expectInstallStateInvalid(() =>
+        createTufInstallState(result, {
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: {
+            [repo.alphaPath.toUpperCase()]: state.targets[repo.alphaPath]!,
+          },
+        }),
+      );
+      const manyEntries = Object.fromEntries(
+        Array.from({ length: 256 }, (_, index) => [
+          `target-${index}.json`,
+          state.targets[repo.alphaPath]!,
+        ]),
+      );
+      const fullState = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: manyEntries,
+        }),
+      );
+      expect(Object.keys(fullState.targets)).toHaveLength(256);
+      expectInstallStateInvalid(() => createTufInstallState(result, fullState));
+      const updatedFullEntries: Record<string, (typeof state.targets)[string]> = {};
+      for (let index = 0; index < 255; index += 1) {
+        updatedFullEntries[`target-${index}.json`] = state.targets[repo.alphaPath]!;
+      }
+      updatedFullEntries[repo.alphaPath] = state.targets[repo.alphaPath]!;
+      const updatedFullState = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: updatedFullEntries,
+        }),
+      );
+      expect(Object.keys(updatedFullState.targets)).toHaveLength(256);
+      const alphaOnlyResult = await fetchBatch(repo, [repo.alphaPath]);
+      expect(alphaOnlyResult.valid).toBe(true);
+      const mergedFull = createTufInstallState(alphaOnlyResult, updatedFullState);
+      expect(Object.keys(mergedFull.targets)).toHaveLength(256);
+      expect(mergedFull.targets[repo.alphaPath]).toEqual(updatedFullState.targets[repo.alphaPath]);
+      expectInstallStateInvalid(() =>
+        createTufInstallState(
+          result,
+          Object.create(updatedFullState) as unknown as typeof state,
+        ),
+      );
+
+      const invalidDocuments: unknown[] = [
+        JSON.stringify({ ...state }).replace(
+          '"state_version":1',
+          '"state_version":1,"state_version":1',
+        ),
+        '{not-json',
+        '[]',
+        JSON.stringify({ ...state, extra: true }),
+        JSON.stringify({ ...state, state_version: 2 }),
+        JSON.stringify({ ...state, repository_id: 'BAD' }),
+        JSON.stringify({ ...state, targets: [] }),
+        JSON.stringify({
+          ...state,
+          targets: { [repo.alphaPath]: { ...state.targets[repo.alphaPath], extra: true } },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: { ...state.targets[repo.alphaPath], sha256: '0'.repeat(63) },
+          },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: { [repo.alphaPath]: { ...state.targets[repo.alphaPath], length: -1 } },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: { ...state.targets[repo.alphaPath], targets_role: 'root' },
+          },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: { ...state.targets[repo.alphaPath], targets_version: 0 },
+          },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: { ...state.targets[repo.alphaPath], root_sha256: '0'.repeat(63) },
+          },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: { ...state.targets[repo.alphaPath], root_version: 0 },
+          },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: { '../escape.json': state.targets[repo.alphaPath] },
+        }),
+        JSON.stringify({
+          ...state,
+          targets: {
+            [repo.alphaPath]: state.targets[repo.alphaPath],
+            [repo.alphaPath.toUpperCase()]: state.targets[repo.alphaPath],
+          },
+        }),
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: Object.fromEntries(
+            Array.from({ length: 257 }, (_, index) => [
+              `target-${index}.json`,
+              state.targets[repo.alphaPath],
+            ]),
+          ),
+        }),
+        'x'.repeat(1024 * 1024 + 1),
+      ];
+      for (const document of invalidDocuments) {
+        expectInstallStateInvalid(() => parseTufInstallState(document as string));
+      }
+      expectInstallStateInvalid(() => parseTufInstallState(new Uint8Array([0xff, 0xfe])));
+      expectInstallStateInvalid(() => parseTufInstallState(123 as unknown as string));
+      expectInstallStateInvalid(() =>
+        serializeTufInstallState({ ...state, state_version: 2 } as unknown as typeof state),
+      );
     });
   });
 });

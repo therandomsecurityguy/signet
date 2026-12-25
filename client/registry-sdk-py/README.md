@@ -15,14 +15,17 @@ from signet_registry import (
     verify_envelope_signatures,
     verify_rfc6962_inclusion_proof,
     create_tuf_client_state,
+    create_tuf_install_state,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
     fetch_tuf_verified_root_update,
     fetch_tuf_verified_target,
     fetch_tuf_verified_targets,
     parse_tuf_client_state,
+    parse_tuf_install_state,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
+    serialize_tuf_install_state,
     tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -265,9 +268,11 @@ What you get:
   timestamp/snapshot/legacy-targets verification failures fail closed with
   `failed_path`/`attempts`, and final full-chain verification failures attach
   `verification` without `failed_path`. Root rotation is handled by the
-  separate `fetch_tuf_verified_root_update` helper; multi-target
-  installation/install state and timestamp scheduling are not performed; the
-  verified result can be persisted locally with `create_tuf_client_state`.
+  separate `fetch_tuf_verified_root_update` helper; multi-target installation
+  and timestamp scheduling are not performed by this helper (use
+  `fetch_tuf_verified_targets` and `create_tuf_install_state` for bounded
+  target installation/inventory); the verified result can be persisted locally
+  with `create_tuf_client_state`.
 - Bounded verified target fetch — `fetch_tuf_verified_target(...)` runs
   verified metadata sync, resolves a safe single-segment `target_path` through
   top-level or pre-order delegated targets (paths/hash prefixes, terminating
@@ -283,10 +288,11 @@ What you get:
   `failed_path` unset. Mirror-fetch timeout attempts report
   `TUF_MIRROR_FETCH_FAILED` with `TUF_MIRROR_FETCH_TIMEOUT`;
   `TUF_TARGET_FETCH_TIMEOUT` fires only when the shared budget is exhausted
-  before target download starts. Publication verification/revocation and
-  persistent target install state are not performed; `result.metadata` can be
-  persisted locally with `create_tuf_client_state`. Use
-  `fetch_tuf_verified_targets` for a bounded multi-target batch.
+  before target download starts. Publication verification/revocation are not
+  performed; `result.metadata` can be persisted locally with
+  `create_tuf_client_state`. Use `fetch_tuf_verified_targets` for a bounded
+  multi-target batch and `create_tuf_install_state` for bounded target install
+  inventory.
 - Bounded verified multi-target fetch — `fetch_tuf_verified_targets(...)`
   validates 1..32 unique safe single-segment `target_paths` before any network
   request, resolves all paths through top-level or pre-order delegated targets
@@ -307,8 +313,9 @@ What you get:
   above `max_bytes` is checked per target during the download loop (earlier
   targets may already be fetched and retained in `targets` for diagnostics);
   download failures return previously verified entries plus the failing entry
-  while overall `valid` is false. Persistent target install inventory/state and
-  publication verification/revocation are not performed.
+  while overall `valid` is false. Publication verification/revocation are not
+  performed; `create_tuf_install_state` persists or merges bounded install
+  inventory from the result.
   Missing required chain inputs fail closed with
   `TUF_SNAPSHOT_REQUIRED`/`TUF_TIMESTAMP_REQUIRED`; supplying chain inputs for
   a legacy root fails closed with `TUF_SNAPSHOT_TIMESTAMP_UNEXPECTED`; missing
@@ -317,6 +324,32 @@ What you get:
   verdicts
   (`TUF_ROOT_ANCHOR_REQUIRED` when unanchored) rather than throwing; no
   network request is made.
+- Bounded target install inventory — `create_tuf_install_state(result,
+  previous_state=None)`, `serialize_tuf_install_state(state)`, and
+  `parse_tuf_install_state(document)` persist and merge bounded install
+  inventory from a successful `TufVerifiedTargetsResult` as `TufInstallState`
+  (`state_version=1`, `repository_id`, and sorted `targets` mapping safe
+  single-segment target path -> `TufInstallStateTarget` with `sha256`, `length`,
+  `targets_role`, `targets_version`, `root_sha256`, and `root_version` from the
+  verified batch that installed/updated the entry). `create_tuf_install_state`
+  requires 1..32 successfully verified batch entries, checks each document
+  digest/length/layout, and optionally merges a previous state: repository ID
+  must match, previously recorded entries not in the new batch are preserved,
+  requested paths replace their entries with the new context, and
+  case-insensitive path conflicts are rejected. Parsing/serializing validates
+  strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
+  case-insensitively unique safe target paths, 64-hex digests, at most 256
+  accumulated entries, and a 1 MiB document size cap (with bounded JSON
+  depth/node/string limits); serialization produces deterministic sorted key
+  order (TS JavaScript integer-index-like keys follow JS object ordering, so
+  cross-language bytes may differ in order for such paths while parsing is
+  order-independent). Failures raise `TufInstallStateError`
+  (`code = "TUF_INSTALL_STATE_INVALID"`).
+  State is caller-managed local inventory (not cryptographically
+  authenticated): parsing is structural only, does not re-verify metadata
+  signatures/root trust, does not inspect installed files on disk, and is not
+  a substitute for verifying metadata/targets; it does not delete/prune files
+  or reconcile files absent from the inventory.
 - Bounded verified root update — `fetch_tuf_verified_root_update(...)` verifies
   the pinned current root before any fetch and fetches a bounded next-version
   root update chain through mirrors metadata verified against that pinned root
@@ -373,7 +406,7 @@ What you get:
   caller-managed local cache (not cryptographically authenticated): parsing is
   structural and does not re-verify signatures/root trust, and previous inputs
   remain caller-trusted progression hints; it excludes mirrors metadata,
-  install state, and root rotation state.
+  target install inventory, and root rotation state.
 - Read-only time-aware navigation and planning reads:
   `list_commits(valid_at=..., transaction_as_of=...)`,
   `get_commit(commit_id, valid_at=..., transaction_as_of=...)`,

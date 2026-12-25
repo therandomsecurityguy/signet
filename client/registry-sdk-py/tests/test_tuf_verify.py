@@ -6,7 +6,7 @@ import json
 import socket
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
@@ -19,6 +19,9 @@ from signet_registry import (
     TufClientState,
     TufClientStateEntry,
     TufClientStateError,
+    TufInstallState,
+    TufInstallStateError,
+    TufInstallStateTarget,
     TufMetadataSyncResult,
     TufRootUpdateResult,
     TufSyncedRootDocument,
@@ -36,14 +39,17 @@ from signet_registry import (
     TufVerifiedTargetResult,
     TufVerifiedTargetsResult,
     create_tuf_client_state,
+    create_tuf_install_state,
     fetch_tuf_mirror_resource,
     fetch_tuf_verified_metadata,
     fetch_tuf_verified_root_update,
     fetch_tuf_verified_target,
     fetch_tuf_verified_targets,
     parse_tuf_client_state,
+    parse_tuf_install_state,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
+    serialize_tuf_install_state,
     tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -4294,11 +4300,11 @@ class TestFetchTufVerifiedTargets:
         base_url: str,
         *,
         consistent_snapshot: bool = True,
+        alpha_content: str = '{"target":"alpha"}',
         beta_content: str = '{"target":"beta"}',
     ) -> dict[str, Any]:
         alpha_path = "alpha.json"
         beta_path = "skill-beta.json"
-        alpha_content = '{"target":"alpha"}'
         alpha_bytes = alpha_content.encode("utf-8")
         beta_bytes = beta_content.encode("utf-8")
         alpha_sha = hashlib.sha256(alpha_bytes).hexdigest()
@@ -4636,6 +4642,341 @@ class TestFetchTufVerifiedTargets:
             "fetch_tuf_verified_targets",
         ):
             assert name in package.__all__
+
+
+
+class TestTufInstallState:
+    @staticmethod
+    def fetch_batch(
+        routes: dict[str, tuple[Any, ...]], repo: dict[str, Any], target_paths: list[str]
+    ) -> TufVerifiedTargetsResult:
+        TestFetchTufVerifiedTargets.set_batch_routes(routes, repo)
+        return fetch_tuf_verified_targets(
+            root=repo["root"]["text"],
+            mirrors=repo["mirrors"]["text"],
+            expected_root_sha256=repo["root"]["document_sha256"],
+            target_paths=target_paths,
+            now=NOW,
+        )
+
+    def test_creates_serializes_parses_and_merges_install_inventory(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = TestFetchTufVerifiedTargets.create_batch_repository(base_url)
+            result = self.fetch_batch(
+                routes, repo, [repo["beta_path"], repo["alpha_path"]]
+            )
+            assert result.valid is True
+            state = create_tuf_install_state(result)
+            assert isinstance(state, TufInstallState)
+            assert state.state_version == 1
+            assert state.repository_id == REPOSITORY_ID
+            assert list(state.targets) == [repo["alpha_path"], repo["beta_path"]]
+            alpha_entry = state.targets[repo["alpha_path"]]
+            beta_entry = state.targets[repo["beta_path"]]
+            assert isinstance(alpha_entry, TufInstallStateTarget)
+            assert alpha_entry.sha256 == repo["alpha_sha"]
+            assert alpha_entry.length == len(repo["alpha_bytes"])
+            assert alpha_entry.targets_role == "targets"
+            assert alpha_entry.targets_version == 1
+            assert alpha_entry.root_sha256 == repo["root"]["document_sha256"]
+            assert alpha_entry.root_version == 1
+            assert beta_entry.sha256 == repo["beta_sha"]
+            assert beta_entry.length == len(repo["beta_bytes"])
+            assert beta_entry.targets_role == "skill-targets"
+            assert beta_entry.targets_version == 2
+            assert beta_entry.root_sha256 == repo["root"]["document_sha256"]
+            assert beta_entry.root_version == 1
+            serialized = serialize_tuf_install_state(state)
+            assert serialized.endswith("\n")
+            assert serialized.index(repo["alpha_path"]) < serialized.index(
+                repo["beta_path"]
+            )
+            assert parse_tuf_install_state(serialized) == state
+            assert parse_tuf_install_state(serialized.encode("utf-8")) == state
+            assert serialize_tuf_install_state(parse_tuf_install_state(serialized)) == serialized
+
+        routes = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            updated = TestFetchTufVerifiedTargets.create_batch_repository(
+                base_url, alpha_content='{"target":"alpha-v2"}'
+            )
+            alpha_result = self.fetch_batch(routes, updated, [updated["alpha_path"]])
+            assert alpha_result.valid is True
+            merged = create_tuf_install_state(alpha_result, state)
+            assert list(merged.targets) == [
+                updated["alpha_path"],
+                updated["beta_path"],
+            ]
+            assert merged.targets[updated["alpha_path"]].sha256 == updated["alpha_sha"]
+            assert merged.targets[updated["alpha_path"]].sha256 != repo["alpha_sha"]
+            assert merged.targets[updated["alpha_path"]].length == len(
+                updated["alpha_bytes"]
+            )
+            assert (
+                merged.targets[updated["alpha_path"]].root_sha256
+                == updated["root"]["document_sha256"]
+            )
+            assert merged.targets[updated["beta_path"]] == state.targets[updated["beta_path"]]
+            assert parse_tuf_install_state(serialize_tuf_install_state(merged)) == merged
+
+    def test_rejects_invalid_results_merges_and_documents(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = TestFetchTufVerifiedTargets.create_batch_repository(base_url)
+            result = self.fetch_batch(
+                routes, repo, [repo["alpha_path"], repo["beta_path"]]
+            )
+            assert result.valid is True
+            state = create_tuf_install_state(result)
+            alpha_entry = result.targets[0]
+            assert alpha_entry.document is not None
+            tampered_bytes = bytearray(alpha_entry.document.bytes)
+            tampered_bytes[0] = 0x5B if tampered_bytes[0] == 0x7B else 0x7B
+            upper_alpha = repo["alpha_path"].upper()
+            upper_entry = replace(
+                alpha_entry,
+                target_path=upper_alpha,
+                document=replace(
+                    alpha_entry.document,
+                    path=f"{alpha_entry.target_sha256}.{upper_alpha}",
+                ),
+            )
+
+            invalid_calls: list[Any] = [
+                lambda: create_tuf_install_state(None),  # type: ignore[arg-type]
+                lambda: create_tuf_install_state(replace(result, valid=False)),
+                lambda: create_tuf_install_state(replace(result, targets=())),
+                lambda: create_tuf_install_state(
+                    replace(
+                        result,
+                        targets=(replace(alpha_entry, document=None),),
+                    )
+                ),
+                lambda: create_tuf_install_state(
+                    replace(
+                        result,
+                        targets=(
+                            replace(
+                                alpha_entry,
+                                document=replace(
+                                    alpha_entry.document,
+                                    bytes=bytes(tampered_bytes),
+                                ),
+                            ),
+                        ),
+                    )
+                ),
+                lambda: create_tuf_install_state(
+                    replace(result, targets=(alpha_entry, alpha_entry))
+                ),
+                lambda: create_tuf_install_state(
+                    replace(result, targets=(alpha_entry, upper_entry))
+                ),
+                lambda: create_tuf_install_state(
+                    result, replace(state, repository_id="other-repo")
+                ),
+                lambda: create_tuf_install_state(
+                    result,
+                    replace(
+                        state,
+                        targets={upper_alpha: state.targets[repo["alpha_path"]]},
+                    ),
+                ),
+            ]
+            many_entries = {
+                f"target-{index}.json": {
+                    "sha256": alpha_entry.target_sha256,
+                    "length": alpha_entry.length,
+                    "targets_role": alpha_entry.targets_role,
+                    "targets_version": alpha_entry.targets_version,
+                    "root_sha256": result.root_sha256,
+                    "root_version": result.root_version,
+                }
+                for index in range(256)
+            }
+            full_state = parse_tuf_install_state(
+                json.dumps(
+                    {
+                        "state_version": 1,
+                        "repository_id": REPOSITORY_ID,
+                        "targets": many_entries,
+                    }
+                )
+            )
+            assert len(full_state.targets) == 256
+            invalid_calls.append(lambda: create_tuf_install_state(result, full_state))
+            updated_full_entries = {
+                f"target-{index}.json": many_entries[f"target-{index}.json"]
+                for index in range(255)
+            }
+            updated_full_entries[repo["alpha_path"]] = many_entries["target-0.json"]
+            updated_full_state = parse_tuf_install_state(
+                json.dumps(
+                    {
+                        "state_version": 1,
+                        "repository_id": REPOSITORY_ID,
+                        "targets": updated_full_entries,
+                    }
+                )
+            )
+            assert len(updated_full_state.targets) == 256
+            alpha_only_result = fetch_tuf_verified_targets(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_paths=[repo["alpha_path"]],
+                now=NOW,
+            )
+            assert alpha_only_result.valid is True
+            merged_full = create_tuf_install_state(alpha_only_result, updated_full_state)
+            assert len(merged_full.targets) == 256
+            assert (
+                merged_full.targets[repo["alpha_path"]]
+                == updated_full_state.targets[repo["alpha_path"]]
+            )
+            for call in invalid_calls:
+                with pytest.raises(TufInstallStateError) as raised:
+                    call()
+                assert raised.value.code == "TUF_INSTALL_STATE_INVALID"
+
+            base_payload = json.loads(serialize_tuf_install_state(state))
+            alpha_payload = base_payload["targets"][repo["alpha_path"]]
+
+            def mutated(payload: Any) -> str:
+                return json.dumps(payload)
+
+            invalid_documents: list[Any] = [
+                "{not-json",
+                "[]",
+                json.dumps(
+                    base_payload,
+                    separators=(",", ":"),
+                ).replace(
+                    '"state_version":1',
+                    '"state_version":1,"state_version":1',
+                    1,
+                ),
+                mutated({**base_payload, "extra": True}),
+                mutated({**base_payload, "state_version": 2}),
+                mutated({**base_payload, "repository_id": "BAD"}),
+                mutated({**base_payload, "targets": []}),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {**alpha_payload, "extra": True}
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                **alpha_payload,
+                                "sha256": "0" * 63,
+                            }
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {repo["alpha_path"]: {**alpha_payload, "length": -1}},
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                **alpha_payload,
+                                "targets_role": "root",
+                            }
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                **alpha_payload,
+                                "targets_version": 0,
+                            }
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                **alpha_payload,
+                                "root_sha256": "0" * 63,
+                            }
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                **alpha_payload,
+                                "root_version": 0,
+                            }
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {"../escape.json": alpha_payload},
+                    }
+                ),
+                mutated(
+                    {
+                        **base_payload,
+                        "targets": {
+                            repo["alpha_path"]: alpha_payload,
+                            repo["alpha_path"].upper(): alpha_payload,
+                        },
+                    }
+                ),
+                mutated(
+                    {
+                        "state_version": 1,
+                        "repository_id": REPOSITORY_ID,
+                        "targets": {
+                            f"target-{index}.json": alpha_payload
+                            for index in range(257)
+                        },
+                    }
+                ),
+                "x" * (1024 * 1024 + 1),
+                b"\xff\xfe",
+                123,
+            ]
+            for document in invalid_documents:
+                with pytest.raises(TufInstallStateError) as raised:
+                    parse_tuf_install_state(document)
+                assert raised.value.code == "TUF_INSTALL_STATE_INVALID"
+            with pytest.raises(TufInstallStateError):
+                serialize_tuf_install_state(replace(state, state_version=2))
+
+            import signet_registry as package
+
+            for name in (
+                "TufInstallState",
+                "TufInstallStateError",
+                "TufInstallStateTarget",
+                "create_tuf_install_state",
+                "parse_tuf_install_state",
+                "serialize_tuf_install_state",
+            ):
+                assert name in package.__all__
 
 
 class TestFetchTufVerifiedRootUpdate:

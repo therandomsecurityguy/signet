@@ -293,8 +293,10 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   delegated?, verification, attempts }`, where each document carries `path`,
   `url`, `sha256`, `length`, `attempts`, and verified `bytes`. Root rotation
   is handled by the separate `fetchTufVerifiedRootUpdate` helper; multi-target
-  installation/install state and timestamp scheduling are not performed; the
-  verified result can be persisted locally with `createTufClientState`.
+  installation and timestamp scheduling are not performed by this helper (use
+  `fetchTufVerifiedTargets` and `createTufInstallState` for bounded target
+  installation/inventory); the verified result can be persisted locally with
+  `createTufClientState`.
 - `fetchTufVerifiedTarget({ root, mirrors, expectedRootSha256, targetPath, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
   runs `fetchTufVerifiedMetadata` first, validates the safe single-segment
   target path (`TUF_TARGET_PATH_INVALID`), resolves it through top-level
@@ -318,10 +320,10 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   targets_role, targets_version, target_sha256, length, document, metadata,
   attempts }`, where `document` carries `path`, `url`, `sha256`, `length`,
   `attempts`, and verified `bytes`. Only signed target digest/length are
-  verified; registry publication verification/revocation and persistent
-  target install state remain separate. `result.metadata` can be persisted
-  locally with `createTufClientState`. Use `fetchTufVerifiedTargets` for a
-  bounded multi-target batch.
+  verified; registry publication verification/revocation remain separate.
+  `result.metadata` can be persisted locally with `createTufClientState`.
+  Use `fetchTufVerifiedTargets` for a bounded multi-target batch and
+  `createTufInstallState` for bounded target install inventory.
 - `fetchTufVerifiedTargets({ root, mirrors, expectedRootSha256, targetPaths, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
   validates 1..32 unique safe single-segment `targetPaths` before any network
   request, resolves every path through top-level or pre-order delegated targets
@@ -344,8 +346,32 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   above `maxBytes` is checked per target during the download loop (earlier
   targets may already be fetched and retained in `targets` for diagnostics);
   download failures return previously verified entries plus the failing entry
-  while overall `valid` is false. Persistent target install inventory/state and
-  publication verification/revocation are not performed.
+  while overall `valid` is false. Publication verification/revocation are not
+  performed; `createTufInstallState` persists or merges bounded install
+  inventory from the result.
+- `createTufInstallState(result, previousState?)`, `serializeTufInstallState(state)`, and `parseTufInstallState(document)`
+  persist and merge bounded target install inventory from a successful
+  `TufVerifiedTargetsResult` (`state_version: 1`, `repository_id`, and sorted
+  `targets` keyed by safe single-segment target path with `sha256`, `length`,
+  `targets_role`, `targets_version`, `root_sha256`, and `root_version` from the
+  verified batch that installed/updated the entry). `createTufInstallState`
+  requires 1..32 successfully verified batch entries, checks each document
+  digest/length/layout, and optionally merges a previous state: repository ID
+  must match, previously recorded entries not in the new batch are preserved,
+  requested paths replace their entries with the new context, and
+  case-insensitive path conflicts are rejected. Parsing/serializing validates
+  strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
+  case-insensitively unique safe target paths, 64-hex digests, at most 256
+  accumulated entries, and a 1 MiB document size cap; serialization produces
+  deterministic key order (JavaScript integer-index-like keys follow JS object
+  ordering, so TS/Python bytes may differ in order for such paths while
+  parsing is order-independent). Validation failures throw
+  `TufVerificationError` with code `TUF_INSTALL_STATE_INVALID`. State is
+  caller-managed local inventory (not cryptographically authenticated):
+  parsing is structural only, does not re-verify metadata signatures/root
+  trust, does not inspect installed files on disk, and is not a substitute for
+  verifying metadata/targets; it does not delete/prune files or reconcile files
+  absent from the inventory.
 - `fetchTufVerifiedRootUpdate({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now?, maxRootUpdates?, maxBytes?, timeoutMs?, fetchFn? })`
   verifies the pinned current root before any fetch and fetches a bounded
   next-version root update chain through mirrors metadata verified against the
@@ -406,7 +432,7 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   local cache (not cryptographically authenticated): parsing is structural
   and does not re-verify metadata signatures or root trust, and previous
   inputs remain caller-trusted progression hints. It does not include mirrors
-  metadata, install state, or root rotation state.
+  metadata, target install inventory, or root rotation state.
 - `verifyTufTargetsMetadata({ root, targets, snapshot?, timestamp?, delegatedRoles?, previousDelegatedRoles?, expectedRootSha256, previousTargets?, previousSnapshot?, previousTimestamp?, repositoryId?, now? })`
   verifies local targets offline against the required pinned root digest:
   root threshold/expiry, targets threshold under the root's targets role/keys,
