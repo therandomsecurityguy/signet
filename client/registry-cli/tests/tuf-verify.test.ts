@@ -6653,4 +6653,437 @@ describe('TUF installed target CLI commands', () => {
     }
   });
 
+
+  it('scans a clean installed directory and reports verified targets read-only', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const logs: string[] = [];
+    const scan = await runTufCommand(
+      verifyEnv,
+      'scan-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir },
+      { log: (line) => logs.push(line) },
+    );
+    expect(scan).toMatchObject({
+      valid: true,
+      reason: 'reconciled',
+      repository_id: 'signet-local-test',
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_bytes: 1048576,
+      max_entries: 1024,
+      directory_entries: 2,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      checked: 2,
+      verified: 2,
+      failed: 0,
+      missing: 0,
+      unrecorded_count: 0,
+      unrecorded_entries: [],
+    });
+    expect(scan).not.toHaveProperty('message');
+    expect(JSON.parse(logs[0]!)).toEqual(scan);
+    const atLimit = await runTufCommand(
+      verifyEnv,
+      'scan-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir, 'max-entries': '2' },
+      { log: () => {} },
+    );
+    expect(atLimit).toMatchObject({
+      valid: true,
+      reason: 'reconciled',
+      max_entries: 2,
+      directory_entries: 2,
+      unrecorded_count: 0,
+    });
+    const targets = scan['targets'] as Array<Record<string, unknown>>;
+    expect(targets.map((target) => target['target_path'])).toEqual([
+      repo.alphaPath,
+      repo.betaPath,
+    ]);
+    expect(targets.map((target) => target['status'])).toEqual(['verified', 'verified']);
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(repo.alphaContent);
+    expect(await readFile(path.join(outputDir, repo.betaPath), 'utf8')).toBe(repo.betaContent);
+    expect((await readdir(outputDir)).sort()).toEqual(
+      [repo.alphaPath, repo.betaPath].sort(),
+    );
+
+    const emptyDir = path.join(path.dirname(installStatePath), 'empty-installed');
+    await mkdir(emptyDir);
+    const emptyStatePath = path.join(path.dirname(installStatePath), 'empty-state.json');
+    await writeFile(
+      emptyStatePath,
+      JSON.stringify({ state_version: 1, repository_id: 'signet-local-test', targets: {} }),
+      'utf8',
+    );
+    const empty = await runTufCommand(
+      verifyEnv,
+      'scan-installed-targets',
+      { 'install-state': emptyStatePath, 'output-dir': emptyDir },
+      { log: () => {} },
+    );
+    expect(empty).toMatchObject({
+      valid: true,
+      reason: 'reconciled',
+      directory_entries: 0,
+      target_paths: [],
+      checked: 0,
+      verified: 0,
+      failed: 0,
+      missing: 0,
+      unrecorded_count: 0,
+      unrecorded_entries: [],
+      targets: [],
+    });
+  });
+
+  it('reports unrecorded entries and target drift without modifying files', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const extraFile = path.join(outputDir, 'extra.json');
+    const nestedDir = path.join(outputDir, 'nested');
+    await writeFile(extraFile, '{"extra":true}', 'utf8');
+    await mkdir(nestedDir);
+    let aliasFile: string | undefined;
+    if (process.platform !== 'win32') {
+      aliasFile = path.join(outputDir, 'alias.json');
+      await symlink(betaFile, aliasFile);
+    }
+    const tampered = repo.alphaContent.replace('alpha', 'alphA');
+    expect(Buffer.byteLength(tampered, 'utf8')).toBe(repo.alphaBytes.byteLength);
+    await writeFile(alphaFile, tampered, 'utf8');
+    await rm(betaFile);
+
+    const driftLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'scan-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => driftLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF installed target reconciliation failed: TUF_INSTALLED_TARGET_DIGEST_MISMATCH/,
+    );
+    const driftSummary = JSON.parse(driftLogs[0]!);
+    const expectedUnrecorded = aliasFile
+      ? [
+          { name: 'alias.json', kind: 'symlink' },
+          { name: 'extra.json', kind: 'file' },
+          { name: 'nested', kind: 'directory' },
+        ]
+      : [
+          { name: 'extra.json', kind: 'file' },
+          { name: 'nested', kind: 'directory' },
+        ];
+    expect(driftSummary).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+      directory_entries: 1 + expectedUnrecorded.length,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      checked: 2,
+      verified: 0,
+      failed: 2,
+      missing: 1,
+      unrecorded_count: expectedUnrecorded.length,
+      unrecorded_entries: expectedUnrecorded,
+    });
+    expect(driftSummary.targets[0]).toMatchObject({
+      target_path: repo.alphaPath,
+      status: 'digest_mismatch',
+      reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+    });
+    expect(driftSummary.targets[1]).toMatchObject({
+      target_path: repo.betaPath,
+      status: 'missing',
+      reason: 'TUF_INSTALLED_TARGET_MISSING',
+    });
+    expect(await readFile(alphaFile, 'utf8')).toBe(tampered);
+    await expect(lstat(betaFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    if (aliasFile !== undefined) {
+      expect((await lstat(aliasFile)).isSymbolicLink()).toBe(true);
+    }
+
+    // Restore recorded files and remove extras to isolate unrecorded-only drift.
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+    await writeFile(betaFile, repo.betaContent, 'utf8');
+    await rm(extraFile);
+    await rm(nestedDir, { recursive: true, force: true });
+    if (aliasFile !== undefined) await rm(aliasFile);
+    const clean = await runTufCommand(
+      verifyEnv,
+      'scan-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir },
+      { log: () => {} },
+    );
+    expect(clean).toMatchObject({
+      valid: true,
+      reason: 'reconciled',
+      unrecorded_count: 0,
+      checked: 2,
+      verified: 2,
+    });
+
+    await writeFile(extraFile, '{"extra":true}', 'utf8');
+    const unrecordedLogs: string[] = [];
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'scan-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: (line) => unrecordedLogs.push(line) },
+      ),
+    ).rejects.toThrow(
+      /TUF installed target reconciliation failed: TUF_INSTALLED_TARGET_UNRECORDED/,
+    );
+    expect(JSON.parse(unrecordedLogs[0]!)).toMatchObject({
+      valid: false,
+      reason: 'TUF_INSTALLED_TARGET_UNRECORDED',
+      message: 'TUF output directory contains 1 unrecorded entry.',
+      directory_entries: 3,
+      unrecorded_count: 1,
+      unrecorded_entries: [{ name: 'extra.json', kind: 'file' }],
+      checked: 2,
+      verified: 2,
+      failed: 0,
+      missing: 0,
+    });
+    expect(await readFile(extraFile, 'utf8')).toBe('{"extra":true}');
+    expect(await readFile(installStatePath, 'utf8')).toBe(stateBefore);
+    expect((await readdir(outDir)).sort()).toEqual(
+      ['install-state.json', 'installed'].sort(),
+    );
+  });
+
+  it('rejects scan state, output-directory, entry-limit, and usage errors before inspection', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const missingStatePath = path.join(outDir, 'missing-scan-state.json');
+    const invalidStatePath = path.join(outDir, 'invalid-scan-state.json');
+    await writeFile(invalidStatePath, '{not-json');
+    const notDirectoryPath = path.join(outDir, 'not-a-scan-directory');
+    await writeFile(notDirectoryPath, 'file', 'utf8');
+    const cases: Array<[Record<string, string | boolean | string[] | undefined>, RegExp]> = [
+      [
+        { 'install-state': missingStatePath, 'output-dir': outputDir },
+        /Unable to read TUF install state file .*: file does not exist/,
+      ],
+      [
+        { 'install-state': invalidStatePath, 'output-dir': outputDir },
+        /Invalid TUF install state file .*: TUF_INSTALL_STATE_INVALID/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': notDirectoryPath },
+        /Unable to access TUF output directory .*: path is not a directory/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': path.join(outDir, 'missing-dir') },
+        /Unable to access TUF output directory/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'max-bytes': '0',
+        },
+        /--max-bytes must be between 1 and 16777216/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'max-entries': '0',
+        },
+        /--max-entries must be between 1 and 4096/,
+      ],
+      [
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'max-entries': '4097',
+        },
+        /--max-entries must be between 1 and 4096/,
+      ],
+      [
+        { 'install-state': installStatePath, 'output-dir': outputDir, 'max-entries': '1' },
+        /TUF output directory contains more than --max-entries \(1\) entries/,
+      ],
+    ];
+    for (const [args, pattern] of cases) {
+      const logs: string[] = [];
+      await expect(
+        runTufCommand(verifyEnv, 'scan-installed-targets', args, {
+          log: (line) => logs.push(line),
+        }),
+      ).rejects.toThrow(pattern);
+      expect(logs).toHaveLength(0);
+    }
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    expect(JSON.parse(stateBefore).targets).toHaveProperty(repo.alphaPath);
+    expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(repo.alphaContent);
+  });
+
+
+  it('reports case-variant duplicates, Unicode fold variants, and cap precedence', async () => {
+    const { repo, outDir, outputDir, installStatePath } = await installFixture();
+    const probePath = path.join(outputDir, '.case-probe');
+    const upperProbePath = path.join(outputDir, '.CASE-PROBE');
+    await writeFile(probePath, '1', 'utf8');
+    let caseSensitive = false;
+    try {
+      await writeFile(upperProbePath, '2', { flag: 'wx' });
+      caseSensitive = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    await rm(probePath, { force: true });
+    await rm(upperProbePath, { force: true });
+
+    if (caseSensitive) {
+      const upperAlpha = path.join(outputDir, 'ALPHA.JSON');
+      await writeFile(upperAlpha, '{"extra":"case-variant"}', { flag: 'wx' });
+      const caseLogs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'scan-installed-targets',
+          { 'install-state': installStatePath, 'output-dir': outputDir },
+          { log: (line) => caseLogs.push(line) },
+        ),
+      ).rejects.toThrow(
+        /TUF installed target reconciliation failed: TUF_INSTALLED_TARGET_UNRECORDED/,
+      );
+      expect(JSON.parse(caseLogs[0]!)).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_UNRECORDED',
+        message: 'TUF output directory contains 1 unrecorded entry.',
+        directory_entries: 3,
+        checked: 2,
+        verified: 2,
+        failed: 0,
+        missing: 0,
+        unrecorded_count: 1,
+        unrecorded_entries: [{ name: 'ALPHA.JSON', kind: 'file' }],
+      });
+      expect(await readFile(path.join(outputDir, repo.alphaPath), 'utf8')).toBe(
+        repo.alphaContent,
+      );
+      await rm(upperAlpha);
+    } else {
+      // On case-insensitive filesystems a single case-insensitive entry is
+      // absorbed as the recorded target (never double-counted as unrecorded).
+      const upperStatePath = path.join(outDir, 'upper-state.json');
+      const parsedState = JSON.parse(await readFile(installStatePath, 'utf8')) as {
+        state_version: number;
+        repository_id: string;
+        targets: Record<string, unknown>;
+      };
+      await writeFile(
+        upperStatePath,
+        JSON.stringify({
+          ...parsedState,
+          targets: {
+            [repo.alphaPath.toUpperCase()]: parsedState.targets[repo.alphaPath],
+            [repo.betaPath.toUpperCase()]: parsedState.targets[repo.betaPath],
+          },
+        }),
+        'utf8',
+      );
+      const absorbed = await runTufCommand(
+        verifyEnv,
+        'scan-installed-targets',
+        { 'install-state': upperStatePath, 'output-dir': outputDir },
+        { log: () => {} },
+      );
+      expect(absorbed).toMatchObject({
+        valid: true,
+        reason: 'reconciled',
+        unrecorded_count: 0,
+        checked: 2,
+        verified: 2,
+      });
+    }
+
+    const kelvinDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-scan-kelvin-'));
+    tempDirs.push(kelvinDir);
+    const kelvinPath = path.join(kelvinDir, '\u212A.json');
+    await writeFile(path.join(kelvinDir, 'k.json'), 'A', 'utf8');
+    let kelvinWritten = false;
+    try {
+      await writeFile(kelvinPath, 'B', { flag: 'wx' });
+      kelvinWritten = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    if (
+      kelvinWritten &&
+      (await readdir(kelvinDir)).includes('k.json') &&
+      (await readdir(kelvinDir)).includes('\u212A.json')
+    ) {
+      const kelvinStatePath = path.join(outDir, 'kelvin-state.json');
+      await writeFile(
+        kelvinStatePath,
+        JSON.stringify({
+          state_version: 1,
+          repository_id: 'signet-local-test',
+          targets: {
+            'k.json': {
+              sha256: sha256Hex(Buffer.from('A', 'utf8')),
+              length: 1,
+              targets_role: 'targets',
+              targets_version: 1,
+              root_sha256: 'a'.repeat(64),
+              root_version: 1,
+            },
+          },
+        }),
+        'utf8',
+      );
+      const kelvinLogs: string[] = [];
+      await expect(
+        runTufCommand(
+          verifyEnv,
+          'scan-installed-targets',
+          { 'install-state': kelvinStatePath, 'output-dir': kelvinDir },
+          { log: (line) => kelvinLogs.push(line) },
+        ),
+      ).rejects.toThrow(
+        /TUF installed target reconciliation failed: TUF_INSTALLED_TARGET_UNRECORDED/,
+      );
+      expect(JSON.parse(kelvinLogs[0]!)).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_UNRECORDED',
+        directory_entries: 2,
+        checked: 1,
+        verified: 1,
+        failed: 0,
+        missing: 0,
+        unrecorded_count: 1,
+        unrecorded_entries: [{ name: '\u212A.json', kind: 'file' }],
+      });
+    }
+
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    await writeFile(alphaFile, `${repo.alphaContent}x`, 'utf8');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'scan-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'max-entries': '1',
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(
+      /TUF output directory contains more than --max-entries \(1\) entries/,
+    );
+    await writeFile(alphaFile, repo.alphaContent, 'utf8');
+  });
+
 });
