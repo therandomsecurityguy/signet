@@ -322,7 +322,12 @@ read-only installed-directory reconciliation scanning (`registry-operator tuf
 scan-installed-targets`; entry-capped non-recursive top-level scan, recorded
 targets verified with the same bounded inspection, sorted unrecorded
 `file`/`directory`/`symlink`/`other` entries reported without reading content,
-zero writes/deletions/network, report-only), and bounded local
+zero writes/deletions/network, report-only), bounded explicit unrecorded
+regular-file pruning (`registry-operator tuf prune-unrecorded-targets
+[--dry-run]`; exact selected scan-classified unrecorded regular files only,
+recorded/missing/not-regular/unreadable selections abort all changes, state
+never modified, content never read, backup identity verification with
+best-effort rollback, no automatic/wildcard/recursive/symlink deletion), and bounded local
 client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
@@ -332,8 +337,9 @@ Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. Authenticated client state custody,
 a complete install/update client protocol, online timestamp scheduling,
-automatic pruning/deletion of unrecorded files, crash-atomic multi-file prune
-transactions, and full updater interoperability remain follow-up work.
+automatic/unattended pruning or deletion of unrecorded entries (including
+directories/symlinks and non-target-grammar names), crash-atomic multi-file
+prune transactions, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)

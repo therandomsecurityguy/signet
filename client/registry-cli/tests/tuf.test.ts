@@ -246,6 +246,31 @@ describe('tuf CLI parsing', () => {
     expect(
       parseArgs([
         'tuf',
+        'prune-unrecorded-targets',
+        '--install-state',
+        '/tmp/install-state.json',
+        '--output-dir',
+        '/tmp/installed',
+        '--target-path',
+        'extra.json',
+        '--max-entries',
+        '64',
+        '--dry-run',
+      ]),
+    ).toEqual({
+      group: 'tuf',
+      action: 'prune-unrecorded-targets',
+      args: {
+        'install-state': '/tmp/install-state.json',
+        'output-dir': '/tmp/installed',
+        'target-path': 'extra.json',
+        'max-entries': '64',
+        'dry-run': true,
+      },
+    });
+    expect(
+      parseArgs([
+        'tuf',
         'prune-installed-targets',
         '--install-state',
         '/tmp/install-state.json',

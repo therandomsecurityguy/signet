@@ -341,14 +341,20 @@ Honest boundaries:
   scan-installed-targets`; entry-capped non-recursive top-level scan, same
   bounded recorded-target verification, sorted unrecorded
   `file`/`directory`/`symlink`/`other` entries without reading content, zero
-  writes/deletions/network, report-only), and bounded local
+  writes/deletions/network, report-only), bounded explicit unrecorded
+  regular-file pruning (`registry-operator tuf prune-unrecorded-targets
+  [--dry-run]`; exact named scan-classified unrecorded regular files only,
+  state never modified, content never read, backup identity verification with
+  best-effort rollback, no automatic/wildcard/recursive/symlink deletion), and
+  bounded local
   TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Authenticated
   client state custody, a complete install/update protocol, online timestamp
-  scheduling, automatic pruning/deletion of unrecorded files, crash-atomic
+  scheduling, automatic/unattended pruning or deletion of unrecorded entries
+  (including directories/symlinks and non-target-grammar names), crash-atomic
   multi-file prune transactions, and `python-tuf`/`go-tuf` updater
   interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys

@@ -45,6 +45,7 @@ export type TufAction =
   | 'verify-installed-targets'
   | 'scan-installed-targets'
   | 'prune-installed-targets'
+  | 'prune-unrecorded-targets'
   | 'fetch'
   | 'update-root'
   | 'refresh'
@@ -93,6 +94,8 @@ const USAGE = {
     'registry-operator tuf scan-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>] [--max-entries <n>]',
   'prune-installed-targets':
     'registry-operator tuf prune-installed-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-bytes <n>] [--dry-run]',
+  'prune-unrecorded-targets':
+    'registry-operator tuf prune-unrecorded-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-entries <n>] [--dry-run]',
   fetch:
     'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]',
   'update-root':
@@ -974,6 +977,108 @@ async function inspectTufInstalledTargetFile(
   }
 }
 
+type TufDirectoryEntryKind = 'file' | 'directory' | 'symlink' | 'other';
+
+type TufDirectoryEntry = {
+  name: string;
+  kind: TufDirectoryEntryKind;
+};
+
+async function scanTufDirectoryEntries(
+  outputDir: string,
+  maxEntries: number,
+): Promise<TufDirectoryEntry[]> {
+  try {
+    const outputDirStats = await stat(outputDir);
+    if (!outputDirStats.isDirectory()) {
+      throw new Error('path is not a directory');
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to access TUF output directory ${outputDir}: ${detail}`, {
+      cause: error,
+    });
+  }
+  const entries: TufDirectoryEntry[] = [];
+  let directory;
+  try {
+    directory = await opendir(outputDir);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to scan TUF output directory ${outputDir}: ${detail}`, {
+      cause: error,
+    });
+  }
+  try {
+    for await (const entry of directory) {
+      if (entries.length >= maxEntries) {
+        throw new Error(
+          `TUF output directory contains more than --max-entries (${maxEntries}) entries`,
+        );
+      }
+      const kind = entry.isFile()
+        ? 'file'
+        : entry.isDirectory()
+          ? 'directory'
+          : entry.isSymbolicLink()
+            ? 'symlink'
+            : 'other';
+      entries.push({ name: entry.name, kind });
+    }
+  } finally {
+    await directory.close().catch(() => {
+      // Closing the read-only directory handle is best-effort after scanning.
+    });
+  }
+  return entries;
+}
+
+function classifyTufDirectoryEntries(
+  entries: TufDirectoryEntry[],
+  state: TufInstallState,
+): {
+  unrecordedEntries: TufDirectoryEntry[];
+  unrecordedIndexes: Set<number>;
+} {
+  const asciiLower = (value: string): string | undefined =>
+    /^[A-Za-z0-9._-]+$/.test(value)
+      ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+      : undefined;
+  const caseCandidates = new Map<string, number[]>();
+  for (const [index, entry] of entries.entries()) {
+    const lower = asciiLower(entry.name);
+    if (lower === undefined) continue;
+    const existing = caseCandidates.get(lower);
+    if (existing !== undefined) existing.push(index);
+    else caseCandidates.set(lower, [index]);
+  }
+  const recordedEntryIndexes = new Set<number>();
+  for (const targetPath of Object.keys(state.targets)) {
+    const exactIndex = entries.findIndex((entry) => entry.name === targetPath);
+    if (exactIndex !== -1) {
+      recordedEntryIndexes.add(exactIndex);
+      continue;
+    }
+    const lower = asciiLower(targetPath);
+    const candidates = lower !== undefined ? caseCandidates.get(lower) : undefined;
+    if (candidates !== undefined && candidates.length === 1) {
+      recordedEntryIndexes.add(candidates[0]!);
+    }
+  }
+  const unrecordedIndexes = new Set<number>();
+  const unrecordedEntries: TufDirectoryEntry[] = [];
+  for (const [index, entry] of entries.entries()) {
+    if (!recordedEntryIndexes.has(index)) {
+      unrecordedIndexes.add(index);
+      unrecordedEntries.push(entry);
+    }
+  }
+  unrecordedEntries.sort((left, right) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+  );
+  return { unrecordedEntries, unrecordedIndexes };
+}
+
 export async function runTufCommand(
   env: Env,
   action: TufAction,
@@ -987,10 +1092,11 @@ export async function runTufCommand(
     action !== 'verify-installed-targets' &&
     action !== 'scan-installed-targets' &&
     action !== 'prune-installed-targets' &&
+    action !== 'prune-unrecorded-targets' &&
     args['install-state'] !== undefined
   ) {
     throw new Error(
-      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, tuf scan-installed-targets, and tuf prune-installed-targets)`,
+      `Usage: ${USAGE[action]} (--install-state is only supported by tuf fetch-targets, tuf verify-installed-targets, tuf scan-installed-targets, tuf prune-installed-targets, and tuf prune-unrecorded-targets)`,
     );
   }
   if (action !== 'refresh' && args['mirrors-output'] !== undefined) {
@@ -1079,82 +1185,8 @@ export async function runTufCommand(
         `Unable to read TUF install state file ${installStatePath}: file does not exist`,
       );
     }
-    try {
-      const outputDirStats = await stat(outputDir);
-      if (!outputDirStats.isDirectory()) {
-        throw new Error('path is not a directory');
-      }
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`Unable to access TUF output directory ${outputDir}: ${detail}`, {
-        cause: error,
-      });
-    }
-
-    const entries: Array<{ name: string; kind: 'file' | 'directory' | 'symlink' | 'other' }> = [];
-    let directory;
-    try {
-      directory = await opendir(outputDir);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`Unable to scan TUF output directory ${outputDir}: ${detail}`, {
-        cause: error,
-      });
-    }
-    try {
-      for await (const entry of directory) {
-        if (entries.length >= maxEntries) {
-          throw new Error(
-            `TUF output directory contains more than --max-entries (${maxEntries}) entries`,
-          );
-        }
-        const kind = entry.isFile()
-          ? 'file'
-          : entry.isDirectory()
-            ? 'directory'
-            : entry.isSymbolicLink()
-              ? 'symlink'
-              : 'other';
-        entries.push({ name: entry.name, kind });
-      }
-    } finally {
-      await directory.close().catch(() => {
-        // Closing the read-only directory handle is best-effort after scanning.
-      });
-    }
-
-    const asciiLower = (value: string): string | undefined =>
-      /^[A-Za-z0-9._-]+$/.test(value)
-        ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
-        : undefined;
-    const caseCandidates = new Map<string, number[]>();
-    for (const [index, entry] of entries.entries()) {
-      const lower = asciiLower(entry.name);
-      if (lower === undefined) continue;
-      const existing = caseCandidates.get(lower);
-      if (existing !== undefined) existing.push(index);
-      else caseCandidates.set(lower, [index]);
-    }
-    const recordedEntryIndexes = new Set<number>();
-    for (const targetPath of Object.keys(state.targets)) {
-      const exactIndex = entries.findIndex((entry) => entry.name === targetPath);
-      if (exactIndex !== -1) {
-        recordedEntryIndexes.add(exactIndex);
-        continue;
-      }
-      const lower = asciiLower(targetPath);
-      const candidates = lower !== undefined ? caseCandidates.get(lower) : undefined;
-      if (candidates !== undefined && candidates.length === 1) {
-        recordedEntryIndexes.add(candidates[0]!);
-      }
-    }
-    const unrecordedEntries = entries
-      .map((entry, index) => ({ ...entry, index }))
-      .filter((entry) => !recordedEntryIndexes.has(entry.index))
-      .sort((left, right) =>
-        left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
-      )
-      .map(({ name, kind }) => ({ name, kind }));
+    const entries = await scanTufDirectoryEntries(outputDir, maxEntries);
+    const { unrecordedEntries } = classifyTufDirectoryEntries(entries, state);
 
     const openFlags =
       constants.O_RDONLY |
@@ -1211,6 +1243,241 @@ export async function runTufCommand(
     if (!valid) {
       throw new Error(`TUF installed target reconciliation failed: ${reason}`);
     }
+    return summary;
+  }
+
+  if (action === 'prune-unrecorded-targets') {
+    const usage = USAGE['prune-unrecorded-targets'];
+    const installStatePath = requireStringArg(args, 'install-state', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const targetPaths = requireTargetPaths(args, usage).slice().sort();
+    const maxEntries =
+      readOptionalIntegerArg(args, 'max-entries', usage, {
+        min: 1,
+        max: TUF_INSTALL_DIRECTORY_MAX_ENTRIES,
+      }) ?? TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES;
+    const dryRun = readOptionalBooleanFlag(args, 'dry-run', usage);
+    const state = await readOptionalTufInstallStateFile(installStatePath);
+    if (state === undefined) {
+      throw new Error(
+        `Unable to read TUF install state file ${installStatePath}: file does not exist`,
+      );
+    }
+    const canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
+    for (const targetPath of targetPaths) {
+      if (
+        (await canonicalTufPathForCollision(join(outputDir, targetPath))) ===
+        canonicalInstallState
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not resolve to a selected target file path)`,
+        );
+      }
+    }
+    const entries = await scanTufDirectoryEntries(outputDir, maxEntries);
+    const { unrecordedIndexes } = classifyTufDirectoryEntries(entries, state);
+
+    type TufUnrecordedTargetVerdict = {
+      target_path: string;
+      valid: boolean;
+      status: 'unrecorded' | 'missing' | 'recorded' | 'not_regular' | 'unreadable';
+      reason: string;
+      message?: string;
+      kind?: TufDirectoryEntryKind;
+      length?: number;
+    };
+    const verdicts: TufUnrecordedTargetVerdict[] = [];
+    const filesToDelete: Array<{
+      targetPath: string;
+      filePath: string;
+      identity: { dev: number; ino: number; size: number; mtimeMs: number };
+    }> = [];
+    for (const targetPath of targetPaths) {
+      const index = entries.findIndex((entry) => entry.name === targetPath);
+      if (index === -1) {
+        verdicts.push({
+          target_path: targetPath,
+          valid: false,
+          status: 'missing',
+          reason: 'TUF_UNRECORDED_TARGET_MISSING',
+          message: 'Selected unrecorded target entry was not found in the output directory.',
+        });
+        continue;
+      }
+      if (!unrecordedIndexes.has(index)) {
+        verdicts.push({
+          target_path: targetPath,
+          valid: false,
+          status: 'recorded',
+          reason: 'TUF_UNRECORDED_TARGET_RECORDED',
+          message:
+            'Selected target path is recorded in install state; use tuf prune-installed-targets for recorded targets.',
+        });
+        continue;
+      }
+      const entry = entries[index]!;
+      const filePath = join(outputDir, targetPath);
+      let stats;
+      try {
+        stats = await lstat(filePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          verdicts.push({
+            target_path: targetPath,
+            valid: false,
+            status: 'missing',
+            reason: 'TUF_UNRECORDED_TARGET_MISSING',
+            message: 'Selected unrecorded target entry was not found in the output directory.',
+          });
+        } else {
+          const detail = error instanceof Error ? error.message : String(error);
+          verdicts.push({
+            target_path: targetPath,
+            valid: false,
+            status: 'unreadable',
+            reason: 'TUF_UNRECORDED_TARGET_UNREADABLE',
+            message: `Unable to inspect unrecorded target entry: ${detail}.`,
+            kind: entry.kind,
+          });
+        }
+        continue;
+      }
+      if (!stats.isFile()) {
+        verdicts.push({
+          target_path: targetPath,
+          valid: false,
+          status: 'not_regular',
+          reason: 'TUF_UNRECORDED_TARGET_NOT_REGULAR',
+          message: 'Unrecorded target pruning only deletes regular files.',
+          kind: entry.kind,
+        });
+        continue;
+      }
+      filesToDelete.push({
+        targetPath,
+        filePath,
+        identity: {
+          dev: stats.dev,
+          ino: stats.ino,
+          size: stats.size,
+          mtimeMs: stats.mtimeMs,
+        },
+      });
+      verdicts.push({
+        target_path: targetPath,
+        valid: true,
+        status: 'unrecorded',
+        reason: 'unrecorded',
+        kind: entry.kind,
+        length: stats.size,
+      });
+    }
+    const verified = filesToDelete.length;
+    const failed = verdicts.filter((verdict) => !verdict.valid).length;
+    const missing = verdicts.filter((verdict) => verdict.status === 'missing').length;
+    const firstFailure = verdicts.find((verdict) => !verdict.valid);
+    const valid = firstFailure === undefined;
+    const summary: Record<string, unknown> = {
+      valid,
+      reason: valid ? (dryRun ? 'planned' : 'pruned') : firstFailure!.reason,
+      ...(firstFailure?.message !== undefined ? { message: firstFailure.message } : {}),
+      dry_run: dryRun,
+      repository_id: state.repository_id,
+      install_state_file: installStatePath,
+      output_dir: outputDir,
+      max_entries: maxEntries,
+      target_paths: targetPaths,
+      present_target_paths: filesToDelete.map((entry) => entry.targetPath).sort(),
+      deleted_target_paths: [] as string[],
+      checked: verdicts.length,
+      verified,
+      failed,
+      missing,
+      targets: verdicts,
+    };
+    if (!valid) {
+      log(redactTufSummary(summary));
+      throw new Error(`TUF unrecorded target prune failed: ${firstFailure!.reason}`);
+    }
+    if (dryRun) {
+      log(redactTufSummary(summary));
+      return summary;
+    }
+
+    const moved: Array<{
+      targetPath: string;
+      filePath: string;
+      backupPath: string;
+    }> = [];
+    try {
+      for (const item of filesToDelete) {
+        const backupPath = join(outputDir, `.tuf-prune-unrecorded-${randomUUID()}.bak`);
+        await rename(item.filePath, backupPath);
+        moved.push({
+          targetPath: item.targetPath,
+          filePath: item.filePath,
+          backupPath,
+        });
+        const backupStats = await lstat(backupPath);
+        if (
+          !backupStats.isFile() ||
+          backupStats.dev !== item.identity.dev ||
+          backupStats.ino !== item.identity.ino ||
+          backupStats.size !== item.identity.size ||
+          backupStats.mtimeMs !== item.identity.mtimeMs
+        ) {
+          throw new Error(
+            `Unrecorded target ${item.targetPath} changed before prune.`,
+          );
+        }
+      }
+    } catch (error) {
+      const rollbackErrors: string[] = [];
+      for (const item of moved.slice().reverse()) {
+        try {
+          await rename(item.backupPath, item.filePath);
+        } catch (rollbackError) {
+          rollbackErrors.push(
+            `Unable to restore unrecorded target ${item.targetPath} from backup ${item.backupPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+          );
+        }
+      }
+      const detail = formatTufCliError(error);
+      const rollbackComplete = rollbackErrors.length === 0;
+      const writeError = rollbackComplete
+        ? detail
+        : `${detail}; rollback errors: ${rollbackErrors.join('; ')}`;
+      summary['valid'] = false;
+      summary['reason'] = 'TUF_UNRECORDED_PRUNE_COMMIT_FAILED';
+      summary['message'] = writeError;
+      summary['deleted_target_paths'] = [];
+      summary['rollback_complete'] = rollbackComplete;
+      if (!rollbackComplete) {
+        summary['rollback_errors'] = rollbackErrors;
+      }
+      log(redactTufSummary({ ...summary, write_error: writeError }));
+      throw new Error(`Unable to commit TUF unrecorded target prune: ${writeError}`, {
+        cause: error,
+      });
+    }
+
+    const cleanupErrors: string[] = [];
+    for (const item of moved) {
+      try {
+        await rm(item.backupPath, { force: true });
+      } catch (error) {
+        cleanupErrors.push(
+          `Unable to remove TUF unrecorded prune backup ${item.backupPath}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    summary['deleted_target_paths'] = filesToDelete
+      .map((entry) => entry.targetPath)
+      .sort();
+    if (cleanupErrors.length > 0) {
+      summary['cleanup_errors'] = cleanupErrors;
+    }
+    log(redactTufSummary(summary));
     return summary;
   }
 
@@ -1350,7 +1617,7 @@ export async function runTufCommand(
         });
       }
       for (const item of verifiedFiles) {
-        const backupPath = `${item.filePath}.${randomUUID()}.prune.bak`;
+        const backupPath = join(outputDir, `.tuf-prune-${randomUUID()}.bak`);
         await rename(item.filePath, backupPath);
         moved.push({ ...item, backupPath });
         const expected = state.targets[item.targetPath]!;
@@ -1396,7 +1663,7 @@ export async function runTufCommand(
           await rename(item.backupPath, item.filePath);
         } catch (rollbackError) {
           rollbackErrors.push(
-            `Unable to restore TUF target ${item.targetPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+            `Unable to restore TUF target ${item.targetPath} from backup ${item.backupPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
           );
         }
       }

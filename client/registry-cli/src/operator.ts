@@ -157,7 +157,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'fetch' | 'update-root' | 'refresh' | 'sync-metadata' | 'fetch-target' | 'fetch-targets';
+      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'fetch' | 'update-root' | 'refresh' | 'sync-metadata' | 'fetch-target' | 'fetch-targets';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -442,6 +442,7 @@ export function parseArgs(argv: string[]): CliCommand {
       action === 'verify-installed-targets' ||
       action === 'scan-installed-targets' ||
       action === 'prune-installed-targets' ||
+      action === 'prune-unrecorded-targets' ||
       action === 'fetch' ||
       action === 'update-root' ||
       action === 'refresh' ||
