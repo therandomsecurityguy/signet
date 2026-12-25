@@ -27,6 +27,7 @@ export {
   fetchTufVerifiedMetadata,
   fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
+  fetchTufVerifiedTargets,
   parseTufClientState,
   selectTufMirrorCandidates,
   serializeTufClientState,
@@ -67,7 +68,10 @@ export type {
   TufTimestampChecks,
   TufTimestampVerification,
   TufVerifiedTargetDocument,
+  TufVerifiedTargetEntry,
   TufVerifiedTargetInput,
   TufVerifiedTargetResult,
+  TufVerifiedTargetsInput,
+  TufVerifiedTargetsResult,
 } from './tuf-verify.js';
 export type { paths, components } from './generated/api.js';

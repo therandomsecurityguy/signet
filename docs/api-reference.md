@@ -284,10 +284,11 @@ no principal. Raw metadata responses are digest-verified and carry
 `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (automatic
-metadata/state transition after root rotation, multi-target
-installation/install state, authenticated client state custody, and a complete
+metadata/state transition after root rotation, persistent target install
+inventory/state, authenticated client state custody, and a complete
 install/update protocol, online timestamp scheduling, and full updater
-compatibility remain follow-up). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
+compatibility remain follow-up; bounded multi-target verified fetch and atomic
+directory installation are available). Offline CLI/SDK verification covers root, snapshot, timestamp, targets, and
 mirrors metadata, including standalone snapshot/timestamp verification
 (`registry-operator verify tuf-snapshot|tuf-timestamp`,
 `verifyTufSnapshotMetadata`/`verify_tuf_snapshot_metadata`,
@@ -311,12 +312,17 @@ tuf sync-metadata`) fetches and verifies timestamp/snapshot/targets/delegated
 metadata in dependency order under a shared fetch timeout budget, and verified
 target fetch (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`,
 `registry-operator tuf fetch-target`) resolves top-level/delegated targets and
-downloads verified target content with signed length/SHA-256 checks; bounded local client state
-persistence is available through SDK state helpers (`createTufClientState`/
+downloads verified target content with signed length/SHA-256 checks, bounded
+multi-target verified fetch and atomic directory installation
+(`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`, `registry-operator tuf
+fetch-targets`) handles 1..32 unique targets with one metadata sync and one
+shared fetch-attempt timeout budget (per-target mirror selection crypto
+overhead outside fetch calls is not separately metered); bounded local client state persistence is available
+through SDK state helpers (`createTufClientState`/
 `parseTufClientState`/`serializeTufClientState`/`tufClientStatePreviousInputs`
 and Python `create_tuf_client_state`/`parse_tuf_client_state`/
 `serialize_tuf_client_state`/`tuf_client_state_previous_inputs`) and CLI
-`--state <file>` on `tuf sync-metadata`/`tuf fetch-target` (caller-managed
+`--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` (caller-managed
 local cache, structural validation only, atomic write only on success).
 
 **Key rotation policy.** Registration validates the declared algorithm against

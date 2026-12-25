@@ -310,15 +310,18 @@ Honest boundaries:
   (`registry-operator tuf update-root`, `fetchTufVerifiedRootUpdate`/
   `fetch_tuf_verified_root_update`), bounded verified metadata bundle sync
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
-  `fetch_tuf_verified_metadata`), and bounded verified target fetch
+  `fetch_tuf_verified_metadata`), bounded verified target fetch
   (`registry-operator tuf fetch-target`, `fetchTufVerifiedTarget`/
-  `fetch_tuf_verified_target`), and bounded local TUF client state persistence
+  `fetch_tuf_verified_target`), bounded multi-target verified fetch and atomic
+  directory installation (`registry-operator tuf fetch-targets`,
+  `fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`; shared fetch-attempt timeout budget, per-target mirror selection crypto outside fetch calls not metered), and bounded local
+  TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
-  `tuf fetch-target`; caller-managed local state, structural validation only,
+  `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Automatic
-  metadata/state transition after root rotation, multi-target
-  installation/install state, authenticated client state custody, a complete
+  metadata/state transition after root rotation, persistent target install
+  inventory/state, authenticated client state custody, a complete
   install/update protocol, online timestamp
   scheduling, and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys

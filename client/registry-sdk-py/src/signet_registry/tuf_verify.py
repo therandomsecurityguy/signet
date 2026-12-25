@@ -389,6 +389,39 @@ class TufVerifiedTargetResult:
     metadata: Optional[TufMetadataSyncResult] = None
 
 
+
+@dataclass(frozen=True)
+class TufVerifiedTargetEntry:
+    target_path: str
+    valid: bool
+    reason: str
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    targets_role: Optional[str] = None
+    targets_version: Optional[int] = None
+    target_sha256: Optional[str] = None
+    length: Optional[int] = None
+    failed_path: Optional[str] = None
+    document: Optional[TufSyncedMetadataDocument] = None
+
+
+@dataclass(frozen=True)
+class TufVerifiedTargetsResult:
+    valid: bool
+    reason: str
+    root_sha256: str
+    target_paths: Sequence[str] = ()
+    targets: Sequence[TufVerifiedTargetEntry] = ()
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    root_version: Optional[int] = None
+    repository_id: Optional[str] = None
+    consistent_snapshot: Optional[bool] = None
+    failed_path: Optional[str] = None
+    failed_target_path: Optional[str] = None
+    metadata: Optional[TufMetadataSyncResult] = None
+
+
 class TufClientStateError(ValueError):
     """Raised when a persisted TUF client state document is invalid."""
 
@@ -4640,6 +4673,322 @@ def fetch_tuf_verified_target(
 
 
 
+_TUF_TARGET_BATCH_MAX_PATHS = 32
+
+
+def _validate_tuf_target_batch_paths(
+    value: Any,
+) -> tuple[Optional[list[str]], Optional[str], Optional[str]]:
+    if (
+        isinstance(value, (str, bytes, bytearray))
+        or not isinstance(value, Sequence)
+        or len(value) < 1
+        or len(value) > _TUF_TARGET_BATCH_MAX_PATHS
+    ):
+        return (
+            None,
+            "TUF_TARGET_PATHS_INVALID",
+            f"target_paths must contain between 1 and {_TUF_TARGET_BATCH_MAX_PATHS} target paths.",
+        )
+    paths: list[str] = []
+    seen: set[str] = set()
+    for index, entry in enumerate(value):
+        if not isinstance(entry, str) or len(entry) == 0:
+            return (
+                None,
+                "TUF_TARGET_PATHS_INVALID",
+                f"target_paths[{index}] must be a non-empty string.",
+            )
+        if entry in seen:
+            return (
+                None,
+                "TUF_TARGET_PATHS_INVALID",
+                "target_paths must not contain duplicate paths.",
+            )
+        try:
+            _assert_target_path(entry)
+        except _TufError as error:
+            return (
+                None,
+                error.code,
+                f"target_paths[{index}]: {error.message}",
+            )
+        seen.add(entry)
+        paths.append(entry)
+    return paths, None, None
+
+
+def fetch_tuf_verified_targets(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    target_paths: Sequence[str],
+    previous_mirrors: Optional[BytesLike] = None,
+    previous_targets: Optional[BytesLike] = None,
+    previous_snapshot: Optional[BytesLike] = None,
+    previous_timestamp: Optional[BytesLike] = None,
+    previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+) -> TufVerifiedTargetsResult:
+    """Sync verified metadata and fetch up to 32 verified target resources.
+
+    Validates and resolves all requested single-segment ``target_paths`` first
+    (no target downloads occur when any path is invalid or missing), then
+    downloads each target through verified mirrors with signed length/SHA-256
+    checks under one shared timeout budget across metadata sync and all target
+    downloads. ``max_bytes`` applies per metadata document and per target.
+    Registry publication verification/revocation and persistent install state
+    are not performed; ``result.metadata`` can be persisted locally with
+    ``create_tuf_client_state``.
+    """
+    validated_paths, path_reason, path_message = _validate_tuf_target_batch_paths(
+        target_paths
+    )
+    if validated_paths is None:
+        return TufVerifiedTargetsResult(
+            valid=False,
+            reason=path_reason or "TUF_TARGET_PATHS_INVALID",
+            message=path_message,
+            root_sha256="",
+        )
+    requested_paths = validated_paths
+    started = time.monotonic()
+    metadata = fetch_tuf_verified_metadata(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        previous_mirrors=previous_mirrors,
+        previous_targets=previous_targets,
+        previous_snapshot=previous_snapshot,
+        previous_timestamp=previous_timestamp,
+        previous_delegated_roles=previous_delegated_roles,
+        repository_id=repository_id,
+        now=now,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+    )
+
+    def fail(
+        reason: str,
+        message: Optional[str] = None,
+        failed_path: Optional[str] = None,
+        failed_target_path: Optional[str] = None,
+        attempts: Optional[Sequence[TufMirrorFetchAttempt]] = None,
+        entries: Sequence[TufVerifiedTargetEntry] = (),
+    ) -> TufVerifiedTargetsResult:
+        return TufVerifiedTargetsResult(
+            valid=False,
+            reason=reason,
+            message=message,
+            root_sha256=metadata.root_sha256,
+            root_version=metadata.root_version,
+            repository_id=metadata.repository_id,
+            consistent_snapshot=metadata.consistent_snapshot,
+            target_paths=tuple(requested_paths),
+            targets=tuple(entries),
+            failed_path=failed_path,
+            failed_target_path=failed_target_path,
+            metadata=metadata,
+            attempts=tuple(attempts if attempts is not None else metadata.attempts),
+        )
+
+    if not metadata.valid:
+        return fail(metadata.reason, metadata.message, metadata.failed_path)
+    if metadata.repository_id is None or metadata.targets is None:
+        return fail(
+            "TUF_STATE_INVALID",
+            "Verified TUF metadata bundle is missing targets metadata.",
+        )
+    repo_id = metadata.repository_id
+    try:
+        targets_parsed = _parse_tuf_metadata_bytes(
+            metadata.targets.bytes,
+            repo_id,
+            "targets",
+        )
+        delegated_parsed = {
+            role_name: _parse_tuf_metadata_bytes(
+                document.bytes,
+                repo_id,
+                "targets",
+            )
+            for role_name, document in (metadata.delegated or {}).items()
+        }
+    except _TufError as error:
+        return fail(error.code, error.message)
+    resolved_entries: list[dict[str, Any]] = []
+    for target_path in requested_paths:
+        try:
+            target_record, targets_role, targets_version = _resolve_verified_tuf_target(
+                targets=targets_parsed,
+                delegated=delegated_parsed,
+                target_path=target_path,
+            )
+        except _TufError as error:
+            return fail(
+                error.code,
+                error.message,
+                failed_target_path=target_path,
+            )
+        target_sha256 = target_record["hashes"]["sha256"]
+        target_length = int(float(target_record["length"]))
+        resolved_entries.append(
+            {
+                "target_path": target_path,
+                "target_filename": (
+                    f"{target_sha256}.{target_path}"
+                    if metadata.consistent_snapshot
+                    else target_path
+                ),
+                "target_sha256": target_sha256,
+                "target_length": target_length,
+                "targets_role": targets_role,
+                "targets_version": targets_version,
+            }
+        )
+
+    resolved_timeout_ms = 10_000 if timeout_ms is None else int(timeout_ms)
+    effective_max_bytes = 1024 * 1024 if max_bytes is None else int(max_bytes)
+    entries: list[TufVerifiedTargetEntry] = []
+    attempts: list[TufMirrorFetchAttempt] = list(metadata.attempts)
+    for resolved in resolved_entries:
+        target_path = resolved["target_path"]
+        target_filename = resolved["target_filename"]
+        target_sha256 = resolved["target_sha256"]
+        target_length = resolved["target_length"]
+        target_fields = {
+            "targets_role": resolved["targets_role"],
+            "targets_version": resolved["targets_version"],
+            "target_sha256": target_sha256,
+            "length": target_length,
+        }
+        remaining = resolved_timeout_ms / 1000.0 - (time.monotonic() - started)
+        if remaining <= 0:
+            message = "Verified target fetch timed out before downloading target content."
+            entries.append(
+                TufVerifiedTargetEntry(
+                    target_path=target_path,
+                    valid=False,
+                    reason="TUF_TARGET_FETCH_TIMEOUT",
+                    message=message,
+                    failed_path=target_filename,
+                    attempts=(),
+                    **target_fields,
+                )
+            )
+            return fail(
+                "TUF_TARGET_FETCH_TIMEOUT",
+                message,
+                target_filename,
+                target_path,
+                attempts,
+                entries,
+            )
+        if target_length > effective_max_bytes:
+            message = (
+                f"Target content length {target_length} exceeds maxBytes {effective_max_bytes}."
+            )
+            entries.append(
+                TufVerifiedTargetEntry(
+                    target_path=target_path,
+                    valid=False,
+                    reason="TUF_MIRROR_FETCH_TOO_LARGE",
+                    message=message,
+                    failed_path=target_filename,
+                    attempts=(),
+                    **target_fields,
+                )
+            )
+            return fail(
+                "TUF_MIRROR_FETCH_TOO_LARGE",
+                message,
+                target_filename,
+                target_path,
+                attempts,
+                entries,
+            )
+        fetched = fetch_tuf_mirror_resource(
+            root=root,
+            mirrors=mirrors,
+            expected_root_sha256=expected_root_sha256,
+            kind="target",
+            path=target_filename,
+            previous_mirrors=previous_mirrors,
+            repository_id=repository_id,
+            now=now,
+            expected_length=target_length,
+            expected_sha256=target_sha256,
+            max_bytes=effective_max_bytes,
+            timeout_ms=min(
+                60_000,
+                max(1, int(math.ceil(remaining * 1000.0))),
+            ),
+        )
+        attempts.extend(fetched.attempts)
+        target_attempts = tuple(fetched.attempts)
+        if (
+            not fetched.valid
+            or not fetched.fetched
+            or fetched.url is None
+            or fetched.sha256 is None
+            or fetched.length is None
+        ):
+            entries.append(
+                TufVerifiedTargetEntry(
+                    target_path=target_path,
+                    valid=False,
+                    reason=fetched.reason,
+                    message=fetched.message,
+                    failed_path=target_filename,
+                    attempts=target_attempts,
+                    **target_fields,
+                )
+            )
+            return fail(
+                fetched.reason,
+                fetched.message,
+                target_filename,
+                target_path,
+                attempts,
+                entries,
+            )
+        entries.append(
+            TufVerifiedTargetEntry(
+                target_path=target_path,
+                valid=True,
+                reason="fetched",
+                attempts=target_attempts,
+                document=TufSyncedMetadataDocument(
+                    path=target_filename,
+                    url=fetched.url,
+                    sha256=fetched.sha256,
+                    length=fetched.length,
+                    attempts=target_attempts,
+                    bytes=fetched.bytes,
+                ),
+                **target_fields,
+            )
+        )
+
+    return TufVerifiedTargetsResult(
+        valid=True,
+        reason="fetched",
+        root_sha256=metadata.root_sha256,
+        root_version=metadata.root_version,
+        repository_id=metadata.repository_id,
+        consistent_snapshot=metadata.consistent_snapshot,
+        target_paths=tuple(requested_paths),
+        targets=tuple(entries),
+        metadata=metadata,
+        attempts=tuple(attempts),
+    )
+
+
+
 def _invalid_client_state(message: str) -> None:
     raise TufClientStateError(message)
 
@@ -5459,12 +5808,15 @@ __all__ = [
     "TufTimestampChecks",
     "TufTimestampVerification",
     "TufVerifiedRootDocument",
+    "TufVerifiedTargetEntry",
     "TufVerifiedTargetResult",
+    "TufVerifiedTargetsResult",
     "create_tuf_client_state",
     "fetch_tuf_mirror_resource",
     "fetch_tuf_verified_target",
     "fetch_tuf_verified_metadata",
     "fetch_tuf_verified_root_update",
+    "fetch_tuf_verified_targets",
     "parse_tuf_client_state",
     "select_tuf_mirror_candidates",
     "serialize_tuf_client_state",

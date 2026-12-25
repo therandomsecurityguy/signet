@@ -121,6 +121,13 @@ Its first job is local-first bootstrap:
   top-level/delegated target path, downloads signed length/SHA-256-verified
   target content under a shared timeout budget, writes `--output` only on
   success, and optionally loads/writes caller-managed local client state)
+- `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]`
+  — bounded verified multi-target fetch and atomic directory installation
+  (1..32 unique safe target paths, case-insensitively unique on disk; metadata
+  synced once; all paths resolved before downloads; target fetch attempts share
+  one timeout budget, excluding per-target mirror selection/verification crypto
+  overhead outside fetch calls; logical `<target-path>` files staged with
+  optional state and committed only if every target verifies)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -785,6 +792,18 @@ downgrade. It writes the final verified root atomically to
 resolving to `--root`, `--mirrors`, or `--previous-mirrors`, and does not
 re-sync metadata or update client state after rotation (reissue mirrors
 metadata for the new root before further operations).
+`registry-operator tuf fetch-targets` verifies metadata once, resolves 1..32
+unique safe target paths before downloading any target, then downloads each
+target under one shared timeout budget (bounds fetch attempts; per-target mirror
+selection/verification crypto overhead outside fetch calls is not separately
+metered) and stages logical `<target-path>` files (plus optional `--state`
+metadata cache) into `--output-dir`, committing only when every target verifies
+with best-effort rollback on write failure. Failures log a byte-stripped
+summary and exit non-zero without writing target files; output/state paths
+colliding (case-insensitively or via existing-path/symlink aliases) with any
+input file (`--root`, `--mirrors`, `--previous-*` files) or target outputs are
+rejected before network. Persistent target install inventory/state is not
+written.
 `registry-operator tuf sync-metadata` verifies the pinned root and runs bounded
 verified metadata bundle sync, staging verified timestamp/snapshot/targets/
 delegated documents to temporary files and renaming them into `--output-dir`
@@ -792,8 +811,9 @@ only after full verification success, with best-effort rollback of files
 written/backed up on write failure (no API/MCP token; one shared fetch timeout
 budget; optional previous-metadata progression inputs or `--state <file>`
 caller-managed local client state; does not delete unrelated/older files; no
-automatic metadata/state transition after root rotation or target-content
-install; state parsing is structural only and does not re-authenticate
+automatic metadata/state transition after root rotation or persistent target
+install inventory/state (bounded multi-target directory installation is
+available); state parsing is structural only and does not re-authenticate
 metadata signatures/root trust).
 
 ```bash
@@ -852,6 +872,12 @@ registry-operator tuf fetch-target \
   --root root.json --root-sha256 <64-hex-root-sha256> \
   --mirrors mirrors.json --target-path skill-publication.json \
   --output skill-publication.json --state ./tuf-state.json
+
+registry-operator tuf fetch-targets \
+  --root root.json --root-sha256 <64-hex-root-sha256> \
+  --mirrors mirrors.json \
+  --target-path alpha.json --target-path skill-beta.json \
+  --output-dir ./installed-targets --state ./tuf-state.json
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -942,7 +968,25 @@ staged files, and roll back files written/backed up by that run; unrelated or
 older-generation files already in `--output-dir` are not deleted. On sync
 failure it logs the structured result and exits non-zero without writing
 metadata files.
-`--state <file>` on `tuf sync-metadata`/`tuf fetch-target` loads caller-managed
+`tuf fetch-targets` requires `--root`, `--root-sha256`, `--mirrors`, one or
+more `--target-path <path>` (1..32 unique safe single-segment paths), and
+`--output-dir <dir>`. It syncs/verifies metadata once, resolves all paths before
+downloading any target, and downloads targets sequentially with signed
+length/SHA-256 checks under one shared `--timeout-ms` fetch-attempt budget
+(`--max-bytes` applies per document and target; mirror selection/verification
+crypto overhead outside fetch calls is not separately metered and is incurred
+per target). On full success it stages logical `<target-path>` files and
+optional `--state` metadata cache into `--output-dir` and commits them together
+with best-effort rollback; on failure it logs a byte-stripped summary (`targets`
+entries including partial successes/failing entry,
+`failed_target_path`/`failed_path`) and exits non-zero without writing target
+files. Output/state paths resolving (including case-insensitive/existing-path/
+symlink aliases) to any input file (`--root`, `--mirrors`, `--previous-*`
+including delegated-role files) or a target output path are rejected before
+network. Signed target length above `--max-bytes` is checked per target during
+the download loop (earlier targets may be fetched/retained for diagnostics).
+Persistent target install inventory/state is not written.
+`--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state
 validation and its `root_sha256` must match `--root-sha256` (otherwise the

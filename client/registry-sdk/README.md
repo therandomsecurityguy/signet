@@ -318,9 +318,34 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   targets_role, targets_version, target_sha256, length, document, metadata,
   attempts }`, where `document` carries `path`, `url`, `sha256`, `length`,
   `attempts`, and verified `bytes`. Only signed target digest/length are
-  verified; registry publication verification/revocation and multi-target
-  installation remain separate. `result.metadata` can be persisted locally with
-  `createTufClientState`.
+  verified; registry publication verification/revocation and persistent
+  target install state remain separate. `result.metadata` can be persisted
+  locally with `createTufClientState`. Use `fetchTufVerifiedTargets` for a
+  bounded multi-target batch.
+- `fetchTufVerifiedTargets({ root, mirrors, expectedRootSha256, targetPaths, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
+  validates 1..32 unique safe single-segment `targetPaths` before any network
+  request, resolves every path through top-level or pre-order delegated targets
+  before downloading any target, and runs one verified metadata sync plus
+  sequential verified target downloads with signed length/SHA-256 checks under
+  one shared timeout budget across metadata sync and all target downloads
+  (bounds fetch attempts; mirror selection/verification crypto overhead outside
+  fetch calls is not separately metered and is incurred per target).
+  `maxBytes` applies per metadata document and per target; retained bytes are
+  bounded by `maxBytes × (metadata documents + targets)` (up to 67 metadata
+  documents plus 32 targets). Returns
+  `{ valid, reason, root_sha256, root_version?, repository_id?,
+  consistent_snapshot?, target_paths, targets, failed_path?,
+  failed_target_path?, metadata?, attempts }`, where each `targets` entry has
+  `{ target_path, valid, reason, message?, targets_role?, targets_version?,
+  target_sha256?, length?, failed_path?, document?, attempts }` (per-target
+  `attempts` are target-fetch attempts). Invalid/duplicate/over-32 path batches
+  fail `TUF_TARGET_PATHS_INVALID` (or `TUF_TARGET_PATH_INVALID`) before network;
+  resolution failures fail before any target download; signed target length
+  above `maxBytes` is checked per target during the download loop (earlier
+  targets may already be fetched and retained in `targets` for diagnostics);
+  download failures return previously verified entries plus the failing entry
+  while overall `valid` is false. Persistent target install inventory/state and
+  publication verification/revocation are not performed.
 - `fetchTufVerifiedRootUpdate({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now?, maxRootUpdates?, maxBytes?, timeoutMs?, fetchFn? })`
   verifies the pinned current root before any fetch and fetches a bounded
   next-version root update chain through mirrors metadata verified against the
