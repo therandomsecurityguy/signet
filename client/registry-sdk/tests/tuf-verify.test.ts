@@ -17,6 +17,7 @@ import {
   refreshTufClient,
   serializeTufClientState,
   serializeTufInstallState,
+  verifyTufInstallState,
   tufClientStatePreviousInputs,
   selectTufMirrorCandidates,
   verifyTufMirrorsMetadata,
@@ -5812,6 +5813,195 @@ describe('fetchTufVerifiedTargets', () => {
       expectInstallStateInvalid(() =>
         serializeTufInstallState({ ...state, state_version: 2 } as unknown as typeof state),
       );
+    });
+
+    it('verifies supplied installed target bytes against install inventory', async () => {
+      const repo = createBatchRepository();
+      const result = await fetchBatch(repo, [repo.alphaPath, repo.betaPath]);
+      const state = createTufInstallState(result);
+      const verified = verifyTufInstallState(state, {
+        [repo.alphaPath]: repo.alphaContent,
+        [repo.betaPath]: new Uint8Array(repo.betaBytes),
+      });
+      expect(verified).toMatchObject({
+        valid: true,
+        reason: 'verified',
+        repository_id: REPOSITORY_ID,
+        checked: 2,
+        verified: 2,
+        failed: 0,
+        missing: 0,
+      });
+      expect(verified.targets).toEqual([
+        {
+          target_path: repo.alphaPath,
+          valid: true,
+          status: 'verified',
+          reason: 'verified',
+          expected_sha256: repo.alphaSha,
+          expected_length: repo.alphaBytes.byteLength,
+          actual_sha256: repo.alphaSha,
+          actual_length: repo.alphaBytes.byteLength,
+          targets_role: 'targets',
+          targets_version: 1,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+        {
+          target_path: repo.betaPath,
+          valid: true,
+          status: 'verified',
+          reason: 'verified',
+          expected_sha256: repo.betaSha,
+          expected_length: repo.betaBytes.byteLength,
+          actual_sha256: repo.betaSha,
+          actual_length: repo.betaBytes.byteLength,
+          targets_role: 'skill-targets',
+          targets_version: 2,
+          root_sha256: repo.root.document_sha256,
+          root_version: 1,
+        },
+      ]);
+
+      const missing = verifyTufInstallState(state, {
+        [repo.alphaPath]: repo.alphaContent,
+      });
+      expect(missing).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_MISSING',
+        checked: 2,
+        verified: 1,
+        failed: 1,
+        missing: 1,
+      });
+      expect(missing.targets[1]).toMatchObject({
+        target_path: repo.betaPath,
+        valid: false,
+        status: 'missing',
+        reason: 'TUF_INSTALLED_TARGET_MISSING',
+      });
+
+      const short = verifyTufInstallState(state, {
+        [repo.alphaPath]: 'x',
+        [repo.betaPath]: repo.betaBytes,
+      });
+      expect(short).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_LENGTH_MISMATCH',
+        checked: 2,
+        verified: 1,
+        failed: 1,
+        missing: 0,
+      });
+      expect(short.targets[0]).toMatchObject({
+        status: 'length_mismatch',
+        reason: 'TUF_INSTALLED_TARGET_LENGTH_MISMATCH',
+        actual_length: 1,
+        expected_length: repo.alphaBytes.byteLength,
+      });
+
+      const tampered = repo.alphaContent.replace('alpha', 'alphA');
+      expect(Buffer.byteLength(tampered, 'utf8')).toBe(repo.alphaBytes.byteLength);
+      const digest = verifyTufInstallState(state, {
+        [repo.alphaPath]: tampered,
+        [repo.betaPath]: repo.betaBytes,
+      });
+      expect(digest).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+        verified: 1,
+        failed: 1,
+      });
+      expect(digest.targets[0]).toMatchObject({
+        status: 'digest_mismatch',
+        reason: 'TUF_INSTALLED_TARGET_DIGEST_MISMATCH',
+        actual_length: repo.alphaBytes.byteLength,
+      });
+      expect(digest.targets[0]!.actual_sha256).not.toBe(repo.alphaSha);
+
+      const invalidValue = verifyTufInstallState(state, {
+        [repo.alphaPath]: 123 as unknown as string,
+        [repo.betaPath]: repo.betaBytes,
+      });
+      expect(invalidValue).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_INVALID',
+        checked: 2,
+        verified: 1,
+        failed: 1,
+      });
+      expect(invalidValue.targets[0]).toMatchObject({
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_INVALID',
+      });
+
+      const invalidFiles = verifyTufInstallState(
+        state,
+        [] as unknown as Record<string, Uint8Array | string>,
+      );
+      expect(invalidFiles).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_INVALID',
+        checked: 0,
+        verified: 0,
+        failed: 0,
+        missing: 0,
+        targets: [],
+      });
+
+      const extraIgnored = verifyTufInstallState(state, {
+        [repo.alphaPath]: repo.alphaContent,
+        [repo.betaPath]: repo.betaBytes,
+        'unrecorded.json': 'ignored',
+      });
+      expect(extraIgnored).toMatchObject({
+        valid: true,
+        reason: 'verified',
+        checked: 2,
+        verified: 2,
+      });
+
+      expectInstallStateInvalid(() =>
+        verifyTufInstallState(
+          { ...state, state_version: 2 } as unknown as typeof state,
+          {},
+        ),
+      );
+    });
+
+    it('orders numeric-only target paths consistently for verdicts and reasons', () => {
+      const entry = {
+        sha256: sha256Hex(Buffer.from('ten', 'utf8')),
+        length: 3,
+        targets_role: 'targets',
+        targets_version: 1,
+        root_sha256: 'a'.repeat(64),
+        root_version: 1,
+      };
+      const state = parseTufInstallState(
+        JSON.stringify({
+          state_version: 1,
+          repository_id: REPOSITORY_ID,
+          targets: { '10': entry, '2': entry },
+        }),
+      );
+      const result = verifyTufInstallState(state, {
+        '10': 'xx',
+        '2': 123 as unknown as string,
+      });
+      expect(result).toMatchObject({
+        valid: false,
+        reason: 'TUF_INSTALLED_TARGET_LENGTH_MISMATCH',
+        checked: 2,
+        verified: 0,
+        failed: 2,
+        missing: 0,
+      });
+      expect(result.targets.map((verdict) => verdict.target_path)).toEqual(['10', '2']);
+      expect(result.targets.map((verdict) => verdict.status)).toEqual([
+        'length_mismatch',
+        'invalid',
+      ]);
     });
   });
 });

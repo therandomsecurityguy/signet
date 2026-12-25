@@ -131,6 +131,12 @@ Its first job is local-first bootstrap:
   overhead outside fetch calls; logical `<target-path>` files staged with
   optional client state and bounded install inventory (`--install-state`), and
   committed only if every target verifies)
+- `registry-operator tuf verify-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>]`
+  — local read-only verification of installed target files against recorded
+  install-state lengths/SHA-256 (regular-file check, missing/length/digest/
+  not-regular/too-large statuses, per-file `--max-bytes` cap default 1 MiB max
+  16 MiB, JSON summary with counts/paths; no network, API token, writes, or
+  deletion/pruning)
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -922,6 +928,9 @@ registry-operator tuf fetch-targets \
   --target-path alpha.json --target-path skill-beta.json \
   --output-dir ./installed-targets --state ./tuf-state.json \
   --install-state ./install-state.json
+
+registry-operator tuf verify-installed-targets \
+  --install-state ./install-state.json --output-dir ./installed-targets
 ```
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
@@ -1063,11 +1072,33 @@ atomically with target files and optional `--state`; the summary reports
 `install_state_file` and (only after a successful commit) `install_state_targets`
 (summary ordering is lexicographic; serialized install-state maps follow each
 SDK's deterministic key order, with TS integer-index-like keys using JavaScript
-ordering). Other TUF actions reject `--install-state` as unsupported. Install state is caller-managed local
-inventory with structural validation only: it does not re-authenticate
-metadata/signatures, inspect files on disk, authorize skipping metadata/target
-verification, delete/prune files, or reconcile files absent from the
-inventory.
+ordering). Other TUF actions reject `--install-state` as unsupported. Install
+state is caller-managed local inventory with structural validation and optional
+read-only installed-target verification via `tuf verify-installed-targets` (or
+SDK `verifyTufInstallState`): it does not re-authenticate
+metadata/signatures, authorize skipping metadata/target verification,
+delete/prune files, or reconcile files absent from the inventory.
+`tuf verify-installed-targets` requires `--install-state <file>` and
+`--output-dir <dir>` with optional `--max-bytes` (1..16777216, default 1048576).
+It is local/read-only and writes nothing: it validates the install state
+(missing/invalid state fails before target inspection without a target
+summary), then verifies recorded targets one at a time in lexicographic path
+order so only one per-file read buffer (`maxBytes + 1` bytes at most) is
+retained. Each `<output-dir>/<target-path>` is checked with `lstat`, opened
+read-only with no-follow/non-blocking flags where supported, re-checked with
+`fstat`, and read through a bounded buffer. Reported statuses are `verified`,
+`missing`, `length_mismatch`, `digest_mismatch`, `too_large`
+(`TUF_INSTALLED_TARGET_TOO_LARGE`; expected or actual size above the cap,
+without reading large files) and `invalid` (`TUF_INSTALLED_TARGET_NOT_REGULAR`
+for symlinks/directories, `TUF_INSTALLED_TARGET_UNREADABLE` for
+inspection/open/read errors, or `TUF_INSTALLED_TARGET_INVALID`); summary carries
+`checked`/`verified`/`failed`/`missing` counts plus
+`output_dir`/`install_state_file`/`max_bytes`. All verdict failures log the
+summary and exit non-zero; unrecorded files are not scanned and files/state are
+never modified or pruned. The default cap matches the default fetch cap; pass a
+matching/larger `--max-bytes` when verifying installs fetched with a larger
+`tuf fetch-targets --max-bytes`. `--install-state` is accepted by
+`tuf fetch-targets` and `tuf verify-installed-targets` only.
 `--state <file>` on `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets` loads caller-managed
 local client state before any network request: a missing file starts with no
 previous inputs, while an existing file must pass strict UTF-8/schema state

@@ -307,7 +307,11 @@ optional state), bounded target install inventory (SDK
 Python equivalents, plus optional `--install-state <file>` on
 `tuf fetch-targets`; deterministic sorted bounded target map with per-entry
 root/target verification context, structural validation only, merge preserving
-unrequested entries, atomic co-commit with targets/state), and bounded local
+unrequested entries, atomic co-commit with targets/state), bounded read-only
+installed-target verification (`verifyTufInstallState`/
+`verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
+regular-file and `--max-bytes` checks, length/SHA-256 verification, no
+writes/deletion/pruning), and bounded local
 client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/

@@ -23,6 +23,8 @@ from signet_registry import (
     TufInstallState,
     TufInstallStateError,
     TufInstallStateTarget,
+    TufInstallStateVerificationResult,
+    TufInstalledTargetVerdict,
     TufMetadataSyncResult,
     TufRootUpdateResult,
     TufSyncedRootDocument,
@@ -53,6 +55,7 @@ from signet_registry import (
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
     serialize_tuf_install_state,
+    verify_tuf_install_state,
     tuf_client_state_previous_inputs,
     verify_tuf_mirrors_metadata,
     verify_tuf_root_metadata,
@@ -4980,6 +4983,156 @@ class TestTufInstallState:
                 "serialize_tuf_install_state",
             ):
                 assert name in package.__all__
+
+    def test_verifies_supplied_installed_target_bytes_against_inventory(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = TestFetchTufVerifiedTargets.create_batch_repository(base_url)
+            result = self.fetch_batch(
+                routes, repo, [repo["alpha_path"], repo["beta_path"]]
+            )
+            state = create_tuf_install_state(result)
+            verified = verify_tuf_install_state(
+                state,
+                {
+                    repo["alpha_path"]: repo["alpha_content"],
+                    repo["beta_path"]: repo["beta_bytes"],
+                },
+            )
+            assert isinstance(verified, TufInstallStateVerificationResult)
+            assert verified.valid is True
+            assert verified.reason == "verified"
+            assert verified.repository_id == REPOSITORY_ID
+            assert verified.checked == 2
+            assert verified.verified == 2
+            assert verified.failed == 0
+            assert verified.missing == 0
+            assert len(verified.targets) == 2
+            assert all(
+                isinstance(entry, TufInstalledTargetVerdict)
+                for entry in verified.targets
+            )
+            assert verified.targets[0].target_path == repo["alpha_path"]
+            assert verified.targets[0].status == "verified"
+            assert verified.targets[0].actual_sha256 == repo["alpha_sha"]
+            assert verified.targets[0].actual_length == len(repo["alpha_bytes"])
+            assert verified.targets[0].targets_role == "targets"
+            assert verified.targets[0].targets_version == 1
+            assert verified.targets[0].root_sha256 == repo["root"]["document_sha256"]
+            assert verified.targets[1].target_path == repo["beta_path"]
+            assert verified.targets[1].targets_role == "skill-targets"
+            assert verified.targets[1].targets_version == 2
+
+            missing = verify_tuf_install_state(
+                state, {repo["alpha_path"]: repo["alpha_content"]}
+            )
+            assert missing.valid is False
+            assert missing.reason == "TUF_INSTALLED_TARGET_MISSING"
+            assert missing.checked == 2
+            assert missing.verified == 1
+            assert missing.failed == 1
+            assert missing.missing == 1
+            assert missing.targets[1].status == "missing"
+            assert missing.targets[1].actual_sha256 is None
+
+            short = verify_tuf_install_state(
+                state,
+                {
+                    repo["alpha_path"]: "x",
+                    repo["beta_path"]: repo["beta_bytes"],
+                },
+            )
+            assert short.valid is False
+            assert short.reason == "TUF_INSTALLED_TARGET_LENGTH_MISMATCH"
+            assert short.targets[0].status == "length_mismatch"
+            assert short.targets[0].actual_length == 1
+            assert short.targets[0].expected_length == len(repo["alpha_bytes"])
+
+            tampered = repo["alpha_content"].replace("alpha", "alphA")
+            assert len(tampered.encode("utf-8")) == len(repo["alpha_bytes"])
+            digest = verify_tuf_install_state(
+                state,
+                {
+                    repo["alpha_path"]: tampered,
+                    repo["beta_path"]: repo["beta_bytes"],
+                },
+            )
+            assert digest.valid is False
+            assert digest.reason == "TUF_INSTALLED_TARGET_DIGEST_MISMATCH"
+            assert digest.targets[0].status == "digest_mismatch"
+            assert digest.targets[0].actual_sha256 != repo["alpha_sha"]
+
+            invalid_value = verify_tuf_install_state(
+                state,
+                {
+                    repo["alpha_path"]: 123,
+                    repo["beta_path"]: repo["beta_bytes"],
+                },
+            )
+            assert invalid_value.valid is False
+            assert invalid_value.reason == "TUF_INSTALLED_TARGET_INVALID"
+            assert invalid_value.targets[0].status == "invalid"
+
+            invalid_files = verify_tuf_install_state(state, [])  # type: ignore[arg-type]
+            assert invalid_files.valid is False
+            assert invalid_files.reason == "TUF_INSTALLED_TARGET_INVALID"
+            assert invalid_files.checked == 0
+            assert invalid_files.targets == ()
+
+            extra = verify_tuf_install_state(
+                state,
+                {
+                    repo["alpha_path"]: repo["alpha_content"],
+                    repo["beta_path"]: repo["beta_bytes"],
+                    "unrecorded.json": "ignored",
+                },
+            )
+            assert extra.valid is True
+            assert extra.checked == 2
+            assert extra.verified == 2
+
+            with pytest.raises(TufInstallStateError):
+                verify_tuf_install_state(
+                    replace(state, state_version=2), {}
+                )
+
+            import signet_registry as package
+
+            for name in (
+                "TufInstallStateVerificationResult",
+                "TufInstalledTargetVerdict",
+                "verify_tuf_install_state",
+            ):
+                assert name in package.__all__
+
+    def test_orders_numeric_only_target_paths_consistently(self):
+        entry = {
+            "sha256": hashlib.sha256(b"ten").hexdigest(),
+            "length": 3,
+            "targets_role": "targets",
+            "targets_version": 1,
+            "root_sha256": "a" * 64,
+            "root_version": 1,
+        }
+        state = parse_tuf_install_state(
+            json.dumps(
+                {
+                    "state_version": 1,
+                    "repository_id": REPOSITORY_ID,
+                    "targets": {"10": entry, "2": entry},
+                }
+            )
+        )
+        result = verify_tuf_install_state(state, {"10": "xx", "2": 123})
+        assert result.valid is False
+        assert result.reason == "TUF_INSTALLED_TARGET_LENGTH_MISMATCH"
+        assert result.checked == 2
+        assert result.failed == 2
+        assert [verdict.target_path for verdict in result.targets] == ["10", "2"]
+        assert [verdict.status for verdict in result.targets] == [
+            "length_mismatch",
+            "invalid",
+        ]
 
 
 class TestFetchTufVerifiedRootUpdate:
