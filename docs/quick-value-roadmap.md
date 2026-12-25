@@ -311,7 +311,13 @@ unrequested entries, atomic co-commit with targets/state), bounded read-only
 installed-target verification (`verifyTufInstallState`/
 `verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
 regular-file and `--max-bytes` checks, length/SHA-256 verification, no
-writes/deletion/pruning), and bounded local
+writes/deletion/pruning), bounded explicit-target installed-target pruning
+(`pruneTufInstallState`/`prune_tuf_install_state` pure in-memory state-entry
+removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
+selected recorded files, allows missing state-only removal, aborts all changes
+on any existing file failure, stages/re-verifies file backups and commits
+rewritten state with best-effort rollback/cleanup; no unrecorded scanning or
+deletion, metadata re-auth, or crash-atomic transaction), and bounded local
 client state persistence (SDK `createTufClientState`/`parseTufClientState`/
 `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
 equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
@@ -320,8 +326,9 @@ validation only, atomic write only on success). TUF writes remain API-only.
 Raw reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. Authenticated client state custody,
-a complete install/update client protocol, online timestamp scheduling, and
-full updater interoperability remain follow-up work.
+a complete install/update client protocol, online timestamp scheduling,
+automatic/unrecorded-file prune reconciliation, crash-atomic multi-file prune
+transactions, and full updater interoperability remain follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Exact ontology-version certification gate (delivered)

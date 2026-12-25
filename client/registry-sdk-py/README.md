@@ -23,6 +23,7 @@ from signet_registry import (
     fetch_tuf_verified_targets,
     parse_tuf_client_state,
     parse_tuf_install_state,
+    prune_tuf_install_state,
     refresh_tuf_client,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
@@ -351,8 +352,11 @@ What you get:
   authenticated): parsing is structural only, does not re-verify metadata
   signatures/root trust, does not itself inspect installed files on disk (see
   `verify_tuf_install_state` below for caller-supplied byte/length/digest
-  verification), and is not a substitute for verifying metadata/targets; it
-  does not delete/prune files or reconcile files absent from the inventory.
+  verification), and is not a substitute for verifying metadata/targets; the
+  SDK inventory helpers do not delete/prune files on disk or reconcile files
+  absent from the inventory (see `prune_tuf_install_state` below for in-memory
+  state-entry removal; CLI `tuf prune-installed-targets` performs bounded local
+  verified deletion).
 - Bounded read-only installed-target verification —
   `verify_tuf_install_state(state, files)` validates install state structurally
   (invalid state raises `TufInstallStateError`) and verifies caller-supplied
@@ -369,6 +373,19 @@ What you get:
   `failed` includes missing entries; extra files not recorded in state are
   ignored. Verification is read-only and structural: it does not re-verify
   metadata/signatures/root trust or touch files.
+- Bounded in-memory install-state pruning — `prune_tuf_install_state(state,
+  target_paths)` validates state structurally (invalid state raises
+  `TufInstallStateError`) and requires 1..32 unique safe single-segment target
+  paths (case-insensitive duplicate rejection) that are all recorded in state
+  (invalid selection raises `TufInstallPruneError`, `code =
+  "TUF_INSTALL_PRUNE_INVALID"`). It returns `TufInstallStatePruneResult`
+  (`state`, sorted `removed` tuple of `TufInstallStateRemovedTarget` with
+  `target_path`, `sha256`, `length`, `targets_role`, `targets_version`,
+  `root_sha256`, and `root_version`, and sorted `remaining_target_paths`)
+  without mutating the input; pruning all entries yields an empty `targets`
+  map. This is a pure in-memory state transformation: it does not inspect,
+  verify, or delete files and does not re-verify metadata signatures/root
+  trust.
 - Bounded verified root update — `fetch_tuf_verified_root_update(...)` verifies
   the pinned current root before any fetch and fetches a bounded next-version
   root update chain through mirrors metadata verified against that pinned root

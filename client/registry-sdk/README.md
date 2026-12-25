@@ -371,8 +371,11 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   parsing is structural only, does not re-verify metadata signatures/root
   trust, does not itself inspect installed files on disk (see
   `verifyTufInstallState` below for caller-supplied byte/length/digest
-  verification), and is not a substitute for verifying metadata/targets; it
-  does not delete/prune files or reconcile files absent from the inventory.
+  verification), and is not a substitute for verifying metadata/targets; the
+  SDK inventory helpers do not delete/prune files on disk or reconcile files
+  absent from the inventory (see `pruneTufInstallState` below for in-memory
+  state-entry removal; CLI `tuf prune-installed-targets` performs bounded local
+  verified deletion).
 - `verifyTufInstallState(state, files)` validates install state structurally
   (invalid state throws `TufVerificationError` with code
   `TUF_INSTALL_STATE_INVALID`) and verifies caller-supplied bytes/UTF-8 text for
@@ -388,6 +391,19 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   `failed` includes missing entries; extra files not recorded in state are
   ignored. Verification is read-only and structural: it does not re-verify
   metadata/signatures/root trust or touch files.
+- `pruneTufInstallState(state, targetPaths)` removes explicitly selected
+  recorded targets from an install-state inventory in memory. It validates the
+  state structurally (invalid state throws `TufVerificationError` with code
+  `TUF_INSTALL_STATE_INVALID`), requires 1..32 unique safe single-segment target
+  paths (case-insensitive duplicate rejection) that are all recorded in state
+  (invalid selection throws code `TUF_INSTALL_PRUNE_INVALID`), and returns
+  `{ state, removed, remaining_target_paths }` without mutating the input:
+  `state` is the new normalized pruned inventory (possibly with empty
+  `targets`), `removed` lists sorted `{ target_path, sha256, length,
+  targets_role, targets_version, root_sha256, root_version }` entries, and
+  `remaining_target_paths` lists sorted remaining paths. It is a pure
+  in-memory state transformation: it does not inspect, verify, or delete files
+  and does not re-verify metadata/signatures/root trust.
 - `fetchTufVerifiedRootUpdate({ root, mirrors, expectedRootSha256, previousMirrors?, repositoryId?, now?, maxRootUpdates?, maxBytes?, timeoutMs?, fetchFn? })`
   verifies the pinned current root before any fetch and fetches a bounded
   next-version root update chain through mirrors metadata verified against the

@@ -464,6 +464,16 @@ class TufInstallStateError(ValueError):
         self.message = message
 
 
+class TufInstallPruneError(ValueError):
+    """Raised when a TUF install-state prune request is invalid."""
+
+    code = "TUF_INSTALL_PRUNE_INVALID"
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
 @dataclass(frozen=True)
 class TufInstallStateTarget:
     sha256: str
@@ -510,6 +520,24 @@ class TufInstallStateVerificationResult:
     targets: Sequence[TufInstalledTargetVerdict] = ()
     repository_id: Optional[str] = None
     message: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TufInstallStateRemovedTarget:
+    target_path: str
+    sha256: str
+    length: int
+    targets_role: str
+    targets_version: int
+    root_sha256: str
+    root_version: int
+
+
+@dataclass(frozen=True)
+class TufInstallStatePruneResult:
+    state: TufInstallState
+    removed: Sequence[TufInstallStateRemovedTarget]
+    remaining_target_paths: Sequence[str]
 
 
 @dataclass(frozen=True)
@@ -5983,6 +6011,97 @@ def verify_tuf_install_state(
 
 
 
+_TUF_INSTALL_PRUNE_MAX_TARGETS = 32
+
+
+def _invalid_install_prune(message: str) -> None:
+    raise TufInstallPruneError(message)
+
+
+def prune_tuf_install_state(
+    state: TufInstallState,
+    target_paths: Sequence[str],
+) -> TufInstallStatePruneResult:
+    """Remove recorded targets from an install-state inventory in memory.
+
+    Structural state transformation only: validates state and target
+    selection, requires every selected path to be recorded, and returns the
+    pruned state plus removed entries. It does not inspect, verify, or delete
+    files on disk.
+    """
+    normalized = _validate_install_state_value(_install_state_payload(state))
+    if (
+        isinstance(target_paths, (str, bytes, bytearray))
+        or not isinstance(target_paths, Sequence)
+        or len(target_paths) < 1
+        or len(target_paths) > _TUF_INSTALL_PRUNE_MAX_TARGETS
+    ):
+        _invalid_install_prune(
+            "TUF install prune target paths must contain between "
+            f"1 and {_TUF_INSTALL_PRUNE_MAX_TARGETS} entries."
+        )
+    selected: list[str] = []
+    seen_paths: set[str] = set()
+    for index, entry in enumerate(target_paths):
+        if not isinstance(entry, str) or len(entry) == 0:
+            _invalid_install_prune(
+                f"TUF install prune target path {index} must be a non-empty string."
+            )
+        try:
+            _assert_target_path(entry)
+        except _TufError:
+            _invalid_install_prune(
+                f"TUF install prune target path {json.dumps(entry)} is invalid."
+            )
+        collision_key = entry.lower()
+        if collision_key in seen_paths:
+            _invalid_install_prune(
+                "TUF install prune target paths must be unique case-insensitively: "
+                f"duplicate {entry}."
+            )
+        seen_paths.add(collision_key)
+        if entry not in normalized.targets:
+            _invalid_install_prune(
+                f"TUF install prune target path {json.dumps(entry)} is not recorded in install state."
+            )
+        selected.append(entry)
+    selected.sort()
+    selected_set = set(selected)
+    removed = tuple(
+        TufInstallStateRemovedTarget(
+            target_path=target_path,
+            sha256=normalized.targets[target_path].sha256,
+            length=normalized.targets[target_path].length,
+            targets_role=normalized.targets[target_path].targets_role,
+            targets_version=normalized.targets[target_path].targets_version,
+            root_sha256=normalized.targets[target_path].root_sha256,
+            root_version=normalized.targets[target_path].root_version,
+        )
+        for target_path in selected
+    )
+    remaining = {
+        target_path: normalized.targets[target_path]
+        for target_path in sorted(normalized.targets)
+        if target_path not in selected_set
+    }
+    next_state = _validate_install_state_value(
+        {
+            "state_version": 1,
+            "repository_id": normalized.repository_id,
+            "targets": {
+                target_path: _install_state_target_payload(entry)
+                for target_path, entry in remaining.items()
+            },
+        }
+    )
+    return TufInstallStatePruneResult(
+        state=next_state,
+        removed=removed,
+        remaining_target_paths=tuple(sorted(next_state.targets)),
+    )
+
+
+
 @dataclass(frozen=True)
 class TufSyncedRootDocument:
     path: str
@@ -6729,7 +6848,10 @@ __all__ = [
     "TufClientStateError",
     "TufDelegatedRoleSummary",
     "TufInstallState",
+    "TufInstallPruneError",
     "TufInstallStateError",
+    "TufInstallStatePruneResult",
+    "TufInstallStateRemovedTarget",
     "TufInstallStateTarget",
     "TufInstallStateVerificationResult",
     "TufInstalledTargetVerdict",
@@ -6770,6 +6892,7 @@ __all__ = [
     "select_tuf_mirror_candidates",
     "serialize_tuf_client_state",
     "serialize_tuf_install_state",
+    "prune_tuf_install_state",
     "verify_tuf_install_state",
     "verify_tuf_mirrors_metadata",
     "verify_tuf_root_metadata",

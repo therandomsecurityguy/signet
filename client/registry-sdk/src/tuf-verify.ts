@@ -6700,3 +6700,86 @@ export function verifyTufInstallState(
     targets,
   };
 }
+
+export type TufInstallStateRemovedTarget = TufInstallStateTarget & {
+  target_path: string;
+};
+
+export type TufInstallStatePruneResult = {
+  state: TufInstallState;
+  removed: TufInstallStateRemovedTarget[];
+  remaining_target_paths: string[];
+};
+
+const TUF_INSTALL_PRUNE_MAX_TARGETS = 32;
+
+function invalidTufInstallPrune(message: string): never {
+  fail('TUF_INSTALL_PRUNE_INVALID', message);
+}
+
+export function pruneTufInstallState(
+  state: TufInstallState,
+  targetPaths: readonly string[],
+): TufInstallStatePruneResult {
+  const normalized = validateTufInstallStateValue(state);
+  if (
+    !Array.isArray(targetPaths) ||
+    targetPaths.length < 1 ||
+    targetPaths.length > TUF_INSTALL_PRUNE_MAX_TARGETS
+  ) {
+    invalidTufInstallPrune(
+      `TUF install prune target paths must contain between 1 and ${TUF_INSTALL_PRUNE_MAX_TARGETS} entries.`,
+    );
+  }
+  const selected: string[] = [];
+  const seenPaths = new Set<string>();
+  for (let index = 0; index < targetPaths.length; index += 1) {
+    const entry = targetPaths[index];
+    if (typeof entry !== 'string' || entry.length === 0) {
+      invalidTufInstallPrune(`TUF install prune target path ${index} must be a non-empty string.`);
+    }
+    try {
+      assertTargetPath(entry);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        invalidTufInstallPrune(`TUF install prune target path ${JSON.stringify(entry)} is invalid.`);
+      }
+      throw error;
+    }
+    const collisionKey = entry.toLowerCase();
+    if (seenPaths.has(collisionKey)) {
+      invalidTufInstallPrune(
+        `TUF install prune target paths must be unique case-insensitively: duplicate ${entry}.`,
+      );
+    }
+    seenPaths.add(collisionKey);
+    if (!Object.prototype.hasOwnProperty.call(normalized.targets, entry)) {
+      invalidTufInstallPrune(
+        `TUF install prune target path ${JSON.stringify(entry)} is not recorded in install state.`,
+      );
+    }
+    selected.push(entry);
+  }
+  selected.sort();
+  const selectedSet = new Set(selected);
+  const removed: TufInstallStateRemovedTarget[] = selected.map((targetPath) => ({
+    target_path: targetPath,
+    ...normalized.targets[targetPath]!,
+  }));
+  const remaining: Record<string, TufInstallStateTarget> = {};
+  for (const targetPath of Object.keys(normalized.targets).sort()) {
+    if (!selectedSet.has(targetPath)) {
+      remaining[targetPath] = normalized.targets[targetPath]!;
+    }
+  }
+  const nextState = validateTufInstallStateValue({
+    state_version: 1,
+    repository_id: normalized.repository_id,
+    targets: remaining,
+  });
+  return {
+    state: nextState,
+    removed,
+    remaining_target_paths: Object.keys(nextState.targets).sort(),
+  };
+}

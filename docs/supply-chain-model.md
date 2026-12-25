@@ -324,19 +324,27 @@ Honest boundaries:
   Python equivalents plus `--install-state <file>` on `tuf fetch-targets`;
   bounded deterministic target map with per-entry root/target context, merge
   preserving unrequested entries, structural validation only, atomic co-commit
-  with targets/state, no pruning), bounded read-only installed-target
-  verification (`verifyTufInstallState`/`verify_tuf_install_state`,
-  `registry-operator tuf verify-installed-targets`; caller-supplied bytes or
-  bounded regular files under `--output-dir` hashed against recorded
-  length/SHA-256 with regular-file/max-bytes checks, no writes or deletion),
-  and bounded local
+  with targets/state; target pruning is a separate explicit operation),
+  bounded read-only installed-target verification (`verifyTufInstallState`/
+  `verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
+  caller-supplied bytes or bounded regular files under `--output-dir` hashed
+  against recorded length/SHA-256 with regular-file/max-bytes checks, no
+  writes or deletion), bounded explicit-target pruning
+  (`pruneTufInstallState`/`prune_tuf_install_state` pure in-memory state-entry
+  removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
+  selected recorded files, allows missing state-only removal, aborts all
+  changes on any existing file failure, stages/re-verifies backups and commits
+  rewritten state with best-effort rollback/cleanup; no unrecorded scan/delete,
+  metadata re-auth, or crash-atomic transaction), and bounded local
   TUF client state persistence
   (SDK state helpers plus `--state <file>` on `tuf sync-metadata`/
   `tuf fetch-target`/`tuf fetch-targets`; caller-managed local state, structural validation only,
   atomic write only on success; no TUF writes outside the API). It does not
   replace `PUBLIC_KEY` or existing publication verification. Authenticated
   client state custody, a complete install/update protocol, online timestamp
-  scheduling, and `python-tuf`/`go-tuf` updater interoperability remain proposed; see
+  scheduling, automatic/unrecorded-file prune reconciliation, crash-atomic
+  multi-file prune transactions, and `python-tuf`/`go-tuf` updater
+  interoperability remain proposed; see
   `docs/tuf-metadata.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,

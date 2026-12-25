@@ -20,8 +20,11 @@ from signet_registry import (
     TufClientStateEntry,
     TufClientRefreshResult,
     TufClientStateError,
+    TufInstallPruneError,
     TufInstallState,
     TufInstallStateError,
+    TufInstallStatePruneResult,
+    TufInstallStateRemovedTarget,
     TufInstallStateTarget,
     TufInstallStateVerificationResult,
     TufInstalledTargetVerdict,
@@ -51,6 +54,7 @@ from signet_registry import (
     fetch_tuf_verified_targets,
     parse_tuf_client_state,
     parse_tuf_install_state,
+    prune_tuf_install_state,
     refresh_tuf_client,
     select_tuf_mirror_candidates,
     serialize_tuf_client_state,
@@ -5133,6 +5137,147 @@ class TestTufInstallState:
             "length_mismatch",
             "invalid",
         ]
+
+    def test_prunes_selected_install_state_entries_without_mutating_input(self):
+        alpha_path = "alpha.json"
+        beta_path = "beta.json"
+        alpha = {
+            "sha256": hashlib.sha256(b"alpha").hexdigest(),
+            "length": 5,
+            "targets_role": "targets",
+            "targets_version": 1,
+            "root_sha256": "a" * 64,
+            "root_version": 1,
+        }
+        beta = {
+            "sha256": hashlib.sha256(b"beta").hexdigest(),
+            "length": 4,
+            "targets_role": "skill-targets",
+            "targets_version": 2,
+            "root_sha256": "b" * 64,
+            "root_version": 2,
+        }
+        state = parse_tuf_install_state(
+            json.dumps(
+                {
+                    "state_version": 1,
+                    "repository_id": REPOSITORY_ID,
+                    "targets": {alpha_path: alpha, beta_path: beta},
+                }
+            )
+        )
+        original_targets = dict(state.targets)
+        single = prune_tuf_install_state(state, [beta_path])
+        assert isinstance(single, TufInstallStatePruneResult)
+        assert single.state.repository_id == REPOSITORY_ID
+        assert single.state.state_version == 1
+        assert set(single.state.targets) == {alpha_path}
+        assert single.state.targets[alpha_path] == state.targets[alpha_path]
+        assert len(single.removed) == 1
+        assert isinstance(single.removed[0], TufInstallStateRemovedTarget)
+        assert single.removed[0].target_path == beta_path
+        assert single.removed[0].sha256 == beta["sha256"]
+        assert single.removed[0].length == 4
+        assert single.removed[0].targets_role == "skill-targets"
+        assert single.removed[0].targets_version == 2
+        assert single.removed[0].root_sha256 == "b" * 64
+        assert single.removed[0].root_version == 2
+        assert tuple(single.remaining_target_paths) == (alpha_path,)
+        assert dict(state.targets) == original_targets
+
+        all_targets = prune_tuf_install_state(state, [beta_path, alpha_path])
+        assert all_targets.state.targets == {}
+        assert [entry.target_path for entry in all_targets.removed] == [
+            alpha_path,
+            beta_path,
+        ]
+        assert tuple(all_targets.remaining_target_paths) == ()
+        assert parse_tuf_install_state(
+            serialize_tuf_install_state(all_targets.state)
+        ) == all_targets.state
+
+    def test_rejects_invalid_prune_selections_and_states(self):
+        alpha_path = "alpha.json"
+        alpha = {
+            "sha256": hashlib.sha256(b"alpha").hexdigest(),
+            "length": 5,
+            "targets_role": "targets",
+            "targets_version": 1,
+            "root_sha256": "a" * 64,
+            "root_version": 1,
+        }
+        state = parse_tuf_install_state(
+            json.dumps(
+                {
+                    "state_version": 1,
+                    "repository_id": REPOSITORY_ID,
+                    "targets": {alpha_path: alpha},
+                }
+            )
+        )
+        invalid_selections: list[Any] = [
+            [],
+            [alpha_path] * 33,
+            ["unknown.json"],
+            ["../alpha.json"],
+            [alpha_path, alpha_path],
+            [alpha_path, "ALPHA.JSON"],
+            [123],
+            alpha_path,
+        ]
+        for selection in invalid_selections:
+            with pytest.raises(TufInstallPruneError) as raised:
+                prune_tuf_install_state(state, selection)
+            assert raised.value.code == "TUF_INSTALL_PRUNE_INVALID"
+        empty_state = parse_tuf_install_state(
+            json.dumps(
+                {
+                    "state_version": 1,
+                    "repository_id": REPOSITORY_ID,
+                    "targets": {},
+                }
+            )
+        )
+        with pytest.raises(TufInstallPruneError):
+            prune_tuf_install_state(empty_state, [alpha_path])
+        with pytest.raises(TufInstallStateError):
+            prune_tuf_install_state(replace(state, state_version=2), [alpha_path])
+
+    def test_prunes_numeric_only_target_paths_in_lexicographic_order(self):
+        entry = {
+            "sha256": hashlib.sha256(b"ten").hexdigest(),
+            "length": 3,
+            "targets_role": "targets",
+            "targets_version": 1,
+            "root_sha256": "a" * 64,
+            "root_version": 1,
+        }
+        state = parse_tuf_install_state(
+            json.dumps(
+                {
+                    "state_version": 1,
+                    "repository_id": REPOSITORY_ID,
+                    "targets": {"10": entry, "2": entry},
+                }
+            )
+        )
+        one = prune_tuf_install_state(state, ["2"])
+        assert [entry.target_path for entry in one.removed] == ["2"]
+        assert tuple(one.remaining_target_paths) == ("10",)
+        assert list(one.state.targets) == ["10"]
+        all_targets = prune_tuf_install_state(state, ["2", "10"])
+        assert [entry.target_path for entry in all_targets.removed] == ["10", "2"]
+        assert tuple(all_targets.remaining_target_paths) == ()
+
+        import signet_registry as package
+
+        for name in (
+            "TufInstallPruneError",
+            "TufInstallStatePruneResult",
+            "TufInstallStateRemovedTarget",
+            "prune_tuf_install_state",
+        ):
+            assert name in package.__all__
 
 
 class TestFetchTufVerifiedRootUpdate:
