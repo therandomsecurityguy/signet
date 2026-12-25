@@ -5234,6 +5234,90 @@ describe('TUF refresh CLI command', () => {
     return { root1, root2, targets1, targets2, mirrors1, mirrors2 };
   }
 
+  function createMultiRootRefreshCliRepository() {
+    const rootKey1 = generateKey('ed25519');
+    const rootKey2 = generateKey('ed25519');
+    const rootKey3 = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const common = {
+      consistent_snapshot: true,
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    };
+    const root1 = createRootDocument({ ...common, rootKeys: [rootKey1] });
+    const root2 = createRootDocument({
+      ...common,
+      version: 2,
+      expires: '2036-01-02T03:04:05Z',
+      rootKeys: [rootKey2],
+      signers: [rootKey1, rootKey2],
+    });
+    const root3 = createRootDocument({
+      ...common,
+      version: 3,
+      expires: '2037-01-02T03:04:05Z',
+      rootKeys: [rootKey3],
+      signers: [rootKey2, rootKey3],
+    });
+    const mirrorEntry = makeMirrorEntry({
+      urlbase: 'https://mirror.example.test',
+      metapath: 'meta/',
+      targetspath: 'targets/',
+      metacontent: ['*.json'],
+      targetscontent: ['*.json'],
+    });
+    const mirrors1 = createMirrorsDocument({
+      root: root1,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [mirrorEntry],
+    });
+    const mirrors2 = createMirrorsDocument({
+      root: root2,
+      mirrorsKeys: [mirrorsKey],
+      version: 2,
+      mirrors: [mirrorEntry],
+    });
+    const mirrors3 = createMirrorsDocument({
+      root: root3,
+      mirrorsKeys: [mirrorsKey],
+      version: 3,
+      mirrors: [mirrorEntry],
+    });
+    const targets3 = createTargetsDocument({
+      root: root3,
+      targetsKeys: [targetsKey],
+      version: 3,
+    });
+    const snapshot3 = createSnapshotDocument({
+      root: root3,
+      targets: targets3,
+      snapshotKeys: [snapshotKey],
+      version: 3,
+    });
+    const timestamp3 = createTimestampDocument({
+      root: root3,
+      snapshot: snapshot3,
+      timestampKeys: [timestampKey],
+      version: 3,
+    });
+    return {
+      root1,
+      root2,
+      root3,
+      mirrors1,
+      mirrors2,
+      mirrors3,
+      targets3,
+      snapshot3,
+      timestamp3,
+    };
+  }
+
   async function writeRefreshFiles(files: Record<string, string>): Promise<Record<string, string>> {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-files-'));
     tempDirs.push(dir);
@@ -5466,6 +5550,100 @@ describe('TUF refresh CLI command', () => {
     ]);
     expect(await readFile(upToDateRootOutput, 'utf8')).toBe(repo.root1.text);
     expect(await readFile(upToDateMirrorsOutput, 'utf8')).toBe(repo.mirrors1.text);
+  });
+
+  it('refreshes across a consistent multi-root chain with per-root reissued mirrors', async () => {
+    const repo = createMultiRootRefreshCliRepository();
+    const files = await writeRefreshFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-refresh-multi-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'metadata');
+    const rootOutputPath = path.join(outDir, 'root-v3.json');
+    const mirrorsOutputPath = path.join(outDir, 'mirrors-v3.json');
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/2.root.json': repo.root2.text,
+      'https://mirror.example.test/meta/3.root.json': repo.root3.text,
+      'https://mirror.example.test/meta/2.mirrors.json': repo.mirrors2.text,
+      'https://mirror.example.test/meta/3.mirrors.json': repo.mirrors3.text,
+      'https://mirror.example.test/meta/timestamp.json': repo.timestamp3.text,
+      'https://mirror.example.test/meta/3.snapshot.json': repo.snapshot3.text,
+      'https://mirror.example.test/meta/3.targets.json': repo.targets3.text,
+    };
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      calls.push(url);
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const logs: string[] = [];
+    const result = await runTufCommand(
+      refreshEnv,
+      'refresh',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'root-output': rootOutputPath,
+        'mirrors-output': mirrorsOutputPath,
+        'output-dir': outputDir,
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'refreshed',
+      root_updated: true,
+      root_version: 3,
+      root_sha256: repo.root3.document_sha256,
+      consistent_snapshot: true,
+      mirrors_verification: { valid: true, version: 3 },
+      mirrors: { version: 3, sha256: repo.mirrors3.document_sha256 },
+      root_update: {
+        valid: true,
+        updated: true,
+        updates: [
+          { version: 2, consistent_snapshot: true },
+          { version: 3, consistent_snapshot: true },
+        ],
+      },
+      metadata: {
+        valid: true,
+        reason: 'synced',
+        timestamp: { path: 'timestamp.json' },
+        snapshot: { path: '3.snapshot.json' },
+        targets: { path: '3.targets.json' },
+      },
+    });
+    expect(result).not.toHaveProperty('state');
+    expect(JSON.stringify(result)).not.toContain('"bytes"');
+    expect(JSON.parse(logs[0]!)).toEqual(result);
+    expect(calls).toEqual([
+      'https://mirror.example.test/meta/2.root.json',
+      'https://mirror.example.test/meta/3.root.json',
+      'https://mirror.example.test/meta/4.root.json',
+      'https://mirror.example.test/meta/2.mirrors.json',
+      'https://mirror.example.test/meta/3.mirrors.json',
+      'https://mirror.example.test/meta/timestamp.json',
+      'https://mirror.example.test/meta/3.snapshot.json',
+      'https://mirror.example.test/meta/3.targets.json',
+    ]);
+    expect(await readFile(rootOutputPath, 'utf8')).toBe(repo.root3.text);
+    expect(await readFile(mirrorsOutputPath, 'utf8')).toBe(repo.mirrors3.text);
+    expect(await readFile(path.join(outputDir, '3.targets.json'), 'utf8')).toBe(
+      repo.targets3.text,
+    );
+    expect(await readFile(path.join(outputDir, '3.snapshot.json'), 'utf8')).toBe(
+      repo.snapshot3.text,
+    );
+    expect(await readFile(path.join(outputDir, 'timestamp.json'), 'utf8')).toBe(
+      repo.timestamp3.text,
+    );
   });
 
   it('preserves existing outputs on refresh failures and enforces usage/collision guards', async () => {

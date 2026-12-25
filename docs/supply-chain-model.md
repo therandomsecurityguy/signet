@@ -310,9 +310,10 @@ Honest boundaries:
   (`registry-operator tuf update-root`, `fetchTufVerifiedRootUpdate`/
   `fetch_tuf_verified_root_update`), bounded client refresh across root
   rotation (`registry-operator tuf refresh`, `refreshTufClient`/
-  `refresh_tuf_client`; root update → reissued/auto-fetched mirrors
-  verification → metadata sync → new state under one shared fetch-attempt
-  timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded verified metadata
+  `refresh_tuf_client`; root update → per-root reissued/auto-fetched mirrors
+  verification across multi-root chains → metadata sync → new state under one
+  shared fetch-attempt timeout, atomic CLI
+  root/mirrors-output/metadata/state writes), bounded verified metadata
   bundle sync
   (`registry-operator tuf sync-metadata`, `fetchTufVerifiedMetadata`/
   `fetch_tuf_verified_metadata`), bounded verified target fetch

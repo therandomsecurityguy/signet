@@ -5838,6 +5838,7 @@ export type TufSyncedRootDocument = {
   version: number;
   sha256: string;
   length: number;
+  consistent_snapshot: boolean;
   attempts: TufMirrorFetchAttempt[];
   bytes: Uint8Array;
 };
@@ -6090,6 +6091,7 @@ export async function fetchTufVerifiedRootUpdate(
       version: verification.version,
       sha256: fetched.sha256,
       length: fetched.length,
+      consistent_snapshot: verification.consistent_snapshot,
       attempts: fetched.attempts,
       bytes: fetched.bytes,
     });
@@ -6391,84 +6393,140 @@ export async function refreshTufClient(
 
   const resolvedTimeoutMs = input.timeoutMs ?? 10_000;
   const attempts: TufMirrorFetchAttempt[] = [...rootUpdate.attempts];
-  let selectedMirrorsInput: Uint8Array | string;
+  let selectedVerification: TufMirrorsVerification | undefined;
+  let selectedMirrorsBytes: Uint8Array | undefined;
   let selectedMirrorsPrevious: Uint8Array | string | undefined;
-  if (input.updatedMirrors !== undefined) {
-    selectedMirrorsInput = input.updatedMirrors;
-    selectedMirrorsPrevious = input.mirrors;
-  } else if (rootUpdate.updated) {
-    const nextMirrorsVersion = initialMirrorsVerification.version + 1;
-    const mirrorsPath = finalConsistentSnapshot
-      ? `${nextMirrorsVersion}.mirrors.json`
-      : 'mirrors.json';
-    const remainingBeforeMirrors = resolvedTimeoutMs - (performance.now() - startedAt);
-    if (remainingBeforeMirrors <= 0) {
-      return {
-        ...afterRootBase(attempts),
-        reason: 'TUF_CLIENT_REFRESH_TIMEOUT',
-        message: 'TUF client refresh timed out before fetching reissued mirrors metadata.',
-        failed_path: mirrorsPath,
-      };
-    }
-    const fetchedMirrors = await fetchTufMirrorResource({
-      root: input.root,
-      mirrors: input.mirrors,
-      expectedRootSha256: input.expectedRootSha256,
-      kind: 'metadata',
-      path: mirrorsPath,
-      ...(input.previousMirrors !== undefined
-        ? { previousMirrors: input.previousMirrors }
-        : {}),
+
+  if (rootUpdate.updates.length === 0) {
+    const selectedInput =
+      input.updatedMirrors !== undefined ? input.updatedMirrors : input.mirrors;
+    const selectedPrevious =
+      input.updatedMirrors !== undefined ? input.mirrors : input.previousMirrors;
+    const verification = verifyTufMirrorsMetadata({
+      root: finalRootBytes,
+      mirrors: selectedInput,
+      expectedRootSha256: finalRootSha256,
+      ...(selectedPrevious !== undefined ? { previousMirrors: selectedPrevious } : {}),
       ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
-      maxBytes: input.maxBytes,
-      timeoutMs: Math.min(60_000, Math.max(1, Math.ceil(remainingBeforeMirrors))),
-      ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
     });
-    attempts.push(...fetchedMirrors.attempts);
-    if (
-      !fetchedMirrors.valid ||
-      !fetchedMirrors.fetched ||
-      fetchedMirrors.sha256 === undefined ||
-      fetchedMirrors.length === undefined
-    ) {
+    if (!verification.valid || verification.version === undefined) {
       return {
         ...afterRootBase(attempts),
-        reason: fetchedMirrors.reason,
-        ...(fetchedMirrors.message !== undefined ? { message: fetchedMirrors.message } : {}),
-        failed_path: mirrorsPath,
+        reason: verification.reason,
+        ...(verification.message !== undefined ? { message: verification.message } : {}),
+        mirrors_verification: verification,
       };
     }
-    selectedMirrorsInput = fetchedMirrors.bytes;
-    selectedMirrorsPrevious = input.mirrors;
+    selectedVerification = verification;
+    selectedMirrorsBytes = toTufBytes(selectedInput);
+    selectedMirrorsPrevious = selectedPrevious;
   } else {
-    selectedMirrorsInput = input.mirrors;
-    selectedMirrorsPrevious = input.previousMirrors;
+    let currentRootInput: Uint8Array | string = input.root;
+    let currentRootSha256 = input.expectedRootSha256;
+    let currentMirrorsInput: Uint8Array | string = input.mirrors;
+    let currentMirrorsPrevious: Uint8Array | string | undefined = input.previousMirrors;
+    let currentMirrorsVersion = initialMirrorsVerification.version;
+    for (let index = 0; index < rootUpdate.updates.length; index += 1) {
+      const update = rootUpdate.updates[index]!;
+      const isFinal = index === rootUpdate.updates.length - 1;
+      const previousMirrorsInput = currentMirrorsInput;
+      const nextMirrorsVersion = currentMirrorsVersion + 1;
+      let selectedInput: Uint8Array | string;
+      if (isFinal && input.updatedMirrors !== undefined) {
+        selectedInput = input.updatedMirrors;
+      } else {
+        const mirrorsPath = update.consistent_snapshot
+          ? `${nextMirrorsVersion}.mirrors.json`
+          : 'mirrors.json';
+        const remainingBeforeMirrors =
+          resolvedTimeoutMs - (performance.now() - startedAt);
+        if (remainingBeforeMirrors <= 0) {
+          return {
+            ...afterRootBase(attempts),
+            reason: 'TUF_CLIENT_REFRESH_TIMEOUT',
+            message:
+              'TUF client refresh timed out before fetching reissued mirrors metadata.',
+            failed_path: mirrorsPath,
+          };
+        }
+        const fetchedMirrors = await fetchTufMirrorResource({
+          root: currentRootInput,
+          mirrors: currentMirrorsInput,
+          expectedRootSha256: currentRootSha256,
+          kind: 'metadata',
+          path: mirrorsPath,
+          ...(currentMirrorsPrevious !== undefined
+            ? { previousMirrors: currentMirrorsPrevious }
+            : {}),
+          ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+          ...(input.now !== undefined ? { now: input.now } : {}),
+          maxBytes: input.maxBytes,
+          timeoutMs: Math.min(60_000, Math.max(1, Math.ceil(remainingBeforeMirrors))),
+          ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
+        });
+        attempts.push(...fetchedMirrors.attempts);
+        if (
+          !fetchedMirrors.valid ||
+          !fetchedMirrors.fetched ||
+          fetchedMirrors.sha256 === undefined ||
+          fetchedMirrors.length === undefined
+        ) {
+          return {
+            ...afterRootBase(attempts),
+            reason: fetchedMirrors.reason,
+            ...(fetchedMirrors.message !== undefined
+              ? { message: fetchedMirrors.message }
+              : {}),
+            failed_path: mirrorsPath,
+          };
+        }
+        selectedInput = fetchedMirrors.bytes;
+      }
+      const verification = verifyTufMirrorsMetadata({
+        root: update.bytes,
+        mirrors: selectedInput,
+        expectedRootSha256: update.sha256,
+        previousMirrors: previousMirrorsInput,
+        ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
+        ...(input.now !== undefined ? { now: input.now } : {}),
+      });
+      if (!verification.valid || verification.version === undefined) {
+        return {
+          ...afterRootBase(attempts),
+          reason: verification.reason,
+          ...(verification.message !== undefined ? { message: verification.message } : {}),
+          mirrors_verification: verification,
+        };
+      }
+      const verifiedBytes = toTufBytes(selectedInput);
+      if (isFinal) {
+        selectedVerification = verification;
+        selectedMirrorsBytes = verifiedBytes;
+        selectedMirrorsPrevious = previousMirrorsInput;
+      }
+      currentRootInput = update.bytes;
+      currentRootSha256 = update.sha256;
+      currentMirrorsInput = verifiedBytes;
+      currentMirrorsPrevious = previousMirrorsInput;
+      currentMirrorsVersion = verification.version;
+    }
   }
-
-  const mirrorsVerification = verifyTufMirrorsMetadata({
-    root: finalRootBytes,
-    mirrors: selectedMirrorsInput,
-    expectedRootSha256: finalRootSha256,
-    ...(selectedMirrorsPrevious !== undefined
-      ? { previousMirrors: selectedMirrorsPrevious }
-      : {}),
-    ...(input.repositoryId !== undefined ? { repositoryId: input.repositoryId } : {}),
-    ...(input.now !== undefined ? { now: input.now } : {}),
-  });
-  if (!mirrorsVerification.valid || mirrorsVerification.version === undefined) {
+  const finalMirrorsVersion = selectedVerification?.version;
+  if (
+    selectedVerification === undefined ||
+    finalMirrorsVersion === undefined ||
+    selectedMirrorsBytes === undefined
+  ) {
     return {
       ...afterRootBase(attempts),
-      reason: mirrorsVerification.reason,
-      ...(mirrorsVerification.message !== undefined
-        ? { message: mirrorsVerification.message }
-        : {}),
-      mirrors_verification: mirrorsVerification,
+      reason: 'TUF_CLIENT_REFRESH_INVALID',
+      message: 'Verified mirrors result is missing final context.',
     };
   }
-  const selectedMirrorsBytes = toTufBytes(selectedMirrorsInput);
+  const mirrorsVerification = selectedVerification;
   const mirrorsDocument: TufVerifiedMirrorsDocument = {
-    version: mirrorsVerification.version,
+    version: finalMirrorsVersion,
     sha256: mirrorsVerification.document_sha256,
     length: selectedMirrorsBytes.byteLength,
     bytes: selectedMirrorsBytes,

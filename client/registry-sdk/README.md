@@ -432,7 +432,7 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   updated, root, updates, failed_path?, attempts }`, where `root` is the final
   verified root bytes context (`{ version, sha256, length, bytes }`) and
   `updates` lists fetched updates (`path`, `url`, `version`, `sha256`,
-  `length`, `attempts`, `bytes`). Failures are all-or-nothing: base pinned-root
+  `length`, `consistent_snapshot`, `attempts`, `bytes`). Failures are all-or-nothing: base pinned-root
   context with `valid: false`, empty `updates`, no `root`, and aggregate
   `attempts`; fetch/verification failures carry `failed_path`, while
   pre-network root-pin/option failures do not. Invalid options fail
@@ -443,16 +443,26 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   rotation; use `refreshTufClient` below to compose root update, reissued
   mirrors verification, metadata sync, and new client state.
 - `refreshTufClient({ root, mirrors, expectedRootSha256, updatedMirrors?, previousState?, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxRootUpdates?, maxBytes?, timeoutMs?, fetchFn? })`
-  composes a bounded root update, final mirrors verification, verified metadata
-  sync, and `TufClientState` creation under one shared fetch-attempt timeout
-  budget. It verifies the input mirrors against the starting root, then: on
-  root update auto-fetches the next-version reissued mirrors document
-  (`<oldMirrorsVersion+1>.mirrors.json` for consistent-snapshot final roots or
-  `mirrors.json` for legacy) through initial verified mirror candidates unless
-  `updatedMirrors` is supplied (verified locally under the final root without a
-  mirrors fetch); when the root is unchanged and `updatedMirrors` is omitted,
-  reuses input mirrors. Final mirrors are verified under the final root with
-  previous-mirrors progression from input mirrors (`+1`/identical replay).
+  composes a bounded root update, per-root mirrors verification, verified
+  metadata sync, and `TufClientState` creation under one shared fetch-attempt timeout
+  budget. It verifies the input mirrors against the starting root, then
+  traverses each applied root update in order: for each root it fetches the
+  next-version reissued mirrors document
+  (`<previousMirrorsVersion+1>.mirrors.json` for consistent-snapshot roots or
+  `mirrors.json` for legacy) through the currently verified mirrors/root pair
+  and verifies it under that root with previous-mirrors progression, carrying
+  the verified document into the next step. `updatedMirrors` replaces only the
+  final step's fetch (verified locally under the final root with
+  previous-mirrors progression from the preceding verified mirrors);
+  intermediate steps are still auto-fetched/verified and fail closed when
+  missing or invalid. When the root is unchanged and `updatedMirrors` is
+  omitted, input mirrors are reused; with `updatedMirrors` supplied on an
+  unchanged root it is verified against input mirrors. Multi-root chains with
+  per-root reissued mirrors are traversed when each successive mirrors document
+  is reachable through the preceding verified mirrors (consistent-snapshot
+  versioned files or legacy mirror URLs serving each reissue); legacy
+  `mirrors.json` serving only the latest version fails closed. Root documents
+  themselves are still fetched through the starting root-pinned mirrors.
   Metadata sync runs under the final root/verified mirrors with remaining
   budget and optional previous inputs or `previousState` (converted to previous
   inputs; must match starting root context and conflicts with raw previous
@@ -468,11 +478,10 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
   subsequent stage fetch, `TUF_CLIENT_REFRESH_INVALID` for invalid input/state
   conflicts, and `TUF_CLIENT_STATE_INVALID` for invalid/mismatched previous
   state; failures retain completed earlier-stage context but omit `state`.
-  Multi-root chains where intermediate roots each received separately reissued
-  mirrors metadata are not traversed and fail closed (mirrors root/version
-  progression codes such as `TUF_MIRRORS_*` or `TUF_VERSION_ROLLBACK` on
-  auto-fetch, or `TUF_VERSION_ROLLBACK` for supplied later-version mirrors). State is returned but not persisted; target content
-  and install inventory are untouched.
+  Missing/invalid intermediate mirrors fail closed preserving completed
+  `root_update` context and aggregate `attempts`; verification failures expose
+  the failing intermediate `mirrors_verification`. State is returned but not
+  persisted; target content and install inventory are untouched.
 - `createTufClientState(metadata)`, `serializeTufClientState(state)`, `parseTufClientState(document)`, and `tufClientStatePreviousInputs(state)`
   persist and restore bounded local TUF client state from a successful
   `TufMetadataSyncResult` (`state_version: 1`, `repository_id`, `root_sha256`,

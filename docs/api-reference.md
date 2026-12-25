@@ -309,9 +309,10 @@ bounded verified root update (`fetchTufVerifiedRootUpdate`/
 the pinned root through a bounded next-version chain with dual-threshold/
 version/expiry/downgrade checks, bounded client refresh across root rotation
 (`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`)
-composes root update, reissued/auto-fetched mirrors verification, metadata
-sync, and new client state under one shared fetch-attempt timeout with atomic
-CLI root/mirrors-output/metadata/state writes, verified metadata bundle sync
+composes root update, per-root reissued/auto-fetched mirrors verification
+across multi-root chains, metadata sync, and new client state under one shared
+fetch-attempt timeout with atomic CLI root/mirrors-output/metadata/state
+writes, verified metadata bundle sync
 (`fetchTufVerifiedMetadata`/`fetch_tuf_verified_metadata`, `registry-operator
 tuf sync-metadata`) fetches and verifies timestamp/snapshot/targets/delegated
 metadata in dependency order under a shared fetch timeout budget, and verified

@@ -6504,15 +6504,20 @@ class TestRefreshTufClient:
             ):
                 assert name in package.__all__
 
-    def test_multi_root_chain_with_advancing_mirrors_fails_closed(self):
+    @staticmethod
+    def create_multi_root_repository(base_url: str) -> dict[str, Any]:
         root_key1 = generate_key("ed25519")
         root_key2 = generate_key("ed25519")
         root_key3 = generate_key("ed25519")
         targets_key = generate_key("ecdsa")
         mirrors_key = generate_key("ed25519")
+        snapshot_key = generate_key("ed25519")
+        timestamp_key = generate_key("ecdsa")
         common = {
             "consistent_snapshot": True,
             "targets_keys": [targets_key],
+            "snapshot_keys": [snapshot_key],
+            "timestamp_keys": [timestamp_key],
             "mirrors_keys": [mirrors_key],
         }
         root1 = create_root_document(root_keys=[root_key1], **common)
@@ -6530,50 +6535,186 @@ class TestRefreshTufClient:
             signers=[root_key2, root_key3],
             **common,
         )
+        mirror_entry = make_mirror_entry(
+            urlbase=f"{base_url}/m",
+            metapath="meta/",
+            targetspath="targets/",
+            metacontent=["*.json"],
+            targetscontent=["*.json"],
+        )
+        mirrors1 = create_mirrors_document(
+            root=root1, mirrors_keys=[mirrors_key], mirrors=[mirror_entry]
+        )
+        mirrors2 = create_mirrors_document(
+            root=root2,
+            mirrors_keys=[mirrors_key],
+            version=2,
+            mirrors=[mirror_entry],
+        )
+        mirrors3 = create_mirrors_document(
+            root=root3,
+            mirrors_keys=[mirrors_key],
+            version=3,
+            mirrors=[mirror_entry],
+        )
+        targets3 = create_targets_document(
+            root=root3, targets_keys=[targets_key], version=3
+        )
+        snapshot3 = create_snapshot_document(
+            root=root3,
+            targets=targets3,
+            snapshot_keys=[snapshot_key],
+            version=3,
+        )
+        timestamp3 = create_timestamp_document(
+            root=root3,
+            snapshot=snapshot3,
+            timestamp_keys=[timestamp_key],
+            version=3,
+        )
+        return {
+            "root1": root1,
+            "root2": root2,
+            "root3": root3,
+            "mirrors1": mirrors1,
+            "mirrors2": mirrors2,
+            "mirrors3": mirrors3,
+            "targets3": targets3,
+            "snapshot3": snapshot3,
+            "timestamp3": timestamp3,
+        }
+
+    def test_traverses_consistent_multi_root_chain_with_reissued_mirrors(self):
         routes: dict[str, tuple[Any, ...]] = {}
         with local_mirror_server(routes) as (base_url, hits):
-            mirror_entry = make_mirror_entry(
-                urlbase=f"{base_url}/m",
-                metapath="meta/",
-                targetspath="targets/",
-                metacontent=["*.json"],
-                targetscontent=["*.json"],
-            )
-            mirrors1 = create_mirrors_document(
-                root=root1, mirrors_keys=[mirrors_key], mirrors=[mirror_entry]
-            )
-            mirrors2 = create_mirrors_document(
-                root=root2,
-                mirrors_keys=[mirrors_key],
-                version=2,
-                mirrors=[mirror_entry],
-            )
-            mirrors3 = create_mirrors_document(
-                root=root3,
-                mirrors_keys=[mirrors_key],
-                version=3,
-                mirrors=[mirror_entry],
-            )
-            self.put_route(routes, "/m/meta/2.root.json", root2["text"])
-            self.put_route(routes, "/m/meta/3.root.json", root3["text"])
-            self.put_route(routes, "/m/meta/2.mirrors.json", mirrors2["text"])
+            repo = self.create_multi_root_repository(base_url)
+            self.put_route(routes, "/m/meta/2.root.json", repo["root2"]["text"])
+            self.put_route(routes, "/m/meta/3.root.json", repo["root3"]["text"])
+            self.put_route(routes, "/m/meta/2.mirrors.json", repo["mirrors2"]["text"])
+            self.put_route(routes, "/m/meta/3.mirrors.json", repo["mirrors3"]["text"])
+            self.put_route(routes, "/m/meta/timestamp.json", repo["timestamp3"]["text"])
+            self.put_route(routes, "/m/meta/3.snapshot.json", repo["snapshot3"]["text"])
+            self.put_route(routes, "/m/meta/3.targets.json", repo["targets3"]["text"])
             hit_count = len(hits)
             auto = refresh_tuf_client(
-                root=root1["text"],
-                mirrors=mirrors1["text"],
-                expected_root_sha256=root1["document_sha256"],
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
                 now=NOW,
             )
-            assert auto.valid is False
-            assert auto.reason.startswith("TUF_MIRRORS_")
+            assert auto.valid is True
             assert auto.root_updated is True
             assert auto.root_version == 3
-            assert auto.root_sha256 == root3["document_sha256"]
+            assert auto.root_sha256 == repo["root3"]["document_sha256"]
+            assert auto.consistent_snapshot is True
+            assert auto.root_update is not None
+            assert [(u.version, u.consistent_snapshot) for u in auto.root_update.updates] == [
+                (2, True),
+                (3, True),
+            ]
             assert auto.mirrors_verification is not None
-            assert auto.mirrors_verification.valid is False
-            assert auto.metadata is None
-            assert auto.state is None
-            assert len(auto.attempts) == 4
+            assert auto.mirrors_verification.valid is True
+            assert auto.mirrors_verification.version == 3
+            assert auto.mirrors is not None
+            assert auto.mirrors.version == 3
+            assert auto.mirrors.sha256 == repo["mirrors3"]["document_sha256"]
+            assert auto.metadata is not None and auto.metadata.valid is True
+            assert auto.metadata.timestamp is not None
+            assert auto.metadata.timestamp.path == "timestamp.json"
+            assert auto.metadata.snapshot is not None
+            assert auto.metadata.snapshot.path == "3.snapshot.json"
+            assert auto.metadata.targets is not None
+            assert auto.metadata.targets.path == "3.targets.json"
+            assert auto.state is not None
+            assert auto.state.root_version == 3
+            assert auto.state.timestamp is not None and auto.state.timestamp.version == 3
+            assert auto.state.snapshot is not None and auto.state.snapshot.version == 3
+            assert auto.state.targets.version == 3
+            assert len(auto.attempts) == 8
+            assert hits[hit_count:] == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/4.root.json",
+                "/m/meta/2.mirrors.json",
+                "/m/meta/3.mirrors.json",
+                "/m/meta/timestamp.json",
+                "/m/meta/3.snapshot.json",
+                "/m/meta/3.targets.json",
+            ]
+
+            routes.pop("/m/meta/3.mirrors.json", None)
+            hit_count = len(hits)
+            supplied = refresh_tuf_client(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                updated_mirrors=repo["mirrors3"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                now=NOW,
+            )
+            assert supplied.valid is True
+            assert supplied.root_updated is True
+            assert supplied.root_version == 3
+            assert supplied.mirrors_verification is not None
+            assert supplied.mirrors_verification.version == 3
+            assert supplied.state is not None and supplied.state.root_version == 3
+            assert len(supplied.attempts) == 7
+            assert hits[hit_count:] == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/4.root.json",
+                "/m/meta/2.mirrors.json",
+                "/m/meta/timestamp.json",
+                "/m/meta/3.snapshot.json",
+                "/m/meta/3.targets.json",
+            ]
+
+    def test_multi_root_chain_fails_closed_when_intermediate_mirrors_missing_or_invalid(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_multi_root_repository(base_url)
+            self.put_route(routes, "/m/meta/2.root.json", repo["root2"]["text"])
+            self.put_route(routes, "/m/meta/3.root.json", repo["root3"]["text"])
+            self.put_route(routes, "/m/meta/2.mirrors.json", repo["mirrors2"]["text"])
+            hit_count = len(hits)
+            missing = refresh_tuf_client(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                now=NOW,
+            )
+            assert missing.valid is False
+            assert missing.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert missing.failed_path == "3.mirrors.json"
+            assert missing.root_updated is True
+            assert missing.root_version == 3
+            assert missing.mirrors_verification is None
+            assert missing.metadata is None
+            assert missing.state is None
+            assert len(missing.attempts) == 5
+            assert hits[hit_count:] == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/4.root.json",
+                "/m/meta/2.mirrors.json",
+                "/m/meta/3.mirrors.json",
+            ]
+
+            routes.pop("/m/meta/2.mirrors.json", None)
+            hit_count = len(hits)
+            supplied_missing = refresh_tuf_client(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                updated_mirrors=repo["mirrors3"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                now=NOW,
+            )
+            assert supplied_missing.valid is False
+            assert supplied_missing.reason == "TUF_MIRROR_FETCH_FAILED"
+            assert supplied_missing.failed_path == "2.mirrors.json"
+            assert supplied_missing.root_updated is True
+            assert supplied_missing.root_version == 3
+            assert supplied_missing.state is None
+            assert len(supplied_missing.attempts) == 4
             assert hits[hit_count:] == [
                 "/m/meta/2.root.json",
                 "/m/meta/3.root.json",
@@ -6581,22 +6722,26 @@ class TestRefreshTufClient:
                 "/m/meta/2.mirrors.json",
             ]
 
+            self.put_route(routes, "/m/meta/2.mirrors.json", repo["mirrors3"]["text"])
             hit_count = len(hits)
-            supplied = refresh_tuf_client(
-                root=root1["text"],
-                mirrors=mirrors1["text"],
-                updated_mirrors=mirrors3["text"],
-                expected_root_sha256=root1["document_sha256"],
+            invalid = refresh_tuf_client(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
                 now=NOW,
             )
-            assert supplied.valid is False
-            assert supplied.reason == "TUF_VERSION_ROLLBACK"
-            assert supplied.root_updated is True
-            assert supplied.root_version == 3
-            assert supplied.state is None
-            assert len(supplied.attempts) == 3
+            assert invalid.valid is False
+            assert invalid.reason == "TUF_MIRRORS_ROOT_MISMATCH"
+            assert invalid.root_updated is True
+            assert invalid.root_version == 3
+            assert invalid.mirrors_verification is not None
+            assert invalid.mirrors_verification.valid is False
+            assert invalid.metadata is None
+            assert invalid.state is None
+            assert len(invalid.attempts) == 4
             assert hits[hit_count:] == [
                 "/m/meta/2.root.json",
                 "/m/meta/3.root.json",
                 "/m/meta/4.root.json",
+                "/m/meta/2.mirrors.json",
             ]

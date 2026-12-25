@@ -820,14 +820,16 @@ metadata sync, and new state.
 `registry-operator tuf refresh` runs bounded client refresh across root
 rotation under one shared timeout budget (`--max-updates` 1..32 default 8,
 `--max-bytes`, `--timeout-ms`): bounded root update using the input mirrors,
-final mirrors verification (auto-fetching the next-version reissued mirrors
-document through the initial mirrors, or verifying `--updated-mirrors` locally
-under the final root), metadata sync under the final root/mirrors, and new
-client state creation. Multi-root chains where intermediate roots each had
-separately reissued mirrors metadata fail closed (mirrors progression advances
-exactly one version from input mirrors to the final root; failure is a mirrors
-root/version progression error such as `TUF_MIRRORS_*` or
-`TUF_VERSION_ROLLBACK`). Optional
+then per applied root update auto-fetching the next-version reissued mirrors
+document through the currently verified mirrors (or using `--updated-mirrors`
+for only the final step, verified locally under the final root), verifying each
+under its root with previous-mirrors progression, metadata sync under the
+final root/mirrors, and new client state creation. Multi-root chains are
+traversed when successive intermediate mirrors documents are reachable through
+the preceding verified mirrors (consistent-snapshot versioned mirrors files or
+legacy mirrors URLs serving each reissue); missing/invalid intermediate mirrors
+fail closed, and a legacy `mirrors.json` serving only the latest version fails
+closed. Optional
 `--state <file>` loads/validates previous state before network (root context
 must match `--root-sha256`, repository context must match `--repository-id`
 when supplied, conflicts with `--previous-*`) and writes the new state;
@@ -1022,7 +1024,8 @@ old-root/new-root thresholds, version `+1`, strictly later expiry progression,
 and no consistent-snapshot downgrade. Success writes final verified root bytes
 atomically to `--output` (current root bytes when up to date) and logs a
 byte-stripped JSON summary (`reason: "updated"|"up_to_date"`, `root`,
-`updates`, `attempts`, `output`); failure is all-or-nothing base root context
+`updates` entries including `consistent_snapshot`, `attempts`, `output`);
+failure is all-or-nothing base root context
 with empty `updates`, logs the summary, and exits non-zero without modifying
 `--output`. Fetch/verification failures carry `failed_path`; pre-network
 pinned-root/option failures do not. `TUF_ROOT_UPDATE_TIMEOUT` fires only when
@@ -1035,11 +1038,14 @@ metadata sync, and new state.
 `--root-output <file>`, `--mirrors-output <file>`, and `--output-dir <dir>`.
 It runs bounded client refresh with shared `--timeout-ms` fetch-attempt
 budget, `--max-updates` (1..32, default 8), and `--max-bytes` per document.
-Optional `--updated-mirrors <file>` supplies reissued mirrors metadata under
-the final root (verified locally without a mirrors fetch); otherwise root
-updates auto-fetch the next-version reissued mirrors document through the
-initial verified mirrors. Multi-root chains where intermediate roots each had
-separately reissued mirrors metadata fail closed. Optional `--state <file>`
+Optional `--updated-mirrors <file>` supplies final-root reissued mirrors
+metadata (verified locally without a final mirrors fetch); intermediate root
+mirrors documents are still auto-fetched/verified. Otherwise each applied root
+update auto-fetches the next-version reissued mirrors document through the
+currently verified mirrors and verifies it under its root before continuing.
+Multi-root chains are traversed when successive intermediate mirrors documents
+are reachable through the preceding verified mirrors; missing/invalid
+intermediate mirrors fail closed. Optional `--state <file>`
 reads/writes caller-managed client state (starting root context must match
 `--root-sha256`, repository context must match `--repository-id` when
 supplied; conflicts with `--previous-*`), or use `--previous-*` progression

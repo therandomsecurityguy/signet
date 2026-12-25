@@ -182,9 +182,10 @@ Publication and lifecycle:
   bounded next-version chain with dual-threshold/version/expiry/downgrade
   checks and legacy 400/404 versioned fallback, bounded client refresh across
   root rotation (`refreshTufClient`/`refresh_tuf_client`,
-  `registry-operator tuf refresh`; root update → reissued/auto-fetched mirrors
-  verification → metadata sync → new state under one shared fetch-attempt
-  timeout, CLI atomic root/mirrors/metadata/state writes), and bounded local client state
+  `registry-operator tuf refresh`; root update → per-root reissued/auto-fetched
+  mirrors verification across multi-root chains → metadata sync → new state
+  under one shared fetch-attempt timeout, CLI atomic
+  root/mirrors/metadata/state writes), and bounded local client state
   persistence (`createTufClientState`/`parseTufClientState`/
   `serializeTufClientState`/`tufClientStatePreviousInputs` and Python
   `create_tuf_client_state`/`parse_tuf_client_state`/
@@ -407,8 +408,9 @@ Canonicalization and signatures:
   final root written to `--output` only on success without overwriting inputs,
   byte-stripped JSON summary)
 - `registry-operator tuf refresh`: bounded client refresh across root rotation
-  (root update → reissued mirrors verification via `--updated-mirrors` or
-  automatic next-version mirrors fetch → metadata sync → new state under one
+  (root update → per-root reissued mirrors verification via `--updated-mirrors`
+  for the final step or automatic next-version mirrors fetch for each applied
+  root, including reachable multi-root chains → metadata sync → new state under one
   shared fetch-attempt timeout; writes final root to `--root-output`, final
   verified mirrors metadata to `--mirrors-output`, metadata files into
   `--output-dir`, and optional `--state` atomically with best-effort rollback;
