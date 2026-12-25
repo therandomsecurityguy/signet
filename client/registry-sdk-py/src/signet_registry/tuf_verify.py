@@ -6111,6 +6111,7 @@ class TufSyncedRootDocument:
     length: int
     attempts: Sequence[TufMirrorFetchAttempt]
     bytes: bytes
+    consistent_snapshot: bool = False
 
 
 @dataclass(frozen=True)
@@ -6363,6 +6364,7 @@ def fetch_tuf_verified_root_update(
                 length=fetched["length"],
                 attempts=fetched["attempts"],
                 bytes=fetched["bytes"],
+                consistent_snapshot=bool(verification.consistent_snapshot),
             )
         )
         previous_root_bytes = fetched["bytes"]
@@ -6546,16 +6548,19 @@ def refresh_tuf_client(
 ) -> TufClientRefreshResult:
     """Run bounded root update, metadata sync, and state transition.
 
-    Verifies the pinned root, applies a bounded verified root-update chain,
-    verifies reissued mirrors metadata under the final root (supplied via
-    ``updated_mirrors`` or fetched automatically as the next-version mirrors
-    document through the initial verified mirrors), then fetches/verifies the
-    metadata bundle and returns a new ``TufClientState``. One shared
-    fetch-attempt timeout budget spans root update, reissued mirror fetch, and
-    metadata sync. When the root is unchanged and ``updated_mirrors`` is
-    omitted, the input mirrors metadata is reused under the same root. State is
-    created but not persisted; callers serialize/write it themselves. Target
-    content and install inventory are not touched.
+    Verifies the pinned root and applies a bounded verified root-update chain.
+    For each applied root update it fetches the next-version reissued mirrors
+    document through the currently verified mirrors/root pair and verifies it
+    under that intermediate root with previous-mirrors progression, carrying
+    the verified document into the next step; ``updated_mirrors`` replaces only
+    the final step's fetch. It then fetches/verifies the metadata bundle under
+    the final root and returns a new ``TufClientState``. One shared fetch-attempt
+    timeout budget spans root update, all reissued mirror fetches, and metadata
+    sync. When the root is unchanged and ``updated_mirrors`` is omitted, the
+    input mirrors metadata is reused under the same root; supplied
+    ``updated_mirrors`` on an unchanged root verifies against input mirrors.
+    State is created but not persisted; callers serialize/write it themselves.
+    Target content and install inventory are not touched.
     """
     expected = expected_root_sha256 if isinstance(expected_root_sha256, str) else ""
     invalid_base: dict[str, Any] = {
@@ -6659,89 +6664,152 @@ def refresh_tuf_client(
         )
 
     resolved_timeout_ms = 10_000 if timeout_ms is None else int(timeout_ms)
-    selected_mirrors_raw: Any
-    selected_mirrors_previous_raw: Any
-    if updated_mirrors is not None:
-        selected_mirrors_raw = updated_mirrors
-        selected_mirrors_previous_raw = mirrors
-    elif root_update.updated:
-        next_mirrors_version = int(initial_mirrors_verification.version) + 1
-        mirrors_path = (
-            f"{next_mirrors_version}.mirrors.json"
-            if final_consistent_snapshot
-            else "mirrors.json"
+    attempts: list[TufMirrorFetchAttempt] = list(root_update.attempts)
+    selected_verification: Optional[TufMirrorsVerification] = None
+    selected_mirrors_bytes: Optional[bytes] = None
+    selected_mirrors_previous_raw: Any = None
+
+    if len(root_update.updates) == 0:
+        selected_mirrors_raw = (
+            updated_mirrors if updated_mirrors is not None else mirrors
         )
-        remaining_before_mirrors = (
-            resolved_timeout_ms - (time.monotonic() - started) * 1000.0
+        selected_previous_raw = (
+            mirrors if updated_mirrors is not None else previous_mirrors
         )
-        if remaining_before_mirrors <= 0:
+        try:
+            selected_document_bytes = _to_bytes(selected_mirrors_raw)
+        except _TufError as error:
             return TufClientRefreshResult(
                 valid=False,
-                reason="TUF_CLIENT_REFRESH_TIMEOUT",
-                message="TUF client refresh timed out before fetching reissued mirrors metadata.",
-                failed_path=mirrors_path,
+                reason=error.code,
+                message=error.message,
                 **_refresh_root_context(root_update, attempts),
             )
-        fetched_mirrors = fetch_tuf_mirror_resource(
-            root=root,
-            mirrors=mirrors,
-            expected_root_sha256=expected_root_sha256,
-            kind="metadata",
-            path=mirrors_path,
-            previous_mirrors=previous_mirrors,
+        verification = verify_tuf_mirrors_metadata(
+            root=final_root_bytes,
+            mirrors=selected_document_bytes,
+            expected_root_sha256=final_root_sha256,
+            previous_mirrors=selected_previous_raw,
             repository_id=repository_id,
             now=now,
-            max_bytes=max_bytes,
-            timeout_ms=min(
-                60_000,
-                max(1, int(math.ceil(remaining_before_mirrors))),
-            ),
         )
-        attempts.extend(fetched_mirrors.attempts)
-        if (
-            not fetched_mirrors.valid
-            or not fetched_mirrors.fetched
-            or fetched_mirrors.sha256 is None
-            or fetched_mirrors.length is None
-        ):
+        if not verification.valid or verification.version is None:
             return TufClientRefreshResult(
                 valid=False,
-                reason=fetched_mirrors.reason,
-                message=fetched_mirrors.message,
-                failed_path=mirrors_path,
+                reason=verification.reason,
+                message=verification.message,
+                mirrors_verification=verification,
                 **_refresh_root_context(root_update, attempts),
             )
-        selected_mirrors_raw = fetched_mirrors.bytes
-        selected_mirrors_previous_raw = mirrors
+        selected_verification = verification
+        selected_mirrors_bytes = selected_document_bytes
+        selected_mirrors_previous_raw = selected_previous_raw
     else:
-        selected_mirrors_raw = mirrors
-        selected_mirrors_previous_raw = previous_mirrors
-
-    try:
-        selected_mirrors_bytes = _to_bytes(selected_mirrors_raw)
-    except _TufError as error:
+        current_root_input: Any = root
+        current_root_sha256 = expected_root_sha256
+        current_mirrors_input: Any = mirrors
+        current_mirrors_previous_raw: Any = previous_mirrors
+        current_mirrors_version = int(initial_mirrors_verification.version)
+        update_count = len(root_update.updates)
+        for index, update in enumerate(root_update.updates):
+            is_final = index == update_count - 1
+            previous_mirrors_input_raw = current_mirrors_input
+            next_mirrors_version = current_mirrors_version + 1
+            if is_final and updated_mirrors is not None:
+                selected_raw: Any = updated_mirrors
+            else:
+                mirrors_path = (
+                    f"{next_mirrors_version}.mirrors.json"
+                    if update.consistent_snapshot
+                    else "mirrors.json"
+                )
+                remaining_before_mirrors = (
+                    resolved_timeout_ms - (time.monotonic() - started) * 1000.0
+                )
+                if remaining_before_mirrors <= 0:
+                    return TufClientRefreshResult(
+                        valid=False,
+                        reason="TUF_CLIENT_REFRESH_TIMEOUT",
+                        message="TUF client refresh timed out before fetching reissued mirrors metadata.",
+                        failed_path=mirrors_path,
+                        **_refresh_root_context(root_update, attempts),
+                    )
+                fetched_mirrors = fetch_tuf_mirror_resource(
+                    root=current_root_input,
+                    mirrors=current_mirrors_input,
+                    expected_root_sha256=current_root_sha256,
+                    kind="metadata",
+                    path=mirrors_path,
+                    previous_mirrors=current_mirrors_previous_raw,
+                    repository_id=repository_id,
+                    now=now,
+                    max_bytes=max_bytes,
+                    timeout_ms=min(
+                        60_000,
+                        max(1, int(math.ceil(remaining_before_mirrors))),
+                    ),
+                )
+                attempts.extend(fetched_mirrors.attempts)
+                if (
+                    not fetched_mirrors.valid
+                    or not fetched_mirrors.fetched
+                    or fetched_mirrors.sha256 is None
+                    or fetched_mirrors.length is None
+                ):
+                    return TufClientRefreshResult(
+                        valid=False,
+                        reason=fetched_mirrors.reason,
+                        message=fetched_mirrors.message,
+                        failed_path=mirrors_path,
+                        **_refresh_root_context(root_update, attempts),
+                    )
+                selected_raw = fetched_mirrors.bytes
+            try:
+                selected_document_bytes = _to_bytes(selected_raw)
+            except _TufError as error:
+                return TufClientRefreshResult(
+                    valid=False,
+                    reason=error.code,
+                    message=error.message,
+                    **_refresh_root_context(root_update, attempts),
+                )
+            verification = verify_tuf_mirrors_metadata(
+                root=update.bytes,
+                mirrors=selected_document_bytes,
+                expected_root_sha256=update.sha256,
+                previous_mirrors=previous_mirrors_input_raw,
+                repository_id=repository_id,
+                now=now,
+            )
+            if not verification.valid or verification.version is None:
+                return TufClientRefreshResult(
+                    valid=False,
+                    reason=verification.reason,
+                    message=verification.message,
+                    mirrors_verification=verification,
+                    **_refresh_root_context(root_update, attempts),
+                )
+            if is_final:
+                selected_verification = verification
+                selected_mirrors_bytes = selected_document_bytes
+                selected_mirrors_previous_raw = previous_mirrors_input_raw
+            current_root_input = update.bytes
+            current_root_sha256 = update.sha256
+            current_mirrors_input = selected_document_bytes
+            current_mirrors_previous_raw = previous_mirrors_input_raw
+            current_mirrors_version = int(verification.version)
+    if (
+        selected_verification is None
+        or selected_verification.version is None
+        or selected_mirrors_bytes is None
+    ):
         return TufClientRefreshResult(
             valid=False,
-            reason=error.code,
-            message=error.message,
+            reason="TUF_CLIENT_REFRESH_INVALID",
+            message="Verified mirrors result is missing final context.",
             **_refresh_root_context(root_update, attempts),
         )
-    mirrors_verification = verify_tuf_mirrors_metadata(
-        root=final_root_bytes,
-        mirrors=selected_mirrors_bytes,
-        expected_root_sha256=final_root_sha256,
-        previous_mirrors=selected_mirrors_previous_raw,
-        repository_id=repository_id,
-        now=now,
-    )
-    if not mirrors_verification.valid or mirrors_verification.version is None:
-        return TufClientRefreshResult(
-            valid=False,
-            reason=mirrors_verification.reason,
-            message=mirrors_verification.message,
-            mirrors_verification=mirrors_verification,
-            **_refresh_root_context(root_update, attempts),
-        )
+    mirrors_verification = selected_verification
     mirrors_document = TufVerifiedMirrorsDocument(
         version=int(mirrors_verification.version),
         sha256=mirrors_verification.document_sha256,

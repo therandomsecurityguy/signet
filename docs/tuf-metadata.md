@@ -238,7 +238,8 @@ readable, and reissuing binds it to the current root.
   of the next version to distinguish completion from
   `TUF_ROOT_UPDATE_LIMIT_EXCEEDED`. Results on success report `reason:
   "updated"` or `"up_to_date"`, final root bytes context (`root`), fetched
-  `updates` chain, and aggregate `attempts`. Failures are all-or-nothing: base
+  `updates` chain (each entry includes `consistent_snapshot`), and aggregate
+  `attempts`. Failures are all-or-nothing: base
   pinned-root context is returned with `valid: false`, `updated: false`, empty
   `updates`, no `root`, and aggregate `attempts` (including any intermediate
   fetched/verified attempts); fetch/verification failures carry `failed_path`,
@@ -258,33 +259,40 @@ readable, and reissuing binds it to the current root.
   verified root update, reissued mirrors verification, verified metadata bundle
   sync, and `TufClientState` creation in one call under one shared
   fetch-attempt timeout budget (`timeoutMs`/`timeout_ms`, default 10,000 ms;
-  root-update fetch attempts, optional reissued mirrors fetch, and metadata
-  fetch attempts share the budget; mirror selection/verification crypto
-  overhead outside fetch calls is not separately metered). It verifies the
+  root-update fetch attempts, per-root reissued mirrors fetch attempts, and
+  metadata fetch attempts share the budget; mirror selection/verification
+  crypto overhead outside fetch calls is not separately metered). It verifies the
   pinned root, applies the bounded root-update chain using the input
   root-pinned `mirrors` metadata, verifies the input mirrors against the
   starting root (with optional `previousMirrors`/`previous_mirrors`
-  progression), then chooses final mirrors: when the root updated and
-  `updatedMirrors`/`updated_mirrors` is omitted, it fetches the next-version
-  reissued mirrors document automatically (`<oldMirrorsVersion+1>.mirrors.json`
-  for consistent-snapshot final roots or `mirrors.json` for legacy roots)
-  through the initial verified mirror candidates within the shared budget
-  (the initial mirrors metadata must authorize that mirrors path, and callers
-  can supply `updatedMirrors` instead when it does not). Multi-root update
-  chains where intermediate roots each received their own reissued mirrors
-  metadata (mirrors versions advancing more than once across the chain) are
-  not traversed: auto-fetch of the next version fails closed under the final
-  root (for example `TUF_MIRRORS_*` for consistent snapshots or
-  `TUF_VERSION_ROLLBACK` for a legacy final mirrors document) and supplying
-  later-version mirrors fails closed with previous-mirrors progression
-  (`TUF_VERSION_ROLLBACK`); keep
-  mirrors metadata version progression aligned with the bounded profile or
-  use separate explicit intermediate-root steps. When `updatedMirrors` is
-  supplied, it is verified locally under the final
-  root without a mirrors network fetch; when the root is unchanged and
-  `updatedMirrors` is omitted, the input mirrors metadata is reused. Final
-  mirrors metadata must verify under the final root with previous-mirrors
-  progression from the input mirrors (`+1` or identical replay; root rotation
+  progression), then traverses the applied root-update steps in order to
+  choose final mirrors. For each applied root version it requires the
+  next-version reissued mirrors document
+  (`<previousMirrorsVersion+1>.mirrors.json` when that root uses consistent
+  snapshots, or `mirrors.json` for legacy roots), fetched automatically
+  through the currently verified mirrors/root pair within the shared budget
+  and verified under the updated root with previous-mirrors progression; the
+  verified document becomes the mirror context for the next step. The
+  currently verified mirrors metadata's `metacontent` patterns must authorize
+  that mirrors path (`TUF_MIRROR_NOT_FOUND` otherwise, for example a legacy
+  mirrors document authorizing only `mirrors.json` facing a versioned
+  `<n>.mirrors.json` transition). Callers may
+  supply `updatedMirrors` to replace only the final step's network fetch
+  (verified locally under the final root with previous-mirrors progression
+  from the preceding verified mirrors); intermediate steps are still
+  auto-fetched and verified, and fail closed if missing or invalid. When the
+  root is unchanged and `updatedMirrors` is omitted, the input mirrors
+  metadata is reused; when `updatedMirrors` is supplied with an unchanged
+  root, it is verified under that root against the input mirrors. Multi-root
+  chains whose intermediate roots each received reissued mirrors are therefore
+  traversed when each successive mirrors document is reachable through the
+  preceding verified mirrors (consistent-snapshot versioned mirrors files, or
+  legacy layouts where the preceding mirror URL serves the next reissue);
+  missing/invalid intermediate mirrors fail closed preserving the completed
+  `root_update` and aggregate attempts. Root documents themselves are still
+  fetched through the starting root-pinned `mirrors` metadata. Final mirrors
+  metadata verifies under the final root with previous-mirrors progression
+  from the preceding verified mirrors (`+1` or identical replay; root rotation
   requires a new version). Metadata sync then runs under the final root and
   verified mirrors with remaining shared budget, optional previous metadata
   inputs, optional `previousState`/`previous_state` (which converts to
@@ -293,8 +301,12 @@ readable, and reissuing binds it to the current root.
   `repositoryId`/`repository_id`, `now`, `maxRootUpdates`/`max_root_updates`,
   `maxBytes`/`max_bytes`, and `fetchFn` (TS/CLI). Results report `valid`,
   `reason` (`refreshed` on success), `root_updated`, final/previous root
-  context, `root_update`, `mirrors_verification`, verified `mirrors` document
-  bytes (`version`, `sha256`, `length`, `bytes`), `metadata`, `state`,
+  context, `root_update` (whose `updates` entries include per-root
+  `consistent_snapshot`), `mirrors_verification` (final root on success, or
+  the failing intermediate root on intermediate verification failure while
+  top-level root fields remain the final root context), verified `mirrors`
+  document bytes (`version`, `sha256`, `length`, `bytes`),
+  `metadata`, `state`,
   `failed_path`, and aggregate `attempts`. Failure reasons propagate from the
   failing stage (root update codes such as `TUF_ROOT_UPDATE_INVALID`/timeout,
   `TUF_MIRROR_FETCH_FAILED`/`TUF_MIRROR_NOT_FOUND` for automatic reissued
@@ -1518,15 +1530,20 @@ registry-operator tuf scan-installed-targets \
   metadata/state helpers separately).
 - `tuf refresh` requires `--root`, `--root-sha256`, `--mirrors`,
   `--root-output <file>`, `--mirrors-output <file>`, and `--output-dir <dir>`.
-  It runs bounded client refresh (root update → final mirrors
+  It runs bounded client refresh (root update → per-root mirrors
   verification/reissued mirrors fetch → metadata sync → new state) under one
   shared `--timeout-ms` fetch-attempt budget with `--max-updates` (1..32,
   default 8) and per-document/target `--max-bytes`. Optional
   `--updated-mirrors <file>` supplies reissued mirrors metadata under the
-  final root; otherwise root updates auto-fetch the next-version mirrors
-  document through the initial mirrors (multi-root chains where intermediate
-  roots had separately reissued mirrors metadata fail closed, matching the
-  SDK helper). Optional `--state <file>` reads/tracks previous state (root
+  final root and skips only the final mirrors fetch; otherwise each applied
+  root update auto-fetches the next-version mirrors document through the
+  currently verified mirrors (versioned `<n>.mirrors.json` for consistent
+  snapshots or `mirrors.json` for legacy), verifying each under its root
+  before continuing. Multi-root chains are traversed when successive
+  intermediate mirrors documents are reachable through the preceding verified
+  mirrors; missing/invalid intermediate mirrors fail closed, and a legacy
+  `mirrors.json` that only serves the latest version fails closed rather than
+  skipping progression. Optional `--state <file>` reads/tracks previous state (root
   context must match `--root-sha256`, repository context must match
   `--repository-id` when supplied, conflicts with `--previous-*`) and writes
   the new state; alternatively use `--previous-*` progression inputs.

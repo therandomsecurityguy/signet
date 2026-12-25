@@ -295,9 +295,9 @@ bounded verified target fetch (`fetchTufVerifiedTarget`/
 top-level/delegated targets and downloading verified target content with
 signed length/SHA-256 checks, bounded client refresh across root rotation
 (`refreshTufClient`/`refresh_tuf_client`, `registry-operator tuf refresh`;
-root update → reissued/auto-fetched mirrors verification → metadata sync → new
-state under one shared fetch-attempt timeout, atomic CLI
-root/mirrors-output/metadata/state writes), bounded multi-target verified fetch and atomic
+root update → per-root reissued/auto-fetched mirrors verification across
+multi-root chains → metadata sync → new state under one shared fetch-attempt
+timeout, atomic CLI root/mirrors-output/metadata/state writes), bounded multi-target verified fetch and atomic
 directory installation (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`,
 `registry-operator tuf fetch-targets`; 1..32 unique targets, one metadata
 sync, shared fetch-attempt timeout budget with per-target mirror selection
