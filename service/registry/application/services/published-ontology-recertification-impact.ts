@@ -301,14 +301,21 @@ export class PublishedOntologyRecertificationImpact {
   /**
    * Bounded attention scan over strict validation reports linked to
    * lifecycle-published skill/agent versions. Every strict report is evaluated
-   * against verified operator-current skill_area ontology; no single "latest"
-   * report is inferred from link order or timestamps.
+   * against verified operator-current ontology for the requested kind
+   * (skill_area default or registry_shape); no single "latest" report is
+   * inferred from link order or timestamps.
    */
   async attention(input?: {
     limit?: number;
+    ontology_kind?: 'skill_area' | 'registry_shape';
+    other_kind_evidence?: 'mismatch' | 'omit';
+    unreadable_evidence?: 'report' | 'omit';
   }): Promise<RegistryPublishedOntologyImpactAttention> {
     const limit = normalizeAttentionLimit(input?.limit);
-    const current = await this.deps.getCurrent('skill_area');
+    const ontologyKind = input?.ontology_kind ?? 'skill_area';
+    const otherKindEvidence = input?.other_kind_evidence ?? 'mismatch';
+    const unreadableEvidence = input?.unreadable_evidence ?? 'report';
+    const current = await this.deps.getCurrent(ontologyKind);
     const notEvaluated = (
       reason: string,
       invalidCurrent = false,
@@ -327,10 +334,10 @@ export class PublishedOntologyRecertificationImpact {
       assessment_scope: 'published_validation_report',
       evidence_kind: 'validation_report',
       evaluated: false,
-      ontology_kind: 'skill_area',
+      ontology_kind: ontologyKind,
       current: invalidCurrent
         ? {
-            ontology_kind: 'skill_area',
+            ontology_kind: ontologyKind,
             status: 'invalid',
             declaration_sha256: null,
             ontology_package: null,
@@ -340,7 +347,7 @@ export class PublishedOntologyRecertificationImpact {
                 ? { reason }
                 : {}),
           }
-        : currentPosture(latest, 'skill_area'),
+        : currentPosture(latest, ontologyKind),
       items: [],
       total: 0,
       limit,
@@ -357,7 +364,7 @@ export class PublishedOntologyRecertificationImpact {
       current.status === 'invalid'
     ) {
       return notEvaluated(
-        current.reason ?? `Operator-current skill_area ontology is ${current.status}.`,
+        current.reason ?? `Operator-current ${ontologyKind} ontology is ${current.status}.`,
         current.status === 'invalid',
       );
     }
@@ -370,7 +377,7 @@ export class PublishedOntologyRecertificationImpact {
     try {
       target = await this.deps.resolvePackage(currentOntologyVersion);
       if (
-        target.package.ontology_kind !== 'skill_area' ||
+        target.package.ontology_kind !== ontologyKind ||
         canonicalJsonString(target.package) !== canonicalJsonString(current.current_ontology)
       ) {
         return notEvaluated('Current ontology target no longer matches the declaration.', true);
@@ -431,6 +438,8 @@ export class PublishedOntologyRecertificationImpact {
       { drift_detected: boolean; changes_sha256: string | null }
     >();
     let driftReportBytes = 0;
+    // Includes unreadable/invalid/deprecated candidate reports plus reports
+    // intentionally omitted by the attention inbox's pre-pagination filters.
     let skippedReports = 0;
     let alignedReports = 0;
     const items: PublishedOntologyImpactItem[] = [];
@@ -491,6 +500,10 @@ export class PublishedOntologyRecertificationImpact {
           ? target
           : await resolveBase(evidence.ontology_version);
       if (!base) {
+        if (unreadableEvidence === 'omit') {
+          skippedReports += 1;
+          continue;
+        }
         items.push(
           impactItem(selection, candidate.entity_type, evidence, {
             assessment: 'ontology_unreadable',
@@ -501,13 +514,17 @@ export class PublishedOntologyRecertificationImpact {
         );
         continue;
       }
-      if (base.package.ontology_kind !== 'skill_area') {
+      if (base.package.ontology_kind !== ontologyKind) {
+        if (otherKindEvidence === 'omit') {
+          skippedReports += 1;
+          continue;
+        }
         items.push(
           impactItem(selection, candidate.entity_type, evidence, {
             assessment: 'evidence_mismatch',
             reasons: ['ontology_evidence_kind_mismatch'],
             drift_ref: null,
-            reason: 'Validation evidence is bound to an ontology kind outside skill_area impact scope.',
+            reason: `Validation evidence is bound to an ontology kind outside ${ontologyKind} impact scope.`,
           }),
         );
         continue;
@@ -560,7 +577,7 @@ export class PublishedOntologyRecertificationImpact {
       );
     }
 
-    const latest = await this.deps.getCurrent('skill_area');
+    const latest = await this.deps.getCurrent(ontologyKind);
     if (
       latest.status !== current.status ||
       latest.current_declaration?.declaration_sha256 !== declarationSha ||
@@ -597,8 +614,8 @@ export class PublishedOntologyRecertificationImpact {
       assessment_scope: 'published_validation_report',
       evidence_kind: 'validation_report',
       evaluated: true,
-      ontology_kind: 'skill_area',
-      current: currentPosture(latest, 'skill_area'),
+      ontology_kind: ontologyKind,
+      current: currentPosture(latest, ontologyKind),
       items: items.slice(0, limit),
       total,
       limit,

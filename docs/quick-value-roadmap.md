@@ -448,17 +448,18 @@ declarations (critical), undeclared/cleared `skill_area` current posture
 and fail-closed `ontology_impact_not_evaluated`/per-kind
 `ontology_impact_unavailable` warnings; legal publications bound to the other
 declared kind are not surfaced as cross-kind mismatches even when aligned, and
-duplicate unreadable rows are emitted once). When `skill_area` current is
-declared, the inbox also evaluates every strict `shacl-v1` validation report
-linked to a lifecycle-published version against verified operator-current
-ontology (bounded scan: 500 published versions, 500 candidate report links,
-100 distinct bound ontology versions, 16 MiB verification bytes, 1 MiB
-deduplicated drift-report bytes; legacy/advisory/invalid reports skipped; no
-inferred latest report),
-surfacing `ontology_published_impact_<assessment>`
-rows with canonical published-impact drill-down hrefs, truncation info, and
-fail-closed not-evaluated/unavailable warnings that preserve other ontology
-items. The read-only operator CLI
+duplicate unreadable rows are emitted once). For each declared `skill_area`
+and/or `registry_shape` current, the inbox also evaluates every strict
+`shacl-v1` validation report linked to a lifecycle-published version against
+verified operator-current ontology of that kind (bounded per-kind scan: 500
+published versions, 500 candidate report links, 100 distinct bound ontology
+versions, 16 MiB verification bytes, 1 MiB deduplicated drift-report bytes;
+cross-kind legal evidence hidden when both kinds are declared and unreadable
+reports emitted once; legacy/advisory/invalid reports skipped; no inferred
+latest report), surfacing kind-labeled `ontology_published_impact_*` rows with
+canonical published-impact drill-down hrefs, truncation info, and fail-closed
+not-evaluated/unavailable warnings that preserve other ontology items. The
+read-only operator CLI
 (`registry-operator attention` with
 `--category`/`--severity`/`--expiring-within-days` filters, anonymous JSON
 output) wraps the same inbox and writes nothing; the webapp `/attention`
@@ -484,7 +485,9 @@ It requires `ontology_kind=skill_area|registry_shape` and returns one
 exact-evidence item, a bounded drift reference/report, explicit
 not-found/invalid/too-large errors, and fail-closed target/evidence rechecks.
 Evidence bound to the other ontology kind is a soft `evidence_mismatch`; the
-attention scan remains `skill_area`-only. An optional
+attention scan evaluates every strict published report for each declared
+`skill_area` and/or `registry_shape` current (hiding cross-kind evidence when
+both kinds are declared). An optional
 `target_ontology_version` runs preflight drift against an exact candidate
 package of the requested kind without requiring or changing operator-current;
 outputs expose `target_source` and the resolved `target_ontology` even for an
@@ -497,8 +500,10 @@ operator CLI (`registry-operator ontology report-impact`), the webapp
 `get_published_ontology_impact` in Python), and the read-only MCP tool
 `registry.get_published_ontology_impact` expose this read-only GET. The
 operator attention inbox also evaluates every strict validation report linked
-to a lifecycle-published version against verified operator-current `skill_area`
-ontology within bounded scan budgets (no latest-report inference;
+to a lifecycle-published version against verified operator-current ontology for
+each declared `skill_area` and/or `registry_shape` current within per-kind
+bounded scan budgets (no latest-report inference; cross-kind legal evidence
+hidden when both kinds are declared and unreadable reports emitted once;
 legacy/advisory/invalid reports skipped; truncation/not-evaluated/unavailable
 warnings preserve other ontology items). Corpus-wide latest-report inference across backend-specific
 concurrency gaps and mutable report pointers remain deferred; the GET never

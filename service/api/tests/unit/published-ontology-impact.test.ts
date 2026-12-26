@@ -1362,6 +1362,308 @@ describe('operator-selected published validation report ontology impact', () => 
     });
   });
 
+  it('scans published validation reports against the requested registry_shape current', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const shapeV1 = await createPackage(app, token, packageInput('shape-attention/v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const shapeV2 = await createPackage(app, token, packageInput('shape-attention/v2', {
+      kind: 'registry_shape',
+      predecessor: shapeV1.ontology_version,
+      document: {
+        kind: 'registry_shape',
+        concepts: [{ id: 'lifecycle' }, { id: 'provenance' }],
+        disjoint: [],
+      },
+    }));
+    const skillPackage = await createPackage(app, token, packageInput('shape-attention/skill-v1'));
+    const policy = await createPolicy(app, token);
+
+    await expect(
+      deps.registryCore.getPublishedOntologyImpactAttention({
+        ontology_kind: 'registry_shape',
+        limit: 200,
+      }),
+    ).resolves.toMatchObject({
+      evaluated: false,
+      ontology_kind: 'registry_shape',
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'undeclared',
+        declaration_sha256: null,
+        ontology_package: null,
+      },
+      items: [],
+      total: 0,
+    });
+    const declaration = await declareCurrent(app, token, {
+      declaration_id: 'shape-attention-current',
+      ontology_kind: 'registry_shape',
+      action: 'declare',
+      ontology_version: shapeV2.ontology_version,
+      expected: null,
+    });
+
+    const driftShape = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:shape-attention-drift',
+      lifecycle_status: 'published',
+      ontology_package: shapeV1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-01-01T00:00:00.000Z' },
+    });
+    const alignedShape = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:shape-attention-aligned',
+      lifecycle_status: 'published',
+      ontology_package: shapeV2,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-02-01T00:00:00.000Z' },
+    });
+    const skillEvidence = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:shape-attention-skill-evidence',
+      lifecycle_status: 'published',
+      ontology_package: skillPackage,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-03-01T00:00:00.000Z' },
+    });
+
+    await withNoWrites(deps, async () => {
+      const scan = await deps.registryCore.getPublishedOntologyImpactAttention({
+        ontology_kind: 'registry_shape',
+        limit: 200,
+      });
+      expect(scan).toMatchObject({
+        advisory: true,
+        read_only: true,
+        evaluated: true,
+        ontology_kind: 'registry_shape',
+        current: {
+          ontology_kind: 'registry_shape',
+          status: 'declared',
+          declaration_sha256: declaration.declaration_sha256,
+          ontology_package: ontologyReference(shapeV2),
+        },
+        total: 2,
+        scanned_versions: 3,
+        scanned_reports: 3,
+        skipped_reports: 0,
+        aligned_reports: 1,
+      });
+      const byPublication = new Map(scan.items.map((item) => [item.publication_urn, item]));
+      expect(byPublication.get(driftShape.node.urn)).toMatchObject({
+        publication_urn: driftShape.node.urn,
+        bound_ontology_version: shapeV1.ontology_version,
+        ...expectedEvidenceFields(driftShape.report),
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+        drift_ref: {
+          bound_ontology_version: shapeV1.ontology_version,
+          changes_sha256: changesSha256({
+            ...emptyChanges(),
+            added_concepts: ['provenance'],
+            removed_concepts: [],
+          }),
+        },
+      });
+      expect(byPublication.get(skillEvidence.node.urn)).toMatchObject({
+        publication_urn: skillEvidence.node.urn,
+        bound_ontology_version: skillPackage.ontology_version,
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_kind_mismatch'],
+        drift_ref: null,
+        reason: 'Validation evidence is bound to an ontology kind outside registry_shape impact scope.',
+      });
+      expect(byPublication.has(alignedShape.node.urn)).toBe(false);
+
+      // The default scan remains skill_area and fails closed while skill_area is
+      // undeclared.
+      await expect(
+        deps.registryCore.getPublishedOntologyImpactAttention({ limit: 200 }),
+      ).resolves.toMatchObject({
+        evaluated: false,
+        ontology_kind: 'skill_area',
+        current: { ontology_kind: 'skill_area', status: 'undeclared' },
+        items: [],
+        total: 0,
+      });
+    });
+
+    // With only registry_shape declared, the attention inbox scans that kind;
+    // other-kind evidence remains visible as a soft mismatch until its own
+    // current is declared.
+    const shapeOnlyAttention = await app.request('/v1/attention?category=ontology');
+    expect(shapeOnlyAttention.status).toBe(200);
+    const shapeOnlyBody = (await shapeOnlyAttention.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    expect(
+      shapeOnlyBody.items
+        .filter((item) =>
+          String(item['item_id'] ?? '').startsWith('ontology:published_impact:'),
+        )
+        .map((item) => [item['subject'], item['reason']]),
+    ).toEqual([
+      [skillEvidence.node.urn, 'ontology_published_impact_evidence_mismatch'],
+      [driftShape.node.urn, 'ontology_published_impact_drift_detected'],
+    ]);
+
+    await declareCurrent(app, token, {
+      declaration_id: 'shape-attention-skill-current',
+      ontology_kind: 'skill_area',
+      action: 'declare',
+      ontology_version: skillPackage.ontology_version,
+      expected: null,
+    });
+    const attention = await app.request('/v1/attention?category=ontology');
+    expect(attention.status).toBe(200);
+    const attentionBody = (await attention.json()) as {
+      items: Array<Record<string, unknown>>;
+    };
+    const publishedItems = attentionBody.items.filter((item) =>
+      String(item['item_id'] ?? '').startsWith('ontology:published_impact:'),
+    );
+    expect(publishedItems).toEqual([
+      expect.objectContaining({
+        item_id: `ontology:published_impact:drift_detected:${driftShape.node.urn}:${driftShape.report.artifact_urn}`,
+        severity: 'warning',
+        reason: 'ontology_published_impact_drift_detected',
+        subject: driftShape.node.urn,
+        href: `/v1/recertification/published-ontology-impact?${new URLSearchParams({
+          ontology_kind: 'registry_shape',
+          publication_urn: driftShape.node.urn,
+          validation_report_artifact_urn: driftShape.report.artifact_urn,
+        }).toString()}`,
+      }),
+    ]);
+  });
+
+  it('omits other-kind and unreadable attention evidence before pagination and totals', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const skillV1 = await createPackage(app, token, packageInput('attention-omit/skill-v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const skillV2 = await createPackage(app, token, packageInput('attention-omit/skill-v2', {
+      predecessor: skillV1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const shapePackage = await createPackage(app, token, packageInput('attention-omit/shape-v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'attention-omit-current',
+      ontology_kind: 'skill_area',
+      action: 'declare',
+      ontology_version: skillV2.ontology_version,
+      expected: null,
+    });
+    const shapeEvidence = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-omit-shape',
+      lifecycle_status: 'published',
+      ontology_package: shapePackage,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-01-01T00:00:00.000Z' },
+    });
+    const missingNode = await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:attention-omit-missing',
+      lifecycle_status: 'published',
+      ontology_version: 'attention-omit/missing-v1',
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: missingNode, pkg: skillV2, policyPackage: policy },
+      {
+        ontologyVersion: 'attention-omit/missing-v1',
+        validatedAt: '2025-01-02T00:00:00.000Z',
+      },
+    );
+    const skillDrift = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-omit-drift',
+      lifecycle_status: 'published',
+      ontology_package: skillV1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-02-01T00:00:00.000Z' },
+    });
+    await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-omit-aligned',
+      lifecycle_status: 'published',
+      ontology_package: skillV2,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-03-01T00:00:00.000Z' },
+    });
+
+    await withNoWrites(deps, async () => {
+      // Default mode keeps other-kind/unreadable evidence as rows; with a page
+      // of one the older cross-kind mismatch occupies the page.
+      const unfiltered = await deps.registryCore.getPublishedOntologyImpactAttention({
+        ontology_kind: 'skill_area',
+        limit: 1,
+      });
+      expect(unfiltered).toMatchObject({
+        evaluated: true,
+        ontology_kind: 'skill_area',
+        total: 3,
+        limit: 1,
+        scanned_versions: 4,
+        scanned_reports: 4,
+        skipped_reports: 0,
+        aligned_reports: 1,
+      });
+      expect(unfiltered.items).toHaveLength(1);
+      expect(unfiltered.items[0]).toMatchObject({
+        publication_urn: shapeEvidence.node.urn,
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_kind_mismatch'],
+      });
+
+      // Omitting both kinds before pagination keeps the own-kind drift finding
+      // in the first page and computes totals over retained rows only.
+      const filtered = await deps.registryCore.getPublishedOntologyImpactAttention({
+        ontology_kind: 'skill_area',
+        limit: 1,
+        other_kind_evidence: 'omit',
+        unreadable_evidence: 'omit',
+      });
+      expect(filtered).toMatchObject({
+        evaluated: true,
+        ontology_kind: 'skill_area',
+        total: 1,
+        limit: 1,
+        scanned_versions: 4,
+        scanned_reports: 4,
+        skipped_reports: 2,
+        aligned_reports: 1,
+      });
+      expect(filtered.items).toHaveLength(1);
+      expect(filtered.items[0]).toMatchObject({
+        publication_urn: skillDrift.node.urn,
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+        bound_ontology_version: skillV1.ontology_version,
+      });
+
+      const omitOtherOnly = await deps.registryCore.getPublishedOntologyImpactAttention({
+        ontology_kind: 'skill_area',
+        limit: 10,
+        other_kind_evidence: 'omit',
+      });
+      expect(omitOtherOnly.total).toBe(2);
+      expect(omitOtherOnly.items.map((item) => [item.publication_urn, item.assessment])).toEqual([
+        [missingNode.urn, 'ontology_unreadable'],
+        [skillDrift.node.urn, 'drift_detected'],
+      ]);
+    });
+  });
+
   it('skips a published version that becomes deprecated before attention evidence loading', async () => {
     const { app, token, deps } = await buildTestApp();
     const current = await createPackage(app, token, packageInput('attention-lifecycle-race/v1'));

@@ -1427,9 +1427,10 @@ and accepts `registry_shape`), and the read-only MCP tool
 read-only advisory surfaces; automatic recertification and corpus-wide
 latest-report inference remain deferred; the attention inbox surfaces
 operator-current posture, certified impact rows for every declared current
-kind, and (when `skill_area` current is declared) every strict validation
-report linked to a lifecycle-published version — evaluated exactly, never as
-a single inferred latest report. To
+kind, and for each declared current a per-kind bounded scan of every strict
+validation report linked to a lifecycle-published version — evaluated against
+that kind's operator-current ontology, never as a single inferred latest
+report. To
 bound evaluation, requests exceeding 500 selected certification-bearing
 candidates or 100 distinct bound ontology versions are refused as soon as the
 next candidate crosses the
@@ -1530,18 +1531,20 @@ TypeScript, `RegistryClient.get_published_ontology_impact` in Python; both
 default to `skill_area` and accept `registry_shape`), and the read-only MCP tool
 `registry.get_published_ontology_impact` (same default/optional kind) expose
 this read-only surface.
-The operator attention inbox also evaluates every strict validation report
-linked (`sg:validatedBy`) to a lifecycle-published skill/agent version against
-verified operator-current `skill_area` ontology within bounded scan budgets
-(at most 500 published versions scanned, 500 candidate report links, 100
-distinct bound ontology versions, 16 MiB total verification bytes, and 1 MiB
-deduplicated drift-report bytes)
-and emits `ontology_published_impact_*` items
-without claiming any report is the newest; legacy/advisory/invalid reports are
-skipped. The attention scan remains bounded to lifecycle-published versions;
-selected lifecycle-deprecated versions are available through the drill-down.
-Corpus-wide latest-report inference and mutable report-pointer mutation remain
-deferred.
+The operator attention inbox evaluates every strict validation report linked
+(`sg:validatedBy`) to a lifecycle-published skill/agent version against
+verified operator-current ontology for each declared `skill_area` and/or
+`registry_shape` current, within per-kind bounded scan budgets (at most 500
+published versions scanned, 500 candidate report links, 100 distinct bound
+ontology versions, 16 MiB total verification bytes, and 1 MiB deduplicated
+drift-report bytes per declared kind) and emits `ontology_published_impact_*`
+items without claiming any report is the newest; legacy/advisory/invalid
+reports are skipped and, when both kinds are declared, legal evidence bound to
+the other kind is never surfaced as a cross-kind mismatch (an unreadable
+report is emitted once). The attention scan remains bounded to
+lifecycle-published versions; selected lifecycle-deprecated versions are
+available through the drill-down. Corpus-wide latest-report inference and
+mutable report-pointer mutation remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |
@@ -1586,25 +1589,29 @@ nothing:
   category stays `ok` with the successful items plus a kind-labeled warning
   `ontology_impact_unavailable:<kind>`; if every declared-kind impact read
   fails, the category degrades to `unavailable` as before.
-- when `skill_area` current is declared, strict `shacl-v1` validation reports
-  linked (`sg:validatedBy`) to lifecycle-published skill/agent versions are
-  evaluated against verified operator-current `skill_area` ontology in a
-  bounded deterministic scan (all qualifying linked reports are evaluated
-  exactly; no latest report is inferred from timestamps, link order, or
-  pointers; legacy/advisory/invalid reports are skipped). Each affected report
-  emits `ontology_published_impact_<assessment>` (`evidence_mismatch` is
-  `critical`; `drift_detected` and `ontology_unreadable` are `warning`; `href`
-  is `/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=...&validation_report_artifact_urn=...`;
+- for each declared `skill_area` and/or `registry_shape` current, strict
+  `shacl-v1` validation reports linked (`sg:validatedBy`) to
+  lifecycle-published skill/agent versions are evaluated against verified
+  operator-current ontology of that kind in a bounded deterministic scan (each
+  declared kind is scanned separately; all qualifying linked reports are
+  evaluated exactly; no latest report is inferred from timestamps, link order,
+  or pointers; legacy/advisory/invalid reports are skipped). When both kinds
+  are declared, legal evidence bound to the other kind is hidden rather than
+  surfaced as a cross-kind mismatch, and an unreadable report is emitted once
+  across kinds. Each affected report emits
+  `ontology_published_impact_<assessment>` (`evidence_mismatch` is `critical`;
+  `drift_detected` and `ontology_unreadable` are `warning`; `href` is
+  `/v1/recertification/published-ontology-impact?ontology_kind=<kind>&publication_urn=...&validation_report_artifact_urn=...`;
   the detail carries the report artifact URN, bound/current ontology versions,
-  reasons, optional detail, and validation timestamp). More affected reports
-  than returned rows adds one `info` `ontology_published_impact_truncated:skill_area`
-  item; `evaluated: false` adds a `warning`
-  `ontology_published_impact_not_evaluated:skill_area` item (`href`
-  `/v1/ontology-current`); a scan failure adds a `warning`
-  `ontology_published_impact_unavailable:skill_area` item while retaining
-  other ontology items. Scan budgets are 500 published versions scanned, 500
-  candidate report links, 100 distinct bound ontology versions, 16 MiB total
-  verification bytes, and 1 MiB deduplicated drift-report bytes.
+  reasons, optional detail, and validation timestamp). More effective affected
+  reports than returned rows adds one kind-labeled `info`
+  `ontology_published_impact_truncated:<kind>` item; `evaluated: false` adds a
+  kind-labeled `warning` `ontology_published_impact_not_evaluated:<kind>` item
+  (`href` `/v1/ontology-current`); a scan failure adds a kind-labeled `warning`
+  `ontology_published_impact_unavailable:<kind>` item while retaining other
+  ontology items. Scan budgets are per declared kind: 500 published versions
+  scanned, 500 candidate report links, 100 distinct bound ontology versions,
+  16 MiB total verification bytes, and 1 MiB deduplicated drift-report bytes.
 
 Each item carries a deterministic `item_id`, severity, reason, subject, and
 an `href` to the canonical API surface that produced it. The response

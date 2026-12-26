@@ -77,12 +77,22 @@ function isKindMismatchImpactItem(
   );
 }
 
-function publishedValidationImpactHref(item: PublishedOntologyImpactItem): string {
+function publishedValidationImpactHref(
+  item: PublishedOntologyImpactItem,
+  ontologyKind: 'skill_area' | 'registry_shape',
+): string {
   const query = new URLSearchParams({
-    ontology_kind: 'skill_area',
+    ontology_kind: ontologyKind,
     publication_urn: item.publication_urn,
     validation_report_artifact_urn: item.validation_evidence_artifact_urn,
   });
+  return `/v1/recertification/published-ontology-impact?${query.toString()}`;
+}
+
+function publishedValidationImpactSearchHref(
+  ontologyKind: 'skill_area' | 'registry_shape',
+): string {
+  const query = new URLSearchParams({ ontology_kind: ontologyKind });
   return `/v1/recertification/published-ontology-impact?${query.toString()}`;
 }
 
@@ -388,10 +398,25 @@ export class AttentionInboxService {
       }
     }
 
-    if (declaredKinds.includes('skill_area')) {
+    let unreadableEvidenceReported = false;
+    for (const ontologyKind of declaredKinds) {
+      const otherKind = ontologyKind === 'skill_area' ? 'registry_shape' : 'skill_area';
+      const otherKindDeclared = declaredKinds.includes(otherKind);
+      const searchHref = publishedValidationImpactSearchHref(ontologyKind);
       try {
-        const published = await this.registry.getPublishedOntologyImpactAttention({ limit: 200 });
+        // Filter cross-kind/unreadable evidence inside the core scan BEFORE
+        // pagination and totals: when both kinds are declared, legal reports
+        // bound to the other kind must never consume the page or trigger a
+        // false truncation, and unreadable reports are emitted once by the
+        // first successful scan.
+        const published = await this.registry.getPublishedOntologyImpactAttention({
+          ontology_kind: ontologyKind,
+          limit: 200,
+          ...(otherKindDeclared ? { other_kind_evidence: 'omit' as const } : {}),
+          ...(unreadableEvidenceReported ? { unreadable_evidence: 'omit' as const } : {}),
+        });
         if (published.evaluated) {
+          unreadableEvidenceReported = true;
           const currentOntologyVersion = published.current.ontology_package?.ontology_version;
           const publishedTitles: Record<PublishedOntologyImpactItem['assessment'], string> = {
             drift_detected: 'Published validation drift detected',
@@ -419,20 +444,20 @@ export class AttentionInboxService {
               subject: item.publication_urn,
               title: `${publishedTitles[item.assessment]}: ${item.logical_key}@v${item.version}`,
               detail: `${detailParts.join('; ')}.`,
-              href: publishedValidationImpactHref(item),
+              href: publishedValidationImpactHref(item, ontologyKind),
               occurred_at: item.validated_at,
             });
           }
           if (published.total > published.items.length) {
             items.push({
-              item_id: 'ontology:published_impact_truncated:skill_area',
+              item_id: `ontology:published_impact_truncated:${ontologyKind}`,
               category: 'ontology',
               severity: 'info',
               reason: 'ontology_published_impact_truncated',
-              subject: 'skill_area',
+              subject: ontologyKind,
               title: 'Published validation-report impact truncated',
               detail: `${published.total} affected published validation reports; showing first ${published.items.length} (limit ${published.limit}); inspect exact reports through the published validation-report impact endpoint`,
-              href: '/v1/recertification/published-ontology-impact',
+              href: searchHref,
             });
           }
         } else {
@@ -440,41 +465,41 @@ export class AttentionInboxService {
           const extraReason =
             published.reason && published.reason !== currentReason ? published.reason : undefined;
           items.push({
-            item_id: 'ontology:published_impact_not_evaluated:skill_area',
+            item_id: `ontology:published_impact_not_evaluated:${ontologyKind}`,
             category: 'ontology',
             severity: 'warning',
             reason: 'ontology_published_impact_not_evaluated',
-            subject: 'skill_area',
+            subject: ontologyKind,
             title: 'Published validation-report impact not evaluated',
             detail:
               published.current.status === 'declared'
-                ? `The skill_area published validation-report impact scan could not be evaluated against the operator-current skill_area ontology${
+                ? `The ${ontologyKind} published validation-report impact scan could not be evaluated against the operator-current ${ontologyKind} ontology${
                     extraReason
                       ? ` (${extraReason})`
                       : currentReason
                         ? ` (${currentReason})`
                         : ''
-                  }; the skill_area published-report impact scan will fail closed until a valid current skill_area ontology declaration is consistent and available.`
-                : `The skill_area published validation-report impact scan was not evaluated because the operator-current skill_area ontology is ${published.current.status}${
+                  }; the ${ontologyKind} published-report impact scan will fail closed until a valid current ${ontologyKind} ontology declaration is consistent and available.`
+                : `The ${ontologyKind} published validation-report impact scan was not evaluated because the operator-current ${ontologyKind} ontology is ${published.current.status}${
                     currentReason ? ` (${currentReason})` : ''
                   }${
                     extraReason ? `; ${extraReason}` : ''
-                  }; the skill_area published-report impact scan will fail closed until a valid current skill_area ontology declaration is available.`,
+                  }; the ${ontologyKind} published-report impact scan will fail closed until a valid current ${ontologyKind} ontology declaration is available.`,
             href: '/v1/ontology-current',
           });
         }
       } catch (err) {
         items.push({
-          item_id: 'ontology:published_impact_unavailable:skill_area',
+          item_id: `ontology:published_impact_unavailable:${ontologyKind}`,
           category: 'ontology',
           severity: 'warning',
           reason: 'ontology_published_impact_unavailable',
-          subject: 'skill_area',
+          subject: ontologyKind,
           title: 'Published validation-report impact unavailable',
-          detail: `Published validation-report impact could not be read (${
+          detail: `The ${ontologyKind} published validation-report impact could not be read (${
             err instanceof Error ? err.message : 'source unavailable'
           }); other ontology items remain available.`,
-          href: '/v1/recertification/published-ontology-impact',
+          href: searchHref,
         });
       }
     }

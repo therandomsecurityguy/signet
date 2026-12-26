@@ -1526,7 +1526,12 @@ export class DefaultRegistryService implements RegistryService {
   }
 
   async getPublishedOntologyImpactAttention(
-    input?: { limit?: number },
+    input?: {
+      limit?: number;
+      ontology_kind?: 'skill_area' | 'registry_shape';
+      other_kind_evidence?: 'mismatch' | 'omit';
+      unreadable_evidence?: 'report' | 'omit';
+    },
   ): Promise<import('../ports/registry-service.js').RegistryPublishedOntologyImpactAttention> {
     return await this.publishedOntologyImpact.attention(input);
   }

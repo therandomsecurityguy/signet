@@ -2117,8 +2117,9 @@ export type RegistryPublishedOntologyImpact = {
 /**
  * Bounded attention-inbox scan over strict published validation reports linked
  * to lifecycle-published versions. It evaluates every strict report against
- * verified operator-current skill_area ontology and never infers a single
- * "latest" report from link order or timestamps.
+ * verified operator-current ontology for the requested kind (`skill_area`
+ * default or `registry_shape`) and never infers a single "latest" report from
+ * link order or timestamps.
  */
 export type RegistryPublishedOntologyImpactAttention = {
   advisory: true;
@@ -2128,8 +2129,8 @@ export type RegistryPublishedOntologyImpactAttention = {
   assessment_scope: 'published_validation_report';
   evidence_kind: 'validation_report';
   evaluated: boolean;
-  ontology_kind: 'skill_area';
-  current: SkillAreaOntologyImpactCurrent;
+  ontology_kind: 'skill_area' | 'registry_shape';
+  current: OntologyRecertificationImpactCurrent;
   items: PublishedOntologyImpactItem[];
   total: number;
   limit: number;
@@ -2284,7 +2285,12 @@ export interface RegistryService {
   }): Promise<RegistryOntologyDriftReport>;
   getOntologyRecertificationImpact(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact>;
   getPublishedOntologyImpact(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact>;
-  getPublishedOntologyImpactAttention(options?: { limit?: number }): Promise<RegistryPublishedOntologyImpactAttention>;
+  getPublishedOntologyImpactAttention(options?: {
+    limit?: number;
+    ontology_kind?: 'skill_area' | 'registry_shape';
+    other_kind_evidence?: 'mismatch' | 'omit';
+    unreadable_evidence?: 'report' | 'omit';
+  }): Promise<RegistryPublishedOntologyImpactAttention>;
 
   listTransparencyLogs(input: {
     limit?: number;

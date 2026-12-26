@@ -239,6 +239,7 @@ function publishedImpactItem(input: {
 }
 
 function publishedAttentionReport(input: {
+  ontology_kind?: RegistryPublishedOntologyImpactAttention['ontology_kind'];
   evaluated?: boolean;
   items?: PublishedOntologyImpactItem[];
   total?: number;
@@ -246,6 +247,7 @@ function publishedAttentionReport(input: {
   reason?: string;
 } = {}): RegistryPublishedOntologyImpactAttention {
   const items = input.items ?? [];
+  const ontologyKind = input.ontology_kind ?? 'skill_area';
   return {
     advisory: true,
     read_only: true,
@@ -254,16 +256,16 @@ function publishedAttentionReport(input: {
     assessment_scope: 'published_validation_report',
     evidence_kind: 'validation_report',
     evaluated: input.evaluated ?? true,
-    ontology_kind: 'skill_area',
+    ontology_kind: ontologyKind,
     current: input.current ?? {
-      ontology_kind: 'skill_area',
+      ontology_kind: ontologyKind,
       status: 'declared',
       declaration_sha256: 'd'.repeat(64),
       ontology_package: {
         artifact_urn: `urn:sg:artifact:sha256:${'e'.repeat(64)}`,
         sha256: 'e'.repeat(64),
-        ontology_version: 'skill-area:2',
-        ontology_kind: 'skill_area',
+        ontology_version: ontologyKind === 'registry_shape' ? 'registry-shape:2' : 'skill-area:2',
+        ontology_kind: ontologyKind,
         ontology_format: 'legacy-json-v1',
         canonical_rdf_sha256: 'f'.repeat(64),
       },
@@ -286,6 +288,9 @@ function stubOntology(
     impact?: (input: OntologyRecertificationImpactQuery) => Promise<RegistryOntologyRecertificationImpact>;
     publishedAttention?: (input?: {
       limit?: number;
+      ontology_kind?: 'skill_area' | 'registry_shape';
+      other_kind_evidence?: 'mismatch' | 'omit';
+      unreadable_evidence?: 'report' | 'omit';
     }) => Promise<RegistryPublishedOntologyImpactAttention>;
   },
 ): () => void {
@@ -300,7 +305,10 @@ function stubOntology(
   }
   deps.registryCore.getPublishedOntologyImpactAttention =
     options.publishedAttention ??
-    (async () => publishedAttentionReport());
+    (async (input) =>
+      publishedAttentionReport({
+        ontology_kind: input?.ontology_kind ?? 'skill_area',
+      }));
   return () => {
     deps.registryCore.listOntologyCurrentDeclarations = originalList;
     deps.registryCore.getOntologyRecertificationImpact = originalImpact;
@@ -1252,7 +1260,7 @@ describe('operator attention inbox', () => {
         reason: 'ontology_published_impact_truncated',
         subject: 'skill_area',
         title: 'Published validation-report impact truncated',
-        href: '/v1/recertification/published-ontology-impact',
+        href: '/v1/recertification/published-ontology-impact?ontology_kind=skill_area',
       });
       expect(truncated?.detail).toContain(
         '5 affected published validation reports; showing first 3 (limit 200)',
@@ -1359,7 +1367,7 @@ describe('operator attention inbox', () => {
         reason: 'ontology_published_impact_unavailable',
         subject: 'skill_area',
         title: 'Published validation-report impact unavailable',
-        href: '/v1/recertification/published-ontology-impact',
+        href: '/v1/recertification/published-ontology-impact?ontology_kind=skill_area',
       });
       expect(unavailable?.detail).toContain('published validation report store offline');
       expect(unavailable?.detail).toContain('other ontology items remain available');
@@ -1370,6 +1378,344 @@ describe('operator attention inbox', () => {
         info: 0,
         total: 2,
       });
+    } finally {
+      restore();
+    }
+  });
+
+  it('scans published validation reports per declared kind with pre-pagination filtering options', async () => {
+    const { app, deps } = await buildTestApp();
+    const skillDriftUrn = 'urn:sg:skill-version:skill:published-kind-skill-drift@v1';
+    const shapeDriftUrn = 'urn:sg:skill-version:skill:published-kind-shape-drift@v2';
+    const reportA = `urn:sg:artifact:sha256:${'a'.repeat(64)}`;
+    const reportC = `urn:sg:artifact:sha256:${'c'.repeat(64)}`;
+    const calls: Array<{
+      limit?: number;
+      ontology_kind?: 'skill_area' | 'registry_shape';
+      other_kind_evidence?: 'mismatch' | 'omit';
+      unreadable_evidence?: 'report' | 'omit';
+    }> = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => impactReport({ ontology_kind: input.ontology_kind }),
+      publishedAttention: async (input) => {
+        calls.push(input ?? {});
+        if (input?.ontology_kind === 'registry_shape') {
+          return publishedAttentionReport({
+            ontology_kind: 'registry_shape',
+            items: [
+              publishedImpactItem({
+                publication_urn: shapeDriftUrn,
+                logical_key: 'skill:published-kind-shape-drift',
+                version: 2,
+                assessment: 'drift_detected',
+                reasons: ['operator_current_ontology_differs'],
+                validation_evidence_artifact_urn: reportC,
+                bound_ontology_version: 'registry-shape:1',
+                validated_at: '2026-12-06T00:00:00.000Z',
+              }),
+            ],
+          });
+        }
+        return publishedAttentionReport({
+          ontology_kind: 'skill_area',
+          items: [
+            publishedImpactItem({
+              publication_urn: skillDriftUrn,
+              logical_key: 'skill:published-kind-skill-drift',
+              version: 1,
+              assessment: 'drift_detected',
+              reasons: ['operator_current_ontology_differs'],
+              validation_evidence_artifact_urn: reportA,
+              validated_at: '2026-12-04T00:00:00.000Z',
+            }),
+          ],
+          total: 2,
+        });
+      },
+    });
+    const publishedHref = (
+      ontologyKind: 'skill_area' | 'registry_shape',
+      publicationUrn: string,
+      reportUrn: string,
+    ) =>
+      `/v1/recertification/published-ontology-impact?${new URLSearchParams({
+        ontology_kind: ontologyKind,
+        publication_urn: publicationUrn,
+        validation_report_artifact_urn: reportUrn,
+      }).toString()}`;
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        {
+          ontology_kind: 'skill_area',
+          limit: 200,
+          other_kind_evidence: 'omit',
+        },
+        {
+          ontology_kind: 'registry_shape',
+          limit: 200,
+          other_kind_evidence: 'omit',
+          unreadable_evidence: 'omit',
+        },
+      ]);
+      const byId = new Map(body.items.map((item) => [item.item_id, item]));
+      expect(
+        byId.get(`ontology:published_impact:drift_detected:${shapeDriftUrn}:${reportC}`),
+      ).toMatchObject({
+        severity: 'warning',
+        reason: 'ontology_published_impact_drift_detected',
+        href: publishedHref('registry_shape', shapeDriftUrn, reportC),
+      });
+      expect(
+        byId.get(`ontology:published_impact:drift_detected:${skillDriftUrn}:${reportA}`),
+      ).toMatchObject({
+        severity: 'warning',
+        reason: 'ontology_published_impact_drift_detected',
+        href: publishedHref('skill_area', skillDriftUrn, reportA),
+      });
+      expect(byId.get('ontology:published_impact_truncated:skill_area')).toMatchObject({
+        category: 'ontology',
+        severity: 'info',
+        reason: 'ontology_published_impact_truncated',
+        subject: 'skill_area',
+        href: '/v1/recertification/published-ontology-impact?ontology_kind=skill_area',
+      });
+      expect(byId.get('ontology:published_impact_truncated:skill_area')?.detail).toContain(
+        '2 affected published validation reports; showing first 1 (limit 200)',
+      );
+      expect(byId.has('ontology:published_impact_truncated:registry_shape')).toBe(false);
+    } finally {
+      restore();
+    }
+  });
+
+  it('emits each unreadable published report once across declared ontology kinds', async () => {
+    const { app, deps } = await buildTestApp();
+    const unreadableUrn = 'urn:sg:skill-version:skill:published-kind-unreadable@v1';
+    const reportUrn = `urn:sg:artifact:sha256:${'e'.repeat(64)}`;
+    const secondReportUrn = `urn:sg:artifact:sha256:${'f'.repeat(64)}`;
+    const calls: Array<{
+      ontology_kind?: 'skill_area' | 'registry_shape' | undefined;
+      unreadable_evidence?: 'report' | 'omit' | undefined;
+    }> = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => impactReport({ ontology_kind: input.ontology_kind }),
+      publishedAttention: async (input) => {
+        calls.push({
+          ontology_kind: input?.ontology_kind,
+          unreadable_evidence: input?.unreadable_evidence,
+        });
+        if (input?.unreadable_evidence === 'omit') {
+          return publishedAttentionReport({
+            ontology_kind: input.ontology_kind ?? 'skill_area',
+          });
+        }
+        return publishedAttentionReport({
+          ontology_kind: input?.ontology_kind ?? 'skill_area',
+          items: [
+            publishedImpactItem({
+              publication_urn: unreadableUrn,
+              logical_key: 'skill:published-kind-unreadable',
+              version: 1,
+              assessment: 'ontology_unreadable',
+              reasons: ['bound_ontology_unreadable'],
+              validation_evidence_artifact_urn: reportUrn,
+              bound_ontology_version: 'missing-kind/v1',
+              validated_at: '2026-12-08T00:00:00.000Z',
+            }),
+            // A second distinct report on the same version must not be
+            // collapsed by cross-kind deduplication.
+            publishedImpactItem({
+              publication_urn: unreadableUrn,
+              logical_key: 'skill:published-kind-unreadable',
+              version: 1,
+              assessment: 'ontology_unreadable',
+              reasons: ['bound_ontology_unreadable'],
+              validation_evidence_artifact_urn: secondReportUrn,
+              bound_ontology_version: 'missing-kind/v2',
+              validated_at: '2026-12-09T00:00:00.000Z',
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      expect(calls).toEqual([
+        { ontology_kind: 'skill_area', unreadable_evidence: undefined },
+        { ontology_kind: 'registry_shape', unreadable_evidence: 'omit' },
+      ]);
+      const unreadableItems = body.items.filter(
+        (item) => item.reason === 'ontology_published_impact_ontology_unreadable',
+      );
+      expect(unreadableItems.map((item) => item.item_id).sort()).toEqual([
+        `ontology:published_impact:ontology_unreadable:${unreadableUrn}:${reportUrn}`,
+        `ontology:published_impact:ontology_unreadable:${unreadableUrn}:${secondReportUrn}`,
+      ].sort());
+      expect(unreadableItems).toHaveLength(2);
+      expect(unreadableItems[0]).toMatchObject({
+        severity: 'warning',
+        subject: unreadableUrn,
+      });
+      expect(body.items.some((item) => item.reason === 'ontology_published_impact_truncated')).toBe(
+        false,
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps other kind published-report rows when one kind is not evaluated', async () => {
+    const { app, deps } = await buildTestApp();
+    const shapeDriftUrn = 'urn:sg:skill-version:skill:shape-scan-evaluated@v2';
+    const reportUrn = `urn:sg:artifact:sha256:${'b'.repeat(64)}`;
+    const calls: Array<{
+      ontology_kind?: 'skill_area' | 'registry_shape' | undefined;
+      other_kind_evidence?: 'mismatch' | 'omit' | undefined;
+      unreadable_evidence?: 'report' | 'omit' | undefined;
+    }> = [];
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => impactReport({ ontology_kind: input.ontology_kind }),
+      publishedAttention: async (input) => {
+        calls.push({
+          ontology_kind: input?.ontology_kind,
+          other_kind_evidence: input?.other_kind_evidence,
+          unreadable_evidence: input?.unreadable_evidence,
+        });
+        if (input?.ontology_kind === 'skill_area') {
+          return publishedAttentionReport({
+            ontology_kind: 'skill_area',
+            evaluated: false,
+            current: {
+              ontology_kind: 'skill_area',
+              status: 'invalid',
+              declaration_sha256: null,
+              ontology_package: null,
+              reason: 'skill_area current target unreadable',
+            },
+            reason: 'Current ontology declaration changed during impact evaluation.',
+          });
+        }
+        return publishedAttentionReport({
+          ontology_kind: 'registry_shape',
+          items: [
+            publishedImpactItem({
+              publication_urn: shapeDriftUrn,
+              logical_key: 'skill:shape-scan-evaluated',
+              version: 2,
+              assessment: 'drift_detected',
+              reasons: ['operator_current_ontology_differs'],
+              validation_evidence_artifact_urn: reportUrn,
+              bound_ontology_version: 'registry-shape:1',
+              validated_at: '2026-12-10T00:00:00.000Z',
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      // The first scan did not evaluate, so the second must not omit unreadable
+      // evidence; it still hides cross-kind mismatches because both are declared.
+      expect(calls).toEqual([
+        {
+          ontology_kind: 'skill_area',
+          other_kind_evidence: 'omit',
+          unreadable_evidence: undefined,
+        },
+        {
+          ontology_kind: 'registry_shape',
+          other_kind_evidence: 'omit',
+          unreadable_evidence: undefined,
+        },
+      ]);
+      const byId = new Map(body.items.map((item) => [item.item_id, item]));
+      expect(
+        byId.get(`ontology:published_impact:drift_detected:${shapeDriftUrn}:${reportUrn}`),
+      ).toBeDefined();
+      expect(byId.get('ontology:published_impact_not_evaluated:skill_area')).toMatchObject({
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_published_impact_not_evaluated',
+        subject: 'skill_area',
+        href: '/v1/ontology-current',
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps one kind published-report scan when the other kind scan is unavailable', async () => {
+    const { app, deps } = await buildTestApp();
+    const shapeDriftUrn = 'urn:sg:skill-version:skill:shape-scan-survives@v2';
+    const reportUrn = `urn:sg:artifact:sha256:${'d'.repeat(64)}`;
+    const restore = stubOntology(deps, {
+      current: async () => ({
+        ontology_current: [
+          currentStatus('registry_shape', 'declared'),
+          currentStatus('skill_area', 'declared'),
+        ],
+      }),
+      impact: async (input) => impactReport({ ontology_kind: input.ontology_kind }),
+      publishedAttention: async (input) => {
+        if (input?.ontology_kind === 'skill_area') {
+          throw new Error('skill-area report scan offline');
+        }
+        return publishedAttentionReport({
+          ontology_kind: 'registry_shape',
+          items: [
+            publishedImpactItem({
+              publication_urn: shapeDriftUrn,
+              logical_key: 'skill:shape-scan-survives',
+              version: 2,
+              assessment: 'drift_detected',
+              reasons: ['operator_current_ontology_differs'],
+              validation_evidence_artifact_urn: reportUrn,
+              bound_ontology_version: 'registry-shape:1',
+              validated_at: '2026-12-07T00:00:00.000Z',
+            }),
+          ],
+        });
+      },
+    });
+    try {
+      const body = await attentionOf(app, '?category=ontology');
+      const byId = new Map(body.items.map((item) => [item.item_id, item]));
+      expect(
+        byId.get(`ontology:published_impact:drift_detected:${shapeDriftUrn}:${reportUrn}`),
+      ).toBeDefined();
+      expect(byId.get('ontology:published_impact_unavailable:skill_area')).toMatchObject({
+        category: 'ontology',
+        severity: 'warning',
+        reason: 'ontology_published_impact_unavailable',
+        subject: 'skill_area',
+        title: 'Published validation-report impact unavailable',
+        href: '/v1/recertification/published-ontology-impact?ontology_kind=skill_area',
+      });
+      expect(
+        byId.get('ontology:published_impact_unavailable:skill_area')?.detail,
+      ).toContain('skill-area report scan offline');
+      expect(byId.get('ontology:published_impact_unavailable:skill_area')?.detail).toContain(
+        'other ontology items remain available',
+      );
     } finally {
       restore();
     }
