@@ -467,7 +467,9 @@ export class PublishedOntologyRecertificationImpact {
         }
         evidence = null;
       }
-      if (!evidence) {
+      // Recheck the published-only scan boundary on verified evidence: a
+      // version may transition between candidate enumeration and loading.
+      if (!evidence || evidence.lifecycle_status !== 'published') {
         skippedReports += 1;
         continue;
       }

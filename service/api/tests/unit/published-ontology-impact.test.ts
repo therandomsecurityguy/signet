@@ -1209,6 +1209,54 @@ describe('operator-selected published validation report ontology impact', () => 
     });
   });
 
+  it('skips a published version that becomes deprecated before attention evidence loading', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const current = await createPackage(app, token, packageInput('attention-lifecycle-race/v1'));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'attention-lifecycle-race-current',
+      action: 'declare',
+      ontology_version: current.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-lifecycle-race',
+      lifecycle_status: 'published',
+      ontology_package: current,
+      policy_package: policy,
+    });
+    const core = deps.registryCore as unknown as PublishedEvidenceLoader;
+    const originalLoader = core.loadPublishedValidationEvidence;
+    let loads = 0;
+    core.loadPublishedValidationEvidence = async (publicationUrn, reportUrn, cache) => {
+      loads += 1;
+      if (loads === 1) {
+        const version = await deps.graph.getNode(seeded.node.urn);
+        await deps.graph.upsertNode({
+          ...seeded.node,
+          properties: { ...version!.properties, lifecycle_status: 'deprecated' },
+        });
+      }
+      return await originalLoader.call(core, publicationUrn, reportUrn, cache);
+    };
+    try {
+      const scan = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 200 });
+      expect(loads).toBe(1);
+      expect(scan).toMatchObject({
+        evaluated: true,
+        items: [],
+        total: 0,
+        scanned_versions: 1,
+        scanned_reports: 1,
+        skipped_reports: 1,
+        aligned_reports: 0,
+      });
+    } finally {
+      core.loadPublishedValidationEvidence = originalLoader;
+    }
+  });
+
   it('fails closed when operator-current advances during an attention scan', async () => {
     const { app, token, deps } = await buildTestApp();
     const v1 = await createPackage(app, token, packageInput('attention-race/v1'));

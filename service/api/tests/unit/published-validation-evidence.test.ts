@@ -578,15 +578,18 @@ describe('explicit published validation evidence loader', () => {
       });
   });
 
-  it.each(['draft', 'certified', 'revoked'] as const)('rejects lifecycle %s', async (lifecycle) => {
-    const test = await buildTestApp();
-    const policy = await createPolicy(test);
-    const ontology = await registerOntology(test);
-    const fixture = await publishFixture(test, `skill:lifecycle-${lifecycle}`, policy, ontology);
-    await updateVersion(test.deps, fixture.urn, (properties) => ({ ...properties, lifecycle_status: lifecycle }));
-    await expect(loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn))
-      .resolves.toBeNull();
-  });
+  it.each(['draft', 'validated', 'certified', 'rejected', 'revoked', 'archived'] as const)(
+    'rejects lifecycle %s',
+    async (lifecycle) => {
+      const test = await buildTestApp();
+      const policy = await createPolicy(test);
+      const ontology = await registerOntology(test);
+      const fixture = await publishFixture(test, `skill:lifecycle-${lifecycle}`, policy, ontology);
+      await updateVersion(test.deps, fixture.urn, (properties) => ({ ...properties, lifecycle_status: lifecycle }));
+      await expect(loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn))
+        .resolves.toBeNull();
+    },
+  );
 
   it('loads lifecycle-deprecated versions with their exact lifecycle status', async () => {
     const test = await buildTestApp();
