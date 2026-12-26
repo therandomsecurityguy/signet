@@ -1817,7 +1817,7 @@ function renderPublishedOntologyImpactResult(impact: PublishedOntologyImpact): s
         : '';
     outcome = `<div class="empty"><p>Not evaluated (fail-closed): no item or comparison was returned.${currentNote}${targetNote}</p></div>`;
   } else if (!impact.item) {
-    outcome = `<div class="empty"><p><strong>Aligned — no drift against target</strong></p><p>The selected published validation report matches the ${escapeHtml(
+    outcome = `<div class="empty"><p><strong>Aligned — no drift against target</strong></p><p>The selected validation report matches the ${escapeHtml(
       impact.target_source,
     )} target; no drift reports were emitted.</p></div>`;
   } else {
@@ -1979,7 +1979,7 @@ export function renderOntologyGovernance(input: {
       }
       <section class="panel">
         <h2>Published validation-report impact</h2>
-        <p class="muted">Inspect one operator-selected exact published validation report against verified operator-current or an optional explicit target ontology. Never infers the latest report, validates, certifies, or recertifies.</p>
+        <p class="muted">Inspect one operator-selected exact validation report from a lifecycle-published or lifecycle-deprecated version against verified operator-current or an optional explicit target ontology. Never infers the latest report, validates, certifies, or recertifies.</p>
         <form method="get" action="/ontology-governance">
           <input type="hidden" name="report_run" value="1" />
           <label for="report_publication_urn">Publication URN (required)</label>

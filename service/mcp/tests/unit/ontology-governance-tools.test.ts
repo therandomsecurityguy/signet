@@ -284,6 +284,33 @@ describe('ontology governance input/output schemas', () => {
     expect(RegistryGetPublishedOntologyImpactOutputSchema.safeParse(publishedImpactOutput).success).toBe(
       true,
     );
+    expect(
+      RegistryGetPublishedOntologyImpactOutputSchema.safeParse({
+        ...publishedImpactOutput,
+        evaluated: true,
+        item: {
+          publication_urn: PUBLICATION_URN,
+          entity_type: 'SKILL_VERSION',
+          logical_key: 'skill:ontology',
+          version: 3,
+          lifecycle_status: 'deprecated',
+          published_at: null,
+          version_ontology_version: null,
+          version_policy_version: null,
+          validation_policy_version: 'policy/v1',
+          validation_policy_package_artifact_urn: `urn:sg:artifact:sha256:${SHA_A}`,
+          validation_policy_package_sha256: SHA_A,
+          bound_ontology_version: 'skill-area/v1',
+          validated_at: '2026-01-01T00:00:00.000Z',
+          validation_evidence_artifact_urn: `urn:sg:artifact:sha256:${SHA_B}`,
+          validation_evidence_sha256: SHA_B,
+          binding_source: 'exact_validation_report_snapshot',
+          assessment: 'drift_detected',
+          reasons: ['operator_current_ontology_differs'],
+          drift_ref: { bound_ontology_version: 'skill-area/v1', changes_sha256: SHA_A },
+        },
+      }).success,
+    ).toBe(true);
   });
 
   it('emits JSON Schema for every input and output schema (MCP Inspector portability surface)', () => {

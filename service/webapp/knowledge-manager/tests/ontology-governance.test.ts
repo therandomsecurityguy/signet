@@ -785,6 +785,31 @@ describe('GET /ontology-governance', () => {
     expect(html).toContain('value="skill-area/v2"');
   });
 
+  it('renders lifecycle-deprecated item evidence from a published-report impact result', async () => {
+    const deprecated: PublishedOntologyImpact = {
+      ...publishedFixture,
+      item: publishedFixture.item
+        ? { ...publishedFixture.item, lifecycle_status: 'deprecated' }
+        : null,
+    };
+    const { app } = makeGovernanceApp({
+      getPublishedOntologyImpact: async () => deprecated,
+    });
+
+    const res = await app.request(
+      `/ontology-governance?report_run=1&report_publication_urn=${encodeURIComponent(
+        publicationUrn,
+      )}&report_artifact_urn=${encodeURIComponent(validationArtifactUrn)}`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(html).toContain(
+      '<span class="kv-key">lifecycle_status</span><div class="kv-value">deprecated</div>',
+    );
+    expect(html).toContain('Published-report impact result');
+  });
+
   it('omits the optional published-report target and renders aligned item:null', async () => {
     const aligned: PublishedOntologyImpact = {
       ...publishedFixture,

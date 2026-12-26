@@ -469,7 +469,9 @@ remain deferred.
 ## Advisory published validation-report impact (delivered)
 
 `GET /v1/recertification/published-ontology-impact` is an operator-selected
-drill-down for lifecycle-published skill and agent versions. The caller supplies
+drill-down for lifecycle-published and lifecycle-deprecated skill and agent
+versions; the returned item preserves the selected version's
+`lifecycle_status` (`published` or `deprecated`). The caller supplies
 both the publication URN and the exact validation-report artifact URN; the server
 proves the `sg:validatedBy` link, CAS digest, version/report identity, built-in
 shape fingerprint, policy-envelope tuple, ontology package fingerprints, and
@@ -492,9 +494,9 @@ to a lifecycle-published version against verified operator-current ontology
 within bounded scan budgets (no latest-report inference; legacy/advisory/invalid
 reports skipped; truncation/not-evaluated/unavailable warnings preserve other
 ontology items). Corpus-wide latest-report inference across backend-specific
-concurrency gaps, mutable report pointers, registry-shape published-report
-impact, and deprecated-version published-report impact remain deferred; the GET
-never runs validation, certification, or lifecycle mutations.
+concurrency gaps, mutable report pointers, and registry-shape published-report
+impact remain deferred; the GET never runs validation, certification, or
+lifecycle mutations.
 
 ## Recommended future worksessions
 

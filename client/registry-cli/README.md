@@ -204,7 +204,7 @@ Its first job is local-first bootstrap:
   — read-only `skill_area` (default) or `registry_shape` ontology recertification impact queue
 - `registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]`
   — read-only advisory impact of operator-current (or an explicit target
-  ontology) on one selected published validation report
+  ontology) on one selected published or lifecycle-deprecated validation report
 - `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
   — read-only operator attention inbox (`GET /v1/attention`)
 - `registry-operator recertification queue [--state due|approaching|all] [--entity-type skill|agent|all] [--limit 1..200] [--offset >=0]`

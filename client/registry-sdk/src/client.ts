@@ -705,9 +705,10 @@ export class RegistryClient {
   }
 
   /**
-   * Inspect one explicit published validation report against operator-current
-   * or an optional explicit target ontology. Read-only and advisory (fail-closed
-   * evidence checks; no writes, validation, or automatic recertification).
+   * Inspect one explicit published or lifecycle-deprecated validation report
+   * against operator-current or an optional explicit target ontology. Read-only
+   * and advisory (fail-closed evidence checks; no writes, validation, or
+   * automatic recertification).
    */
   async getPublishedOntologyImpact(input: {
     publication_urn: string;

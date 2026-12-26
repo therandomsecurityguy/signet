@@ -64,8 +64,14 @@ export async function loadPublishedValidationEvidence(
 
   try {
     const version = await deps.graph.getNode(publicationUrn);
-    if (!version || version.properties['lifecycle_status'] !== 'published') return null;
-    if (version.entity_type !== 'SKILL_VERSION' && version.entity_type !== 'AGENT_VERSION') return null;
+    const lifecycleStatus = version?.properties['lifecycle_status'];
+    if (lifecycleStatus !== 'published' && lifecycleStatus !== 'deprecated') return null;
+    if (
+      !version ||
+      (version.entity_type !== 'SKILL_VERSION' && version.entity_type !== 'AGENT_VERSION')
+    ) {
+      return null;
+    }
 
     const logicalKey =
       version.entity_type === 'SKILL_VERSION'
@@ -287,6 +293,7 @@ export async function loadPublishedValidationEvidence(
       artifact_sha256: reportSha256,
       logical_key: logicalKey,
       version: Number(versionNumber),
+      lifecycle_status: lifecycleStatus,
       published_at: stringOrNull(version.properties['published_at']),
       version_ontology_version: stringOrNull(version.properties['ontology_version']),
       version_policy_version: stringOrNull(version.properties['policy_version']),
