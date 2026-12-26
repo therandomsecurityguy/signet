@@ -35,7 +35,7 @@ const REPOSITORY_ID = 'signet-test';
 const EXPIRES = '2035-01-02T03:04:05Z';
 const SHA256_DIGEST = 'ab'.repeat(32);
 
-type Algorithm = 'ed25519' | 'ecdsa';
+type Algorithm = 'ed25519' | 'ecdsa' | 'ecdsa-p384';
 type GeneratedKey = { key: TufKey; privateKey: KeyObject; publicDer: Buffer };
 type Fixture = {
   rootSigned: TufRootSigned;
@@ -59,11 +59,14 @@ function generateKey(algorithm: Algorithm): GeneratedKey {
     };
     return { key, privateKey, publicDer };
   }
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const p384 = algorithm === 'ecdsa-p384';
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: p384 ? 'P-384' : 'P-256',
+  });
   const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
   const key: TufKey = {
     keytype: 'ecdsa',
-    scheme: 'ecdsa-sha2-nistp256',
+    scheme: p384 ? 'ecdsa-sha2-nistp384' : 'ecdsa-sha2-nistp256',
     keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString(), detail: 'preserved-keyval-extension' },
     extension: { source: 'runtime-test' },
   };
@@ -74,7 +77,7 @@ function signatureFor(key: GeneratedKey, signed: unknown, extension: Record<stri
   const bytes = Buffer.from(canonicalJsonString(signed), 'utf8');
   const sig = key.key.keytype === 'ed25519'
     ? sign(null, bytes, key.privateKey).toString('hex')
-    : sign('sha256', bytes, key.privateKey).toString('hex');
+    : sign(key.key.scheme === 'ecdsa-sha2-nistp384' ? 'sha384' : 'sha256', bytes, key.privateKey).toString('hex');
   return { keyid: computeTufKeyId(key.key), sig, ...extension };
 }
 
@@ -165,7 +168,7 @@ function rekeyRoot(fixture: Fixture, previousKey: GeneratedKey, replacement: Gen
 }
 
 describe('TUF key identity and strict JSON parsing', () => {
-  it.each<Algorithm>(['ed25519', 'ecdsa'])('derives key IDs from JCS of the complete %s key object', (algorithm) => {
+  it.each<Algorithm>(['ed25519', 'ecdsa', 'ecdsa-p384'])('derives key IDs from JCS of the complete %s key object', (algorithm) => {
     const { key, publicDer } = generateKey(algorithm);
     const expected = createHash('sha256')
       .update(canonicalJsonString(key), 'utf8')
@@ -286,6 +289,8 @@ describe('TUF root/targets profile validation', () => {
   it.each([
     ['ed25519', 'ecdsa'],
     ['ecdsa', 'ed25519'],
+    ['ecdsa-p384', 'ecdsa-p384'],
+    ['ed25519', 'ecdsa-p384'],
   ] as Array<[Algorithm, Algorithm]>)('verifies exact thresholds with %s root and %s targets keys', (rootAlgorithm, targetsAlgorithm) => {
     const fixture = makeFixture(rootAlgorithm, targetsAlgorithm);
     const root = parseRoot(fixture);
@@ -680,6 +685,18 @@ describe('TUF root/targets profile validation', () => {
     curve.rootSigned.keys[curveId] = curve.rootKeys[0]!.key;
     expectCode(() => parseRoot(curve), 'TUF_KEY_PUBLIC_INVALID');
 
+    const p256CurveP384Scheme = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const p256AsP384 = makeFixture('ecdsa-p384', 'ed25519');
+    const p256AsP384Id = computeTufKeyId(p256AsP384.rootKeys[0]!.key);
+    p256AsP384.rootKeys[0]!.key.keyval['public'] = p256CurveP384Scheme.publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    p256AsP384.rootSigned.keys[p256AsP384Id] = p256AsP384.rootKeys[0]!.key;
+    expectCode(() => parseRoot(p256AsP384), 'TUF_KEY_PUBLIC_INVALID');
+
+    const unsupportedScheme = makeFixture('ecdsa', 'ed25519');
+    unsupportedScheme.rootKeys[0]!.key.scheme = 'ecdsa-sha2-nistp521' as never;
+    rekeyRoot(unsupportedScheme, unsupportedScheme.rootKeys[0]!, unsupportedScheme.rootKeys[0]!);
+    expectCode(() => parseRoot(unsupportedScheme), 'TUF_KEY_ALGORITHM_INVALID');
+
     const malformedPem = makeFixture('ecdsa', 'ed25519');
     const malformedId = computeTufKeyId(malformedPem.rootKeys[0]!.key);
     malformedPem.rootKeys[0]!.key.keyval['public'] = '-----BEGIN PUBLIC KEY-----\nnot-base64!\n-----END PUBLIC KEY-----\n';
@@ -689,7 +706,7 @@ describe('TUF root/targets profile validation', () => {
   });
 
   it('rejects noncanonical hex and malformed Ed25519/ECDSA signature encodings', () => {
-    for (const sig of ['', '0', 'AB'.repeat(64), 'zz'.repeat(64), '00'.repeat(73)]) {
+    for (const sig of ['', '0', 'abc', 'AB'.repeat(64), 'zz'.repeat(64), '00'.repeat(73), '00'.repeat(105)]) {
       const fixture = makeFixture('ed25519', 'ed25519');
       fixture.rootEnvelope.signatures[0]!.sig = sig;
       expectCode(() => parseRoot(fixture), 'TUF_SIGNATURE_INVALID');
@@ -710,6 +727,43 @@ describe('TUF root/targets profile validation', () => {
       fixture.rootEnvelope.signatures[0]!.sig = der;
       expectCode(() => parseRoot(fixture), 'TUF_SIGNATURE_INVALID');
     }
+    const oversizedP384Integer = `30370232${'01'}${'00'.repeat(49)}020101`;
+    const p384Der = makeFixture('ecdsa-p384', 'ed25519');
+    p384Der.rootEnvelope.signatures[0]!.sig = oversizedP384Integer;
+    expectCode(() => parseRoot(p384Der), 'TUF_SIGNATURE_INVALID');
+  });
+
+  it('supports ECDSA P-384 keys and SHA-384 signatures', () => {
+    const fixture = makeFixture('ecdsa-p384', 'ecdsa-p384');
+    const root = parseRoot(fixture);
+    const rootVerdict = verifyTufThreshold(root.envelope, root.signed, root.signed.roles.root, 'root');
+    expect(rootVerdict).toMatchObject({ role: 'root', threshold: 2, verified: true });
+    const targets = parseTargets(fixture);
+    const targetsVerdict = verifyTufThreshold(
+      targets.envelope,
+      targets.signed,
+      fixture.rootSigned.roles.targets,
+      'targets',
+      fixture.rootSigned.keys,
+    );
+    expect(targetsVerdict).toMatchObject({ role: 'targets', threshold: 1, verified: true });
+
+    const wrongHash = makeFixture('ecdsa-p384', 'ecdsa-p384');
+    const rootKey = wrongHash.rootKeys[0]!;
+    wrongHash.rootEnvelope.signatures[0]!.sig = sign(
+      'sha256',
+      Buffer.from(canonicalJsonString(wrongHash.rootSigned), 'utf8'),
+      rootKey.privateKey,
+    ).toString('hex');
+    const wrongHashRoot = parseRoot(wrongHash);
+    const wrongHashVerdict = verifyTufThreshold(
+      wrongHashRoot.envelope,
+      wrongHashRoot.signed,
+      wrongHashRoot.signed.roles.root,
+      'root',
+    );
+    expect(wrongHashVerdict.verified).toBe(false);
+    expect(wrongHashVerdict.signatures.map((entry) => entry.status)).toEqual(['invalid', 'valid']);
   });
 });
 

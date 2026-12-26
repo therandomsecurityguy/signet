@@ -121,8 +121,13 @@ readable, and reissuing binds it to the current root.
   - Targeted publication evidence remains exact: every top-level or delegated
     target record binds a frozen Signet publication envelope and its
     implementation-artifact digest set.
-- Ed25519 and ECDSA P-256 keys in TUF wire format; key IDs are SHA-256 of the
-  canonical complete key object.
+- Ed25519 and ECDSA P-256/P-384 keys in TUF wire format: `ed25519`,
+  `ecdsa-sha2-nistp256` (SHA-256 signatures), and `ecdsa-sha2-nistp384`
+  (SHA-384 signatures). ECDSA public keys are canonical SPKI PEM keys whose
+  curve must match the declared scheme; signatures require strict canonical
+  DER with per-curve integer bounds (33-byte P-256, 49-byte P-384 integers;
+  at most 72/104 signature bytes). Key IDs are SHA-256 of the canonical
+  complete key object and public-material reuse detection spans curves.
 - Out-of-band root bootstrap pinned to the exact request bytes; TUF writes are
   streamed under the 1 MiB body cap before JSON parsing, then fatal-decoded as
   UTF-8 in the core (BOMs are rejected, not stripped).
@@ -788,13 +793,14 @@ compatibility. In particular, it does not provide:
   bundle sync, bounded verified single-target and multi-target content fetch,
   bounded local client state persistence, and bounded target install inventory
   with verification, explicit-target pruning, explicit unrecorded regular-file
-  pruning, explicit unrecorded entry pruning (regular files, symlinks, and
-  empty directories including non-target-grammar names), and read-only
-  reconciliation scanning are available; see above);
+  pruning, explicit unrecorded entry pruning (regular files, symlinks, empty
+  directories, and opt-in explicit non-empty directories/special files,
+  including non-target-grammar names), and read-only reconciliation scanning
+  are available; see above);
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
-- RSA-PSS, Ed448, P-384, or ML-DSA TUF key schemes;
+- RSA-PSS, Ed448, or ML-DSA TUF key schemes;
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
 - automatic revocation when a target disappears from a newer targets document

@@ -6,7 +6,7 @@ export type TufRole = (typeof TUF_ROLES)[number];
 
 export type TufKey = {
   keytype: 'ed25519' | 'ecdsa';
-  scheme: 'ed25519' | 'ecdsa-sha2-nistp256';
+  scheme: 'ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384';
   keyval: { public: string; [key: string]: unknown };
   [key: string]: unknown;
 };

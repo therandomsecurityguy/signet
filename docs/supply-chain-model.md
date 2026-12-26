@@ -293,7 +293,7 @@ Honest boundaries:
   copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
   nested roles, terminating semantics, exact snapshot role-set bindings),
-  Ed25519/P-256 role keys, out-of-band digest-pinned bootstrap, monotonic
+  Ed25519/P-256/P-384 role keys, out-of-band digest-pinned bootstrap, monotonic
   immutable versions, dual-threshold root rotation, expiry/root-binding checks,
   full root→targets→snapshot→timestamp chain enforcement for target reads when
   those roles are configured, and signed allowlisting of exact frozen
