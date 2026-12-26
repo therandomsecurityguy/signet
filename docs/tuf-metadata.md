@@ -121,13 +121,19 @@ readable, and reissuing binds it to the current root.
   - Targeted publication evidence remains exact: every top-level or delegated
     target record binds a frozen Signet publication envelope and its
     implementation-artifact digest set.
-- Ed25519 and ECDSA P-256/P-384 keys in TUF wire format: `ed25519`,
-  `ecdsa-sha2-nistp256` (SHA-256 signatures), and `ecdsa-sha2-nistp384`
-  (SHA-384 signatures). ECDSA public keys are canonical SPKI PEM keys whose
-  curve must match the declared scheme; signatures require strict canonical
-  DER with per-curve integer bounds (33-byte P-256, 49-byte P-384 integers;
-  at most 72/104 signature bytes). Key IDs are SHA-256 of the canonical
-  complete key object and public-material reuse detection spans curves.
+- Ed25519, ECDSA P-256/P-384, and ML-DSA-65 keys in TUF wire format:
+  `ed25519`, `ecdsa-sha2-nistp256` (SHA-256 signatures),
+  `ecdsa-sha2-nistp384` (SHA-384 signatures), and `ml-dsa-65` (keytype and
+  scheme both `ml-dsa-65`; FIPS 204 pure ML-DSA-65 signatures with no
+  pre-hash, exactly 3309 signature bytes). ECDSA and ML-DSA-65 public keys are
+  canonical SPKI PEM keys: ECDSA curves must match the declared scheme, and
+  ML-DSA-65 keys must parse as ML-DSA-65 with re-exported canonical SPKI DER
+  equal to the decoded PEM DER. ECDSA signatures require strict canonical DER
+  with per-curve integer bounds (33-byte P-256, 49-byte P-384 integers; at
+  most 72/104 signature bytes). ML-DSA-65 requires Node >= 24 / OpenSSL >= 3.5
+  on TypeScript surfaces and `cryptography >= 50` on Python; unsupported
+  runtimes fail closed. Key IDs are SHA-256 of the canonical complete key
+  object and public-material reuse detection spans curves and algorithms.
 - Out-of-band root bootstrap pinned to the exact request bytes; TUF writes are
   streamed under the 1 MiB body cap before JSON parsing, then fatal-decoded as
   UTF-8 in the core (BOMs are rejected, not stripped).
@@ -800,7 +806,7 @@ compatibility. In particular, it does not provide:
 - arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
-- RSA-PSS, Ed448, or ML-DSA TUF key schemes;
+- RSA-PSS, Ed448, or ML-DSA-44/ML-DSA-87 TUF key schemes;
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
 - automatic revocation when a target disappears from a newer targets document

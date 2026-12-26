@@ -209,6 +209,13 @@ deployments is the `pqc-required.ttl` policy template. Hybrid signing
 choice, not a wire format — the existing multi-signature machinery handles
 it unchanged.
 
+TUF metadata role keys also support ML-DSA-65 (`ml-dsa-65`, FIPS 204) across
+the registry core and all client verifiers, alongside Ed25519 and ECDSA
+P-256/P-384. Deployments can choose ML-DSA-65 keys for root, targets,
+delegated, snapshot, timestamp, and mirrors roles; classical role keys remain
+supported for compatibility, and this adds the PQC key scheme without making
+PQC mandatory or changing publication/certification gates.
+
 Honest boundaries:
 
 - **Hashes stay SHA-256.** Grover's algorithm gives only a quadratic
@@ -293,7 +300,7 @@ Honest boundaries:
   copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
   nested roles, terminating semantics, exact snapshot role-set bindings),
-  Ed25519/P-256/P-384 role keys, out-of-band digest-pinned bootstrap, monotonic
+  Ed25519/P-256/P-384/ML-DSA-65 role keys, out-of-band digest-pinned bootstrap, monotonic
   immutable versions, dual-threshold root rotation, expiry/root-binding checks,
   full root→targets→snapshot→timestamp chain enforcement for target reads when
   those roles are configured, and signed allowlisting of exact frozen

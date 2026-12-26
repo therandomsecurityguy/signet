@@ -55,7 +55,7 @@ function sha256Hex(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function generateKey(algorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384'): GeneratedKey {
+function generateKey(algorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' | 'ml-dsa-65'): GeneratedKey {
   if (algorithm === 'ed25519') {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
@@ -65,6 +65,17 @@ function generateKey(algorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384'): GeneratedKe
         keytype: 'ed25519',
         scheme: 'ed25519',
         keyval: { public: publicDer.subarray(publicDer.length - 32).toString('hex') },
+      },
+    };
+  }
+  if (algorithm === 'ml-dsa-65') {
+    const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
+    return {
+      privateKey,
+      key: {
+        keytype: 'ml-dsa-65',
+        scheme: 'ml-dsa-65',
+        keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
       },
     };
   }
@@ -92,7 +103,7 @@ function signatureFor(
 ): { keyid: string; sig: string } {
   const bytes = Buffer.from(canonicalJsonString(signed), 'utf8');
   const sig =
-    entry.key.keytype === 'ed25519'
+    entry.key.keytype === 'ed25519' || entry.key.keytype === 'ml-dsa-65'
       ? signBytes(null, bytes, entry.privateKey).toString('hex')
       : signBytes(
           entry.key.scheme === 'ecdsa-sha2-nistp384' ? 'sha384' : 'sha256',
@@ -348,7 +359,7 @@ function createMirrorsDocument(input: {
   });
 }
 
-function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' = 'ed25519') {
+function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' | 'ml-dsa-65' = 'ed25519') {
   const rootKey = generateKey(rootAlgorithm);
   const targetsKey = generateKey(rootAlgorithm === 'ed25519' ? 'ecdsa' : 'ed25519');
   const root = createRootDocument({
@@ -363,7 +374,7 @@ function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' = 'e
 }
 
 describe('verifyTufRootMetadata', () => {
-  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384', 'ml-dsa-65'] as const)(
     'verifies a pinned %s root document and reports its checks',
     (algorithm) => {
       const rootKey = generateKey(algorithm);
@@ -772,10 +783,79 @@ describe('verifyTufRootMetadata', () => {
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_SIGNATURE_INVALID' });
   });
+  it('verifies ML-DSA-65 keys and rejects key scheme mismatches and malformed signatures', () => {
+    const mldsa = generateKey('ml-dsa-65');
+    const targetsKey = generateKey('ml-dsa-65');
+    const root = createRootDocument({ rootKeys: [mldsa], targetsKeys: [targetsKey] });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(root.text, 'utf8'),
+        expectedSha256: root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(root.text, 'utf8'),
+        targets: Buffer.from(targets.text, 'utf8'),
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+
+    const mismatchedScheme = {
+      privateKey: mldsa.privateKey,
+      key: { ...mldsa.key, scheme: 'ed25519' },
+    } satisfies GeneratedKey;
+    const mismatchedRoot = createRootDocument({
+      rootKeys: [mismatchedScheme],
+      targetsKeys: [generateKey('ed25519')],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(mismatchedRoot.text, 'utf8'),
+        expectedSha256: mismatchedRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_KEY_ALGORITHM_INVALID' });
+
+    const tamperedBytes = Buffer.from(root.envelope.signatures[0]!.sig, 'hex');
+    tamperedBytes[tamperedBytes.length - 1] = (tamperedBytes[tamperedBytes.length - 1]! ^ 0xff) & 0xff;
+    const tampered = serialize({
+      signed: root.signed,
+      signatures: [{ keyid: keyId(mldsa.key), sig: tamperedBytes.toString('hex') }],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(tampered.text, 'utf8'),
+        expectedSha256: tampered.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      signature_checks: [{ status: 'invalid' }],
+    });
+
+    for (const length of [3308, 3310]) {
+      const wrongLength = serialize({
+        signed: root.signed,
+        signatures: [{ keyid: keyId(mldsa.key), sig: '00'.repeat(length) }],
+      });
+      expect(
+        verifyTufRootMetadata({
+          root: Buffer.from(wrongLength.text, 'utf8'),
+          expectedSha256: wrongLength.document_sha256,
+          now: NOW,
+        }),
+      ).toMatchObject({ valid: false, reason: 'TUF_SIGNATURE_INVALID' });
+    }
+  });
 });
 
 describe('verifyTufTargetsMetadata', () => {
-  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384', 'ml-dsa-65'] as const)(
     'verifies targets against root pin, bindings, expiry, and %s keys',
     (algorithm) => {
       const repository = createRepository(algorithm);
@@ -1820,7 +1900,7 @@ describe('TUF consistent snapshots and delegation verification', () => {
 });
 
 describe('verifyTufMirrorsMetadata', () => {
-  const createMirrorsRepository = (mirrorAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' = 'ed25519') => {
+  const createMirrorsRepository = (mirrorAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' | 'ml-dsa-65' = 'ed25519') => {
     const rootKey = generateKey('ed25519');
     const targetsKey = generateKey('ecdsa');
     const mirrorsKey = generateKey(mirrorAlgorithm);
@@ -1833,7 +1913,7 @@ describe('verifyTufMirrorsMetadata', () => {
     return { rootKey, targetsKey, mirrorsKey, root, mirrors };
   };
 
-  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384', 'ml-dsa-65'] as const)(
     'verifies a pinned root and %s mirrors metadata',
     (algorithm) => {
       const repo = createMirrorsRepository(algorithm);

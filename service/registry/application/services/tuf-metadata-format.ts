@@ -136,7 +136,7 @@ export const TUF_METADATA_ERROR_CODES = {
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
-const CANONICAL_HEX_SIGNATURE = /^(?:[0-9a-f]{2}){1,104}$/;
+const CANONICAL_HEX_SIGNATURE = /^(?:[0-9a-f]{2}){1,3309}$/;
 const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
@@ -959,7 +959,7 @@ function parseSignatures(value: unknown[], knownKeys: Record<string, TufKey> | u
     if (typeof sig !== 'string' || !CANONICAL_HEX_SIGNATURE.test(sig)) {
       throw new RegistryCoreError(
         TUF_METADATA_ERROR_CODES.SIGNATURE_INVALID,
-        'TUF signatures must be nonempty even-length lowercase hex of at most 104 bytes.',
+        'TUF signatures must be nonempty even-length lowercase hex of at most 3309 bytes.',
       );
     }
     if (seen.has(keyid)) {

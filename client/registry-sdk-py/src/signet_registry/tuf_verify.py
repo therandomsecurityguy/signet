@@ -4,7 +4,7 @@ Mirrors the registry core and the TypeScript SDK's ``verifyTufRootMetadata`` /
 ``verifyTufTargetsMetadata`` / ``verifyTufMirrorsMetadata`` semantics without
 network access. The bounded
 ``signet-root-targets-v1`` parser enforces strict JSON/UTF-8, RFC 8785 JCS
-over the signed member, canonical key IDs and signatures, Ed25519/P-256/P-384
+over the signed member, canonical key IDs and signatures, Ed25519/P-256/P-384/ML-DSA-65
 threshold verification, expiry, root binding, and version progression.
 """
 
@@ -29,7 +29,7 @@ from typing import Any, Mapping, Optional, Sequence, Union
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, mldsa
 
 BytesLike = Union[str, bytes]
 
@@ -64,7 +64,7 @@ TUF_CLIENT_STATE_LIMITS = {
 }
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
-_CANONICAL_HEX_SIGNATURE = re.compile(r"^(?:[0-9a-f]{2}){1,104}$")
+_CANONICAL_HEX_SIGNATURE = re.compile(r"^(?:[0-9a-f]{2}){1,3309}$")
 _CANONICAL_HEX_DIGEST = re.compile(r"^(?:[0-9a-f]{2}){32,128}$")
 _REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
 _TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
@@ -85,7 +85,8 @@ _P256_CURVE_NAME = "secp256r1"
 _P384_CURVE_NAME = "secp384r1"
 _P256_SIGNATURE_MAX_BYTES = 72
 _P384_SIGNATURE_MAX_BYTES = 104
-_MAX_SIGNATURE_BYTES = _P384_SIGNATURE_MAX_BYTES
+_MLDSA65_SIGNATURE_BYTES = 3309
+_MAX_SIGNATURE_BYTES = _MLDSA65_SIGNATURE_BYTES
 _P256_SIGNATURE_MAX_INTEGER_BYTES = 33
 _P384_SIGNATURE_MAX_INTEGER_BYTES = 49
 _MAX_SAFE_INTEGER = 9007199254740991
@@ -965,9 +966,54 @@ def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
                 "TUF_KEY_PUBLIC_INVALID",
                 "ECDSA public key material must be a valid canonical P-256 or P-384 SPKI key matching the declared scheme.",
             ) from error
+    if keytype == "ml-dsa-65":
+        if scheme != "ml-dsa-65":
+            _fail(
+                "TUF_KEY_ALGORITHM_INVALID",
+                "An ML-DSA-65 TUF key must use the ml-dsa-65 scheme.",
+            )
+        if not isinstance(public, str):
+            _fail("TUF_KEY_PUBLIC_INVALID", "ML-DSA-65 public keys must be SPKI PEM strings.")
+        pem = public.replace("\r\n", "\n")
+        if _PEM_PATTERN.fullmatch(pem) is None:
+            _fail(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ML-DSA-65 public keys must contain exactly one SPKI PUBLIC KEY PEM block.",
+            )
+        der_base64 = (
+            pem.replace("-----BEGIN PUBLIC KEY-----\n", "")
+            .replace("-----END PUBLIC KEY-----", "")
+            .replace("\n", "")
+        )
+        try:
+            der = base64.b64decode(der_base64, validate=True)
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ML-DSA-65 public key PEM does not contain canonical base64.",
+            ) from error
+        if base64.b64encode(der).decode("ascii") != der_base64:
+            _fail(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ML-DSA-65 public key PEM does not contain canonical base64.",
+            )
+        try:
+            public_key = serialization.load_pem_public_key(pem.encode("utf-8"))
+            exported = public_key.public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            if not isinstance(public_key, mldsa.MLDSA65PublicKey) or exported != der:
+                raise ValueError("not a canonical ML-DSA-65 public key")
+            return public_key
+        except Exception as error:
+            raise _TufError(
+                "TUF_KEY_PUBLIC_INVALID",
+                "ML-DSA-65 public key material must be a valid canonical ML-DSA-65 SPKI key.",
+            ) from error
     _fail(
         "TUF_KEY_ALGORITHM_INVALID",
-        "Only Ed25519 and ECDSA P-256/P-384 TUF keys are supported.",
+        "Only Ed25519, ECDSA P-256/P-384, and ML-DSA-65 TUF keys are supported.",
     )
 
 
@@ -1060,6 +1106,15 @@ def _decode_tuf_signature_for_key(key: Any, signature: Any) -> bytes:
             )
             return bytes_value
         _fail("TUF_KEY_ALGORITHM_INVALID", "ECDSA key scheme mismatch.")
+    if key.get("keytype") == "ml-dsa-65":
+        if key.get("scheme") != "ml-dsa-65":
+            _fail("TUF_KEY_ALGORITHM_INVALID", "ML-DSA-65 key scheme mismatch.")
+        if len(bytes_value) != _MLDSA65_SIGNATURE_BYTES:
+            _fail(
+                "TUF_SIGNATURE_INVALID",
+                "ML-DSA-65 signatures must be exactly 3309 bytes.",
+            )
+        return bytes_value
     _fail("TUF_KEY_ALGORITHM_INVALID", "Signature key algorithm is unsupported.")
 
 
@@ -1209,7 +1264,7 @@ def _verify_tuf_threshold(
 
         try:
             signature_bytes = _decode_tuf_signature_for_key(trusted_keys[keyid], sig)
-            if material.algorithm == "ed25519":
+            if material.algorithm in ("ed25519", "ml-dsa-65"):
                 material.public_key.verify(signature_bytes, signed_bytes)
             else:
                 hash_algorithm = (
@@ -2014,7 +2069,7 @@ def _parse_signatures(value: list[Any], known_keys: Optional[Mapping[str, Any]])
         if not isinstance(sig, str) or _CANONICAL_HEX_SIGNATURE.fullmatch(sig) is None:
             _fail(
                 "TUF_SIGNATURE_INVALID",
-                "TUF signatures must be nonempty even-length lowercase hex of at most 104 bytes.",
+                "TUF signatures must be nonempty even-length lowercase hex of at most 3309 bytes.",
             )
         if keyid in seen:
             _fail("TUF_SIGNATURE_DUPLICATE", f"Duplicate TUF signature key ID: {keyid}.")

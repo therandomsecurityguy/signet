@@ -32,7 +32,7 @@ const TUF_METADATA_LIMITS = {
 } as const;
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
-const CANONICAL_HEX_SIGNATURE = /^(?:[0-9a-f]{2}){1,104}$/;
+const CANONICAL_HEX_SIGNATURE = /^(?:[0-9a-f]{2}){1,3309}$/;
 const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
@@ -48,7 +48,8 @@ const P256_CURVE_NAME = 'prime256v1';
 const P384_CURVE_NAME = 'secp384r1';
 const P256_SIGNATURE_MAX_BYTES = 72;
 const P384_SIGNATURE_MAX_BYTES = 104;
-const MAX_SIGNATURE_BYTES = P384_SIGNATURE_MAX_BYTES;
+const MLDSA65_SIGNATURE_BYTES = 3309;
+const MAX_SIGNATURE_BYTES = MLDSA65_SIGNATURE_BYTES;
 const P256_SIGNATURE_MAX_INTEGER_BYTES = 33;
 const P384_SIGNATURE_MAX_INTEGER_BYTES = 49;
 const WINDOWS_RESERVED_TARGET_NAMES = new Set([
@@ -232,8 +233,8 @@ export class TufVerificationError extends Error {
 }
 
 export type TufKey = {
-  keytype: 'ed25519' | 'ecdsa';
-  scheme: 'ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384';
+  keytype: 'ed25519' | 'ecdsa' | 'ml-dsa-65';
+  scheme: 'ed25519' | 'ecdsa-sha2-nistp256' | 'ecdsa-sha2-nistp384' | 'ml-dsa-65';
   keyval: { public: string; [key: string]: unknown };
   [key: string]: unknown;
 };
@@ -423,7 +424,7 @@ type TufParsedKeyMaterial = {
   keyid: string;
   material_id: string;
   public_key: KeyObject;
-  algorithm: 'ed25519' | 'ecdsa';
+  algorithm: 'ed25519' | 'ecdsa' | 'ml-dsa-65';
 };
 
 function fail(code: string, message: string): never {
@@ -535,8 +536,43 @@ function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
       );
     }
     algorithm = 'ecdsa';
+  } else if (keytype === 'ml-dsa-65') {
+    if (scheme !== 'ml-dsa-65') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'An ML-DSA-65 TUF key must use the ml-dsa-65 scheme.');
+    }
+    if (typeof publicValue !== 'string') {
+      fail('TUF_KEY_PUBLIC_INVALID', 'ML-DSA-65 public keys must be SPKI PEM strings.');
+    }
+    const pem = publicValue.replace(/\r\n/g, '\n');
+    if (!/^-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n?$/.test(pem)) {
+      fail(
+        'TUF_KEY_PUBLIC_INVALID',
+        'ML-DSA-65 public keys must contain exactly one SPKI PUBLIC KEY PEM block.',
+      );
+    }
+    const derBase64 = pem
+      .replace('-----BEGIN PUBLIC KEY-----\n', '')
+      .replace(/\n?-----END PUBLIC KEY-----\n?$/, '')
+      .replace(/\n/g, '');
+    const der = Buffer.from(derBase64, 'base64');
+    if (der.toString('base64') !== derBase64) {
+      fail('TUF_KEY_PUBLIC_INVALID', 'ML-DSA-65 public key PEM does not contain canonical base64.');
+    }
+    try {
+      publicKey = createPublicKey({ key: pem, format: 'pem' });
+      const exportedDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+      if (publicKey.asymmetricKeyType !== 'ml-dsa-65' || !exportedDer.equals(der)) {
+        throw new Error('not a canonical ML-DSA-65 public key');
+      }
+    } catch {
+      fail(
+        'TUF_KEY_PUBLIC_INVALID',
+        'ML-DSA-65 public key material must be a valid canonical ML-DSA-65 SPKI key.',
+      );
+    }
+    algorithm = 'ml-dsa-65';
   } else {
-    fail('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256/P-384 TUF keys are supported.');
+    fail('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519, ECDSA P-256/P-384, and ML-DSA-65 TUF keys are supported.');
   }
 
   const materialDer = Buffer.from(
@@ -571,6 +607,15 @@ function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffer {
       return bytes;
     }
     fail('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
+  }
+  if (key.keytype === 'ml-dsa-65') {
+    if (key.scheme !== 'ml-dsa-65') {
+      fail('TUF_KEY_ALGORITHM_INVALID', 'ML-DSA-65 key scheme mismatch.');
+    }
+    if (bytes.length !== MLDSA65_SIGNATURE_BYTES) {
+      fail('TUF_SIGNATURE_INVALID', 'ML-DSA-65 signatures must be exactly 3309 bytes.');
+    }
+    return bytes;
   }
   fail('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
 }
@@ -675,7 +720,7 @@ function verifyTufThreshold(
       const key = trustedKeys[parsedSignature.keyid]!;
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
       const valid =
-        material.algorithm === 'ed25519'
+        material.algorithm === 'ed25519' || material.algorithm === 'ml-dsa-65'
           ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
           : verifySignature(
               material.public_key.asymmetricKeyDetails?.namedCurve === P384_CURVE_NAME
@@ -1661,7 +1706,7 @@ function parseSignatures(
     if (typeof sig !== 'string' || !CANONICAL_HEX_SIGNATURE.test(sig)) {
       fail(
         'TUF_SIGNATURE_INVALID',
-        'TUF signatures must be nonempty even-length lowercase hex of at most 104 bytes.',
+        'TUF signatures must be nonempty even-length lowercase hex of at most 3309 bytes.',
       );
     }
     if (seen.has(keyid)) {
