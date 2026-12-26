@@ -29,7 +29,8 @@ const P256_CURVE_NAME = 'prime256v1';
 const P384_CURVE_NAME = 'secp384r1';
 const P256_SIGNATURE_MAX_BYTES = 72;
 const P384_SIGNATURE_MAX_BYTES = 104;
-const MAX_SIGNATURE_BYTES = P384_SIGNATURE_MAX_BYTES;
+const MLDSA65_SIGNATURE_BYTES = 3309;
+const MAX_SIGNATURE_BYTES = MLDSA65_SIGNATURE_BYTES;
 const P256_SIGNATURE_MAX_INTEGER_BYTES = 33;
 const P384_SIGNATURE_MAX_INTEGER_BYTES = 49;
 const MAX_ROLE_KEYS = 64;
@@ -39,7 +40,7 @@ export type TufParsedKeyMaterial = {
   keyid: string;
   material_id: string;
   public_key: KeyObject;
-  algorithm: 'ed25519' | 'ecdsa';
+  algorithm: 'ed25519' | 'ecdsa' | 'ml-dsa-65';
 };
 
 /**
@@ -127,8 +128,40 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
       );
     }
     algorithm = 'ecdsa';
+  } else if (keytype === 'ml-dsa-65') {
+    if (scheme !== 'ml-dsa-65') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'An ML-DSA-65 TUF key must use the ml-dsa-65 scheme.');
+    }
+    if (typeof publicValue !== 'string') {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ML-DSA-65 public keys must be SPKI PEM strings.');
+    }
+    const pem = publicValue.replace(/\r\n/g, '\n');
+    if (!/^-----BEGIN PUBLIC KEY-----\n(?:[A-Za-z0-9+/=]{1,64}\n)+-----END PUBLIC KEY-----\n?$/.test(pem)) {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ML-DSA-65 public keys must contain exactly one SPKI PUBLIC KEY PEM block.');
+    }
+    const derBase64 = pem
+      .replace('-----BEGIN PUBLIC KEY-----\n', '')
+      .replace(/\n?-----END PUBLIC KEY-----\n?$/, '')
+      .replace(/\n/g, '');
+    const der = Buffer.from(derBase64, 'base64');
+    if (der.toString('base64') !== derBase64) {
+      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ML-DSA-65 public key PEM does not contain canonical base64.');
+    }
+    try {
+      publicKey = createPublicKey({ key: pem, format: 'pem' });
+      const exportedDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
+      if (publicKey.asymmetricKeyType !== 'ml-dsa-65' || !exportedDer.equals(der)) {
+        throw new Error('not a canonical ML-DSA-65 public key');
+      }
+    } catch {
+      throw new RegistryCoreError(
+        'TUF_KEY_PUBLIC_INVALID',
+        'ML-DSA-65 public key material must be a valid canonical ML-DSA-65 SPKI key.',
+      );
+    }
+    algorithm = 'ml-dsa-65';
   } else {
-    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256/P-384 TUF keys are supported.');
+    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519, ECDSA P-256/P-384, and ML-DSA-65 TUF keys are supported.');
   }
 
   const materialDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
@@ -165,6 +198,15 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
       return bytes;
     }
     throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
+  }
+  if (key.keytype === 'ml-dsa-65') {
+    if (key.scheme !== 'ml-dsa-65') {
+      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'ML-DSA-65 key scheme mismatch.');
+    }
+    if (bytes.length !== MLDSA65_SIGNATURE_BYTES) {
+      throw new RegistryCoreError('TUF_SIGNATURE_INVALID', 'ML-DSA-65 signatures must be exactly 3309 bytes.');
+    }
+    return bytes;
   }
   throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
 }
@@ -258,7 +300,7 @@ export function verifyTufThreshold(
     try {
       const key = trustedKeys[parsedSignature.keyid]!;
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
-      const valid = material.algorithm === 'ed25519'
+      const valid = material.algorithm === 'ed25519' || material.algorithm === 'ml-dsa-65'
         ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
         : verifySignature(
             material.public_key.asymmetricKeyDetails?.namedCurve === P384_CURVE_NAME

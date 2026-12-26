@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, mldsa
 
 from signet_registry import (
     TufClientState,
@@ -109,6 +109,19 @@ def generate_key(algorithm: str) -> GeneratedKey:
             },
             private_key=private_key,
         )
+    if algorithm == "ml-dsa-65":
+        private_key = mldsa.MLDSA65PrivateKey.generate()
+        public_pem = private_key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ).decode("utf-8")
+        return GeneratedKey(
+            key={
+                "keytype": "ml-dsa-65",
+                "scheme": "ml-dsa-65",
+                "keyval": {"public": public_pem},
+            },
+            private_key=private_key,
+        )
     if algorithm == "ecdsa-p384":
         private_key = ec.generate_private_key(ec.SECP384R1())
         scheme = "ecdsa-sha2-nistp384"
@@ -134,7 +147,7 @@ def key_id(key: dict[str, Any]) -> str:
 
 def signature_for(entry: GeneratedKey, signed: Any) -> dict[str, str]:
     data = canonical_json(signed).encode("utf-8")
-    if entry.key["keytype"] == "ed25519":
+    if entry.key["keytype"] in ("ed25519", "ml-dsa-65"):
         sig = entry.private_key.sign(data).hex()
     else:
         hash_algorithm = (
@@ -486,7 +499,7 @@ def test_jcs_canonicalization_matches_js_number_and_utf16_order():
 
 
 class TestVerifyTufRootMetadata:
-    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384"])
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384", "ml-dsa-65"])
     def test_verifies_pinned_root_and_reports_checks(self, algorithm):
         root_key = generate_key(algorithm)
         targets_key = generate_key("ecdsa" if algorithm == "ed25519" else "ed25519")
@@ -766,7 +779,7 @@ class TestVerifyTufRootMetadata:
 
 
 class TestVerifyTufTargetsMetadata:
-    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384"])
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384", "ml-dsa-65"])
     def test_verifies_targets_against_pinned_root(self, algorithm):
         repository = create_repository(algorithm)
         result = verify_tuf_targets_metadata(
@@ -1366,6 +1379,81 @@ class TestVerifyTufTargetsMetadata:
         )
         assert overlong_result.valid is False
         assert overlong_result.reason == "TUF_SIGNATURE_INVALID"
+
+    def test_supports_ml_dsa_65_keys_and_rejects_mismatches_and_malformed_signatures(self):
+        mldsa_key = generate_key("ml-dsa-65")
+        targets_key = generate_key("ml-dsa-65")
+        root = create_root_document(root_keys=[mldsa_key], targets_keys=[targets_key])
+        targets = create_targets_document(root=root, targets_keys=[targets_key])
+        root_result = verify_tuf_root_metadata(
+            root=root["text"],
+            expected_sha256=root["document_sha256"],
+            now=NOW,
+        )
+        assert root_result.valid is True
+        assert root_result.reason == "verified"
+        targets_result = verify_tuf_targets_metadata(
+            root=root["text"],
+            targets=targets["text"],
+            expected_root_sha256=root["document_sha256"],
+            now=NOW,
+        )
+        assert targets_result.valid is True
+        assert targets_result.reason == "verified"
+
+        mismatched_scheme = GeneratedKey(
+            key={**mldsa_key.key, "scheme": "ed25519"},
+            private_key=mldsa_key.private_key,
+        )
+        mismatched_root = create_root_document(
+            root_keys=[mismatched_scheme],
+            targets_keys=[generate_key("ed25519")],
+        )
+        mismatched_result = verify_tuf_root_metadata(
+            root=mismatched_root["text"],
+            expected_sha256=mismatched_root["document_sha256"],
+            now=NOW,
+        )
+        assert mismatched_result.valid is False
+        assert mismatched_result.reason == "TUF_KEY_ALGORITHM_INVALID"
+
+        tampered_bytes = bytearray.fromhex(
+            root["envelope"]["signatures"][0]["sig"]
+        )
+        tampered_bytes[-1] ^= 0xFF
+        tampered = serialize(
+            {
+                "signed": root["signed"],
+                "signatures": [
+                    {"keyid": key_id(mldsa_key.key), "sig": tampered_bytes.hex()}
+                ],
+            }
+        )
+        tampered_result = verify_tuf_root_metadata(
+            root=tampered["text"],
+            expected_sha256=tampered["document_sha256"],
+            now=NOW,
+        )
+        assert tampered_result.valid is False
+        assert tampered_result.reason == "TUF_THRESHOLD_NOT_MET"
+        assert tampered_result.signature_checks[0].status == "invalid"
+
+        for length in (3308, 3310):
+            wrong_length = serialize(
+                {
+                    "signed": root["signed"],
+                    "signatures": [
+                        {"keyid": key_id(mldsa_key.key), "sig": "00" * length}
+                    ],
+                }
+            )
+            wrong_length_result = verify_tuf_root_metadata(
+                root=wrong_length["text"],
+                expected_sha256=wrong_length["document_sha256"],
+                now=NOW,
+            )
+            assert wrong_length_result.valid is False
+            assert wrong_length_result.reason == "TUF_SIGNATURE_INVALID"
 
     def test_rejects_non_ascii_digits_and_invalid_now(self):
         root_key = generate_key("ed25519")
@@ -1999,7 +2087,7 @@ class TestVerifyTufMirrorsMetadata:
             "mirrors": mirrors,
         }
 
-    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384"])
+    @pytest.mark.parametrize("algorithm", ["ed25519", "ecdsa", "ecdsa-p384", "ml-dsa-65"])
     def test_verifies_pinned_root_and_mirrors(self, algorithm):
         repo = self.create_mirrors_repository(algorithm)
         result = verify_tuf_mirrors_metadata(
