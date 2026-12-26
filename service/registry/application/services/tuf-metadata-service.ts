@@ -61,6 +61,7 @@ export type TufSubmitInput = {
 export type TufMetadataAccepted = {
   details: TufMetadataDetails;
   created: boolean;
+  revoked_publications?: string[];
 };
 
 export type TufMetadataRead = {
@@ -268,24 +269,49 @@ export class TufMetadataService {
     }
 
     const current = await this.currentClaim(input.repository_id, 'targets');
+    let previousTargets: TufTargetsSigned | null = null;
     if (current) {
       const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
       if (replay) {
         const loaded = await this.loadClaimDocument(current);
-        return { details: loaded.details, created: false };
+        const previous = await this.previousClaim(
+          input.repository_id,
+          'targets',
+          parsed.signed.version,
+        );
+        const revoked = await this.revokeRemovedTargetPublications(input, {
+          beforeTopLevel: previous ? await this.loadTargetsSignedIfPresent(previous) : null,
+          afterTopLevel: parsed.signed,
+          acceptedVersion: parsed.signed.version,
+        });
+        return {
+          details: loaded.details,
+          created: false,
+          ...(revoked.length > 0 ? { revoked_publications: revoked } : {}),
+        };
       }
       if (parsed.signed.version !== this.claimVersion(current) + 1) {
         throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Targets versions must advance by exactly one.');
       }
+      previousTargets = await this.loadTargetsSignedIfPresent(current);
     }
 
     for (const targetPath of Object.keys(parsed.signed.targets)) {
       await this.assertPublicationBinding(input.repository_id, parsed.signed.targets[targetPath]!);
     }
-    return await this.accept(input, parsed, bytes, targetsVerdict, {
+    const accepted = await this.accept(input, parsed, bytes, targetsVerdict, {
       root_version: root.parsed.signed.version,
       root_sha256: root.details.document_sha256,
     });
+    const revoked = await this.revokeRemovedTargetPublications(input, {
+      beforeTopLevel: previousTargets,
+      afterTopLevel: parsed.signed,
+      acceptedVersion: parsed.signed.version,
+    });
+    return {
+      ...accepted,
+      ...(revoked.length > 0 ? { revoked_publications: revoked } : {}),
+    };
   }
 
   async submitMirrors(input: TufSubmitInput): Promise<TufMetadataAccepted> {
@@ -404,20 +430,49 @@ export class TufMetadataService {
       );
     }
     const current = await this.currentClaim(input.repository_id, 'targets', input.role_name);
+    let previousDelegated: TufTargetsSigned | null = null;
     if (current) {
       const replay = this.replayIfIdentical(current, parsed.signed.version, sha256Hex(bytes));
       if (replay) {
         const loaded = await this.loadClaimDocument(current);
-        return { details: loaded.details, created: false };
+        const previous = await this.previousClaim(
+          input.repository_id,
+          'targets',
+          parsed.signed.version,
+          input.role_name,
+        );
+        const previousDelegatedSigned = previous
+          ? await this.loadTargetsSignedIfPresent(previous)
+          : null;
+        const revoked = await this.revokeRemovedTargetPublications(input, {
+          beforeTopLevel: targets.parsed.signed,
+          afterTopLevel: targets.parsed.signed,
+          ...(previousDelegatedSigned
+            ? {
+                beforeDelegatedRole: {
+                  role_name: input.role_name,
+                  signed: previousDelegatedSigned,
+                },
+              }
+            : {}),
+          afterDelegatedRole: { role_name: input.role_name, signed: parsed.signed },
+          acceptedVersion: parsed.signed.version,
+        });
+        return {
+          details: loaded.details,
+          created: false,
+          ...(revoked.length > 0 ? { revoked_publications: revoked } : {}),
+        };
       }
       if (parsed.signed.version !== this.claimVersion(current) + 1) {
         throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Delegated targets versions must advance by exactly one.');
       }
+      previousDelegated = await this.loadTargetsSignedIfPresent(current);
     }
     for (const targetPath of Object.keys(parsed.signed.targets)) {
       await this.assertPublicationBinding(input.repository_id, parsed.signed.targets[targetPath]!);
     }
-    return await this.accept(
+    const accepted = await this.accept(
       { ...input, role_name: input.role_name },
       parsed,
       bytes,
@@ -427,6 +482,24 @@ export class TufMetadataService {
         root_sha256: root.details.document_sha256,
       },
     );
+    const revoked = await this.revokeRemovedTargetPublications(input, {
+      beforeTopLevel: targets.parsed.signed,
+      afterTopLevel: targets.parsed.signed,
+      ...(previousDelegated
+        ? {
+            beforeDelegatedRole: {
+              role_name: input.role_name,
+              signed: previousDelegated,
+            },
+          }
+        : {}),
+      afterDelegatedRole: { role_name: input.role_name, signed: parsed.signed },
+      acceptedVersion: parsed.signed.version,
+    });
+    return {
+      ...accepted,
+      ...(revoked.length > 0 ? { revoked_publications: revoked } : {}),
+    };
   }
 
   async submitSnapshot(input: TufSubmitInput): Promise<TufMetadataAccepted> {
@@ -1675,6 +1748,187 @@ export class TufMetadataService {
       })
       .sort((left, right) => this.claimVersion(right) - this.claimVersion(left));
     return claims[0] ?? null;
+  }
+
+  private async previousClaim(
+    repositoryId: string,
+    role: TufRole,
+    version: number,
+    roleName?: string,
+  ): Promise<GraphNode | null> {
+    if (!Number.isSafeInteger(version) || version <= 1) return null;
+    return await this.deps.graph.getNode(
+      tufMetadataUrn(repositoryId, role, version - 1, roleName),
+    );
+  }
+
+  private async loadTargetsSignedIfPresent(claim: GraphNode): Promise<TufTargetsSigned | null> {
+    try {
+      const loaded = await this.loadClaimDocument(claim);
+      return loaded.parsed.role === 'targets' ? loaded.parsed.signed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async collectReachableTargetPublications(
+    repositoryId: string,
+    topLevel: TufTargetsSigned | null,
+    overrides?: ReadonlyMap<string, TufTargetsSigned>,
+  ): Promise<Set<string>> {
+    const publications = new Set<string>();
+    if (!topLevel) return publications;
+    const collect = (signed: TufTargetsSigned): void => {
+      for (const target of Object.values(signed.targets)) {
+        publications.add(target.custom.signet.publication_urn);
+      }
+    };
+    const visited = new Set<string>();
+    const walk = async (delegations: TufDelegations | undefined, depth: number): Promise<void> => {
+      if (!delegations || depth >= TUF_METADATA_LIMITS.max_delegation_depth) return;
+      for (const roleDef of delegations.roles) {
+        if (visited.has(roleDef.name)) continue;
+        visited.add(roleDef.name);
+        let signed = overrides?.get(roleDef.name) ?? null;
+        if (!signed) {
+          const claim = await this.currentClaim(repositoryId, 'targets', roleDef.name);
+          if (!claim) continue;
+          signed = await this.loadTargetsSignedIfPresent(claim);
+        }
+        if (!signed) continue;
+        collect(signed);
+        await walk(signed.delegations, depth + 1);
+      }
+    };
+    collect(topLevel);
+    await walk(topLevel.delegations, 0);
+    return publications;
+  }
+
+  private parseTargetPublicationUrn(
+    publicationUrn: string,
+  ): { entityType: 'SKILL_VERSION' | 'AGENT_VERSION'; logicalKey: string; version: number } | null {
+    const match = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/.exec(publicationUrn);
+    if (!match) return null;
+    const version = Number(match[3]);
+    if (!Number.isSafeInteger(version)) return null;
+    return {
+      entityType: match[1] === 'skill' ? 'SKILL_VERSION' : 'AGENT_VERSION',
+      logicalKey: match[2]!,
+      version,
+    };
+  }
+
+  private async publicationLifecycleStatus(
+    parsed: { entityType: 'SKILL_VERSION' | 'AGENT_VERSION'; logicalKey: string; version: number },
+  ): Promise<string | null> {
+    const properties = parsed.entityType === 'SKILL_VERSION'
+      ? (await this.deps.registry.getSkillVersion({
+          skill_key: parsed.logicalKey,
+          version: parsed.version,
+        }))?.skill_version.properties
+      : (await this.deps.registry.getAgentVersion({
+          agent_key: parsed.logicalKey,
+          version: parsed.version,
+        }))?.agent_version.properties;
+    const status = properties?.['lifecycle_status'];
+    return typeof status === 'string' ? status : null;
+  }
+
+  private async ensureRemovedTargetPublicationRevoked(
+    publicationUrn: string,
+    actor: string,
+    note: string,
+  ): Promise<boolean> {
+    const parsed = this.parseTargetPublicationUrn(publicationUrn);
+    if (!parsed) return false;
+    let status = await this.publicationLifecycleStatus(parsed);
+    if (status === 'revoked') return true;
+    if (status !== 'published' && status !== 'certified' && status !== 'deprecated') return false;
+    try {
+      if (parsed.entityType === 'SKILL_VERSION') {
+        await this.deps.registry.revokeSkillVersion({
+          skill_key: parsed.logicalKey,
+          version: parsed.version,
+          author: actor,
+          note,
+        });
+      } else {
+        await this.deps.registry.revokeAgentVersion({
+          agent_key: parsed.logicalKey,
+          version: parsed.version,
+          author: actor,
+          note,
+        });
+      }
+      return true;
+    } catch (err) {
+      if (
+        err instanceof RegistryCoreError &&
+        (err.code === 'SKILL_VERSION_REVOKE_CONFLICT' ||
+          err.code === 'AGENT_VERSION_REVOKE_CONFLICT')
+      ) {
+        status = await this.publicationLifecycleStatus(parsed);
+        return status === 'revoked';
+      }
+      throw err;
+    }
+  }
+
+  private async revokeRemovedTargetPublications(
+    input: TufSubmitInput & { role_name?: string },
+    transition: {
+      beforeTopLevel: TufTargetsSigned | null;
+      afterTopLevel: TufTargetsSigned;
+      beforeDelegatedRole?: { role_name: string; signed: TufTargetsSigned };
+      afterDelegatedRole?: { role_name: string; signed: TufTargetsSigned };
+      acceptedVersion: number;
+    },
+  ): Promise<string[]> {
+    const beforeOverrides = new Map<string, TufTargetsSigned>();
+    if (transition.beforeDelegatedRole) {
+      beforeOverrides.set(
+        transition.beforeDelegatedRole.role_name,
+        transition.beforeDelegatedRole.signed,
+      );
+    }
+    const afterOverrides = new Map<string, TufTargetsSigned>();
+    if (transition.afterDelegatedRole) {
+      afterOverrides.set(
+        transition.afterDelegatedRole.role_name,
+        transition.afterDelegatedRole.signed,
+      );
+    }
+    const before = await this.collectReachableTargetPublications(
+      input.repository_id,
+      transition.beforeTopLevel,
+      beforeOverrides.size > 0 ? beforeOverrides : undefined,
+    );
+    const after = await this.collectReachableTargetPublications(
+      input.repository_id,
+      transition.afterTopLevel,
+      afterOverrides.size > 0 ? afterOverrides : undefined,
+    );
+    const removed = [...before].filter((publicationUrn) => !after.has(publicationUrn)).sort();
+    if (removed.length === 0) return [];
+    const roleLabel = input.role_name ? `delegated role ${input.role_name}` : 'targets';
+    const note = `auto-revoked: TUF target removed from repository ${input.repository_id} (${roleLabel} v${transition.acceptedVersion})`;
+    const revoked: string[] = [];
+    for (const publicationUrn of removed) {
+      try {
+        if (await this.ensureRemovedTargetPublicationRevoked(publicationUrn, input.actor, note)) {
+          revoked.push(publicationUrn);
+        }
+      } catch (err) {
+        throw new RegistryCoreError(
+          'TUF_AUTO_REVOCATION_FAILED',
+          `TUF metadata was accepted, but automatic revocation of removed target publication ${publicationUrn} failed${
+            err instanceof RegistryCoreError ? ` (${err.code})` : ''
+          }. Retrying this exact request is safe and idempotent.`,
+        );
+      }
+    }
+    return revoked;
   }
 
   private replayIfIdentical(current: GraphNode, version: number, documentSha: string): boolean {

@@ -229,8 +229,8 @@ replacement for `PUBLIC_KEY`.
 |---|---|---|
 | POST | `/v1/tuf/repositories/{repositoryId}/bootstrap` | Install the configured digest-pinned root |
 | POST | `/v1/tuf/repositories/{repositoryId}/root` | Rotate root by exactly one version |
-| POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set (may declare bounded delegations) |
-| POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set |
+| POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set (may declare bounded delegations; auto-revokes removed target publications) |
+| POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set (auto-revokes removed target publications) |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
@@ -279,9 +279,15 @@ API-only and are never exposed through MCP, SDK, CLI, or the webapp.
 Writes require `tuf:write`, are audited, and derive the actor from the
 authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
 exactly; oversized bodies return `413 TUF_DOCUMENT_TOO_LARGE`, while malformed
-UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Public reads require
-no principal. Raw metadata responses are digest-verified and carry
-`Content-Digest`. See
+UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Accepting newer
+top-level or delegated targets metadata automatically revokes revocable
+publications bound by targets no longer reachable before/after the change
+(including delegation removal and nested role removal), returning an optional
+sorted `revoked_publications` list; target removal is terminal, remaining
+reachable bindings are preserved, non-revocable lifecycles are skipped, and a
+post-accept revocation failure returns `500 TUF_AUTO_REVOCATION_FAILED` with
+idempotent retry. Public reads require no principal. Raw metadata responses
+are digest-verified and carry `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (authenticated
 client state custody, and a complete install/update protocol, online timestamp
