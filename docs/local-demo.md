@@ -83,8 +83,8 @@ machine-readable validation reports. Every step below is copy-paste
 runnable against `scripts/demo-local.sh demo` state.
 
 A recorded run of this walkthrough — combined with the browser console —
-is committed at [`demo/signet-demo.mp4`](demo/signet-demo.mp4) (preview
-GIF inlined in the root README); regenerate it with
+is committed at [`demo/signet-demo.mp4`](demo/signet-demo.mp4) (preview GIF
+at [`demo/signet-demo.gif`](demo/signet-demo.gif)); regenerate it with
 `service/webapp/knowledge-manager/scripts/demo-video.ts`.
 
 ```bash
