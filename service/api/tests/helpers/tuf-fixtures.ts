@@ -38,7 +38,16 @@ export type TufTestDocument<S> = {
   document_sha256: string;
 };
 
-export function createTufKey(): TufTestKey {
+export function createTufKey(algorithm: 'ed25519' | 'ml-dsa-65' = 'ed25519'): TufTestKey {
+  if (algorithm === 'ml-dsa-65') {
+    const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
+    const key: TufKey = {
+      keytype: 'ml-dsa-65',
+      scheme: 'ml-dsa-65',
+      keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
+    };
+    return { key, keyid: computeTufKeyId(key), privateKey };
+  }
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
   const key: TufKey = {
@@ -61,10 +70,13 @@ function serializeTufMetadata<S>(envelope: TufEnvelope<S>): TufTestDocument<S> {
 }
 
 function tufSignature(key: TufTestKey, signed: unknown) {
-  return {
-    keyid: key.keyid,
-    sig: sign(null, Buffer.from(canonicalJsonString(signed), 'utf8'), key.privateKey).toString('hex'),
-  };
+  const signature =
+    key.key.keytype === 'ed25519' || key.key.keytype === 'ml-dsa-65'
+      ? sign(null, Buffer.from(canonicalJsonString(signed), 'utf8'), key.privateKey)
+      : (() => {
+          throw new Error(`Unsupported TUF fixture key type: ${String(key.key.keytype)}`);
+        })();
+  return { keyid: key.keyid, sig: signature.toString('hex') };
 }
 
 export function createRootDocument(input: {

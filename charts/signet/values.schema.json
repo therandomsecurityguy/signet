@@ -294,6 +294,9 @@
         "enabled": {
           "type": "boolean"
         },
+        "requirePqc": {
+          "type": "boolean"
+        },
         "bootstrapRoots": {
           "type": "object",
           "additionalProperties": {

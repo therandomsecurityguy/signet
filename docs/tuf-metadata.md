@@ -134,6 +134,21 @@ readable, and reissuing binds it to the current root.
   on TypeScript surfaces and `cryptography >= 50` on Python; unsupported
   runtimes fail closed. Key IDs are SHA-256 of the canonical complete key
   object and public-material reuse detection spans curves and algorithms.
+- Optional PQC-required threshold policy (`requirePqc` / `require_pqc`, CLI
+  `--require-pqc`, deployment `TUF_REQUIRE_PQC=true`): every role threshold
+  verification — root, targets, delegated targets, snapshot, timestamp,
+  mirrors, and both old/new root thresholds during rotation — must be met by
+  valid ML-DSA-65 signatures alone. Classical signatures are still verified and
+  reported, and any invalid signature still fails closed, but classical
+  signatures do not count toward a required threshold; insufficient ML-DSA-65
+  signatures fail with `TUF_PQC_THRESHOLD_NOT_MET` (409 on TUF API writes).
+  The default is off for backward compatibility. Because the old-root threshold
+  is also enforced, rotate the root and reissue all role metadata with
+  ML-DSA-65 keys before enabling server-side enforcement; when enabled,
+  classical-only roots/metadata fail closed (reads that require verification
+  fail with `TUF_PQC_THRESHOLD_NOT_MET`, status reports invalid posture). This
+  policy does not change publication `require_pqc_signature` gates or make
+  transparency/witness/Fulcio/Rekor/TLS/OIDC surfaces post-quantum.
 - Out-of-band root bootstrap pinned to the exact request bytes; TUF writes are
   streamed under the 1 MiB body cap before JSON parsing, then fatal-decoded as
   UTF-8 in the core (BOMs are rejected, not stripped).
@@ -187,7 +202,8 @@ readable, and reissuing binds it to the current root.
   `--previous-delegated-role <name>=<file>` progression inputs, and
   root-authorized mirrors metadata verification with optional
   `--previous-mirrors <file>` progression and optional
-  `--select-kind metadata|target --select-path <path>` candidate selection.
+  `--select-kind metadata|target --select-path <path>` candidate selection;
+  all five offline verifiers accept `--require-pqc`.
 - Offline SDK helpers in TypeScript (`verifyTufRootMetadata`,
   `verifyTufSnapshotMetadata`, `verifyTufTimestampMetadata`,
   `verifyTufTargetsMetadata`, and `verifyTufMirrorsMetadata`) and Python
@@ -206,7 +222,9 @@ readable, and reissuing binds it to the current root.
   `previousDelegatedRoles`/`previous_delegated_roles`, and mirrors metadata
   verification against a pinned root (root threshold/expiry, root-configured
   mirrors role, mirrors threshold/root binding/expiry bounds, and optional
-  previous mirrors progression with byte-identical replay), plus deterministic
+  previous mirrors progression with byte-identical replay); every offline
+  verifier and verified fetch/update/refresh helper accepts
+  `requirePqc`/`require_pqc` to require ML-DSA-65-only threshold counts, plus deterministic
   offline mirror candidate selection (`selectTufMirrorCandidates`/
   `select_tuf_mirror_candidates`) returning ordered candidates and constructed
   metadata/target URLs without fetching. Root parsers accept an optional
@@ -807,6 +825,9 @@ compatibility. In particular, it does not provide:
   delegated role names containing paths/characters outside the bounded
   single-segment grammar;
 - RSA-PSS, Ed448, or ML-DSA-44/ML-DSA-87 TUF key schemes;
+- PQC protection beyond publication signatures and opt-in TUF role thresholds
+  (Tessera checkpoints/signed notes/witnesses, Rekor/Fulcio, TLS/OIDC, and
+  keyless release signing remain classical; see `docs/supply-chain-model.md`);
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
 - automatic revocation when a target disappears from a newer targets document
@@ -846,8 +867,18 @@ TUF is disabled by default:
 
 ```bash
 TUF_ENABLED=true
+# Optional: require every TUF role threshold to be met by ML-DSA-65 signatures alone.
+TUF_REQUIRE_PQC=false
 TUF_ROOT_BOOTSTRAP='{"signet":"<64-lowercase-hex-sha256-of-root.json>"}'
 ```
+
+`TUF_REQUIRE_PQC=true` requires `TUF_ENABLED=true` and applies to API writes,
+MCP read verification, and status posture over the shared core. It is a
+deployment policy, not a metadata field: enabling it makes classical-only
+roots or role metadata fail closed with `TUF_PQC_THRESHOLD_NOT_MET`. Rotate and
+reissue all roles to ML-DSA-65 keys before turning it on; once enabled, root
+rotation also requires both the old and new root thresholds to be met by
+ML-DSA-65 signatures.
 
 The bootstrap digest is deployment-owned and must be compared out of band. An
 operator cannot create trust by uploading a self-signed root: the uploaded bytes
@@ -863,16 +894,19 @@ Helm values:
 ```yaml
 tuf:
   enabled: true
+  requirePqc: false
   bootstrapRoots:
     signet: "<64-lowercase-hex-sha256-of-root.json>"
 ```
 
-The Cloudflare API and MCP Workers expose the same `TUF_ENABLED` and
-`TUF_ROOT_BOOTSTRAP` variables, and the Helm chart wires the same values into
-both API and MCP deployments. Enabling TUF without at least one configured
-anchor fails configuration loading. The MCP gateway uses the same
-`TUF_ENABLED` and `TUF_ROOT_BOOTSTRAP` variables for read-only inspection;
-TUF writes remain API-only and are never exposed through MCP.
+The Cloudflare API and MCP Workers expose the same `TUF_ENABLED`,
+`TUF_REQUIRE_PQC`, and `TUF_ROOT_BOOTSTRAP` variables, and the Helm chart wires
+the same values into both API and MCP deployments. Enabling TUF without at
+least one configured anchor fails configuration loading, and
+`TUF_REQUIRE_PQC=true` without `TUF_ENABLED=true` fails configuration loading.
+The MCP gateway uses the same `TUF_ENABLED` / `TUF_REQUIRE_PQC` /
+`TUF_ROOT_BOOTSTRAP` variables for read-only inspection; TUF writes remain
+API-only and are never exposed through MCP.
 
 ## Management API
 
@@ -926,8 +960,8 @@ over the same registry core:
 | `registry.get_tuf_target_content` | Digest-verified target content (`repository_id`, `target_path`, signed `target_sha256`, byte `length`, parsed JSON document) for one safe single-segment target path |
 | `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one safe single-segment target path (including `targets_role` for delegated resolution) |
 
-MCP uses the same `TUF_ENABLED` / `TUF_ROOT_BOOTSTRAP` environment
-configuration for read inspection. When TUF is disabled, calls fail explicitly
+MCP uses the same `TUF_ENABLED` / `TUF_REQUIRE_PQC` / `TUF_ROOT_BOOTSTRAP`
+environment configuration for read inspection. When TUF is disabled, calls fail explicitly
 with `TUF_DISABLED`; unbootstrapped repositories fail explicitly (status reports
 `root_valid: false`, metadata reads return `TUF_METADATA_NOT_FOUND`,
 target-content reads return `TUF_REPOSITORY_NOT_BOOTSTRAPPED`, and target

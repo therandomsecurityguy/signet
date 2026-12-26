@@ -49,6 +49,7 @@ REGISTRY_ARTIFACT_INTEGRITY_MODE = "warn"
 # Opt-in Signet TUF-style metadata read inspection. Pin out-of-band root
 # digests before enabling; TUF writes remain API-only.
 TUF_ENABLED = "false"
+TUF_REQUIRE_PQC = "false"
 TUF_ROOT_BOOTSTRAP = "{}"
 AUTH_MODE = "api_key"
 OKTA_MODE = "mock"

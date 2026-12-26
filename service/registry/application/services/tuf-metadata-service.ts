@@ -43,6 +43,8 @@ const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 export type TufMetadataServiceConfig = {
   enabled: boolean;
   bootstrap_root_sha256: Readonly<Record<string, string>>;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
   now?: () => Date;
 };
 
@@ -142,7 +144,7 @@ export class TufMetadataService {
       throw new RegistryCoreError('TUF_BOOTSTRAP_DIGEST_MISMATCH', 'Root document does not match the configured bootstrap digest.');
     }
     const parsed = parseTufMetadataBytes(bytes, input.repository_id, 'root');
-    const verdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
+    const verdict = this.verifyThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
     this.assertThreshold(verdict);
     this.assertFutureExpiry(parsed.signed.expires, 'TUF_METADATA_EXPIRED');
 
@@ -178,7 +180,7 @@ export class TufMetadataService {
       return { details: loaded.details, created: false };
     }
 
-    const newVerdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
+    const newVerdict = this.verifyThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
     this.assertThreshold(newVerdict);
     if (parsed.signed.version !== this.claimVersion(current) + 1) {
       throw new RegistryCoreError('TUF_VERSION_ROLLBACK', 'Root versions must advance by exactly one.');
@@ -197,7 +199,7 @@ export class TufMetadataService {
         'A repository with consistent_snapshot enabled cannot rotate back to unversioned snapshots.',
       );
     }
-    const oldVerdict = verifyTufThreshold(
+    const oldVerdict = this.verifyThreshold(
       oldParsed.envelope,
       oldParsed.signed,
       oldParsed.signed.roles.root,
@@ -207,7 +209,7 @@ export class TufMetadataService {
     // A rotation must be authorized by the trust anchor it replaces: verify
     // the new root bytes against the old root's keys and threshold as well as
     // the new root's own role definition.
-    const oldThresholdVerdict = verifyTufThreshold(
+    const oldThresholdVerdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       oldParsed.signed.roles.root,
@@ -231,7 +233,7 @@ export class TufMetadataService {
     }
     const root = await this.loadClaimDocument(rootClaim);
     if (root.parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
-    const rootVerdict = verifyTufThreshold(root.parsed.envelope, root.parsed.signed, root.parsed.signed.roles.root, 'root');
+    const rootVerdict = this.verifyThreshold(root.parsed.envelope, root.parsed.signed, root.parsed.signed.roles.root, 'root');
     this.assertThreshold(rootVerdict);
     if (this.expiryMs(root.parsed.signed.expires) <= this.nowMs()) {
       throw new RegistryCoreError('TUF_ROOT_EXPIRED', 'The current root metadata is expired.');
@@ -242,7 +244,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_TARGETS_ROOT_MISMATCH', 'Targets metadata is bound to a different root version or digest.');
     }
-    const targetsVerdict = verifyTufThreshold(
+    const targetsVerdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       root.parsed.signed.roles.targets,
@@ -310,7 +312,7 @@ export class TufMetadataService {
         'Mirrors metadata is bound to a different root version or digest.',
       );
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       mirrorsRole,
@@ -382,7 +384,7 @@ export class TufMetadataService {
         `No active delegation authorizes targets role ${input.role_name}.`,
       );
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       authorization.role,
@@ -444,7 +446,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_SNAPSHOT_ROOT_MISMATCH', 'Snapshot metadata is bound to a different root version or digest.');
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       snapshotRole,
@@ -495,7 +497,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_TIMESTAMP_ROOT_MISMATCH', 'Timestamp metadata is bound to a different root version or digest.');
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       timestampRole,
@@ -980,7 +982,7 @@ export class TufMetadataService {
     const loaded = await this.loadClaimDocument(claim);
     const parsed = loaded.parsed;
     if (parsed.role !== 'root') throw new RegistryCoreError('TUF_STATE_INVALID', 'Current root claim has the wrong role.');
-    const verdict = verifyTufThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
+    const verdict = this.verifyThreshold(parsed.envelope, parsed.signed, parsed.signed.roles.root, 'root');
     this.assertThreshold(verdict);
     if (this.expiryMs(parsed.signed.expires) <= this.nowMs()) {
       throw new RegistryCoreError('TUF_ROOT_EXPIRED', 'The current root metadata is expired.');
@@ -1024,7 +1026,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_TARGETS_ROOT_MISMATCH', 'Current targets metadata is not bound to the current root.');
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       root.parsed.signed.roles.targets,
@@ -1065,7 +1067,7 @@ export class TufMetadataService {
         'Current mirrors metadata is not bound to the current root.',
       );
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       mirrorsRole,
@@ -1106,7 +1108,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_SNAPSHOT_ROOT_MISMATCH', 'Current snapshot metadata is not bound to the current root.');
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       loaded.parsed.envelope,
       loaded.parsed.signed,
       snapshotRole,
@@ -1144,7 +1146,7 @@ export class TufMetadataService {
     ) {
       throw new RegistryCoreError('TUF_TIMESTAMP_ROOT_MISMATCH', 'Current timestamp metadata is not bound to the current root.');
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       loaded.parsed.envelope,
       loaded.parsed.signed,
       timestampRole,
@@ -1349,7 +1351,7 @@ export class TufMetadataService {
         'Delegated targets metadata is bound to a different root version or digest.',
       );
     }
-    const verdict = verifyTufThreshold(
+    const verdict = this.verifyThreshold(
       parsed.envelope,
       parsed.signed,
       roleDef,
@@ -1716,6 +1718,23 @@ export class TufMetadataService {
       ...(claim.properties['root_version'] !== undefined ? { root_version: numericProp(claim, 'root_version') } : {}),
       ...(claim.properties['root_sha256'] !== undefined ? { root_sha256: stringProp(claim, 'root_sha256') } : {}),
     };
+  }
+
+  private verifyThreshold(
+    envelope: Parameters<typeof verifyTufThreshold>[0],
+    signed: Parameters<typeof verifyTufThreshold>[1],
+    roleDefinition: Parameters<typeof verifyTufThreshold>[2],
+    role: Parameters<typeof verifyTufThreshold>[3],
+    keys?: Parameters<typeof verifyTufThreshold>[4],
+  ): TufThresholdVerdict {
+    return verifyTufThreshold(
+      envelope,
+      signed,
+      roleDefinition,
+      role,
+      keys,
+      { requirePqc: this.deps.config.require_pqc === true },
+    );
   }
 
   private assertThreshold(verdict: TufThresholdVerdict): void {

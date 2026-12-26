@@ -101,6 +101,7 @@ declare namespace Cloudflare {
     REGISTRY_NAMESPACE_ENFORCEMENT: string;
     REGISTRY_NAMESPACES: string;
     TUF_ENABLED: string;
+    TUF_REQUIRE_PQC: string;
     TUF_ROOT_BOOTSTRAP: string;
     OKTA_MODE: string;
     API_KEY_PEPPER: string;

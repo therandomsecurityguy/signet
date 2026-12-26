@@ -78,6 +78,18 @@ export function mapTufReadError(
         httpStatus: 409,
         safeMessage: 'TUF metadata has expired.',
       });
+    case 'TUF_THRESHOLD_NOT_MET':
+      return new DomainError({
+        code: ErrorCode.TufThresholdNotMet,
+        httpStatus: 409,
+        safeMessage: 'TUF signature threshold was not met.',
+      });
+    case 'TUF_PQC_THRESHOLD_NOT_MET':
+      return new DomainError({
+        code: ErrorCode.TufPqcThresholdNotMet,
+        httpStatus: 409,
+        safeMessage: 'TUF signature threshold was not met by valid ML-DSA-65 signatures.',
+      });
     case 'TUF_TARGETS_ROOT_MISMATCH':
       return new DomainError({
         code: ErrorCode.TufTargetsRootMismatch,

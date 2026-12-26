@@ -7040,3 +7040,405 @@ describe('refreshTufClient', () => {
   });
 
 });
+
+describe('PQC-required TUF verification', () => {
+  type KeyAlgorithm = 'ed25519' | 'ecdsa' | 'ecdsa-p384' | 'ml-dsa-65';
+
+  const createPqcChain = (input: Partial<{
+    root: KeyAlgorithm;
+    targets: KeyAlgorithm;
+    snapshot: KeyAlgorithm;
+    timestamp: KeyAlgorithm;
+  }> = {}) => {
+    const rootKey = generateKey(input.root ?? 'ml-dsa-65');
+    const targetsKey = generateKey(input.targets ?? 'ml-dsa-65');
+    const snapshotKey = generateKey(input.snapshot ?? 'ml-dsa-65');
+    const timestampKey = generateKey(input.timestamp ?? 'ml-dsa-65');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({ root, targets, snapshotKeys: [snapshotKey] });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    return { root, targets, snapshot, timestamp };
+  };
+
+  const createPqcDelegatedChain = (delegatedAlgorithm: KeyAlgorithm) => {
+    const rootKey = generateKey('ml-dsa-65');
+    const targetsKey = generateKey('ml-dsa-65');
+    const snapshotKey = generateKey('ml-dsa-65');
+    const timestampKey = generateKey('ml-dsa-65');
+    const delegatedKey = generateKey(delegatedAlgorithm);
+    const delegatedKeyId = keyId(delegatedKey.key);
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      consistent_snapshot: true,
+    });
+    const delegations = {
+      keys: { [delegatedKeyId]: delegatedKey.key },
+      roles: [{
+        name: 'skill-targets',
+        keyids: [delegatedKeyId],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: {},
+      delegations,
+    });
+    const delegated = createTargetsDocument({
+      root,
+      targetsKeys: [delegatedKey],
+      targets: { 'skill-publication.json': makeTarget() },
+      role_name: 'skill-targets',
+    });
+    const snapshot = createSnapshotDocument({
+      root,
+      targets,
+      snapshotKeys: [snapshotKey],
+      delegated: { 'skill-targets': delegated },
+    });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    return { root, targets, delegated, snapshot, timestamp };
+  };
+
+  it('requires PQC for root/targets/snapshot/timestamp/delegated thresholds and root rotation', () => {
+    const classical = createRepository();
+    expect(
+      verifyTufRootMetadata({
+        root: classical.root.text,
+        expectedSha256: classical.root.document_sha256,
+        now: NOW,
+        requirePqc: false,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    expect(
+      verifyTufRootMetadata({
+        root: classical.root.text,
+        expectedSha256: classical.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      verifyTufRootMetadata({
+        root: classical.root.text,
+        expectedSha256: classical.root.document_sha256,
+        now: NOW,
+        requirePqc: 'yes' as never,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_OPTION_INVALID' });
+
+    const pqcRoot = createRepository('ml-dsa-65');
+    expect(
+      verifyTufRootMetadata({
+        root: pqcRoot.root.text,
+        expectedSha256: pqcRoot.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+
+    const oldKey = generateKey('ml-dsa-65');
+    const newKey = generateKey('ml-dsa-65');
+    const targetsKey = generateKey('ml-dsa-65');
+    const oldRoot = createRootDocument({ rootKeys: [oldKey], targetsKeys: [targetsKey] });
+    const rotatedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      rootKeys: [newKey],
+      targetsKeys: [targetsKey],
+      signers: [oldKey, newKey],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: rotatedRoot.text,
+        previousRoot: oldRoot.text,
+        expectedSha256: rotatedRoot.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified', checks: { old_root_threshold_verified: true } });
+    expect(
+      verifyTufRootMetadata({
+        root: rotatedRoot.text,
+        previousRoot: classical.root.text,
+        expectedSha256: rotatedRoot.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+
+    const pqcChain = createPqcChain();
+    const verifyChain = (
+      chain: ReturnType<typeof createPqcChain>,
+      requirePqc = true,
+    ) => verifyTufTargetsMetadata({
+      root: chain.root.text,
+      targets: chain.targets.text,
+      snapshot: chain.snapshot.text,
+      timestamp: chain.timestamp.text,
+      expectedRootSha256: chain.root.document_sha256,
+      now: NOW,
+      requirePqc,
+    });
+    expect(verifyChain(pqcChain)).toMatchObject({ valid: true, reason: 'verified' });
+    for (const role of ['root', 'targets', 'snapshot', 'timestamp'] as const) {
+      const classicalRoleChain = createPqcChain({ [role]: 'ed25519' });
+      expect(verifyChain(classicalRoleChain)).toMatchObject({
+        valid: false,
+        reason: 'TUF_PQC_THRESHOLD_NOT_MET',
+      });
+    }
+    expect(
+      verifyTufSnapshotMetadata({
+        root: pqcChain.root.text,
+        snapshot: pqcChain.snapshot.text,
+        expectedRootSha256: pqcChain.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    const classicalSnapshot = createPqcChain({ snapshot: 'ed25519' });
+    expect(
+      verifyTufSnapshotMetadata({
+        root: classicalSnapshot.root.text,
+        snapshot: classicalSnapshot.snapshot.text,
+        expectedRootSha256: classicalSnapshot.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      verifyTufTimestampMetadata({
+        root: pqcChain.root.text,
+        timestamp: pqcChain.timestamp.text,
+        snapshot: pqcChain.snapshot.text,
+        expectedRootSha256: pqcChain.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    const classicalTimestamp = createPqcChain({ timestamp: 'ed25519' });
+    expect(
+      verifyTufTimestampMetadata({
+        root: classicalTimestamp.root.text,
+        timestamp: classicalTimestamp.timestamp.text,
+        snapshot: classicalTimestamp.snapshot.text,
+        expectedRootSha256: classicalTimestamp.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+
+    const pqcDelegated = createPqcDelegatedChain('ml-dsa-65');
+    expect(
+      verifyTufTargetsMetadata({
+        root: pqcDelegated.root.text,
+        targets: pqcDelegated.targets.text,
+        snapshot: pqcDelegated.snapshot.text,
+        timestamp: pqcDelegated.timestamp.text,
+        delegatedRoles: { 'skill-targets': pqcDelegated.delegated.text },
+        expectedRootSha256: pqcDelegated.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    const classicalDelegated = createPqcDelegatedChain('ed25519');
+    expect(
+      verifyTufTargetsMetadata({
+        root: classicalDelegated.root.text,
+        targets: classicalDelegated.targets.text,
+        snapshot: classicalDelegated.snapshot.text,
+        timestamp: classicalDelegated.timestamp.text,
+        delegatedRoles: { 'skill-targets': classicalDelegated.delegated.text },
+        expectedRootSha256: classicalDelegated.root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+  });
+
+  it('requires PQC for mirrors and propagates requirePqc through mirror and metadata helpers', async () => {
+    const rootKey = generateKey('ml-dsa-65');
+    const targetsKey = generateKey('ml-dsa-65');
+    const classicalTargetsKey = generateKey('ed25519');
+    const mirrorsKey = generateKey('ml-dsa-65');
+    const classicalMirrorKey = generateKey('ed25519');
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey, classicalTargetsKey],
+      targetsThreshold: 1,
+      mirrorsKeys: [mirrorsKey, classicalMirrorKey],
+      mirrorsThreshold: 1,
+    });
+    const pqcTargets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey, classicalTargetsKey],
+      signers: [targetsKey],
+    });
+    const classicalTargets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey, classicalTargetsKey],
+      signers: [classicalTargetsKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey, classicalMirrorKey],
+      signers: [mirrorsKey],
+      mirrors: [makeMirrorEntry({
+        urlbase: 'https://pqc.example.test',
+        metapath: 'meta/',
+        targetspath: 'targets/',
+        metacontent: ['*.json'],
+        targetscontent: ['*.json'],
+      })],
+    });
+    const classicalSignedMirrorsUnderPqcRoot = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey, classicalMirrorKey],
+      signers: [classicalMirrorKey],
+    });
+
+    expect(
+      verifyTufMirrorsMetadata({
+        root: root.text,
+        mirrors: mirrors.text,
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    expect(
+      verifyTufMirrorsMetadata({
+        root: root.text,
+        mirrors: classicalSignedMirrorsUnderPqcRoot.text,
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+
+    const classicalRootKey = generateKey('ed25519');
+    const classicalMirrorRootTargetsKey = generateKey('ed25519');
+    const classicalRootMirrorKey = generateKey('ed25519');
+    const classicalMirrorsRoot = createRootDocument({
+      rootKeys: [classicalRootKey],
+      targetsKeys: [classicalMirrorRootTargetsKey],
+      mirrorsKeys: [classicalRootMirrorKey],
+    });
+    const classicalSignedMirrors = createMirrorsDocument({
+      root: classicalMirrorsRoot,
+      mirrorsKeys: [classicalRootMirrorKey],
+    });
+    expect(
+      verifyTufMirrorsMetadata({
+        root: classicalMirrorsRoot.text,
+        mirrors: classicalSignedMirrors.text,
+        expectedRootSha256: classicalMirrorsRoot.document_sha256,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    const classicalRepository = createRepository();
+    expect(
+      selectTufMirrorCandidates({
+        root: classicalMirrorsRoot.text,
+        mirrors: classicalSignedMirrors.text,
+        expectedRootSha256: classicalMirrorsRoot.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      selectTufMirrorCandidates({
+        root: root.text,
+        mirrors: mirrors.text,
+        expectedRootSha256: root.document_sha256,
+        kind: 'metadata',
+        path: 'targets.json',
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: true, reason: 'selected' });
+
+    const routeCalls: string[] = [];
+    const routeFetch = (body: string): typeof fetch => async (request) => {
+      routeCalls.push(request instanceof URL ? request.toString() : typeof request === 'string' ? request : request.url);
+      return new Response(body, { status: 200 });
+    };
+    const synced = await fetchTufVerifiedMetadata({
+      root: root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: root.document_sha256,
+      now: NOW,
+      requirePqc: true,
+      fetchFn: routeFetch(pqcTargets.text),
+    });
+    expect(synced).toMatchObject({ valid: true, reason: 'synced' });
+    expect(routeCalls).toEqual(['https://pqc.example.test/meta/targets.json']);
+
+    const rejectedTargets = await fetchTufVerifiedMetadata({
+      root: root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: root.document_sha256,
+      now: NOW,
+      requirePqc: true,
+      fetchFn: routeFetch(classicalTargets.text),
+    });
+    expect(rejectedTargets).toMatchObject({
+      valid: false,
+      reason: 'TUF_PQC_THRESHOLD_NOT_MET',
+    });
+
+    const noFetch: typeof fetch = async () => {
+      throw new Error('fetch should not be called');
+    };
+    await expect(fetchTufVerifiedRootUpdate({
+      root: classicalRepository.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: classicalRepository.root.document_sha256,
+      now: NOW,
+      requirePqc: true,
+      fetchFn: noFetch,
+    })).resolves.toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    await expect(refreshTufClient({
+      root: classicalRepository.root.text,
+      mirrors: mirrors.text,
+      expectedRootSha256: classicalRepository.root.document_sha256,
+      now: NOW,
+      requirePqc: true,
+      fetchFn: noFetch,
+    })).resolves.toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    await expect(fetchTufMirrorResource({
+      root: classicalMirrorsRoot.text,
+      mirrors: classicalSignedMirrors.text,
+      expectedRootSha256: classicalMirrorsRoot.document_sha256,
+      kind: 'metadata',
+      path: 'targets.json',
+      now: NOW,
+      requirePqc: true,
+      fetchFn: noFetch,
+    })).resolves.toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+  });
+});

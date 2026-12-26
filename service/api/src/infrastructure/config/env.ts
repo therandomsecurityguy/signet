@@ -95,6 +95,12 @@ const EnvSchema = z.object({
   // digests are pinned out of band so a metadata upload cannot create trust.
   TUF_ENABLED: z.string().optional().transform((value) => value === 'true'),
   TUF_ROOT_BOOTSTRAP: z.string().default('{}'),
+  // Deployment-wide TUF signing policy: require every role threshold to be
+  // met by valid ML-DSA-65 signatures alone. Disabled by default.
+  TUF_REQUIRE_PQC: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
   KEYLESS_TRUSTED_ROOTS: z.string().optional(),
   KEYLESS_ALLOWED_ISSUERS: z.string().optional(),
   KEYLESS_ALLOWED_SUBJECTS: z.string().optional(),
@@ -191,6 +197,9 @@ const EnvSchema = z.object({
     const bootstrapRoots = parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP);
     if (env.TUF_ENABLED && Object.keys(bootstrapRoots).length === 0) {
       ctx.addIssue({ code: 'custom', message: 'TUF_ENABLED=true requires at least one TUF_ROOT_BOOTSTRAP entry.' });
+    }
+    if (env.TUF_REQUIRE_PQC && !env.TUF_ENABLED) {
+      ctx.addIssue({ code: 'custom', message: 'TUF_REQUIRE_PQC=true requires TUF_ENABLED=true.' });
     }
   } catch (err) {
     ctx.addIssue({ code: 'custom', message: err instanceof Error ? err.message : 'Invalid TUF_ROOT_BOOTSTRAP.' });

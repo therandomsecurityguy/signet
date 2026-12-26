@@ -683,6 +683,18 @@ describe('RegistryServiceConnector TUF reads', () => {
       safeMessage: 'TUF metadata has expired.',
     },
     {
+      coreCode: 'TUF_THRESHOLD_NOT_MET',
+      code: 'TUF_THRESHOLD_NOT_MET',
+      status: 409,
+      safeMessage: 'TUF signature threshold was not met.',
+    },
+    {
+      coreCode: 'TUF_PQC_THRESHOLD_NOT_MET',
+      code: 'TUF_PQC_THRESHOLD_NOT_MET',
+      status: 409,
+      safeMessage: 'TUF signature threshold was not met by valid ML-DSA-65 signatures.',
+    },
+    {
       coreCode: 'TUF_TARGETS_ROOT_MISMATCH',
       code: 'TUF_TARGETS_ROOT_MISMATCH',
       status: 409,
@@ -907,6 +919,7 @@ describe('TUF env configuration', () => {
   it('defaults to TUF disabled with an empty bootstrap map', () => {
     const env = loadEnv(baseEnv);
     expect(env.TUF_ENABLED).toBe(false);
+    expect(env.TUF_REQUIRE_PQC).toBe(false);
     expect(env.TUF_ROOT_BOOTSTRAP).toBe('{}');
   });
 
@@ -917,7 +930,21 @@ describe('TUF env configuration', () => {
       TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: SHA_A }),
     });
     expect(env.TUF_ENABLED).toBe(true);
+    expect(env.TUF_REQUIRE_PQC).toBe(false);
     expect(env.TUF_ROOT_BOOTSTRAP).toBe(JSON.stringify({ signet: SHA_A }));
+  });
+
+  it('requires TUF_ENABLED=true for TUF_REQUIRE_PQC=true and accepts PQC policy', () => {
+    expect(() => loadEnv({ ...baseEnv, TUF_REQUIRE_PQC: 'true' })).toThrow(
+      'TUF_REQUIRE_PQC=true requires TUF_ENABLED=true.',
+    );
+    const env = loadEnv({
+      ...baseEnv,
+      TUF_ENABLED: 'true',
+      TUF_REQUIRE_PQC: 'true',
+      TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: SHA_A }),
+    });
+    expect(env.TUF_REQUIRE_PQC).toBe(true);
   });
 
   it('rejects TUF_ENABLED=true without a bootstrap entry and invalid bootstrap config', () => {

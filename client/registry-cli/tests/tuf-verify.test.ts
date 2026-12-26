@@ -9200,3 +9200,240 @@ describe('TUF installed target CLI commands', () => {
   });
 
 });
+
+describe('TUF PQC-required CLI flags', () => {
+  const cliEnv = {
+    API_ORIGIN: 'https://api.example.test',
+    MCP_ORIGIN: 'https://mcp.example.test',
+    WEBAPP_ORIGIN: 'https://webapp.example.test',
+    REPO_ROOT: '/tmp/signet',
+    API_ENV_FILE: '/tmp/api.env',
+    WEBAPP_ENV_FILE: '/tmp/webapp.env',
+    MCP_ENV_FILE: '/tmp/mcp.env',
+  };
+
+  async function writeTufFiles(files: Record<string, string>): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-pqc-'));
+    tempDirs.push(dir);
+    const paths: Record<string, string> = {};
+    for (const [name, content] of Object.entries(files)) {
+      const filePath = path.join(dir, name);
+      await writeFile(filePath, content, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  function buildTufRepo(algorithm: 'ed25519' | 'ml-dsa-65') {
+    const rootKey = generateKey(algorithm);
+    const targetsKey = generateKey(algorithm);
+    const snapshotKey = generateKey(algorithm);
+    const timestampKey = generateKey(algorithm);
+    const mirrorsKey = generateKey(algorithm);
+    const root = createRootDocument({
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    const snapshot = createSnapshotDocument({ root, targets, snapshotKeys: [snapshotKey] });
+    const timestamp = createTimestampDocument({
+      root,
+      snapshot,
+      timestampKeys: [timestampKey],
+    });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['*.json'],
+        }),
+      ],
+    });
+    return { root, targets, snapshot, timestamp, mirrors };
+  }
+
+  it('supports --require-pqc on all offline verify commands', async () => {
+    const classical = buildTufRepo('ed25519');
+    const classicalFiles = await writeTufFiles({
+      'root.json': classical.root.text,
+      'targets.json': classical.targets.text,
+      'snapshot.json': classical.snapshot.text,
+      'timestamp.json': classical.timestamp.text,
+      'mirrors.json': classical.mirrors.text,
+    });
+    const runVerifyCommands = (repo: ReturnType<typeof buildTufRepo>, files: Record<string, string>) => [
+      () => runVerifyTufRootCommand({
+        root: files['root.json']!,
+        sha256: repo.root.document_sha256,
+        now: NOW,
+        'require-pqc': true,
+      }, { log: () => {} }),
+      () => runVerifyTufTargetsCommand({
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        targets: files['targets.json']!,
+        snapshot: files['snapshot.json']!,
+        timestamp: files['timestamp.json']!,
+        now: NOW,
+        'require-pqc': true,
+      }, { log: () => {} }),
+      () => runVerifyTufSnapshotCommand({
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        snapshot: files['snapshot.json']!,
+        now: NOW,
+        'require-pqc': true,
+      }, { log: () => {} }),
+      () => runVerifyTufTimestampCommand({
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        timestamp: files['timestamp.json']!,
+        snapshot: files['snapshot.json']!,
+        now: NOW,
+        'require-pqc': true,
+      }, { log: () => {} }),
+      () => runVerifyTufMirrorsCommand({
+        root: files['root.json']!,
+        'root-sha256': repo.root.document_sha256,
+        mirrors: files['mirrors.json']!,
+        now: NOW,
+        'require-pqc': true,
+      }, { log: () => {} }),
+    ];
+
+    for (const command of runVerifyCommands(classical, classicalFiles)) {
+      await expect(command()).rejects.toThrow(/TUF_PQC_THRESHOLD_NOT_MET/);
+    }
+    await expect(runVerifyTufRootCommand({
+      root: classicalFiles['root.json']!,
+      sha256: classical.root.document_sha256,
+      now: NOW,
+      'require-pqc': 'false',
+    }, { log: () => {} })).rejects.toThrow(/--require-pqc does not take a value/);
+
+    const pqc = buildTufRepo('ml-dsa-65');
+    const pqcFiles = await writeTufFiles({
+      'root.json': pqc.root.text,
+      'targets.json': pqc.targets.text,
+      'snapshot.json': pqc.snapshot.text,
+      'timestamp.json': pqc.timestamp.text,
+      'mirrors.json': pqc.mirrors.text,
+    });
+    for (const command of runVerifyCommands(pqc, pqcFiles)) {
+      await expect(command()).resolves.toMatchObject({ valid: true, reason: 'verified' });
+    }
+  });
+
+  it('supports --require-pqc on all TUF fetch and update commands', async () => {
+    const repo = buildTufRepo('ed25519');
+    const files = await writeTufFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-pqc-out-'));
+    tempDirs.push(outDir);
+    const baseArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root.document_sha256,
+      mirrors: files['mirrors.json']!,
+      now: NOW,
+      'require-pqc': true,
+    };
+    let fetchCalls = 0;
+    const fetchFn: typeof fetch = async () => {
+      fetchCalls += 1;
+      throw new Error('fetch should not be called');
+    };
+    const options = { fetchFn, log: () => {} };
+    const invocations: Array<() => Promise<unknown>> = [
+      () => runTufCommand(cliEnv, 'fetch', {
+        ...baseArgs,
+        kind: 'metadata',
+        path: 'targets.json',
+        output: path.join(outDir, 'targets.json'),
+      }, options),
+      () => runTufCommand(cliEnv, 'update-root', {
+        ...baseArgs,
+        output: path.join(outDir, 'root-out.json'),
+      }, options),
+      () => runTufCommand(cliEnv, 'sync-metadata', {
+        ...baseArgs,
+        'output-dir': path.join(outDir, 'metadata'),
+      }, options),
+      () => runTufCommand(cliEnv, 'fetch-target', {
+        ...baseArgs,
+        'target-path': 'skill-publication.json',
+        output: path.join(outDir, 'target.json'),
+      }, options),
+      () => runTufCommand(cliEnv, 'fetch-targets', {
+        ...baseArgs,
+        'target-path': 'skill-publication.json',
+        'output-dir': path.join(outDir, 'targets'),
+      }, options),
+      () => runTufCommand(cliEnv, 'refresh', {
+        ...baseArgs,
+        'root-output': path.join(outDir, 'refresh-root.json'),
+        'mirrors-output': path.join(outDir, 'refresh-mirrors.json'),
+        'output-dir': path.join(outDir, 'refresh-metadata'),
+      }, options),
+    ];
+    for (const invoke of invocations) {
+      await expect(invoke()).rejects.toThrow(/TUF_PQC_THRESHOLD_NOT_MET/);
+    }
+    expect(fetchCalls).toBe(0);
+  });
+
+  it('rejects --require-pqc=value tokens parsed by the CLI option parser', async () => {
+    const repo = buildTufRepo('ed25519');
+    const files = await writeTufFiles({
+      'root.json': repo.root.text,
+      'mirrors.json': repo.mirrors.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-pqc-eq-'));
+    tempDirs.push(outDir);
+
+    const verifyParsed = parseArgs([
+      'verify',
+      'tuf-root',
+      '--root',
+      files['root.json']!,
+      '--sha256',
+      repo.root.document_sha256,
+      '--now',
+      NOW,
+      '--require-pqc=true',
+    ]);
+    expect(verifyParsed).toMatchObject({ group: 'verify', action: 'tuf-root' });
+    await expect(
+      runVerifyTufRootCommand(verifyParsed.args, { log: () => {} }),
+    ).rejects.toThrow(/--require-pqc does not take a value/);
+
+    const tufParsed = parseArgs([
+      'tuf',
+      'sync-metadata',
+      '--root',
+      files['root.json']!,
+      '--root-sha256',
+      repo.root.document_sha256,
+      '--mirrors',
+      files['mirrors.json']!,
+      '--output-dir',
+      path.join(outDir, 'meta'),
+      '--now',
+      NOW,
+      '--require-pqc=false',
+    ]);
+    expect(tufParsed).toMatchObject({ group: 'tuf', action: 'sync-metadata' });
+    await expect(
+      runTufCommand(cliEnv, 'sync-metadata', tufParsed.args, { log: () => {} }),
+    ).rejects.toThrow(/--require-pqc does not take a value/);
+  });
+});

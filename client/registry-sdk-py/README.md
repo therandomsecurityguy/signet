@@ -213,8 +213,15 @@ What you get:
   `Content-Digest` is missing or mismatched; no TUF writes are exposed.
 - Offline TUF verifiers — `verify_tuf_root_metadata`,
   `verify_tuf_snapshot_metadata`, `verify_tuf_timestamp_metadata`,
-  `verify_tuf_targets_metadata`, and `verify_tuf_mirrors_metadata` reproduce the
-  TS SDK/CLI bounded parser and crypto semantics locally: root digest pin or
+  `verify_tuf_targets_metadata`, and `verify_tuf_mirrors_metadata` (plus the
+  verified mirror/fetch/update/refresh helpers below) accept
+  `require_pqc=True` to require every role threshold—including both old and new
+  root thresholds during rotation—to be met by valid ML-DSA-65 signatures alone.
+  Classical signatures are still verified/reported but do not count; insufficient
+  PQC fails closed with `TUF_PQC_THRESHOLD_NOT_MET`. `require_pqc` must be a
+  boolean (`TUF_OPTION_INVALID` otherwise) and defaults to False for backward
+  compatibility. These helpers reproduce the TS SDK/CLI bounded parser and
+  crypto semantics locally: root digest pin or
   `previous_root` anchor (required), self/old-root thresholds, dual-threshold
   rotation, standalone root-bound snapshot/timestamp verification (role
   configuration, threshold, root binding, expiry bounds, optional binding

@@ -201,7 +201,16 @@ const artifact = await client.fetchArtifact({ sha256: envelope.artifacts[0].sha2
 if (!artifact.digest_verified) throw new Error('artifact bytes do not match their digest');
 ```
 
-- `verifyTufRootMetadata({ root, expectedSha256 | previousRoot, previousRoot?, repositoryId?, now? })`
+All offline TUF verifiers and verified mirror/fetch/update/refresh helpers
+accept an optional `requirePqc: true` flag (Python SDK: `require_pqc=True`).
+When enabled, every role threshold—root, targets, delegated targets, snapshot,
+timestamp, mirrors, and both old/new root thresholds during rotation—must be
+met by valid ML-DSA-65 signatures alone; classical signatures are still
+verified/reported but do not count, and insufficient PQC fails closed with
+`TUF_PQC_THRESHOLD_NOT_MET`. Non-boolean values fail with `TUF_OPTION_INVALID`.
+The default is off for backward compatibility.
+
+- `verifyTufRootMetadata({ root, expectedSha256 | previousRoot, previousRoot?, repositoryId?, now?, requirePqc? })`
   verifies a local TUF root offline (bytes or UTF-8 text) and requires at least
   one trust anchor: exact `expectedSha256` root digest pin or `previousRoot`
   (or both). Checks root self-threshold, non-expiry, and, with `previousRoot`,

@@ -633,7 +633,12 @@ function verifyTufThreshold(
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
+  options?: { require_pqc?: boolean },
 ): TufThresholdVerdict {
+  if (options?.require_pqc !== undefined && typeof options.require_pqc !== 'boolean') {
+    fail('TUF_OPTION_INVALID', 'require_pqc must be a boolean.');
+  }
+  const requirePqc = options?.require_pqc === true;
   if (
     role !== 'root' &&
     role !== 'targets' &&
@@ -694,6 +699,7 @@ function verifyTufThreshold(
 
   const signatures: TufSignatureVerdict[] = [];
   const validKeyIds: string[] = [];
+  const pqcValidKeyIds: string[] = [];
   const seenSignatureIds = new Set<string>();
 
   for (const signature of envelope.signatures) {
@@ -732,6 +738,9 @@ function verifyTufThreshold(
             );
       if (valid) {
         validKeyIds.push(parsedSignature.keyid);
+        if (material.algorithm === 'ml-dsa-65') {
+          pqcValidKeyIds.push(parsedSignature.keyid);
+        }
         signatures.push({ keyid: parsedSignature.keyid, status: 'valid' });
       } else {
         signatures.push({
@@ -750,12 +759,23 @@ function verifyTufThreshold(
   }
 
   const hasInvalidSignature = signatures.some((signature) => signature.status === 'invalid');
+  if (
+    requirePqc &&
+    !hasInvalidSignature &&
+    pqcValidKeyIds.length < roleAuthorization.threshold
+  ) {
+    fail(
+      'TUF_PQC_THRESHOLD_NOT_MET',
+      `TUF ${role} signature threshold requires ${roleAuthorization.threshold} valid ML-DSA-65 signature(s); found ${pqcValidKeyIds.length}.`,
+    );
+  }
+  const thresholdKeyCount = requirePqc ? pqcValidKeyIds.length : validKeyIds.length;
   return {
     role,
     threshold: roleAuthorization.threshold,
     valid_key_ids: validKeyIds,
     signatures,
-    verified: !hasInvalidSignature && validKeyIds.length >= roleAuthorization.threshold,
+    verified: !hasInvalidSignature && thresholdKeyCount >= roleAuthorization.threshold,
   };
 }
 
@@ -2215,6 +2235,7 @@ function verifyDelegatedTargetsGraph(input: {
   snapshot: ParsedSnapshot;
   delegatedRoles?: Record<string, Uint8Array>;
   nowMs: number;
+  require_pqc?: boolean;
 }): { summaries: TufDelegatedRoleSummary[]; verified: boolean | null } {
   const delegations = input.topTargets.signed.delegations;
   const provided = input.delegatedRoles;
@@ -2293,6 +2314,7 @@ function verifyDelegatedTargetsGraph(input: {
         roleDef,
         'targets',
         current.keys,
+        { require_pqc: input.require_pqc },
       );
       if (!roleVerdict.verified) {
         fail(
@@ -2386,6 +2408,8 @@ export function verifyTufRootMetadata(input: {
   previous_root?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufRootVerification {
   const documentSha = sha256Hex(input.root);
   const result: TufRootVerification = {
@@ -2434,6 +2458,8 @@ export function verifyTufRootMetadata(input: {
       parsed.signed,
       parsed.signed.roles.root,
       'root',
+      undefined,
+      { require_pqc: input.require_pqc },
     );
     result.threshold = rootVerdict.threshold;
     result.valid_signature_count = rootVerdict.valid_key_ids.length;
@@ -2458,6 +2484,8 @@ export function verifyTufRootMetadata(input: {
         previous.signed,
         previous.signed.roles.root,
         'root',
+        undefined,
+        { require_pqc: input.require_pqc },
       );
       if (!previousVerdict.verified) {
         fail(
@@ -2471,6 +2499,7 @@ export function verifyTufRootMetadata(input: {
         previous.signed.roles.root,
         'root',
         previous.signed.keys,
+        { require_pqc: input.require_pqc },
       );
       result.checks.old_root_threshold_verified = oldThresholdVerdict.verified;
       if (!oldThresholdVerdict.verified) {
@@ -2525,6 +2554,8 @@ export function verifyTufTargetsMetadata(input: {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufTargetsVerification {
   const rootSha = sha256Hex(input.root);
   const documentSha = sha256Hex(input.targets);
@@ -2585,6 +2616,8 @@ export function verifyTufTargetsMetadata(input: {
       root.signed,
       root.signed.roles.root,
       'root',
+      undefined,
+      { require_pqc: input.require_pqc },
     );
     result.checks.root_threshold_verified = rootVerdict.verified;
     if (!rootVerdict.verified) {
@@ -2626,6 +2659,7 @@ export function verifyTufTargetsMetadata(input: {
       root.signed.roles.targets,
       'targets',
       root.signed.keys,
+      { require_pqc: input.require_pqc },
     );
     result.threshold = targetsVerdict.threshold;
     result.valid_signature_count = targetsVerdict.valid_key_ids.length;
@@ -2725,6 +2759,7 @@ export function verifyTufTargetsMetadata(input: {
         snapshotRole!,
         'snapshot',
         root.signed.keys,
+        { require_pqc: input.require_pqc },
       );
       result.snapshot_threshold = snapshotVerdict.threshold;
       result.snapshot_valid_signature_count = snapshotVerdict.valid_key_ids.length;
@@ -2765,6 +2800,7 @@ export function verifyTufTargetsMetadata(input: {
           snapshot,
           ...(input.delegated_roles !== undefined ? { delegatedRoles: input.delegated_roles } : {}),
           nowMs,
+          require_pqc: input.require_pqc,
         });
         result.checks.delegated_roles_verified = delegated.verified;
         if (delegated.summaries.length > 0) result.delegated_roles = delegated.summaries;
@@ -2828,6 +2864,7 @@ export function verifyTufTargetsMetadata(input: {
         timestampRole!,
         'timestamp',
         root.signed.keys,
+        { require_pqc: input.require_pqc },
       );
       result.timestamp_threshold = timestampVerdict.threshold;
       result.timestamp_valid_signature_count = timestampVerdict.valid_key_ids.length;
@@ -2898,9 +2935,9 @@ export type RunTufVerifyCommandOptions = {
 };
 
 const ROOT_USAGE =
-  'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
 const TARGETS_USAGE =
-  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
 
 function readOptionalStringArg(
   args: TufVerifyCliArgs,
@@ -2970,6 +3007,22 @@ function readOptionalNowArg(args: TufVerifyCliArgs, usage: string): number | und
   }
 }
 
+function readOptionalBooleanFlag(
+  args: TufVerifyCliArgs,
+  key: string,
+  usage: string,
+): boolean {
+  if (Object.keys(args).some((candidate) => candidate.startsWith(`${key}=`))) {
+    throw new Error(`Usage: ${usage} (--${key} does not take a value)`);
+  }
+  const raw = args[key];
+  if (raw === undefined) return false;
+  if (raw !== true) {
+    throw new Error(`Usage: ${usage} (--${key} does not take a value)`);
+  }
+  return true;
+}
+
 async function readDelegatedRoleArgs(
   args: TufVerifyCliArgs,
   usage: string,
@@ -3031,6 +3084,7 @@ export async function runVerifyTufRootCommand(
   }
   const repositoryId = readOptionalRepositoryIdArg(args, ROOT_USAGE);
   const now = readOptionalNowArg(args, ROOT_USAGE);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', ROOT_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const previousRoot =
     previousRootPath !== undefined
@@ -3043,6 +3097,7 @@ export async function runVerifyTufRootCommand(
     ...(previousRoot !== undefined ? { previous_root: previousRoot } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(requirePqc ? { require_pqc: true } : {}),
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -3072,6 +3127,7 @@ export async function runVerifyTufTargetsCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, TARGETS_USAGE);
   const now = readOptionalNowArg(args, TARGETS_USAGE);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', TARGETS_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const targets = await readInputFile(targetsPath, 'targets');
   const snapshot =
@@ -3106,6 +3162,7 @@ export async function runVerifyTufTargetsCommand(
       : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(requirePqc ? { require_pqc: true } : {}),
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -3122,6 +3179,8 @@ export function verifyTufMirrorsMetadata(input: {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufMirrorsVerification {
   const rootSha = sha256Hex(input.root);
   const documentSha = sha256Hex(input.mirrors);
@@ -3168,6 +3227,8 @@ export function verifyTufMirrorsMetadata(input: {
       root.signed,
       root.signed.roles.root,
       'root',
+      undefined,
+      { require_pqc: input.require_pqc },
     );
     result.checks.root_threshold_verified = rootVerdict.verified;
     if (!rootVerdict.verified) {
@@ -3213,6 +3274,7 @@ export function verifyTufMirrorsMetadata(input: {
       mirrorsRole,
       'mirrors',
       root.signed.keys,
+      { require_pqc: input.require_pqc },
     );
     result.threshold = mirrorsVerdict.threshold;
     result.valid_signature_count = mirrorsVerdict.valid_key_ids.length;
@@ -3272,7 +3334,7 @@ export function verifyTufMirrorsMetadata(input: {
 
 
 const MIRRORS_USAGE =
-  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
 
 export async function runVerifyTufMirrorsCommand(
   args: TufVerifyCliArgs,
@@ -3298,6 +3360,7 @@ export async function runVerifyTufMirrorsCommand(
   }
   const repositoryId = readOptionalRepositoryIdArg(args, MIRRORS_USAGE);
   const now = readOptionalNowArg(args, MIRRORS_USAGE);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', MIRRORS_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const mirrors = await readInputFile(mirrorsPath, 'mirrors');
   const previousMirrors =
@@ -3311,6 +3374,7 @@ export async function runVerifyTufMirrorsCommand(
     ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(requirePqc ? { require_pqc: true } : {}),
   };
 
   const result =
@@ -3418,6 +3482,8 @@ export function selectTufMirrorCandidates(input: {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufMirrorSelectionResult {
   const verification = verifyTufMirrorsMetadata({
     root: input.root,
@@ -3426,6 +3492,7 @@ export function selectTufMirrorCandidates(input: {
     ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   const failSelection = (reason: string, message: string): TufMirrorSelectionResult => ({
     ...verification,
@@ -3527,6 +3594,8 @@ export type TufMirrorFetchInput = {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
   expected_sha256?: string;
   expected_length?: number;
   max_bytes?: number;
@@ -3817,6 +3886,7 @@ export async function fetchTufMirrorResource(
     ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!selection.valid) {
     return { ...selection, fetched: false, attempts: [], bytes: new Uint8Array(0) };
@@ -3968,6 +4038,8 @@ export function verifyTufSnapshotMetadata(input: {
   previous_snapshot?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufSnapshotVerification {
   const result: TufSnapshotVerification = {
     valid: false,
@@ -4017,6 +4089,8 @@ export function verifyTufSnapshotMetadata(input: {
       root.signed,
       root.signed.roles.root,
       'root',
+      undefined,
+      { require_pqc: input.require_pqc },
     );
     result.checks.root_threshold_verified = rootVerdict.verified;
     if (!rootVerdict.verified) {
@@ -4056,6 +4130,7 @@ export function verifyTufSnapshotMetadata(input: {
       snapshotRole,
       'snapshot',
       root.signed.keys,
+      { require_pqc: input.require_pqc },
     );
     result.threshold = verdict.threshold;
     result.valid_signature_count = verdict.valid_key_ids.length;
@@ -4183,6 +4258,8 @@ export function verifyTufTimestampMetadata(input: {
   previous_timestamp?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
 }): TufTimestampVerification {
   const result: TufTimestampVerification = {
     valid: false,
@@ -4232,6 +4309,8 @@ export function verifyTufTimestampMetadata(input: {
       root.signed,
       root.signed.roles.root,
       'root',
+      undefined,
+      { require_pqc: input.require_pqc },
     );
     result.checks.root_threshold_verified = rootVerdict.verified;
     if (!rootVerdict.verified) {
@@ -4271,6 +4350,7 @@ export function verifyTufTimestampMetadata(input: {
       timestampRole,
       'timestamp',
       root.signed.keys,
+      { require_pqc: input.require_pqc },
     );
     result.threshold = verdict.threshold;
     result.valid_signature_count = verdict.valid_key_ids.length;
@@ -4347,9 +4427,9 @@ export function verifyTufTimestampMetadata(input: {
 }
 
 const SNAPSHOT_USAGE =
-  'registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
 const TIMESTAMP_USAGE =
-  'registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ]';
+  'registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
 
 export async function runVerifyTufSnapshotCommand(
   args: TufVerifyCliArgs,
@@ -4367,6 +4447,7 @@ export async function runVerifyTufSnapshotCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, SNAPSHOT_USAGE);
   const now = readOptionalNowArg(args, SNAPSHOT_USAGE);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', SNAPSHOT_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const snapshot = await readInputFile(snapshotPath, 'snapshot');
   const targets =
@@ -4385,6 +4466,7 @@ export async function runVerifyTufSnapshotCommand(
     ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(requirePqc ? { require_pqc: true } : {}),
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -4409,6 +4491,7 @@ export async function runVerifyTufTimestampCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, TIMESTAMP_USAGE);
   const now = readOptionalNowArg(args, TIMESTAMP_USAGE);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', TIMESTAMP_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const timestamp = await readInputFile(timestampPath, 'timestamp');
   const snapshot =
@@ -4426,6 +4509,7 @@ export async function runVerifyTufTimestampCommand(
     ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
+    ...(requirePqc ? { require_pqc: true } : {}),
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -4472,6 +4556,8 @@ export type TufMetadataSyncInput = {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
   max_bytes?: number;
   timeout_ms?: number;
   fetchFn?: typeof fetch;
@@ -4485,6 +4571,7 @@ export async function fetchTufVerifiedMetadata(
     expected_sha256: input.expected_root_sha256,
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   const base: TufMetadataSyncResult = {
     valid: false,
@@ -4568,6 +4655,7 @@ export async function fetchTufVerifiedMetadata(
       ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
       ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
       ...(expected !== undefined
         ? { expected_length: expected.length, expected_sha256: expected.sha256 }
         : {}),
@@ -4636,6 +4724,7 @@ export async function fetchTufVerifiedMetadata(
         : {}),
       ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     });
     if (!verification.valid) {
       return {
@@ -4668,6 +4757,7 @@ export async function fetchTufVerifiedMetadata(
       : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!timestampInitial.valid) {
     return fail(
@@ -4698,6 +4788,7 @@ export async function fetchTufVerifiedMetadata(
     ...(input.previous_snapshot !== undefined ? { previous_snapshot: input.previous_snapshot } : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!snapshotVerification.valid) {
     return fail(
@@ -4716,6 +4807,7 @@ export async function fetchTufVerifiedMetadata(
       : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!timestampBound.valid) {
     return fail(
@@ -4790,6 +4882,7 @@ export async function fetchTufVerifiedMetadata(
       : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!verification.valid) {
     return {
@@ -5089,6 +5182,7 @@ export async function fetchTufVerifiedTarget(
     ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     expected_length: resolved.record.length,
     expected_sha256: resolved.record.hashes.sha256,
     max_bytes: effectiveMaxBytes,
@@ -5390,6 +5484,7 @@ export async function fetchTufVerifiedTargets(
       ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
       ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
       expected_length: resolved.record.length,
       expected_sha256: resolved.record.hashes.sha256,
       max_bytes: effectiveMaxBytes,
@@ -6532,6 +6627,8 @@ export type TufRootUpdateInput = {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
   max_root_updates?: number;
   max_bytes?: number;
   timeout_ms?: number;
@@ -6549,6 +6646,7 @@ export async function fetchTufVerifiedRootUpdate(
     expected_sha256: input.expected_root_sha256,
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   const previousRootSha256 = rootVerification.document_sha256;
   const base: TufRootUpdateResult = {
@@ -6670,6 +6768,7 @@ export async function fetchTufVerifiedRootUpdate(
       ...(input.previous_mirrors !== undefined ? { previous_mirrors: input.previous_mirrors } : {}),
       ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
       max_bytes: fetchOptions.maxBytes,
       timeout_ms: fetchTimeoutMs,
       fetchFn,
@@ -6728,6 +6827,7 @@ export async function fetchTufVerifiedRootUpdate(
       expected_sha256: fetched.sha256,
       ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     });
     if (!verification.valid) {
       return fail(
@@ -6896,6 +6996,8 @@ export type TufClientRefreshInput = {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  require_pqc?: boolean;
   max_root_updates?: number;
   max_bytes?: number;
   timeout_ms?: number;
@@ -6979,6 +7081,7 @@ export async function refreshTufClient(
     ...(input.max_root_updates !== undefined ? { max_root_updates: input.max_root_updates } : {}),
     ...(input.max_bytes !== undefined ? { max_bytes: input.max_bytes } : {}),
     ...(input.timeout_ms !== undefined ? { timeout_ms: input.timeout_ms } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
   });
   const afterRootBase = (
@@ -7037,6 +7140,7 @@ export async function refreshTufClient(
       : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
   });
   if (!initialMirrorsVerification.valid || initialMirrorsVerification.version === undefined) {
     return {
@@ -7067,6 +7171,7 @@ export async function refreshTufClient(
       ...(selectedPrevious !== undefined ? { previous_mirrors: selectedPrevious } : {}),
       ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
+      ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     });
     if (!verification.valid || verification.version === undefined) {
       return {
@@ -7120,6 +7225,7 @@ export async function refreshTufClient(
             : {}),
           ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
           ...(input.now !== undefined ? { now: input.now } : {}),
+          ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
           max_bytes: input.max_bytes,
           timeout_ms: Math.min(60_000, Math.max(1, Math.ceil(remainingBeforeMirrors))),
           ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
@@ -7149,6 +7255,7 @@ export async function refreshTufClient(
         previous_mirrors: previousMirrorsInput,
         ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
         ...(input.now !== undefined ? { now: input.now } : {}),
+        ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
       });
       if (!verification.valid || verification.version === undefined) {
         return {
@@ -7218,6 +7325,7 @@ export async function refreshTufClient(
     ...(previousDelegatedRoles !== undefined ? { previous_delegated_roles: previousDelegatedRoles } : {}),
     ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
     ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
     ...(input.max_bytes !== undefined ? { max_bytes: input.max_bytes } : {}),
     timeout_ms: Math.min(60_000, Math.max(1, Math.ceil(remainingBeforeMetadata))),
     ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
