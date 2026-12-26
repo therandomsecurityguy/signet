@@ -220,12 +220,16 @@ Publication and lifecycle:
   touches recorded/directory/symlink entries, backup identity verification with
   best-effort rollback; no automatic/wildcard/recursive deletion), and bounded
   explicit unrecorded entry pruning (`registry-operator tuf
-  prune-unrecorded-entries [--dry-run]`; exact named unrecorded regular files,
-  symlinks, and empty directories including non-target-grammar names; recorded/
-  missing/non-empty-directory/special-file/unreadable selections abort all
-  changes, state unchanged, file/symlink content never read, backup identity
-  verification with best-effort rollback; no automatic/wildcard/recursive
-  directory/special-file deletion);
+  prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
+  [--dry-run]`; exact named unrecorded regular files, symlinks, and empty
+  directories including non-target-grammar names, with explicit opt-ins for
+  recursive removal of selected non-empty directory trees after identity
+  verification with nested symlinks unlinked not followed and for
+  identity-verified special FIFO/socket/device unlink; default recorded/missing/
+  non-empty-directory/special-file/unreadable selections abort all changes,
+  state unchanged, file/symlink content never read, backup identity
+  verification with best-effort rollback; no automatic/wildcard deletion or
+  unflagged recursive/special-file removal);
   `docs/tuf-metadata.md`; bounded profile, not full TUF; no signing-key custody
   or background timestamp/update scheduler)
 - opt-in writer-isolated namespaces for every skill/agent mutation, with
@@ -465,14 +469,18 @@ Canonicalization and signatures:
   characters, not starting with `--`, not ending with `.` or space, no `:`, and
   no Windows reserved device stems such as `CON`/`NUL`/`COM1`/`LPT1` including
   dot-suffixed forms; admits non-target-grammar names) that exactly match
-  scan-classified top-level entries; supports regular files,
-  symbolic links (without following/touching the target), and empty directories
-  (checked non-recursively); recorded/missing/non-empty-directory/special-file/
-  unreadable selections abort all changes; `--dry-run` planned output; state
-  never modified; backup identity verification and best-effort rollback; no
-  network/API token, wildcard/automatic/recursive directory/special-file
-  deletion, file/symlink content reads, metadata re-auth, or crash-atomic
-  transaction
+  scan-classified top-level entries; supports regular files, symbolic links
+  (without following/touching the target), and empty directories (checked
+  non-recursively); explicit `--allow-non-empty-directory` opt-in permits
+  selected non-empty directory trees (recursive removal after identity
+  verification, nested symlinks unlinked not followed) and
+  `--allow-special-file` permits selected FIFO/socket/device entries
+  (identity-verified unlink); default recorded/missing/non-empty-directory/
+  special-file/unreadable selections abort all changes; `--dry-run` planned
+  output; state never modified; backup identity verification and best-effort
+  rollback; no network/API token, wildcard/automatic or unflagged recursive/
+  special-file deletion, file/symlink content reads, metadata re-auth, or
+  crash-atomic transaction
 - `registry-operator tuf prune-installed-targets`: local bounded pruning of
   1..32 explicitly selected recorded installed targets (same regular-file,
   no-follow/non-blocking, bounded read, and length/SHA-256 checks; missing
