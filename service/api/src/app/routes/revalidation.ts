@@ -169,6 +169,7 @@ export function registerRevalidationRoutes(
     const parsed = c.req.valid('query');
     try {
       const report = await deps.revalidation.getPublishedOntologyImpact({
+        ontology_kind: parsed.ontology_kind,
         publication_urn: parsed.publication_urn,
         validation_report_artifact_urn: parsed.validation_report_artifact_urn,
         ...(parsed.target_ontology_version !== undefined

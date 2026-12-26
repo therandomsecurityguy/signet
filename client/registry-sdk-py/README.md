@@ -79,6 +79,7 @@ impact = client.get_ontology_impact(
 published = client.get_published_ontology_impact(
     "urn:sg:skill-version:skill:foo@v1",
     "urn:sg:artifact:sha256:<64 lowercase hex>",
+    ontology_kind="skill_area",  # or "registry_shape"
     target_ontology_version="skill-area/v2",
 )
 
@@ -592,7 +593,8 @@ What you get:
   attention inbox, usage signals, advisory usage feedback, and read-only
   advisory ontology governance reads (`get_ontology_current`,
   `get_ontology_drift`, `get_ontology_impact`, and
-  `get_published_ontology_impact` — fail-closed, no writes or automatic
+  `get_published_ontology_impact` — both impact reads default to `skill_area`
+  and accept `registry_shape`; fail-closed, no writes or automatic
   recertification). Path segments and query filters are encoded correctly;
   `api_token` and custom headers are propagated, and HTTP error envelopes
   become `RegistryClientError`.

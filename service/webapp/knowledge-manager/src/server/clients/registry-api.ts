@@ -1287,10 +1287,10 @@ export type PublishedOntologyImpact = {
   assessment_scope: 'published_validation_report';
   evidence_kind: 'validation_report';
   evaluated: boolean;
-  ontology_kind: 'skill_area';
+  ontology_kind: OntologyKind;
   target_source: 'current' | 'explicit';
   target_ontology: OntologyDriftPackage | null;
-  current: OntologyRecertificationImpactCurrent & { ontology_kind: 'skill_area' };
+  current: OntologyRecertificationImpactCurrent;
   item: PublishedOntologyImpactItem | null;
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };
@@ -1663,6 +1663,7 @@ export interface RegistryApiClient {
     offset?: number;
   }): Promise<OntologyRecertificationImpact>;
   getPublishedOntologyImpact(input: {
+    ontologyKind?: OntologyKind;
     publicationUrn: string;
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
@@ -2467,12 +2468,13 @@ export class HttpRegistryApiClient implements RegistryApiClient {
   }
 
   async getPublishedOntologyImpact(input: {
+    ontologyKind?: OntologyKind;
     publicationUrn: string;
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
   }): Promise<PublishedOntologyImpact> {
     const query = new URLSearchParams({
-      ontology_kind: 'skill_area',
+      ontology_kind: input.ontologyKind ?? 'skill_area',
       publication_urn: input.publicationUrn,
       validation_report_artifact_urn: input.validationReportArtifactUrn,
     });

@@ -706,11 +706,13 @@ export class RegistryClient {
 
   /**
    * Inspect one explicit published or lifecycle-deprecated validation report
-   * against operator-current or an optional explicit target ontology. Read-only
-   * and advisory (fail-closed evidence checks; no writes, validation, or
-   * automatic recertification).
+   * against operator-current or an optional explicit target ontology for the
+   * requested kind (`skill_area` default, or `registry_shape`). Read-only and
+   * advisory (fail-closed evidence checks; no writes, validation, or automatic
+   * recertification).
    */
   async getPublishedOntologyImpact(input: {
+    ontology_kind?: 'skill_area' | 'registry_shape';
     publication_urn: string;
     validation_report_artifact_urn: string;
     target_ontology_version?: string;
@@ -719,7 +721,7 @@ export class RegistryClient {
       await this.client.GET('/v1/recertification/published-ontology-impact', {
         params: {
           query: {
-            ontology_kind: 'skill_area',
+            ontology_kind: input.ontology_kind ?? 'skill_area',
             publication_urn: input.publication_urn,
             validation_report_artifact_urn: input.validation_report_artifact_urn,
             ...(input.target_ontology_version !== undefined

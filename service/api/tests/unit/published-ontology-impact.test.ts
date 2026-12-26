@@ -63,7 +63,7 @@ const NOT_FOUND_MESSAGE = 'Published or deprecated version or selected validatio
 const INVALID_MESSAGE = 'Selected validation report is not a valid published or deprecated validation snapshot.';
 
 type ImpactReport = z.infer<typeof PublishedOntologyImpactOutputSchema>;
-type ImpactSelection = RegistryValidationReportSelection & { ontology_kind: 'skill_area' };
+type ImpactSelection = RegistryValidationReportSelection & { ontology_kind: 'skill_area' | 'registry_shape' };
 type TestApp = Awaited<ReturnType<typeof buildTestApp>>;
 type TestDependencies = AppDependencies;
 type SnapshotResolver = {
@@ -82,6 +82,7 @@ type PublishedEvidenceLoader = {
 type CurrentInput = {
   declaration_id: string;
   expected: string | null;
+  ontology_kind?: 'skill_area' | 'registry_shape';
 } & (
   | { action: 'declare'; ontology_version: string }
   | { action: 'clear' }
@@ -317,7 +318,7 @@ async function declareCurrent(
 ): Promise<OntologyCurrentDeclaration> {
   const response = await postJson(app, token, '/v1/ontology-current', {
     declaration_id: input.declaration_id,
-    ontology_kind: 'skill_area',
+    ontology_kind: input.ontology_kind ?? 'skill_area',
     expected_current_declaration_sha256: input.expected,
     rationale: input.action === 'clear'
       ? 'Clear the explicit current declaration.'
@@ -586,9 +587,13 @@ async function seedPublished(
   return { node, report };
 }
 
-function selection(node: GraphNode, report: EvidenceFixture): ImpactSelection {
+function selection(
+  node: GraphNode,
+  report: EvidenceFixture,
+  ontologyKind: 'skill_area' | 'registry_shape' = 'skill_area',
+): ImpactSelection {
   return {
-    ontology_kind: 'skill_area',
+    ontology_kind: ontologyKind,
     publication_urn: node.urn,
     validation_report_artifact_urn: report.artifact_urn,
   };
@@ -746,7 +751,7 @@ describe('operator-selected published validation report ontology impact', () => 
       `${prefix}publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}`,
       `${prefix}ontology_kind=skill_area&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
-      `${prefix}ontology_kind=registry_shape&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
+      `${prefix}ontology_kind=domain&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
       `${prefix}ontology_kind=skill_area&publication_urn=not-a-version-urn&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent('urn:sg:skill-version:skill:bad@v0')}&validation_report_artifact_urn=${encodeURIComponent(selected.validation_report_artifact_urn)}`,
       `${prefix}ontology_kind=skill_area&publication_urn=${encodeURIComponent(selected.publication_urn)}&validation_report_artifact_urn=urn:sg:artifact:sha256:ABC`,
@@ -799,6 +804,154 @@ describe('operator-selected published validation report ontology impact', () => 
     const operation = document.paths['/v1/recertification/published-ontology-impact']?.get;
     expect(operation?.responses).toHaveProperty('404');
     expect(operation?.responses).toHaveProperty('422');
+  });
+
+  it('evaluates registry_shape published-report impact with requested kind and explicit target preflight', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const shapeV1 = await createPackage(app, token, packageInput('shape-report/v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const shapeV2 = await createPackage(app, token, packageInput('shape-report/v2', {
+      kind: 'registry_shape',
+      predecessor: shapeV1.ontology_version,
+      document: {
+        kind: 'registry_shape',
+        concepts: [{ id: 'lifecycle' }, { id: 'provenance' }],
+        disjoint: [],
+      },
+    }));
+    const skillOntology = await createPackage(app, token, packageInput('shape-report/skill-v1'));
+    const policy = await createPolicy(app, token);
+    const shapeSeed = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:shape-report-target',
+      lifecycle_status: 'published',
+      ontology_package: shapeV1,
+      policy_package: policy,
+    });
+    const skillSeed = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:shape-report-skill-evidence',
+      lifecycle_status: 'published',
+      ontology_package: skillOntology,
+      policy_package: policy,
+    });
+
+    await expect(
+      getImpact(app, selection(shapeSeed.node, shapeSeed.report, 'registry_shape')),
+    ).resolves.toMatchObject({
+      evaluated: false,
+      ontology_kind: 'registry_shape',
+      target_source: 'current',
+      target_ontology: null,
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'undeclared',
+        declaration_sha256: null,
+        ontology_package: null,
+      },
+      item: null,
+      drift_reports: [],
+    });
+
+    const declaration = await declareCurrent(app, token, {
+      declaration_id: 'shape-report-current',
+      ontology_kind: 'registry_shape',
+      action: 'declare',
+      ontology_version: shapeV2.ontology_version,
+      expected: null,
+    });
+    const alignedShape = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:shape-report-aligned',
+      lifecycle_status: 'published',
+      ontology_package: shapeV2,
+      policy_package: policy,
+    });
+    await expect(
+      getImpact(app, selection(alignedShape.node, alignedShape.report, 'registry_shape')),
+    ).resolves.toMatchObject({
+      evaluated: true,
+      ontology_kind: 'registry_shape',
+      target_source: 'current',
+      target_ontology: ontologyReference(shapeV2),
+      item: null,
+      drift_reports: [],
+    });
+    const report = await getImpact(
+      app,
+      selection(shapeSeed.node, shapeSeed.report, 'registry_shape'),
+    );
+    expect(report).toMatchObject({
+      evaluated: true,
+      ontology_kind: 'registry_shape',
+      target_source: 'current',
+      target_ontology: ontologyReference(shapeV2),
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'declared',
+        declaration_sha256: declaration.declaration_sha256,
+        ontology_package: ontologyReference(shapeV2),
+      },
+      item: {
+        publication_urn: shapeSeed.node.urn,
+        bound_ontology_version: shapeV1.ontology_version,
+        ...expectedEvidenceFields(shapeSeed.report),
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+        drift_ref: {
+          bound_ontology_version: shapeV1.ontology_version,
+          changes_sha256: expect.any(String),
+        },
+      },
+    });
+    expect(report.drift_reports).toHaveLength(1);
+    expect(report.drift_reports[0]?.report.ontology_kind).toBe('registry_shape');
+
+    const kindMismatch = await getImpact(
+      app,
+      selection(skillSeed.node, skillSeed.report, 'registry_shape'),
+    );
+    expect(kindMismatch.item).toMatchObject({
+      publication_urn: skillSeed.node.urn,
+      ...expectedEvidenceFields(skillSeed.report),
+      assessment: 'evidence_mismatch',
+      reasons: ['ontology_evidence_kind_mismatch'],
+      drift_ref: null,
+      reason: 'Validation evidence is bound to an ontology kind outside registry_shape impact scope.',
+    });
+    expect(kindMismatch.drift_reports).toEqual([]);
+
+    const explicitAligned = await getImpact(app, {
+      ...selection(shapeSeed.node, shapeSeed.report, 'registry_shape'),
+      target_ontology_version: shapeV1.ontology_version,
+    });
+    expect(explicitAligned).toMatchObject({
+      evaluated: true,
+      ontology_kind: 'registry_shape',
+      target_source: 'explicit',
+      target_ontology: ontologyReference(shapeV1),
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'declared',
+        ontology_package: ontologyReference(shapeV2),
+      },
+      item: null,
+      drift_reports: [],
+    });
+
+    const wrongExplicitTarget = await requestImpact(app, {
+      ...selection(shapeSeed.node, shapeSeed.report, 'registry_shape'),
+      target_ontology_version: skillOntology.ontology_version,
+    });
+    expect(wrongExplicitTarget.status).toBe(400);
+    await expect(wrongExplicitTarget.json()).resolves.toEqual({
+      error: {
+        code: 'ONTOLOGY_DRIFT_INVALID',
+        message: 'Explicit target ontology must be a registry_shape package.',
+      },
+    });
   });
 
   it('does not evaluate a selected report while current is undeclared, cleared, or invalid', async () => {

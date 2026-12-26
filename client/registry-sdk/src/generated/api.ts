@@ -18708,7 +18708,7 @@ export interface paths {
         get: {
             parameters: {
                 query: {
-                    ontology_kind: "skill_area";
+                    ontology_kind: "registry_shape" | "skill_area";
                     publication_urn: string;
                     validation_report_artifact_urn: string;
                     target_ontology_version?: string;
@@ -18740,7 +18740,7 @@ export interface paths {
                             evidence_kind: "validation_report";
                             evaluated: boolean;
                             /** @enum {string} */
-                            ontology_kind: "skill_area";
+                            ontology_kind: "registry_shape" | "skill_area";
                             /** @enum {string} */
                             target_source: "current" | "explicit";
                             target_ontology: {
@@ -18769,7 +18769,7 @@ export interface paths {
                                 } | null;
                                 reason?: string;
                                 /** @enum {string} */
-                                ontology_kind: "skill_area";
+                                ontology_kind: "registry_shape" | "skill_area";
                             };
                             item: {
                                 publication_urn: string;

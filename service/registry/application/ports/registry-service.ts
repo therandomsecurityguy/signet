@@ -2072,6 +2072,7 @@ export type RegistryValidationReportSelection = {
   publication_urn: string;
   validation_report_artifact_urn: string;
   target_ontology_version?: string;
+  ontology_kind?: 'skill_area' | 'registry_shape';
 };
 
 export type PublishedOntologyImpactItem = {
@@ -2105,10 +2106,10 @@ export type RegistryPublishedOntologyImpact = {
   assessment_scope: 'published_validation_report';
   evidence_kind: 'validation_report';
   evaluated: boolean;
-  ontology_kind: 'skill_area';
+  ontology_kind: 'skill_area' | 'registry_shape';
   target_source: 'current' | 'explicit';
   target_ontology: OntologyDriftPackage | null;
-  current: SkillAreaOntologyImpactCurrent;
+  current: OntologyRecertificationImpactCurrent;
   item: PublishedOntologyImpactItem | null;
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };

@@ -250,7 +250,7 @@ export class AttentionInboxService {
           reason: `ontology_current_${status.status}`,
           subject: 'skill_area',
           title: `Operator-current skill-area ontology ${status.status}`,
-          detail: `Operator-current skill_area ontology is ${status.status}; recertification and published-report impact reads fail closed until an operator declares a current skill_area ontology.`,
+          detail: `Operator-current skill_area ontology is ${status.status}; skill_area impact reads fail closed until an operator declares a current skill_area ontology.`,
           href: '/v1/ontology-current',
         });
       }
@@ -448,18 +448,18 @@ export class AttentionInboxService {
             title: 'Published validation-report impact not evaluated',
             detail:
               published.current.status === 'declared'
-                ? `Published validation-report impact could not be evaluated against the operator-current skill_area ontology${
+                ? `The skill_area published validation-report impact scan could not be evaluated against the operator-current skill_area ontology${
                     extraReason
                       ? ` (${extraReason})`
                       : currentReason
                         ? ` (${currentReason})`
                         : ''
-                  }; published-report impact reads fail closed until a valid current skill_area ontology declaration is consistent and available.`
-                : `Published validation-report impact was not evaluated because the operator-current skill_area ontology is ${published.current.status}${
+                  }; the skill_area published-report impact scan will fail closed until a valid current skill_area ontology declaration is consistent and available.`
+                : `The skill_area published validation-report impact scan was not evaluated because the operator-current skill_area ontology is ${published.current.status}${
                     currentReason ? ` (${currentReason})` : ''
                   }${
                     extraReason ? `; ${extraReason}` : ''
-                  }; published-report impact reads fail closed until a valid current skill_area ontology declaration is available.`,
+                  }; the skill_area published-report impact scan will fail closed until a valid current skill_area ontology declaration is available.`,
             href: '/v1/ontology-current',
           });
         }

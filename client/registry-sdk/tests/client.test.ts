@@ -953,6 +953,14 @@ describe('RegistryClient', () => {
         target_ontology_version: 'skill:area/v2',
       }),
     );
+    results.push(
+      await client.getPublishedOntologyImpact({
+        ontology_kind: 'registry_shape',
+        publication_urn: publicationUrn,
+        validation_report_artifact_urn: reportUrn,
+        target_ontology_version: 'shape/v2',
+      }),
+    );
 
     const encodedPublication = 'urn%3Asg%3Askill-version%3Askill%3Ademo%40v1';
     const encodedReport = `urn%3Asg%3Aartifact%3Asha256%3A${sha}`;
@@ -964,6 +972,7 @@ describe('RegistryClient', () => {
       'http://registry.test/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill%3Aarea%2Fv1&limit=25&offset=50',
       `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}`,
       `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}&target_ontology_version=skill%3Aarea%2Fv2`,
+      `http://registry.test/v1/recertification/published-ontology-impact?ontology_kind=registry_shape&publication_urn=${encodedPublication}&validation_report_artifact_urn=${encodedReport}&target_ontology_version=shape%2Fv2`,
     ]);
     for (const req of requests) {
       expect(req.method).toBe('GET');

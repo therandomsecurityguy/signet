@@ -751,7 +751,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetPublishedOntologyImpact,
         version: '1.0.0',
         description:
-          'Read-only advisory ontology governance: compare one operator-selected validation report artifact from a lifecycle-published or lifecycle-deprecated version against the verified operator-current skill-area ontology or an optional exact target ontology version. Never infers the latest report; no writes, gates, or automatic recertification, certification, or validation.',
+          'Read-only advisory ontology governance: compare one operator-selected validation report artifact from a lifecycle-published or lifecycle-deprecated version against the verified operator-current ontology for the requested kind (skill_area default or registry_shape) or an optional exact target ontology version. Never infers the latest report; no writes, gates, or automatic recertification, certification, or validation.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetPublishedOntologyImpactInputSchema,
         outputSchema: RegistryGetPublishedOntologyImpactOutputSchema,

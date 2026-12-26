@@ -194,8 +194,9 @@ API-only.
 - `registry.get_published_ontology_impact` — read-only advisory impact of one
   exact operator-selected validation report from a lifecycle-published or
   lifecycle-deprecated version against operator-current or an explicit target
-  ontology; never infers the latest report and never triggers
-  validation, certification, recertification, or writes
+  ontology for the requested kind (`skill_area` default or `registry_shape`);
+  never infers the latest report and never triggers validation, certification,
+  recertification, or writes
 - `registry.list_pending_reviews` — read-only pending human-review queue sorted
   by `publication_urn`: publication URN, entity type (SKILL_VERSION/
   AGENT_VERSION), logical key, lifecycle status, review status, and optional

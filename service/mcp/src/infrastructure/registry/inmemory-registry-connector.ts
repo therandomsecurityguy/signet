@@ -997,6 +997,7 @@ export class InMemoryRegistryConnector implements RegistryConnector {
   ): Promise<RegistryGetPublishedOntologyImpactOutput> {
     try {
       return await this.verifier.getPublishedOntologyImpact({
+        ...(input.ontology_kind !== undefined ? { ontology_kind: input.ontology_kind } : {}),
         publication_urn: input.publication_urn,
         validation_report_artifact_urn: input.validation_report_artifact_urn,
         ...(input.target_ontology_version !== undefined

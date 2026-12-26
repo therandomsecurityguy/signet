@@ -21,7 +21,7 @@ const USAGE = {
   impact:
     'registry-operator ontology impact [--ontology-kind skill_area|registry_shape] [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]',
   'report-impact':
-    'registry-operator ontology report-impact --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
+    'registry-operator ontology report-impact [--ontology-kind skill_area|registry_shape] --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
 } as const;
 
 function readOptionalStringArg(
@@ -126,6 +126,7 @@ export async function runOntologyCommand(
     });
   } else if (action === 'report-impact') {
     const usage = USAGE['report-impact'];
+    const ontologyKind = readOptionalEnumArg(args, 'ontology-kind', ONTOLOGY_IMPACT_KINDS, usage);
     const publicationUrn = requireStringArg(args, 'publication-urn', usage);
     const validationReportArtifactUrn = requireStringArg(
       args,
@@ -134,6 +135,7 @@ export async function runOntologyCommand(
     );
     const targetOntologyVersion = readOptionalStringArg(args, 'target-ontology-version', usage);
     result = await api.getPublishedOntologyImpact({
+      ...(ontologyKind ? { ontologyKind } : {}),
       publicationUrn,
       validationReportArtifactUrn,
       ...(targetOntologyVersion ? { targetOntologyVersion } : {}),

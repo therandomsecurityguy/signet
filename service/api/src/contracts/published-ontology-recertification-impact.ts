@@ -2,13 +2,14 @@ import { z } from 'zod';
 
 import { OntologyDriftPackageSchema } from './ontology-drift.js';
 import {
-  SkillAreaOntologyImpactCurrentSchema,
+  OntologyImpactKindSchema,
+  OntologyRecertificationImpactCurrentSchema,
   OntologyRecertificationImpactDriftRefSchema,
   OntologyRecertificationImpactDriftReportSchema,
 } from './ontology-recertification-impact.js';
 
 export const PublishedOntologyImpactQuerySchema = z.object({
-  ontology_kind: z.literal('skill_area'),
+  ontology_kind: OntologyImpactKindSchema,
   publication_urn: z.string()
     .min(1)
     .max(512)
@@ -49,10 +50,10 @@ export const PublishedOntologyImpactOutputSchema = z.object({
   assessment_scope: z.literal('published_validation_report'),
   evidence_kind: z.literal('validation_report'),
   evaluated: z.boolean(),
-  ontology_kind: z.literal('skill_area'),
+  ontology_kind: OntologyImpactKindSchema,
   target_source: z.enum(['current', 'explicit']),
   target_ontology: OntologyDriftPackageSchema.nullable(),
-  current: SkillAreaOntologyImpactCurrentSchema,
+  current: OntologyRecertificationImpactCurrentSchema,
   item: PublishedOntologyImpactItemSchema.nullable(),
   drift_reports: z.array(OntologyRecertificationImpactDriftReportSchema),
 });

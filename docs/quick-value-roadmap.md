@@ -437,9 +437,9 @@ read-only MCP tools (`registry.get_ontology_current`,
 `registry.get_ontology_drift`, `registry.get_ontology_impact`, and
 `registry.get_published_ontology_impact`) wrap the four ontology governance
 GETs (current, drift, impact, and published validation-report impact) as
-read-only advisory surfaces; impact wrappers default to `skill_area` and accept
-`registry_shape` (CLI `--ontology-kind`, SDK `ontology_kind`, MCP input, and a
-webapp kind selector). The operator attention inbox (`GET /v1/attention`)
+read-only advisory surfaces; both impact wrappers default to `skill_area` and
+accept `registry_shape` (CLI `--ontology-kind`, SDK `ontology_kind`, MCP input,
+and webapp kind selectors). The operator attention inbox (`GET /v1/attention`)
 now includes an `ontology` category surfacing invalid operator-current
 declarations (critical), undeclared/cleared `skill_area` current posture
 (warning), and certified impact rows for each declared `skill_area` and/or
@@ -480,10 +480,13 @@ both the publication URN and the exact validation-report artifact URN; the serve
 proves the `sg:validatedBy` link, CAS digest, version/report identity, built-in
 shape fingerprint, policy-envelope tuple, ontology package fingerprints, and
 recomputed canonical report RDF without claiming that the report is the newest.
-It returns one exact-evidence item, a bounded drift reference/report, explicit
+It requires `ontology_kind=skill_area|registry_shape` and returns one
+exact-evidence item, a bounded drift reference/report, explicit
 not-found/invalid/too-large errors, and fail-closed target/evidence rechecks.
-An optional `target_ontology_version` runs preflight drift against an exact
-candidate `skill_area` package without requiring or changing operator-current;
+Evidence bound to the other ontology kind is a soft `evidence_mismatch`; the
+attention scan remains `skill_area`-only. An optional
+`target_ontology_version` runs preflight drift against an exact candidate
+package of the requested kind without requiring or changing operator-current;
 outputs expose `target_source` and the resolved `target_ontology` even for an
 aligned result. The drill-down itself performs no corpus scan, mutable report
 pointer, or new allocation primitive, so the same contract works on JSON-file,
@@ -494,13 +497,12 @@ operator CLI (`registry-operator ontology report-impact`), the webapp
 `get_published_ontology_impact` in Python), and the read-only MCP tool
 `registry.get_published_ontology_impact` expose this read-only GET. The
 operator attention inbox also evaluates every strict validation report linked
-to a lifecycle-published version against verified operator-current ontology
-within bounded scan budgets (no latest-report inference; legacy/advisory/invalid
-reports skipped; truncation/not-evaluated/unavailable warnings preserve other
-ontology items). Corpus-wide latest-report inference across backend-specific
-concurrency gaps, mutable report pointers, and registry-shape published-report
-impact remain deferred; the GET never runs validation, certification, or
-lifecycle mutations.
+to a lifecycle-published version against verified operator-current `skill_area`
+ontology within bounded scan budgets (no latest-report inference;
+legacy/advisory/invalid reports skipped; truncation/not-evaluated/unavailable
+warnings preserve other ontology items). Corpus-wide latest-report inference across backend-specific
+concurrency gaps and mutable report pointers remain deferred; the GET never
+runs validation, certification, or lifecycle mutations.
 
 ## Recommended future worksessions
 
