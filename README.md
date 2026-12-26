@@ -783,8 +783,9 @@ Validation (five layers):
   and the typed TS/Python SDKs (`getOntologyImpact` / `get_ontology_impact`)
 - read-only advisory published ontology impact
   (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
-  one operator-selected validation report linked to a published skill/agent
-  version after digest, policy-envelope, graph-shape, ontology, and canonical-RDF
+  and lifecycle-deprecated versions: one operator-selected validation report
+  linked to a published or deprecated
+  skill/agent version after digest, policy-envelope, graph-shape, ontology, and canonical-RDF
   verification, with optional exact `target_ontology_version` preflight against
   a candidate ontology without changing current; it never infers a latest report
   or runs validation/certification; exposed read-only via MCP

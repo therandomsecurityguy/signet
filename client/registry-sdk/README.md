@@ -116,7 +116,7 @@ Cloudflare Access service tokens).
 - `getOntologyCurrent()` — operator-approved current declarations and immutable history
 - `getOntologyDrift(baseOntologyVersion, { target_ontology_version? })` — structural drift against an explicit target or verified operator-current
 - `getOntologyImpact({ ontology_kind?, lifecycle?, entity_type?, base_ontology_version?, limit?, offset? })` — bounded recertification impact queue for `skill_area` (default) or `registry_shape`
-- `getPublishedOntologyImpact({ publication_urn, validation_report_artifact_urn, target_ontology_version? })` — one exact published validation report against operator-current or an explicit target (`ontology_kind=skill_area`)
+- `getPublishedOntologyImpact({ publication_urn, validation_report_artifact_urn, target_ontology_version? })` — one exact published or lifecycle-deprecated validation report against operator-current or an explicit target (`ontology_kind=skill_area`; item preserves `lifecycle_status`)
 
 ### TUF metadata (read-only)
 Read-only inspection over the anonymous TUF GETs; no TUF writes or signing-key

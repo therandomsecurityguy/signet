@@ -1300,7 +1300,7 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 |---|---|---|
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
 | GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area or registry-shape ontology |
-| GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published validation report |
+| GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published or deprecated validation report |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation jobs |
 | POST | `/v1/revalidation-jobs` | Create a revalidation job |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation job |
@@ -1408,7 +1408,8 @@ refused when the evaluated drift set is too large. Callers can narrow
 `GET /v1/recertification/published-ontology-impact` inspects one explicit,
 operator-selected validation report against verified operator-current or an
 optional exact `target_ontology_version` for preflight simulation. It requires
-`ontology_kind=skill_area`, a lifecycle-`published` skill/agent `publication_urn`,
+`ontology_kind=skill_area`, a lifecycle-`published` or lifecycle-`deprecated`
+skill/agent `publication_urn`,
 a `validation_report_artifact_urn` in `urn:sg:artifact:sha256:<64 lowercase hex>`
 form, and optional `target_ontology_version` (1–200 characters). The response is marked
 `assessment_scope: "published_validation_report"`,
@@ -1417,7 +1418,7 @@ form, and optional `target_ontology_version` (1–200 characters). The response 
 
 This drill-down deliberately does not infer the latest report from publication
 hints, historical edge order, timestamps, or mutable current-pointer metadata.
-The operator chooses exactly which published validation evidence to inspect;
+The operator chooses exactly which validation evidence to inspect;
 the server proves that evidence but makes no claim that it is the newest or
 currently selected report. New validation reports record exact policy package
 URN/SHA and ontology package URN fields in their normative layers.
@@ -1452,7 +1453,8 @@ recompute to the recorded digest and bytes. Placeholders, advisory LLM reports,
 unresolved policy/ontology evidence, and legacy reports without explicit package
 URNs are refused rather than guessed.
 
-A verified report produces at most one `item` with `published_at`, raw version
+A verified report produces at most one `item` with `lifecycle_status:
+"published" | "deprecated"`, `published_at`, raw version
 ontology/policy hints, exact validation report identity, policy/ontology
 fingerprints, `validated_at`, `binding_source:
 "exact_validation_report_snapshot"`, and a compact `drift_ref`. Equivalent
@@ -1494,9 +1496,10 @@ distinct bound ontology versions, 16 MiB total verification bytes, and 1 MiB
 deduplicated drift-report bytes)
 and emits `ontology_published_impact_*` items
 without claiming any report is the newest; legacy/advisory/invalid reports are
-skipped. Corpus-wide latest-report inference, mutable report-pointer mutation,
-registry-shape published-report impact, and deprecated-version published-report
-impact remain deferred.
+skipped. The attention scan remains bounded to lifecycle-published versions;
+selected lifecycle-deprecated versions are available through the drill-down.
+Corpus-wide latest-report inference, mutable report-pointer mutation, and
+registry-shape published-report impact remain deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |

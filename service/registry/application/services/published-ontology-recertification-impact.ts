@@ -624,14 +624,14 @@ function throwAttentionScanTooLarge(): never {
 function throwEvidenceNotFound(): never {
   throw new RegistryCoreError(
     'PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND',
-    'Published version or selected validation report was not found.',
+    'Published or deprecated version or selected validation report was not found.',
   );
 }
 
 function throwEvidenceInvalid(): never {
   throw new RegistryCoreError(
     'PUBLISHED_VALIDATION_EVIDENCE_INVALID',
-    'Selected validation report is not a valid published validation snapshot.',
+    'Selected validation report is not a valid published or deprecated validation snapshot.',
   );
 }
 
@@ -651,7 +651,7 @@ function impactItem(
     entity_type,
     logical_key: evidence.logical_key,
     version: evidence.version,
-    lifecycle_status: 'published',
+    lifecycle_status: evidence.lifecycle_status,
     published_at: evidence.published_at,
     version_ontology_version: evidence.version_ontology_version,
     version_policy_version: evidence.version_policy_version,
@@ -683,7 +683,8 @@ function identityMatchesSelection(
   evidence: PublishedValidationEvidence,
   entity_type: PublishedOntologyImpactItem['entity_type'],
 ): boolean {
-  return identity.lifecycle_status === 'published' &&
+  return (identity.lifecycle_status === 'published' || identity.lifecycle_status === 'deprecated') &&
+    identity.lifecycle_status === evidence.lifecycle_status &&
     identity.entity_type === entity_type &&
     identity.logical_key === evidence.logical_key &&
     identity.version === evidence.version &&

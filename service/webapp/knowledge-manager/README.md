@@ -11,7 +11,7 @@ It is intentionally thin:
   "unavailable" without blocking the launchpad
 - an operator attention inbox (`/attention`) over `GET /v1/attention`:
   severity-ordered items from trust-root posture, recertification, ontology
-  governance (including published validation-report ontology impact),
+  governance (including published/deprecated validation-report ontology impact),
   pending reviews, advisories, and transparency verification,
   each linking to its canonical API surface (and to the operator page where
   one exists). A read-only GET filter form validates and forwards `category`
@@ -254,8 +254,8 @@ It is intentionally thin:
 - expose a read-only advisory ontology governance page (`/ontology-governance`)
   over the anonymous ontology governance GET endpoints: operator-current
   declarations, structural drift reports, the certified/deprecated impact
-  queue for `skill_area` or `registry_shape`, and published validation-report
-  impact. Query forms use GET only
+  queue for `skill_area` or `registry_shape`, and published or deprecated
+  validation-report impact. Query forms use GET only
   (`drift_run`, `impact_run`, `report_run`) and never mutate current
   declarations or trigger recertification, certification, or validation
 

@@ -63,12 +63,12 @@ const getPublishedOntologyImpactRoute = createRoute({
   responses: {
     200: {
       content: { 'application/json': { schema: PublishedOntologyImpactOutputSchema } },
-      description: 'Read-only advisory impact of operator-current or an explicit target on one selected published validation report',
+      description: 'Read-only advisory impact of operator-current or an explicit target on one selected validation report from a lifecycle-published or lifecycle-deprecated version',
     },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid published ontology impact query or explicit target ontology' },
-    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published version, selected validation report, or explicit target ontology not found' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published or deprecated version, selected validation report, or explicit target ontology not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
-    422: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Selected validation report is invalid for a published version' },
+    422: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Selected validation report is invalid for a published or deprecated version' },
     413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published ontology impact evaluation scope is too large' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },

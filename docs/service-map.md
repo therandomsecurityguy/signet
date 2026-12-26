@@ -259,7 +259,7 @@ Current responsibilities:
   - transparency verification and timeline inspection
 - expose the semantic-governance management-plane operations:
   - policy packages — legacy JSON and authored W3C SHACL Turtle (`/v1/policy-packages`)
-  - dual ontology packages (`/v1/ontology-packages`) with immutable supersession lineage and atomic per-version claims, plus operator-approved current declarations (`/v1/ontology-current`) with immutable CAS history and a compare-and-swap head per kind, plus read-only advisory structural drift against an exact target or operator-current (`/v1/ontology-drift/{baseOntologyVersion}`) and bounded exact-evidence inspection queues for certified or opt-in deprecated versions (`/v1/recertification/ontology-impact`) and an operator-selected exact published validation report (`/v1/recertification/published-ontology-impact`)
+  - dual ontology packages (`/v1/ontology-packages`) with immutable supersession lineage and atomic per-version claims, plus operator-approved current declarations (`/v1/ontology-current`) with immutable CAS history and a compare-and-swap head per kind, plus read-only advisory structural drift against an exact target or operator-current (`/v1/ontology-drift/{baseOntologyVersion}`) and bounded exact-evidence inspection queues for certified or opt-in deprecated versions (`/v1/recertification/ontology-impact`) and an operator-selected exact published or deprecated validation report (`/v1/recertification/published-ontology-impact`)
   - semantic compiler ingestion (`POST /v1/compile/skill`)
   - de facto vocabulary queue (`/v1/de-facto-terms*`)
   - human review (`POST .../versions/:v/review`, `GET /v1/reviews/pending`)

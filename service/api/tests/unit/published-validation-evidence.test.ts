@@ -487,6 +487,7 @@ describe('explicit published validation evidence loader', () => {
         artifact_sha256: fixture.report.sha256,
         logical_key: fixture.logical_key,
         version: 1,
+        lifecycle_status: 'published',
         published_at: (await requireVersion(test.deps, fixture.urn)).properties['published_at'],
         version_ontology_version: ONTOLOGY_VERSION,
         version_policy_version: POLICY_VERSION,
@@ -585,6 +586,29 @@ describe('explicit published validation evidence loader', () => {
     await updateVersion(test.deps, fixture.urn, (properties) => ({ ...properties, lifecycle_status: lifecycle }));
     await expect(loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn))
       .resolves.toBeNull();
+  });
+
+  it('loads lifecycle-deprecated versions with their exact lifecycle status', async () => {
+    const test = await buildTestApp();
+    const policy = await createPolicy(test);
+    const ontology = await registerOntology(test);
+    const fixture = await publishFixture(test, 'skill:lifecycle-deprecated', policy, ontology);
+    await updateVersion(test.deps, fixture.urn, (properties) => ({
+      ...properties,
+      lifecycle_status: 'deprecated',
+    }));
+    await expect(loadPublishedValidationEvidence(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn))
+      .resolves.toMatchObject({
+        report_urn: fixture.report.report_urn,
+        logical_key: fixture.logical_key,
+        version: 1,
+        lifecycle_status: 'deprecated',
+        ontology_version: ONTOLOGY_VERSION,
+        policy_version: POLICY_VERSION,
+      });
+    await expect(
+      readPublishedValidationReportIdentity(evidenceDependencies(test.deps), fixture.urn, fixture.report.report_urn),
+    ).resolves.toMatchObject({ lifecycle_status: 'deprecated' });
   });
 
   it.each(['skill_key', 'version'] as const)('rejects a mismatched version %s', async (field) => {

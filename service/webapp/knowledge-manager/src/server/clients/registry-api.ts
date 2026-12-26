@@ -1261,7 +1261,7 @@ export type PublishedOntologyImpactItem = {
   entity_type: 'SKILL_VERSION' | 'AGENT_VERSION';
   logical_key: string;
   version: number;
-  lifecycle_status: 'published';
+  lifecycle_status: 'published' | 'deprecated';
   published_at: string | null;
   version_ontology_version: string | null;
   version_policy_version: string | null;

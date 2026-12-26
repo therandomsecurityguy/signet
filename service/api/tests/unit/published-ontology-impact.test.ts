@@ -59,8 +59,8 @@ const REPORT_EDGE = 'sg:validatedBy';
 const REPORT_RDF_EDGE = 'sg:hasValidationReportRdf';
 const TOO_LARGE_MESSAGE = 'Published ontology impact scope is too large; narrow the selected validation report or ontology target.';
 const EVIDENCE_CHANGED_REASON = 'Published validation evidence changed during impact evaluation.';
-const NOT_FOUND_MESSAGE = 'Published version or selected validation report was not found.';
-const INVALID_MESSAGE = 'Selected validation report is not a valid published validation snapshot.';
+const NOT_FOUND_MESSAGE = 'Published or deprecated version or selected validation report was not found.';
+const INVALID_MESSAGE = 'Selected validation report is not a valid published or deprecated validation snapshot.';
 
 type ImpactReport = z.infer<typeof PublishedOntologyImpactOutputSchema>;
 type ImpactSelection = RegistryValidationReportSelection & { ontology_kind: 'skill_area' };
@@ -543,6 +543,9 @@ async function seedValidationEvidence(
       artifact_sha256: artifact.sha256,
       logical_key: logicalKey,
       version: Number(node.properties['version'] ?? 1),
+      lifecycle_status: node.properties['lifecycle_status'] === 'deprecated'
+        ? 'deprecated'
+        : 'published',
       published_at: typeof node.properties['published_at'] === 'string'
         ? node.properties['published_at']
         : null,
@@ -1021,6 +1024,18 @@ describe('operator-selected published validation report ontology impact', () => 
       { node: draftNode, pkg: v1, policyPackage: policy },
       { validatedAt: '2025-06-01T00:00:00.000Z' },
     );
+    const deprecatedNode = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:attention-scan-deprecated',
+      lifecycle_status: 'deprecated',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: deprecatedNode, pkg: v1, policyPackage: policy },
+      { validatedAt: '2025-07-01T00:00:00.000Z' },
+    );
     await withNoWrites(deps, async () => {
       const scan = await deps.registryCore.getPublishedOntologyImpactAttention({ limit: 1 });
       expect(scan).toMatchObject({
@@ -1081,6 +1096,7 @@ describe('operator-selected published validation report ontology impact', () => 
       ).toBe(false);
       expect(full.items.some((item) => item.publication_urn === alignedAgent.node.urn)).toBe(false);
       expect(full.items.some((item) => item.publication_urn === draftNode.urn)).toBe(false);
+      expect(full.items.some((item) => item.publication_urn === deprecatedNode.urn)).toBe(false);
 
       const attention = await app.request('/v1/attention?category=ontology');
       expect(attention.status).toBe(200);
@@ -2057,6 +2073,108 @@ describe('operator-selected published validation report ontology impact', () => 
       error: { code: 'PUBLISHED_VALIDATION_EVIDENCE_INVALID', message: INVALID_MESSAGE },
     });
     await expect(getCertifiedImpact(app)).resolves.toEqual(certifiedBefore);
+  });
+
+  it('assesses lifecycle-deprecated versions as published validation-report impact evidence', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('deprecated-inclusion/v1'));
+    const current = await createPackage(app, token, packageInput('deprecated-inclusion/current-v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'deprecated-inclusion-current',
+      action: 'declare',
+      ontology_version: current.ontology_version,
+      expected: null,
+    });
+    const node = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:deprecated-inclusion',
+      lifecycle_status: 'deprecated',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+      published_at: '2025-01-01T00:00:00.000Z',
+    });
+    const report = await seedValidationEvidence(deps, { node, pkg: v1, policyPackage: policy });
+    const result = await getImpact(app, selection(node, report));
+    expect(result).toMatchObject({
+      advisory: true,
+      read_only: true,
+      automatic_recertification: false,
+      automatic_certification: false,
+      assessment_scope: 'published_validation_report',
+      evidence_kind: 'validation_report',
+      evaluated: true,
+      ontology_kind: 'skill_area',
+      target_source: 'current',
+      target_ontology: ontologyReference(current),
+      current: {
+        ontology_kind: 'skill_area',
+        status: 'declared',
+        ontology_package: ontologyReference(current),
+      },
+      item: {
+        publication_urn: node.urn,
+        logical_key: 'skill:deprecated-inclusion',
+        version: 1,
+        lifecycle_status: 'deprecated',
+        published_at: '2025-01-01T00:00:00.000Z',
+        bound_ontology_version: v1.ontology_version,
+        ...expectedEvidenceFields(report),
+        assessment: 'drift_detected',
+        reasons: ['operator_current_ontology_differs'],
+      },
+    });
+    expect(result.drift_reports).toHaveLength(1);
+    expect(result.drift_reports[0]?.bound_ontology_version).toBe(v1.ontology_version);
+  });
+
+  it('fails closed when a selected deprecated lifecycle changes during impact evaluation', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const current = await createPackage(app, token, packageInput('deprecated-lifecycle-race/v1'));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'deprecated-lifecycle-race-current',
+      action: 'declare',
+      ontology_version: current.ontology_version,
+      expected: null,
+    });
+    const node = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:deprecated-lifecycle-race',
+      lifecycle_status: 'deprecated',
+      ontology_version: current.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    const report = await seedValidationEvidence(deps, { node, pkg: current, policyPackage: policy });
+    const originalGetBySha256 = deps.registryCas.getBySha256;
+    let interleaved = false;
+    deps.registryCas.getBySha256 = async (sha256) => {
+      const stored = await originalGetBySha256.call(deps.registryCas, sha256);
+      if (!interleaved && sha256 === report.rdfSha256) {
+        interleaved = true;
+        await deps.graph.upsertNode({
+          ...node,
+          properties: { ...node.properties, lifecycle_status: 'published' },
+        });
+      }
+      return stored;
+    };
+    try {
+      const result = await getImpact(app, selection(node, report));
+      expect(interleaved).toBe(true);
+      expect(result).toMatchObject({
+        evaluated: false,
+        target_source: 'current',
+        target_ontology: null,
+        item: null,
+        drift_reports: [],
+        current: { reason: EVIDENCE_CHANGED_REASON },
+      });
+    } finally {
+      deps.registryCas.getBySha256 = originalGetBySha256;
+    }
   });
 
   it('evaluates an explicit candidate target against operator-current without writes or summary changes', async () => {

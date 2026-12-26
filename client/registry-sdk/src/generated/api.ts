@@ -18711,7 +18711,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Read-only advisory impact of operator-current or an explicit target on one selected published validation report */
+                /** @description Read-only advisory impact of operator-current or an explicit target on one selected validation report from a lifecycle-published or lifecycle-deprecated version */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -18770,7 +18770,7 @@ export interface paths {
                                 logical_key: string;
                                 version: number;
                                 /** @enum {string} */
-                                lifecycle_status: "published";
+                                lifecycle_status: "published" | "deprecated";
                                 published_at: string | null;
                                 version_ontology_version: string | null;
                                 version_policy_version: string | null;
@@ -18879,7 +18879,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Published version, selected validation report, or explicit target ontology not found */
+                /** @description Published or deprecated version, selected validation report, or explicit target ontology not found */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -18921,7 +18921,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Selected validation report is invalid for a published version */
+                /** @description Selected validation report is invalid for a published or deprecated version */
                 422: {
                     headers: {
                         [name: string]: unknown;

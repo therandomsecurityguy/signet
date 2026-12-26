@@ -169,7 +169,7 @@ export const PublishedOntologyImpactItemSchema = z.object({
   entity_type: z.enum(['SKILL_VERSION', 'AGENT_VERSION']),
   logical_key: z.string(),
   version: z.number().int(),
-  lifecycle_status: z.literal('published'),
+  lifecycle_status: z.enum(['published', 'deprecated']),
   published_at: z.string().nullable(),
   version_ontology_version: z.string().nullable(),
   version_policy_version: z.string().nullable(),

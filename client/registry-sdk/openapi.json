@@ -45200,7 +45200,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Read-only advisory impact of operator-current or an explicit target on one selected published validation report",
+            "description": "Read-only advisory impact of operator-current or an explicit target on one selected validation report from a lifecycle-published or lifecycle-deprecated version",
             "content": {
               "application/json": {
                 "schema": {
@@ -45394,7 +45394,8 @@
                         "lifecycle_status": {
                           "type": "string",
                           "enum": [
-                            "published"
+                            "published",
+                            "deprecated"
                           ]
                         },
                         "published_at": {
@@ -45875,7 +45876,7 @@
             }
           },
           "404": {
-            "description": "Published version, selected validation report, or explicit target ontology not found",
+            "description": "Published or deprecated version, selected validation report, or explicit target ontology not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -45965,7 +45966,7 @@
             }
           },
           "422": {
-            "description": "Selected validation report is invalid for a published version",
+            "description": "Selected validation report is invalid for a published or deprecated version",
             "content": {
               "application/json": {
                 "schema": {
