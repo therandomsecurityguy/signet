@@ -16,7 +16,7 @@ capability, one engine per shapes document:
 |---|---|---|
 | SHACL Core constraints | `rdf-validate-shacl` | in-process |
 | `sh:sparql` constraints / SPARQL targets | `shacl-engine` + its SPARQL plugin | in-process |
-| SHACL-AF (rules, functions, components) | pyshacl 0.40.2 (`advanced=True`) | `service/shacl-runtime` sidecar |
+| SHACL-AF (rules, functions, components, bounded `sh:expression`) | pyshacl 0.40.2 (`advanced=True`) | `service/shacl-runtime` sidecar |
 
 The sidecar receives **prepared shapes only** (targeting rewritten to the
 validated focus nodes, `sh:pattern` stripped — RE2 owns patterns), runs every

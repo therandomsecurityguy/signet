@@ -4,7 +4,8 @@
  * The registry's third SHACL execution engine, selected for authored
  * policies that use SHACL-AF constructs the in-process engines cannot
  * execute (rules, SPARQL functions, custom SPARQL-based constraint
- * components). It calls the optional `service/shacl-runtime` sidecar, which
+ * components, and bounded `sh:expression` node-expression constraints).
+ * It calls the optional `service/shacl-runtime` sidecar, which
  * runs pyshacl 0.40.2 with `advanced=True` and rejects federated queries
  * (SERVICE) before execution.
  *

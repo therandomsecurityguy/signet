@@ -32,6 +32,18 @@ const TARGET_NODE = `${SHACL_NS}targetNode`;
 const TARGET_OBJECTS_OF = `${SHACL_NS}targetObjectsOf`;
 const TARGET_SUBJECTS_OF = `${SHACL_NS}targetSubjectsOf`;
 const PATH = `${SHACL_NS}path`;
+const EXPRESSION = `${SHACL_NS}expression`;
+const UNION = `${SHACL_NS}union`;
+const INTERSECTION = `${SHACL_NS}intersection`;
+const FILTER_SHAPE = `${SHACL_NS}filterShape`;
+const NODES = `${SHACL_NS}nodes`;
+const MESSAGE = `${SHACL_NS}message`;
+const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const RDF_FIRST = `${RDF_NS}first`;
+const RDF_REST = `${RDF_NS}rest`;
+const RDF_NIL = `${RDF_NS}nil`;
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const RDF_LANG_STRING = `${RDF_NS}langString`;
 const PATTERN = `${SHACL_NS}pattern`;
 const SPARQL = `${SHACL_NS}sparql`;
 const SELECT = `${SHACL_NS}select`;
@@ -59,17 +71,20 @@ const RDF_TYPE_PREDICATE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const ANY_URI = 'http://www.w3.org/2001/XMLSchema#anyURI';
 
 /**
- * Features that nothing executes. `sh:rule`, `sh:function`, and custom
- * constraint components are executed by the SHACL-AF runtime sidecar
- * (registration accepts them; validation fails closed when no runtime is
- * configured) — but JS-based features and node expressions stay refused:
- * silent non-execution would read as "conforms", never acceptable for a
- * governance gate.
+ * Features that nothing executes. `sh:rule`, `sh:function`, custom
+ * constraint components, and the bounded `sh:expression` node-expression
+ * subset are executed by the SHACL-AF runtime sidecar (registration accepts
+ * them; validation fails closed when no runtime is configured). JS-based
+ * features stay refused: silent non-execution would read as "conforms",
+ * never acceptable for a governance gate.
  */
 const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string }> = [
   { predicate: `${SHACL_NS}js`, label: 'sh:js (JavaScript-based constraints)' },
-  { predicate: `${SHACL_NS}expression`, label: 'sh:expression (SHACL-AF node expressions)' },
 ];
+
+const MAX_NODE_EXPRESSION_DEPTH = 16;
+const MAX_NODE_EXPRESSION_LIST_ITEMS = 64;
+const MAX_NODE_EXPRESSION_FUNCTION_ARGS = 32;
 
 function assertSparqlTextSafe(selectText: string, context: string): void {
   if (selectText.trim().length === 0) {
@@ -170,13 +185,195 @@ function validateRules(store: Store): void {
 }
 
 function validateFunctions(store: Store): void {
+  const functionNodes = new Map<string, Term>();
   for (const functionQuad of store.getQuads(null, FUNCTION, null, null)) {
     if (!typeOf(store, functionQuad.object).includes(SPARQL_FUNCTION)) {
       throw new TurtlePolicyError(
         `Function ${functionQuad.object.value} must be typed sh:SPARQLFunction.`,
       );
     }
-    validateSparqlBlock(store, functionQuad.object, `Function ${functionQuad.object.value}`);
+    functionNodes.set(`${functionQuad.object.termType}:${functionQuad.object.value}`, functionQuad.object);
+  }
+  for (const typedFunction of store.getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)) {
+    functionNodes.set(`${typedFunction.subject.termType}:${typedFunction.subject.value}`, typedFunction.subject);
+  }
+  for (const fn of functionNodes.values()) {
+    validateSparqlBlock(store, fn, `Function ${fn.value}`);
+  }
+}
+
+function readNodeExpressionList(
+  store: Store,
+  head: Term,
+  context: string,
+  label: string,
+  maxItems: number,
+): Term[] {
+  if (head.termType === 'Literal') {
+    throw new TurtlePolicyError(`${context} ${label} must be an RDF list, not a literal.`);
+  }
+  if (head.termType === 'NamedNode' && head.value === RDF_NIL) return [];
+  if (head.termType !== 'BlankNode' && head.termType !== 'NamedNode') {
+    throw new TurtlePolicyError(`${context} ${label} must be an RDF list.`);
+  }
+  const seen = new Set<string>();
+  const items: Term[] = [];
+  let current: Term = head;
+  while (!(current.termType === 'NamedNode' && current.value === RDF_NIL)) {
+    if (current.termType !== 'BlankNode' && current.termType !== 'NamedNode') {
+      throw new TurtlePolicyError(`${context} ${label} RDF list is malformed.`);
+    }
+    const key = `${current.termType}:${current.value}`;
+    if (seen.has(key)) {
+      throw new TurtlePolicyError(`${context} ${label} RDF list contains a cycle.`);
+    }
+    seen.add(key);
+    if (items.length >= maxItems) {
+      throw new TurtlePolicyError(
+        `${context} ${label} exceeds the ${maxItems}-item node-expression limit.`,
+      );
+    }
+    const first = store.getQuads(current, RDF_FIRST, null, null);
+    const rest = store.getQuads(current, RDF_REST, null, null);
+    if (first.length !== 1 || rest.length !== 1) {
+      throw new TurtlePolicyError(`${context} ${label} RDF list is malformed.`);
+    }
+    items.push(first[0]!.object);
+    current = rest[0]!.object;
+  }
+  return items;
+}
+
+function validateNodeExpression(
+  store: Store,
+  expression: Term,
+  functionIris: ReadonlySet<string>,
+  context: string,
+  depth: number,
+): void {
+  if (depth > MAX_NODE_EXPRESSION_DEPTH) {
+    throw new TurtlePolicyError(
+      `${context} node-expression nesting exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit.`,
+    );
+  }
+  if (expression.termType === 'NamedNode' || expression.termType === 'Literal') return;
+  if (expression.termType !== 'BlankNode') {
+    throw new TurtlePolicyError(`${context} node expression is not a supported RDF term.`);
+  }
+
+  const allQuads = store.getQuads(expression, null, null, null);
+  const messages = allQuads.filter((quad) => quad.predicate.value === MESSAGE);
+  if (
+    messages.length > 1 ||
+    messages.some(
+      (quad) =>
+        quad.object.termType !== 'Literal' ||
+        (quad.object.datatype.value !== XSD_STRING &&
+          quad.object.datatype.value !== RDF_LANG_STRING),
+    )
+  ) {
+    throw new TurtlePolicyError(
+      `${context} node expression sh:message must be at most one string literal.`,
+    );
+  }
+  const quads = allQuads.filter((quad) => quad.predicate.value !== MESSAGE);
+  if (quads.length === 0) {
+    throw new TurtlePolicyError(`${context} node expression is empty.`);
+  }
+  const byPredicate = (predicate: string) =>
+    quads.filter((quad) => quad.predicate.value === predicate);
+
+  if (byPredicate(FILTER_SHAPE).length > 0 || byPredicate(NODES).length > 0) {
+    throw new TurtlePolicyError(
+      `${context} sh:filterShape/sh:nodes node expressions are not supported in the bounded sh:expression subset.`,
+    );
+  }
+
+  const unions = byPredicate(UNION);
+  const intersections = byPredicate(INTERSECTION);
+  const paths = byPredicate(PATH);
+  if (unions.length > 0 && intersections.length > 0) {
+    throw new TurtlePolicyError(`${context} node expression cannot combine sh:union and sh:intersection.`);
+  }
+  if (unions.length > 0 || intersections.length > 0) {
+    if (unions.length > 1 || intersections.length > 1 || quads.length !== 1) {
+      throw new TurtlePolicyError(
+        `${context} sh:union/sh:intersection node expression must declare exactly one list and no other expression predicates.`,
+      );
+    }
+    const listQuad = (unions[0] ?? intersections[0])!;
+    const label = unions.length > 0 ? 'sh:union' : 'sh:intersection';
+    const items = readNodeExpressionList(
+      store,
+      listQuad.object,
+      context,
+      label,
+      MAX_NODE_EXPRESSION_LIST_ITEMS,
+    );
+    if (items.length === 0) {
+      throw new TurtlePolicyError(`${context} ${label} must contain at least one node expression.`);
+    }
+    for (const item of items) {
+      validateNodeExpression(store, item, functionIris, context, depth + 1);
+    }
+    return;
+  }
+
+  if (paths.length > 0) {
+    if (paths.length !== 1 || quads.length !== 1) {
+      throw new TurtlePolicyError(
+        `${context} sh:path node expression must declare exactly one sh:path and no other expression predicates.`,
+      );
+    }
+    const target = paths[0]!.object;
+    if (
+      target.termType !== 'NamedNode' ||
+      (!target.value.startsWith(SG_PROPERTY_PREFIX) && !target.value.startsWith(SG_PREDICATE_PREFIX))
+    ) {
+      throw new TurtlePolicyError(
+        `${context} sh:path node expression must use a simple IRI under ${SG_PROPERTY_PREFIX} or ${SG_PREDICATE_PREFIX}.`,
+      );
+    }
+    return;
+  }
+
+  if (quads.length !== 1) {
+    throw new TurtlePolicyError(
+      `${context} node expression must use one supported form: a constant, sh:path, sh:union/intersection, or a declared sh:SPARQLFunction call.`,
+    );
+  }
+  const fnQuad = quads[0]!;
+  if (fnQuad.predicate.termType !== 'NamedNode' || !functionIris.has(fnQuad.predicate.value)) {
+    throw new TurtlePolicyError(
+      `${context} function expression must call a declared sh:SPARQLFunction (got ${fnQuad.predicate.value}).`,
+    );
+  }
+  const args = readNodeExpressionList(
+    store,
+    fnQuad.object,
+    context,
+    `function-call argument list for ${fnQuad.predicate.value}`,
+    MAX_NODE_EXPRESSION_FUNCTION_ARGS,
+  );
+  for (const arg of args) {
+    validateNodeExpression(store, arg, functionIris, context, depth + 1);
+  }
+}
+
+function validateNodeExpressions(store: Store): void {
+  const functionIris = new Set(
+    store
+      .getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)
+      .map((quad) => quad.subject.value),
+  );
+  for (const expressionQuad of store.getQuads(null, EXPRESSION, null, null)) {
+    validateNodeExpression(
+      store,
+      expressionQuad.object,
+      functionIris,
+      `Shape ${expressionQuad.subject.value} sh:expression`,
+      0,
+    );
   }
 }
 
@@ -249,13 +446,15 @@ export function parseTurtlePolicyShapes(turtle: string): ParsedTurtlePolicy {
   }
 
   // SHACL-AF constructs (rules, SPARQL functions, custom constraint
-  // components) are executed by the SHACL-AF runtime sidecar; registration
-  // validates their structure and SPARQL safety so a registered policy can
-  // never rely on silently-ignored semantics.
+  // components, bounded node expressions) are executed by the SHACL-AF
+  // runtime sidecar; registration validates their structure and SPARQL
+  // safety so a registered policy can never rely on silently-ignored
+  // semantics.
   validateParameterPaths(store);
   validateRules(store);
   validateFunctions(store);
   validateConstraintComponents(store);
+  validateNodeExpressions(store);
 
   // Property shapes are the objects of sh:property: their SPARQL semantics
   // in the registry's SPARQL-capable engine differ from the W3C prebinding

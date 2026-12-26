@@ -486,7 +486,7 @@ Current runtime status:
 
 ### `service/shacl-runtime` (optional companion)
 Primary purpose:
-- execute authored SHACL shapes with advanced features — SHACL-AF rules, SPARQL functions, and custom SPARQL-based constraint components — that no in-process engine implements
+- execute authored SHACL shapes with advanced features — SHACL-AF rules, SPARQL functions, custom SPARQL-based constraint components, and bounded `sh:expression` node-expression constraints — that no in-process engine implements
 
 Current responsibilities:
 - validate PREPARED shapes and N-Quads datasets on `POST /v1/validate` (pyshacl, `advanced=True`) and return deterministic, spec-shaped results

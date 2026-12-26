@@ -134,9 +134,10 @@ tesseraSidecar:
   env: {}
 
 # Optional SHACL-AF runtime sidecar (service/shacl-runtime): executes SHACL
-# rules, SPARQL functions, and custom SPARQL-based constraint components —
-# the advanced features no in-process engine implements. Policies using those
-# constructs fail closed validation when this runtime is disabled.
+# rules, SPARQL functions, custom SPARQL-based constraint components, and
+# bounded sh:expression node expressions — the advanced features no in-process
+# engine implements. Policies using those constructs fail closed validation
+# when this runtime is disabled.
 shaclRuntime:
   enabled: false
   image:

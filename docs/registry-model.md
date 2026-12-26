@@ -259,7 +259,7 @@ Implemented now already includes:
 - advisory LLM validation (heuristic default + HTTP seam) with scorecard evidence artifacts, and a human review workflow with policy-driven gating and a pending-review queue
 
 The remaining gaps are things like:
-- SHACL node expressions and `sh:js` (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar)
+- `sh:js` and unsupported node-expression forms (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar, including the bounded `sh:expression` node-expression subset: `sh:this`/constants, simple sg `sh:path`, `sh:union`/`sh:intersection`, and calls to declared `sh:SPARQLFunction`s)
 - scheduled gossip to a broader external monitor network beyond configured peers (the peer checkpoint dialer is implemented — see below)
 - larger realistic sample-graph fixtures and persistent-backend validation packs
 

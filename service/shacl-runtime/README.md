@@ -2,12 +2,14 @@
 
 Executes authored SHACL shapes with **pyshacl's advanced features** —
 SHACL-AF rules (`sh:TripleRule`, `sh:SPARQLRule`), SPARQL functions
-(`sh:SPARQLFunction`), and custom SPARQL-based constraint components
-(`sh:ConstraintComponent` + `sh:parameter` + `sh:propertyValidator`) — the
-features no in-process JS engine in the registry implements.
+(`sh:SPARQLFunction`), custom SPARQL-based constraint components
+(`sh:ConstraintComponent` + `sh:parameter` + `sh:propertyValidator`), and
+bounded node-expression constraints (`sh:expression` with paths,
+`sh:union`/`sh:intersection`, and declared SPARQL functions) — the features
+no in-process JS engine in the registry implements.
 
 The registry's `service/registry` selects this runtime **per shapes
-document** (any `sh:rule` / `sh:function` / custom component) and sends
+document** (any `sh:rule` / `sh:function` / custom component / `sh:expression`) and sends
 **prepared shapes only**: targeting is already rewritten (`sh:targetNode`
 injection) and `sh:pattern` is stripped and executed by the registry's
 RE2 layer. The sidecar never evaluates patterns, and `advanced=True` is

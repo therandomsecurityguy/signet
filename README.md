@@ -1182,9 +1182,10 @@ Storage and operations:
   (`security/verification-vectors/`), plus an OpenAPI/SDK type-sync gate
 
 Proposed next (not implemented yet):
-- SHACL node expressions and `sh:js` (refused at registration; no
-  execution semantics implemented); AF execution intentionally stays
-  out-of-process — decided in `docs/shacl-af-in-process-design.md`
+- `sh:js` and unsupported node-expression forms (refused at registration;
+  the bounded `sh:expression` node-expression subset ships via the pyshacl
+  runtime sidecar); AF execution intentionally stays out-of-process —
+  decided in `docs/shacl-af-in-process-design.md`
 - legacy Trillian log backend support (Tessera is the implemented transparency backend; reconciliation, cross-log anchoring, and WORM reporting are shipped)
 
 ### Get it to run

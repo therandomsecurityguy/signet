@@ -55,8 +55,8 @@ const SHACL_NS = 'http://www.w3.org/ns/shacl#';
 /**
  * Thrown when authored shapes use SHACL-AF constructs and no runtime engine
  * was provided. SHACL-AF features must NEVER silently downgrade to the
- * in-process engines, which ignore rules/functions/components — the
- * registry maps this to a fail-closed validation violation.
+ * in-process engines, which ignore rules/functions/components/node
+ * expressions — the registry maps this to a fail-closed validation violation.
  */
 export class ShaclRuntimeRequiredError extends Error {
   constructor() {
@@ -79,9 +79,9 @@ const AF_PREDICATES = new Set([
 
 /**
  * Detect SHACL-AF usage in an authored shapes document: rule/function/
- * component declarations and validator attachments, plus plain USAGE of a
- * declared custom constraint parameter (the declaration and the usage live
- * in the same document per registration conventions).
+ * component declarations, node expressions, validator attachments, plus
+ * plain USAGE of a declared custom constraint parameter (the declaration
+ * and the usage live in the same document per registration conventions).
  */
 export function turtleShapesRequireShaclRuntime(shapesTurtle: string): boolean {
   let store: Store;

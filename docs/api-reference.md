@@ -980,9 +980,21 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   `sh:SPARQLSelectValidator` (via `sh:propertyValidator` /
   `sh:nodeValidator`) or `sh:SPARQLAskValidator` (generic
   `sh:validator`).
+- **Node-expression constraints** (`sh:expression`): a bounded,
+  fail-closed subset — `sh:this` or IRI/literal constants, simple
+  `urn:sg:property:`/`urn:sg:predicate:` `sh:path`, `sh:union` /
+  `sh:intersection` RDF lists of supported expressions, and calls to
+  `sh:SPARQLFunction`s declared in the same document (argument lists of
+  supported expressions). Optional expression-node `sh:message` must be at
+  most one string literal; nesting depth is bounded at 16, union/intersection
+  lists at 64 items, and function argument lists at 32 items.
+  `sh:filterShape` / `sh:nodes`, other node-expression operators, undeclared
+  function references, and extra expression predicates are refused at
+  registration.
 
-Shapes documents using these constructs are detected per document and
-routed to the runtime (pyshacl, `advanced=True`) with PREPARED shapes
+Shapes documents using these constructs (including `sh:expression`) are
+detected per document and routed to the runtime (pyshacl, `advanced=True`)
+with PREPARED shapes
 only: targeting is rewritten to the validated focus nodes and
 `sh:pattern` is stripped (RE2 remains the regex owner), and the runtime
 re-scans queries, refusing `SERVICE`/`REGEX(` as defense in depth.
@@ -1019,8 +1031,11 @@ Registration rejects: property-shape `sh:sparql` (the engine evaluates
 those outside the W3C prebinding model — put the constraint on the node
 shape and traverse in the query), `REGEX(` inside SPARQL (backtracking
 XPath regex; the RE2-backed `sh:pattern` remains the regex path), and
-`sh:js` and node expressions (`sh:expression`) (not executed — a policy
-is never accepted with features that would be silently ignored).
+`sh:js` (not executed — a policy is never accepted with features that would
+be silently ignored). SHACL-AF constructs are structurally validated at
+registration, including typed `sh:SPARQLFunction` SPARQL blocks (unsafe
+`SERVICE`/`REGEX(` queries are refused); unsupported node-expression forms
+are refused rather than guessed.
 Validation report policy layers record the engine that ran them
 (`rdf-validate-shacl@…`, `shacl-engine@…+sparql`, or
 `pyshacl@…+shacl-runtime`).
