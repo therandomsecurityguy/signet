@@ -295,7 +295,8 @@
           "type": "boolean"
         },
         "requirePqc": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": true
         },
         "bootstrapRoots": {
           "type": "object",

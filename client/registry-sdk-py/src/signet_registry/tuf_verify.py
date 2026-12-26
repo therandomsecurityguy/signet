@@ -1179,7 +1179,7 @@ def _verify_tuf_threshold(
     role_definition: Any,
     role: str,
     keys: Optional[Mapping[str, Any]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> _ThresholdVerdict:
     if not isinstance(require_pqc, bool):
         _fail("TUF_OPTION_INVALID", "require_pqc must be a boolean.")
@@ -2224,7 +2224,7 @@ def _verify_delegated_targets_graph(
     snapshot: _ParsedMetadata,
     delegated_roles: Optional[Mapping[str, BytesLike]],
     now_ms: int,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> tuple[tuple[TufDelegatedRoleSummary, ...], Optional[bool]]:
     delegations = top_targets.signed.get("delegations")
     provided = delegated_roles
@@ -2387,7 +2387,7 @@ def verify_tuf_root_metadata(
     previous_root: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufRootVerification:
     """Verify a local TUF root document offline.
 
@@ -2552,7 +2552,7 @@ def verify_tuf_targets_metadata(
     previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufTargetsVerification:
     """Verify local TUF targets metadata against a pinned root digest.
 
@@ -2977,7 +2977,7 @@ def verify_tuf_mirrors_metadata(
     previous_mirrors: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufMirrorsVerification:
     """Verify local TUF mirrors metadata against a pinned root digest.
 
@@ -3226,7 +3226,7 @@ def select_tuf_mirror_candidates(
     previous_mirrors: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufMirrorSelectionResult:
     """Select ordered offline mirror candidates for a verified metadata/target path.
 
@@ -3683,7 +3683,7 @@ def fetch_tuf_mirror_resource(
     expected_length: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufMirrorFetchResult:
     """Fetch one bounded metadata or target resource from verified mirrors.
 
@@ -3835,7 +3835,7 @@ def verify_tuf_snapshot_metadata(
     previous_snapshot: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufSnapshotVerification:
     """Verify a local TUF snapshot document against a pinned root digest.
 
@@ -4067,7 +4067,7 @@ def verify_tuf_timestamp_metadata(
     previous_timestamp: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufTimestampVerification:
     """Verify a local TUF timestamp document against a pinned root digest.
 
@@ -4271,7 +4271,7 @@ def fetch_tuf_verified_metadata(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufMetadataSyncResult:
     """Fetch and verify a repository metadata bundle from verified mirrors.
 
@@ -4709,7 +4709,7 @@ def fetch_tuf_verified_target(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufVerifiedTargetResult:
     """Sync verified metadata and fetch one verified target content resource.
 
@@ -4953,7 +4953,7 @@ def fetch_tuf_verified_targets(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufVerifiedTargetsResult:
     """Sync verified metadata and fetch up to 32 verified target resources.
 
@@ -6293,7 +6293,7 @@ def fetch_tuf_verified_root_update(
     max_root_updates: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufRootUpdateResult:
     """Fetch and verify bounded next-version TUF root updates from mirrors.
 
@@ -6686,7 +6686,7 @@ def refresh_tuf_client(
     max_root_updates: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
-    require_pqc: bool = False,
+    require_pqc: bool = True,
 ) -> TufClientRefreshResult:
     """Run bounded root update, metadata sync, and state transition.
 

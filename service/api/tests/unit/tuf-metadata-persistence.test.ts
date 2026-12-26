@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
+import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
 import type { TufKey, TufRootSigned } from '../../../registry/application/ports/tuf-metadata.js';
 import { TufMetadataService, type TufMetadataServiceConfig } from '../../../registry/application/services/tuf-metadata-service.js';
@@ -77,6 +78,7 @@ async function buildGraph() {
 function config(document: string): TufMetadataServiceConfig {
   return {
     enabled: true,
+    require_pqc: false,
     bootstrap_root_sha256: { signet: createHash('sha256').update(document).digest('hex') },
     now: () => new Date('2026-12-15T12:00:00.000Z'),
   };
@@ -85,6 +87,54 @@ function config(document: string): TufMetadataServiceConfig {
 const REGISTRY = {} as RegistryService;
 
 describe('TUF metadata persistence and allocation', () => {
+  it('requires PQC thresholds by default when service config omits require_pqc', async () => {
+    const bootstrap = rootSeries()(1, '2099-01-01T00:00:00Z');
+    const { graph, cas } = await buildGraph();
+    const service = new TufMetadataService({
+      graph,
+      cas,
+      registry: REGISTRY,
+      config: {
+        enabled: true,
+        bootstrap_root_sha256: {
+          signet: createHash('sha256').update(bootstrap).digest('hex'),
+        },
+        now: () => new Date('2026-12-15T12:00:00.000Z'),
+      },
+    });
+
+    await expect(service.bootstrap({
+      repository_id: 'signet',
+      document: Buffer.from(bootstrap, 'utf8'),
+      actor: 'operator',
+      request_id: 'bootstrap-pqc-default',
+    })).rejects.toMatchObject({ code: 'TUF_PQC_THRESHOLD_NOT_MET' });
+  });
+
+  it('requires PQC thresholds by default when buildRegistryCore tuf config omits require_pqc', async () => {
+    const bootstrap = rootSeries()(1, '2099-01-01T00:00:00Z');
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-core-'));
+    tempDirs.push(dir);
+    const core = buildRegistryCore({
+      graph_backend: 'memory',
+      artifact_backend: 'fs',
+      objects_dir: path.join(dir, 'objects'),
+      tuf: {
+        enabled: true,
+        bootstrap_root_sha256: {
+          signet: createHash('sha256').update(bootstrap).digest('hex'),
+        },
+      },
+    });
+
+    await expect(core.tuf.bootstrap({
+      repository_id: 'signet',
+      document: Buffer.from(bootstrap, 'utf8'),
+      actor: 'operator',
+      request_id: 'bootstrap-core-pqc-default',
+    })).rejects.toMatchObject({ code: 'TUF_PQC_THRESHOLD_NOT_MET' });
+  });
+
   it('persists accepted roots and the high-water version across service instances', async () => {
     const document = rootSeries();
     const bootstrap = document(1, '2030-01-01T00:00:00Z');

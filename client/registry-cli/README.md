@@ -76,54 +76,54 @@ Its first job is local-first bootstrap:
 - `registry-operator verify report-signatures (--skill <key> | --agent <key>) --version <n> [--strict]`
   — reproduces validated-report signature verdicts locally against the
   canonical report RDF.
-- `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — offline root verification (pin/self-threshold/expiry and optional
   dual-threshold rotation/version/expiry progression)
-- `registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — offline snapshot verification against root threshold/expiry/binding,
   root-configured snapshot role threshold, snapshot expiry bounds, optional
   previous-snapshot progression, and optional binding checks against supplied
   targets/delegated documents (structurally parsed, caller-trusted inputs)
-- `registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — offline timestamp verification against root threshold/expiry/binding,
   root-configured timestamp role threshold, timestamp expiry bounds, optional
   previous-timestamp progression, and optional binding check against a supplied
   snapshot document (structurally parsed, caller-trusted input)
-- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — offline targets verification against root threshold/expiry/binding,
   targets threshold/expiry, optional version progression, and full
   snapshot/timestamp chain verification when configured
-- `registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — offline mirrors verification against root threshold/expiry/binding,
   root-configured mirrors role threshold, mirrors expiry bounds, optional
   previous-mirrors progression or byte-identical replay, and optional ordered
   mirror candidate selection/URL resolution without fetching
-- `registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded single-resource download from verified mirror candidates (redirect
   refusal, size/timeout caps, optional expected length/SHA-256, output written
   only on success)
-- `registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified root update chain (verifies pinned current root, fetches
   sequential consistent-snapshot `<n>.root.json` files until next-version 404
   or one legacy unversioned `root.json` with bounded versioned fallback on
   400/404, verifies dual thresholds/version `+1`/strictly later expiry/
   downgrade per step, rejects `--output` overwriting input files, writes
   final verified root to `--output` only on success)
-- `registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded client refresh across root rotation (root update → reissued/auto-fetched mirrors verification → metadata sync → new client state under one shared fetch-attempt timeout; writes final root to `--root-output`, final verified mirrors metadata to `--mirrors-output`, repository-layout metadata files into `--output-dir`, and optional `--state` atomically with rollback)
-- `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
   snapshot, targets, and snapshot-bound delegated metadata under one shared
   fetch timeout budget; stages verified files to temporary names and renames
   into `--output-dir` only after full verification success, with rollback on
   write failure; does not delete unrelated/older files in `--output-dir`;
   optional `--state <file>` loads/writes caller-managed local client state)
-- `registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified target fetch (syncs/verifies metadata, resolves
   top-level/delegated target path, downloads signed length/SHA-256-verified
   target content under a shared timeout budget, writes `--output` only on
   success, and optionally loads/writes caller-managed local client state)
-- `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]`
+- `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified multi-target fetch and atomic directory installation
   (1..32 unique safe target paths, case-insensitively unique on disk; metadata
   synced once; all paths resolved before downloads; target fetch attempts share
@@ -1020,12 +1020,15 @@ registry-operator tuf prune-unrecorded-entries \
 
 Every offline `verify tuf-*` command and every verified fetch/update/refresh
 command (`tuf fetch|update-root|refresh|sync-metadata|fetch-target|fetch-targets`)
-accepts `--require-pqc` (a valueless flag): every role threshold—including
-both old and new root thresholds during rotation—must then be met by valid
-ML-DSA-65 signatures alone. Classical signatures are still verified and
-reported, but they do not count toward a required threshold; insufficient PQC
-fails closed with `TUF_PQC_THRESHOLD_NOT_MET`. The default remains off for
-backward compatibility.
+requires PQC-only thresholds by default: every role threshold—including both
+old and new root thresholds during rotation—must be met by valid ML-DSA-65
+signatures alone. Classical signatures are still verified and reported, but
+they do not count toward a threshold; insufficient PQC fails closed with
+`TUF_PQC_THRESHOLD_NOT_MET`. Pass `--allow-classical` (a valueless flag) only
+as an explicit interoperability/testing opt-out for classical signatures.
+`--require-pqc` is accepted as an explicit redundant enforcement flag and
+cannot be combined with `--allow-classical`; value forms such as
+`--require-pqc=true` or `--allow-classical=true` are usage errors.
 
 `verify tuf-root` requires `--sha256` or `--previous-root` (or both). With
 `--previous-root` it checks the previous root self-threshold, the new root

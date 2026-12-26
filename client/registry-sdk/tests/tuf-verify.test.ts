@@ -7,27 +7,47 @@ import {
   type TufClientState,
   createTufClientState,
   createTufInstallState,
-  fetchTufMirrorResource,
-  fetchTufVerifiedMetadata,
-  fetchTufVerifiedRootUpdate,
-  fetchTufVerifiedTarget,
-  fetchTufVerifiedTargets,
+  fetchTufMirrorResource as fetchTufMirrorResourceRaw,
+  fetchTufVerifiedMetadata as fetchTufVerifiedMetadataRaw,
+  fetchTufVerifiedRootUpdate as fetchTufVerifiedRootUpdateRaw,
+  fetchTufVerifiedTarget as fetchTufVerifiedTargetRaw,
+  fetchTufVerifiedTargets as fetchTufVerifiedTargetsRaw,
   parseTufClientState,
   parseTufInstallState,
   pruneTufInstallState,
-  refreshTufClient,
+  refreshTufClient as refreshTufClientRaw,
   serializeTufClientState,
   serializeTufInstallState,
   verifyTufInstallState,
   tufClientStatePreviousInputs,
-  selectTufMirrorCandidates,
-  verifyTufMirrorsMetadata,
-  verifyTufRootMetadata,
-  verifyTufSnapshotMetadata,
-  verifyTufTargetsMetadata,
-  verifyTufTimestampMetadata,
+  selectTufMirrorCandidates as selectTufMirrorCandidatesRaw,
+  verifyTufMirrorsMetadata as verifyTufMirrorsMetadataRaw,
+  verifyTufRootMetadata as verifyTufRootMetadataRaw,
+  verifyTufSnapshotMetadata as verifyTufSnapshotMetadataRaw,
+  verifyTufTargetsMetadata as verifyTufTargetsMetadataRaw,
+  verifyTufTimestampMetadata as verifyTufTimestampMetadataRaw,
 } from '../src/index.js';
 import { canonicalJsonString, type TufKey } from '../src/tuf-verify.js';
+
+type ClassicalDefaultInput = { requirePqc?: boolean };
+function withClassicalOptOut<T extends ClassicalDefaultInput, R>(
+  fn: (input: T) => R,
+): (input: T) => R {
+  return (input) => fn({ requirePqc: false, ...input });
+}
+
+const fetchTufMirrorResource = withClassicalOptOut(fetchTufMirrorResourceRaw);
+const fetchTufVerifiedMetadata = withClassicalOptOut(fetchTufVerifiedMetadataRaw);
+const fetchTufVerifiedRootUpdate = withClassicalOptOut(fetchTufVerifiedRootUpdateRaw);
+const fetchTufVerifiedTarget = withClassicalOptOut(fetchTufVerifiedTargetRaw);
+const fetchTufVerifiedTargets = withClassicalOptOut(fetchTufVerifiedTargetsRaw);
+const refreshTufClient = withClassicalOptOut(refreshTufClientRaw);
+const selectTufMirrorCandidates = withClassicalOptOut(selectTufMirrorCandidatesRaw);
+const verifyTufMirrorsMetadata = withClassicalOptOut(verifyTufMirrorsMetadataRaw);
+const verifyTufRootMetadata = withClassicalOptOut(verifyTufRootMetadataRaw);
+const verifyTufSnapshotMetadata = withClassicalOptOut(verifyTufSnapshotMetadataRaw);
+const verifyTufTargetsMetadata = withClassicalOptOut(verifyTufTargetsMetadataRaw);
+const verifyTufTimestampMetadata = withClassicalOptOut(verifyTufTimestampMetadataRaw);
 
 const REPOSITORY_ID = 'signet-local-test';
 const ROOT_EXPIRES = '2035-01-02T03:04:05Z';
@@ -7120,10 +7140,70 @@ describe('PQC-required TUF verification', () => {
     return { root, targets, delegated, snapshot, timestamp };
   };
 
+  it('requires PQC by default and supports explicit opt-out', () => {
+    const classical = createRepository();
+    expect(
+      verifyTufRootMetadataRaw({
+        root: classical.root.text,
+        expectedSha256: classical.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    const classicalChain = createPqcChain({
+      root: 'ed25519',
+      targets: 'ed25519',
+      snapshot: 'ed25519',
+      timestamp: 'ed25519',
+    });
+    expect(
+      verifyTufSnapshotMetadataRaw({
+        root: classicalChain.root.text,
+        snapshot: classicalChain.snapshot.text,
+        expectedRootSha256: classicalChain.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      verifyTufTimestampMetadataRaw({
+        root: classicalChain.root.text,
+        timestamp: classicalChain.timestamp.text,
+        snapshot: classicalChain.snapshot.text,
+        expectedRootSha256: classicalChain.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      verifyTufTargetsMetadataRaw({
+        root: classicalChain.root.text,
+        targets: classicalChain.targets.text,
+        snapshot: classicalChain.snapshot.text,
+        timestamp: classicalChain.timestamp.text,
+        expectedRootSha256: classicalChain.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
+    expect(
+      verifyTufRootMetadataRaw({
+        root: classical.root.text,
+        expectedSha256: classical.root.document_sha256,
+        now: NOW,
+        requirePqc: false,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    const pqc = createRepository('ml-dsa-65');
+    expect(
+      verifyTufRootMetadataRaw({
+        root: pqc.root.text,
+        expectedSha256: pqc.root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+  });
+
   it('requires PQC for root/targets/snapshot/timestamp/delegated thresholds and root rotation', () => {
     const classical = createRepository();
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: classical.root.text,
         expectedSha256: classical.root.document_sha256,
         now: NOW,
@@ -7131,7 +7211,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: true, reason: 'verified' });
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: classical.root.text,
         expectedSha256: classical.root.document_sha256,
         now: NOW,
@@ -7139,7 +7219,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: classical.root.text,
         expectedSha256: classical.root.document_sha256,
         now: NOW,
@@ -7149,7 +7229,7 @@ describe('PQC-required TUF verification', () => {
 
     const pqcRoot = createRepository('ml-dsa-65');
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: pqcRoot.root.text,
         expectedSha256: pqcRoot.root.document_sha256,
         now: NOW,
@@ -7169,7 +7249,7 @@ describe('PQC-required TUF verification', () => {
       signers: [oldKey, newKey],
     });
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: rotatedRoot.text,
         previousRoot: oldRoot.text,
         expectedSha256: rotatedRoot.document_sha256,
@@ -7178,7 +7258,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: true, reason: 'verified', checks: { old_root_threshold_verified: true } });
     expect(
-      verifyTufRootMetadata({
+      verifyTufRootMetadataRaw({
         root: rotatedRoot.text,
         previousRoot: classical.root.text,
         expectedSha256: rotatedRoot.document_sha256,
@@ -7191,7 +7271,7 @@ describe('PQC-required TUF verification', () => {
     const verifyChain = (
       chain: ReturnType<typeof createPqcChain>,
       requirePqc = true,
-    ) => verifyTufTargetsMetadata({
+    ) => verifyTufTargetsMetadataRaw({
       root: chain.root.text,
       targets: chain.targets.text,
       snapshot: chain.snapshot.text,
@@ -7209,7 +7289,7 @@ describe('PQC-required TUF verification', () => {
       });
     }
     expect(
-      verifyTufSnapshotMetadata({
+      verifyTufSnapshotMetadataRaw({
         root: pqcChain.root.text,
         snapshot: pqcChain.snapshot.text,
         expectedRootSha256: pqcChain.root.document_sha256,
@@ -7219,7 +7299,7 @@ describe('PQC-required TUF verification', () => {
     ).toMatchObject({ valid: true, reason: 'verified' });
     const classicalSnapshot = createPqcChain({ snapshot: 'ed25519' });
     expect(
-      verifyTufSnapshotMetadata({
+      verifyTufSnapshotMetadataRaw({
         root: classicalSnapshot.root.text,
         snapshot: classicalSnapshot.snapshot.text,
         expectedRootSha256: classicalSnapshot.root.document_sha256,
@@ -7228,7 +7308,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
     expect(
-      verifyTufTimestampMetadata({
+      verifyTufTimestampMetadataRaw({
         root: pqcChain.root.text,
         timestamp: pqcChain.timestamp.text,
         snapshot: pqcChain.snapshot.text,
@@ -7239,7 +7319,7 @@ describe('PQC-required TUF verification', () => {
     ).toMatchObject({ valid: true, reason: 'verified' });
     const classicalTimestamp = createPqcChain({ timestamp: 'ed25519' });
     expect(
-      verifyTufTimestampMetadata({
+      verifyTufTimestampMetadataRaw({
         root: classicalTimestamp.root.text,
         timestamp: classicalTimestamp.timestamp.text,
         snapshot: classicalTimestamp.snapshot.text,
@@ -7251,7 +7331,7 @@ describe('PQC-required TUF verification', () => {
 
     const pqcDelegated = createPqcDelegatedChain('ml-dsa-65');
     expect(
-      verifyTufTargetsMetadata({
+      verifyTufTargetsMetadataRaw({
         root: pqcDelegated.root.text,
         targets: pqcDelegated.targets.text,
         snapshot: pqcDelegated.snapshot.text,
@@ -7264,7 +7344,7 @@ describe('PQC-required TUF verification', () => {
     ).toMatchObject({ valid: true, reason: 'verified' });
     const classicalDelegated = createPqcDelegatedChain('ed25519');
     expect(
-      verifyTufTargetsMetadata({
+      verifyTufTargetsMetadataRaw({
         root: classicalDelegated.root.text,
         targets: classicalDelegated.targets.text,
         snapshot: classicalDelegated.snapshot.text,
@@ -7319,7 +7399,7 @@ describe('PQC-required TUF verification', () => {
     });
 
     expect(
-      verifyTufMirrorsMetadata({
+      verifyTufMirrorsMetadataRaw({
         root: root.text,
         mirrors: mirrors.text,
         expectedRootSha256: root.document_sha256,
@@ -7328,7 +7408,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: true, reason: 'verified' });
     expect(
-      verifyTufMirrorsMetadata({
+      verifyTufMirrorsMetadataRaw({
         root: root.text,
         mirrors: classicalSignedMirrorsUnderPqcRoot.text,
         expectedRootSha256: root.document_sha256,
@@ -7350,7 +7430,7 @@ describe('PQC-required TUF verification', () => {
       mirrorsKeys: [classicalRootMirrorKey],
     });
     expect(
-      verifyTufMirrorsMetadata({
+      verifyTufMirrorsMetadataRaw({
         root: classicalMirrorsRoot.text,
         mirrors: classicalSignedMirrors.text,
         expectedRootSha256: classicalMirrorsRoot.document_sha256,
@@ -7360,7 +7440,7 @@ describe('PQC-required TUF verification', () => {
     ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
     const classicalRepository = createRepository();
     expect(
-      selectTufMirrorCandidates({
+      selectTufMirrorCandidatesRaw({
         root: classicalMirrorsRoot.text,
         mirrors: classicalSignedMirrors.text,
         expectedRootSha256: classicalMirrorsRoot.document_sha256,
@@ -7371,7 +7451,7 @@ describe('PQC-required TUF verification', () => {
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
     expect(
-      selectTufMirrorCandidates({
+      selectTufMirrorCandidatesRaw({
         root: root.text,
         mirrors: mirrors.text,
         expectedRootSha256: root.document_sha256,
@@ -7387,7 +7467,7 @@ describe('PQC-required TUF verification', () => {
       routeCalls.push(request instanceof URL ? request.toString() : typeof request === 'string' ? request : request.url);
       return new Response(body, { status: 200 });
     };
-    const synced = await fetchTufVerifiedMetadata({
+    const synced = await fetchTufVerifiedMetadataRaw({
       root: root.text,
       mirrors: mirrors.text,
       expectedRootSha256: root.document_sha256,
@@ -7398,7 +7478,7 @@ describe('PQC-required TUF verification', () => {
     expect(synced).toMatchObject({ valid: true, reason: 'synced' });
     expect(routeCalls).toEqual(['https://pqc.example.test/meta/targets.json']);
 
-    const rejectedTargets = await fetchTufVerifiedMetadata({
+    const rejectedTargets = await fetchTufVerifiedMetadataRaw({
       root: root.text,
       mirrors: mirrors.text,
       expectedRootSha256: root.document_sha256,
@@ -7414,7 +7494,7 @@ describe('PQC-required TUF verification', () => {
     const noFetch: typeof fetch = async () => {
       throw new Error('fetch should not be called');
     };
-    await expect(fetchTufVerifiedRootUpdate({
+    await expect(fetchTufVerifiedRootUpdateRaw({
       root: classicalRepository.root.text,
       mirrors: mirrors.text,
       expectedRootSha256: classicalRepository.root.document_sha256,
@@ -7422,7 +7502,7 @@ describe('PQC-required TUF verification', () => {
       requirePqc: true,
       fetchFn: noFetch,
     })).resolves.toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
-    await expect(refreshTufClient({
+    await expect(refreshTufClientRaw({
       root: classicalRepository.root.text,
       mirrors: mirrors.text,
       expectedRootSha256: classicalRepository.root.document_sha256,
@@ -7430,7 +7510,7 @@ describe('PQC-required TUF verification', () => {
       requirePqc: true,
       fetchFn: noFetch,
     })).resolves.toMatchObject({ valid: false, reason: 'TUF_PQC_THRESHOLD_NOT_MET' });
-    await expect(fetchTufMirrorResource({
+    await expect(fetchTufMirrorResourceRaw({
       root: classicalMirrorsRoot.text,
       mirrors: classicalSignedMirrors.text,
       expectedRootSha256: classicalMirrorsRoot.document_sha256,

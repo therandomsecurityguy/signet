@@ -202,13 +202,14 @@ if (!artifact.digest_verified) throw new Error('artifact bytes do not match thei
 ```
 
 All offline TUF verifiers and verified mirror/fetch/update/refresh helpers
-accept an optional `requirePqc: true` flag (Python SDK: `require_pqc=True`).
-When enabled, every role threshold—root, targets, delegated targets, snapshot,
-timestamp, mirrors, and both old/new root thresholds during rotation—must be
-met by valid ML-DSA-65 signatures alone; classical signatures are still
-verified/reported but do not count, and insufficient PQC fails closed with
-`TUF_PQC_THRESHOLD_NOT_MET`. Non-boolean values fail with `TUF_OPTION_INVALID`.
-The default is off for backward compatibility.
+require PQC-only thresholds by default (`requirePqc` defaults true; Python SDK
+`require_pqc=True`). Every role threshold—root, targets, delegated targets,
+snapshot, timestamp, mirrors, and both old/new root thresholds during
+rotation—must be met by valid ML-DSA-65 signatures alone; classical signatures
+are still verified/reported but do not count, and insufficient PQC fails
+closed with `TUF_PQC_THRESHOLD_NOT_MET`. Pass `requirePqc: false` only as an
+explicit interoperability/testing opt-out for classical signatures.
+Non-boolean values fail with `TUF_OPTION_INVALID`.
 
 - `verifyTufRootMetadata({ root, expectedSha256 | previousRoot, previousRoot?, repositoryId?, now?, requirePqc? })`
   verifies a local TUF root offline (bytes or UTF-8 text) and requires at least

@@ -637,7 +637,7 @@ function verifyTufThreshold(
   if (options?.requirePqc !== undefined && typeof options.requirePqc !== 'boolean') {
     fail('TUF_OPTION_INVALID', 'requirePqc must be a boolean.');
   }
-  const requirePqc = options?.requirePqc === true;
+  const requirePqc = options?.requirePqc !== false;
   if (
     role !== 'root' &&
     role !== 'targets' &&
@@ -2415,7 +2415,7 @@ export type TufRootMetadataInput = {
   root: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 } & (
   | { expectedSha256: string; previousRoot?: Uint8Array | string }
@@ -2575,7 +2575,7 @@ export function verifyTufTargetsMetadata(input: {
   previousDelegatedRoles?: Record<string, Uint8Array | string>;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 }): TufTargetsVerification {
   const result: TufTargetsVerification = {
@@ -2961,7 +2961,7 @@ export function verifyTufMirrorsMetadata(input: {
   previousMirrors?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 }): TufMirrorsVerification {
   const result: TufMirrorsVerification = {
@@ -3207,7 +3207,7 @@ export function selectTufMirrorCandidates(input: {
   previousMirrors?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 }): TufMirrorSelectionResult {
   const verification = verifyTufMirrorsMetadata({
@@ -3323,7 +3323,7 @@ export type TufMirrorFetchInput = {
   previousMirrors?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
   expectedSha256?: string;
   expectedLength?: number;
@@ -3762,7 +3762,7 @@ export function verifyTufSnapshotMetadata(input: {
   previousSnapshot?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 }): TufSnapshotVerification {
   const result: TufSnapshotVerification = {
@@ -3982,7 +3982,7 @@ export function verifyTufTimestampMetadata(input: {
   previousTimestamp?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
 }): TufTimestampVerification {
   const result: TufTimestampVerification = {
@@ -4187,7 +4187,7 @@ export type TufMetadataSyncInput = {
   previousDelegatedRoles?: Record<string, Uint8Array | string>;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
   maxBytes?: number;
   timeoutMs?: number;
@@ -6020,7 +6020,7 @@ export type TufRootUpdateInput = {
   previousMirrors?: Uint8Array | string;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
   maxRootUpdates?: number;
   maxBytes?: number;
@@ -6389,7 +6389,7 @@ export type TufClientRefreshInput = {
   previousDelegatedRoles?: Record<string, Uint8Array | string>;
   repositoryId?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   requirePqc?: boolean;
   maxRootUpdates?: number;
   maxBytes?: number;

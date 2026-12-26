@@ -102,17 +102,17 @@ const USAGE = {
   'prune-unrecorded-entries':
     'registry-operator tuf prune-unrecorded-entries --install-state <file> --output-dir <dir> --entry <name> [--entry <name> ...] [--max-entries <n>] [--allow-non-empty-directory] [--allow-special-file] [--dry-run]',
   fetch:
-    'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf fetch --root <file> --root-sha256 <hex> --mirrors <file> --kind metadata|target --path <path> --output <file> [--previous-mirrors <file>] [--sha256 <hex>] [--length <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   'update-root':
-    'registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf update-root --root <file> --root-sha256 <hex> --mirrors <file> --output <file> [--previous-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   refresh:
-    'registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   'sync-metadata':
-    'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   'fetch-target':
-    'registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf fetch-target --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> --output <file> [--state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
   'fetch-targets':
-    'registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]',
+    'registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
 } as const;
 
 function readOptionalStringArg(
@@ -146,6 +146,17 @@ function readOptionalBooleanFlag(args: TufCliArgs, key: string, usage: string): 
     throw new Error(`Usage: ${usage} (--${key} does not take a value)`);
   }
   return true;
+}
+
+function readTufRequirePqcFlag(args: TufCliArgs, usage: string): boolean {
+  const allowClassical = readOptionalBooleanFlag(args, 'allow-classical', usage);
+  const explicitRequire = readOptionalBooleanFlag(args, 'require-pqc', usage);
+  if (allowClassical && explicitRequire) {
+    throw new Error(
+      `Usage: ${usage} (--allow-classical cannot be combined with --require-pqc)`,
+    );
+  }
+  return !allowClassical;
 }
 
 function requireRepositoryId(args: TufCliArgs, usage: string): string {
@@ -2254,7 +2265,7 @@ export async function runTufCommand(
     }
     const repositoryId = readOptionalRepositoryId(args, usage);
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const previousMirrors =
@@ -2271,7 +2282,7 @@ export async function runTufCommand(
       ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
       ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
       ...(now !== undefined ? { now } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(expectedSha256 !== undefined ? { expected_sha256: expectedSha256 } : {}),
       ...(expectedLength !== undefined ? { expected_length: expectedLength } : {}),
       ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
@@ -2323,7 +2334,7 @@ export async function runTufCommand(
     });
     const repositoryId = readOptionalRepositoryId(args, usage);
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const previousMirrors =
@@ -2338,7 +2349,7 @@ export async function runTufCommand(
       ...(maxRootUpdates !== undefined ? { max_root_updates: maxRootUpdates } : {}),
       ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
       ...(now !== undefined ? { now } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
       ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
       ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
@@ -2391,7 +2402,7 @@ export async function runTufCommand(
     });
     const repositoryId = readOptionalRepositoryId(args, usage);
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const previousMirrors =
@@ -2422,7 +2433,7 @@ export async function runTufCommand(
       expected_root_sha256: expectedRootSha256,
       target_path: targetPath,
       ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
       ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
       ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
@@ -2564,7 +2575,7 @@ export async function runTufCommand(
       );
     }
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const previousMirrors =
@@ -2595,7 +2606,7 @@ export async function runTufCommand(
       expected_root_sha256: expectedRootSha256,
       target_paths: targetPaths,
       ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
       ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
       ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
@@ -2735,7 +2746,7 @@ export async function runTufCommand(
       max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
     });
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const updatedMirrors =
@@ -2768,7 +2779,7 @@ export async function runTufCommand(
       mirrors,
       expected_root_sha256: expectedRootSha256,
       ...(updatedMirrors !== undefined ? { updated_mirrors: updatedMirrors } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
       ...(previousTargets !== undefined ? { previous_targets: previousTargets } : {}),
       ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
@@ -2894,7 +2905,7 @@ export async function runTufCommand(
     });
     const repositoryId = readOptionalRepositoryId(args, usage);
     const now = readOptionalNowArg(args, usage);
-    const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
     const root = await readTufFetchInputFile(rootPath, 'root');
     const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
     const previousMirrors =
@@ -2933,7 +2944,7 @@ export async function runTufCommand(
       ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
       ...(now !== undefined ? { now } : {}),
       ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
-      ...(requirePqc ? { require_pqc: true } : {}),
+      require_pqc: requirePqc,
       ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
       ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
     });
