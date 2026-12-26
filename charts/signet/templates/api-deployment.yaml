@@ -147,8 +147,9 @@ spec:
                   key: tessera-sidecar-auth-token
                   optional: true
             {{- if .Values.shaclRuntime.enabled }}
-            # SHACL-AF runtime sidecar: executes rules, SPARQL functions, and
-            # custom constraint components for policy shapes that need them.
+            # SHACL-AF runtime sidecar: executes rules, SPARQL functions,
+            # custom constraint components, and bounded sh:expression node
+            # expressions for policy shapes that need them.
             - name: SHACL_RUNTIME_URL
               value: http://{{ include "signet.fullname" . }}-shacl-runtime:{{ .Values.shaclRuntime.port }}
             - name: SHACL_RUNTIME_TOKEN

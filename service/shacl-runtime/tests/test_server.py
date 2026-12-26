@@ -98,6 +98,36 @@ TODO_DATA = """
 <urn:sg:skill-version:demo@v1> <urn:sg:property:description> "has TODO inside" .
 """
 
+EXPRESSION_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:> .
+
+ex:isLong a sh:SPARQLFunction ;
+    sh:parameter [ sh:path <urn:example:fn#arg> ] ;
+    sh:returnType xsd:boolean ;
+    sh:select '''
+        SELECT ?result WHERE { BIND(STRLEN(STR(?arg)) > 3 AS ?result) }
+    ''' .
+
+<urn:shape:expression> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sh:path <urn:sg:property:approved> ; sh:message "must be approved" ] ;
+    sh:expression [ ex:isLong ( [ sh:path <urn:sg:property:description> ] ) ; sh:message "description too short" ] .
+"""
+
+EXPRESSION_OK_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:description> "hello" .
+"""
+
+EXPRESSION_FAIL_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:description> "hi" .
+"""
+
 CLEAN_DATA = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
 <urn:sg:skill-version:demo@v1> <urn:sg:property:description> "urn:example:ok clean" .
@@ -226,6 +256,50 @@ def test_advanced_rules_and_components_and_functions(service):
     assert clean_status == 200
     assert clean_body["conforms"] is True
     assert clean_body["results"] == []
+
+
+def test_expression_constraints_with_path_and_function_expressions(service):
+    status, ok = validate(service[0], EXPRESSION_OK_DATA, EXPRESSION_SHAPES)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], EXPRESSION_FAIL_DATA, EXPRESSION_SHAPES)
+    assert status == 200
+    assert failed["conforms"] is False
+    assert sorted(row["message"] for row in failed["results"]) == [
+        "description too short",
+        "must be approved",
+    ]
+    assert {
+        row["sourceConstraintComponent"] for row in failed["results"]
+    } == {"http://www.w3.org/ns/shacl#ExpressionConstraintComponent"}
+
+
+def _nested_union(expression: str, depth: int) -> str:
+    for _ in range(depth):
+        expression = f"[ sh:union ( {expression} ) ]"
+    return expression
+
+
+def test_expression_union_depth_boundary(service):
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:depth> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {_nested_union('[ sh:path <urn:sg:property:approved> ]', 9)} .
+"""
+    status, ok = validate(service[0], EXPRESSION_OK_DATA, shapes)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], EXPRESSION_FAIL_DATA, shapes)
+    assert status == 200
+    assert failed["conforms"] is False
+    assert [row["message"] for row in failed["results"]] == [
+        "Expression evaluation generated constraint did not return true."
+    ]
 
 
 def test_deterministic_results(service):

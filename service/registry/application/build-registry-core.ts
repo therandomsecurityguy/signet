@@ -57,8 +57,9 @@ export type RegistryCoreConfig = {
   // reconciliation calls when the sidecar enforces auth.
   transparency_append_token?: string;
   // Optional SHACL-AF runtime sidecar (service/shacl-runtime): executes
-  // rules, SPARQL functions, and custom constraint components. Authored
-  // policies using those constructs fail closed without it.
+  // rules, SPARQL functions, custom constraint components, and bounded
+  // sh:expression node expressions. Authored policies using those constructs
+  // fail closed without it.
   shacl_runtime_url?: string;
   shacl_runtime_token?: string;
   // Keyless (sigstore) signature trust policy: PEM files for trusted roots

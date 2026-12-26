@@ -1,7 +1,8 @@
 # service/shacl-runtime — agent notes
 
 Optional sidecar that executes SHACL-AF features (rules, SPARQL functions,
-custom SPARQL-based constraint components) with pyshacl for
+custom SPARQL-based constraint components, and bounded `sh:expression`
+node-expression constraints) with pyshacl for
 `service/registry`. Registry-side integration is documented in the root
 `AGENTS.md`; the contract in `README.md` is the boundary.
 

@@ -103,15 +103,13 @@ describe('authored Turtle policy registration (SPARQL conventions)', () => {
     ).toThrow(/REGEX\(\) in SPARQL/);
   });
 
-  it('rejects SHACL-AF features that nothing executes (JS, node expressions)', () => {
-    for (const feature of ['sh:js', 'sh:expression']) {
-      expect(() =>
-        parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+  it('rejects sh:js, which nothing executes', () => {
+    expect(() =>
+      parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
-  ${feature} [ <urn:p> "x" ] .
+  sh:js [ <urn:p> "x" ] .
 `),
-      ).toThrow(TurtlePolicyError);
-    }
+    ).toThrow(TurtlePolicyError);
   });
 
   it('rejects bare sh:target and unresolved prefix declarations', () => {

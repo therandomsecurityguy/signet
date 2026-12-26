@@ -16,7 +16,7 @@ capability, one engine per shapes document:
 |---|---|---|
 | SHACL Core constraints | `rdf-validate-shacl` | in-process |
 | `sh:sparql` constraints / SPARQL targets | `shacl-engine` + its SPARQL plugin | in-process |
-| SHACL-AF (rules, functions, components) | pyshacl 0.40.2 (`advanced=True`) | `service/shacl-runtime` sidecar |
+| SHACL-AF (rules, functions, components, bounded `sh:expression`) | pyshacl 0.40.2 (`advanced=True`) | `service/shacl-runtime` sidecar |
 
 The sidecar receives **prepared shapes only** (targeting rewritten to the
 validated focus nodes, `sh:pattern` stripped — RE2 owns patterns), runs every
@@ -50,10 +50,10 @@ Not an engine swap — a new **inference stage** plus engine-level machinery:
    capacity accounting; an in-process engine would need equivalent budgets
    and cancellation, which — for JavaScript — effectively means re-creating
    the sidecar's guarantees inside the validation process.
-5. **Invariant preservation.** RE2 pattern ownership, `SERVICE`/`REGEX(`
-   dual-scan refusal, prepared-shapes-only inputs, and fail-closed gating all
-   exist around the current boundary; an inference stage must not weaken any
-   of them.
+5. **Invariant preservation.** RE2 pattern ownership, the `SERVICE` sidecar scan /
+   registration refusal of regex-backed `REGEX()`/`REPLACE()`,
+   prepared-shapes-only inputs, and fail-closed gating all exist around the
+   current boundary; an inference stage must not weaken any of them.
 
 ## Options
 

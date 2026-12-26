@@ -486,12 +486,12 @@ Current runtime status:
 
 ### `service/shacl-runtime` (optional companion)
 Primary purpose:
-- execute authored SHACL shapes with advanced features — SHACL-AF rules, SPARQL functions, and custom SPARQL-based constraint components — that no in-process engine implements
+- execute authored SHACL shapes with advanced features — SHACL-AF rules, SPARQL functions, custom SPARQL-based constraint components, and bounded `sh:expression` node-expression constraints — that no in-process engine implements
 
 Current responsibilities:
 - validate PREPARED shapes and N-Quads datasets on `POST /v1/validate` (pyshacl, `advanced=True`) and return deterministic, spec-shaped results
 - run every validation in an rlimit-bounded worker subprocess with hard-kill timeouts (forkserver-preloaded workers; `/healthz` reports worker stats)
-- refuse federated queries (`SERVICE`) and `REGEX(` as defense in depth (the registry's RE2 layer owns regex)
+- refuse federated queries (`SERVICE`) as defense in depth; registry registration refuses regex-backed `REGEX()`/`REPLACE()` (the registry's RE2 layer owns regex)
 
 Important boundaries:
 - optional: when it is not configured, the registry fails closed on policies using SHACL-AF constructs — never a silent conform

@@ -246,8 +246,9 @@ export class DefaultRegistryService implements RegistryService {
       /**
        * Optional SHACL-AF runtime sidecar (service/shacl-runtime). Authored
        * policies that use SHACL-AF constructs (rules, SPARQL functions,
-       * custom constraint components) require it and FAIL CLOSED without
-       * it — validation never silently skips unexecuted semantics.
+       * custom constraint components, bounded sh:expression node
+       * expressions) require it and FAIL CLOSED without it — validation
+       * never silently skips unexecuted semantics.
        */
       shaclRuntime?: { url: string; token?: string };
     },

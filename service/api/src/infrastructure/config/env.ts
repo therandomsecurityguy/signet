@@ -112,8 +112,9 @@ const EnvSchema = z.object({
   KEYLESS_REKOR_LOG_ID: z.string().optional(),
   TRANSPARENCY_APPEND_LOG_ID: z.string().optional(),
   // Optional SHACL-AF runtime sidecar (service/shacl-runtime): executes
-  // rules, SPARQL functions, and custom constraint components. Policies
-  // using those constructs fail closed validation without it.
+  // rules, SPARQL functions, custom constraint components, and bounded
+  // sh:expression node expressions. Policies using those constructs fail
+  // closed validation without it.
   SHACL_RUNTIME_URL: z.string().url().optional(),
   SHACL_RUNTIME_TOKEN: z.string().optional(),
   // PEM content of the native companion log's checkpoint key; enables
