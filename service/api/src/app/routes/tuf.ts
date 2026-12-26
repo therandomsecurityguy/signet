@@ -541,6 +541,7 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
     if (err.code === 'TUF_DOCUMENT_TOO_LARGE') return { status: 413, code: err.code, message: err.message };
     if (
       err.code === 'TUF_REPOSITORY_ALREADY_BOOTSTRAPPED' ||
+      err.code === 'TUF_PQC_THRESHOLD_NOT_MET' ||
       err.code.startsWith('TUF_THRESHOLD_') ||
       err.code.startsWith('TUF_VERSION_') ||
       err.code === 'TUF_TARGETS_ROOT_MISMATCH' ||

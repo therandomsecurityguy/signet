@@ -6945,3 +6945,445 @@ class TestRefreshTufClient:
                 "/m/meta/4.root.json",
                 "/m/meta/2.mirrors.json",
             ]
+
+
+def _pqc_chain_repository(
+    *,
+    root_algorithm: str = "ml-dsa-65",
+    targets_algorithm: str = "ml-dsa-65",
+    snapshot_algorithm: str = "ml-dsa-65",
+    timestamp_algorithm: str = "ml-dsa-65",
+) -> dict[str, Any]:
+    root_key = generate_key(root_algorithm)
+    targets_key = generate_key(targets_algorithm)
+    snapshot_key = generate_key(snapshot_algorithm)
+    timestamp_key = generate_key(timestamp_algorithm)
+    root = create_root_document(
+        root_keys=[root_key],
+        targets_keys=[targets_key],
+        snapshot_keys=[snapshot_key],
+        timestamp_keys=[timestamp_key],
+    )
+    targets = create_targets_document(root=root, targets_keys=[targets_key])
+    snapshot = create_snapshot_document(
+        root=root, targets=targets, snapshot_keys=[snapshot_key]
+    )
+    timestamp = create_timestamp_document(
+        root=root, snapshot=snapshot, timestamp_keys=[timestamp_key]
+    )
+    return {
+        "root": root,
+        "targets": targets,
+        "snapshot": snapshot,
+        "timestamp": timestamp,
+    }
+
+
+def _pqc_delegated_repository(delegated_algorithm: str) -> dict[str, Any]:
+    root_key = generate_key("ml-dsa-65")
+    targets_key = generate_key("ml-dsa-65")
+    snapshot_key = generate_key("ml-dsa-65")
+    timestamp_key = generate_key("ml-dsa-65")
+    delegated_key = generate_key(delegated_algorithm)
+    delegated_key_id = key_id(delegated_key.key)
+    root = create_root_document(
+        root_keys=[root_key],
+        targets_keys=[targets_key],
+        snapshot_keys=[snapshot_key],
+        timestamp_keys=[timestamp_key],
+        consistent_snapshot=True,
+    )
+    delegations = {
+        "keys": {delegated_key_id: delegated_key.key},
+        "roles": [
+            {
+                "name": "skill-targets",
+                "keyids": [delegated_key_id],
+                "threshold": 1,
+                "terminating": False,
+                "paths": ["skill-*.json"],
+            }
+        ],
+    }
+    targets = create_targets_document(
+        root=root,
+        targets_keys=[targets_key],
+        targets={},
+        delegations=delegations,
+    )
+    delegated = create_targets_document(
+        root=root,
+        targets_keys=[delegated_key],
+        targets={"skill-publication.json": make_target()},
+        role_name="skill-targets",
+    )
+    snapshot = create_snapshot_document(
+        root=root,
+        targets=targets,
+        snapshot_keys=[snapshot_key],
+        delegated={"skill-targets": delegated},
+    )
+    timestamp = create_timestamp_document(
+        root=root, snapshot=snapshot, timestamp_keys=[timestamp_key]
+    )
+    return {
+        "root": root,
+        "targets": targets,
+        "delegated": delegated,
+        "snapshot": snapshot,
+        "timestamp": timestamp,
+    }
+
+
+def test_pqc_required_root_and_rotation():
+    classical = create_repository()
+    assert (
+        verify_tuf_root_metadata(
+            root=classical["root"]["text"],
+            expected_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        verify_tuf_root_metadata(
+            root=classical["root"]["text"],
+            expected_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+        ).valid
+        is True
+    )
+    assert (
+        verify_tuf_root_metadata(
+            root=classical["root"]["text"],
+            expected_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+            require_pqc="yes",  # type: ignore[arg-type]
+        ).reason
+        == "TUF_OPTION_INVALID"
+    )
+    pqc = create_repository("ml-dsa-65")
+    assert (
+        verify_tuf_root_metadata(
+            root=pqc["root"]["text"],
+            expected_sha256=pqc["root"]["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).valid
+        is True
+    )
+
+    old_key = generate_key("ml-dsa-65")
+    new_key = generate_key("ml-dsa-65")
+    targets_key = generate_key("ml-dsa-65")
+    old_root = create_root_document(root_keys=[old_key], targets_keys=[targets_key])
+    rotated = create_root_document(
+        version=2,
+        expires=ROTATED_ROOT_EXPIRES,
+        root_keys=[new_key],
+        targets_keys=[targets_key],
+        signers=[old_key, new_key],
+    )
+    rotation = verify_tuf_root_metadata(
+        root=rotated["text"],
+        previous_root=old_root["text"],
+        expected_sha256=rotated["document_sha256"],
+        now=NOW,
+        require_pqc=True,
+    )
+    assert rotation.valid is True
+    assert rotation.checks.old_root_threshold_verified is True
+    classical_rotation = verify_tuf_root_metadata(
+        root=rotated["text"],
+        previous_root=classical["root"]["text"],
+        expected_sha256=rotated["document_sha256"],
+        now=NOW,
+        require_pqc=True,
+    )
+    assert classical_rotation.valid is False
+    assert classical_rotation.reason == "TUF_PQC_THRESHOLD_NOT_MET"
+
+
+def test_pqc_required_chain_roles_and_delegation():
+    chain = _pqc_chain_repository()
+    verify_chain = lambda repo, **extra: verify_tuf_targets_metadata(
+        root=repo["root"]["text"],
+        targets=repo["targets"]["text"],
+        snapshot=repo["snapshot"]["text"],
+        timestamp=repo["timestamp"]["text"],
+        expected_root_sha256=repo["root"]["document_sha256"],
+        now=NOW,
+        require_pqc=True,
+        **extra,
+    )
+    assert verify_chain(chain).valid is True
+    role_options = {
+        "root": "root_algorithm",
+        "targets": "targets_algorithm",
+        "snapshot": "snapshot_algorithm",
+        "timestamp": "timestamp_algorithm",
+    }
+    for role, option in role_options.items():
+        classical_role = _pqc_chain_repository(**{option: "ed25519"})
+        result = verify_chain(classical_role)
+        assert result.valid is False, role
+        assert result.reason == "TUF_PQC_THRESHOLD_NOT_MET", role
+
+    pqc = verify_tuf_snapshot_metadata(
+        root=chain["root"]["text"],
+        snapshot=chain["snapshot"]["text"],
+        expected_root_sha256=chain["root"]["document_sha256"],
+        now=NOW,
+        require_pqc=True,
+    )
+    assert pqc.valid is True
+    classical_snapshot = _pqc_chain_repository(snapshot_algorithm="ed25519")
+    assert (
+        verify_tuf_snapshot_metadata(
+            root=classical_snapshot["root"]["text"],
+            snapshot=classical_snapshot["snapshot"]["text"],
+            expected_root_sha256=classical_snapshot["root"]["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    pqc_timestamp = verify_tuf_timestamp_metadata(
+        root=chain["root"]["text"],
+        timestamp=chain["timestamp"]["text"],
+        snapshot=chain["snapshot"]["text"],
+        expected_root_sha256=chain["root"]["document_sha256"],
+        now=NOW,
+        require_pqc=True,
+    )
+    assert pqc_timestamp.valid is True
+    classical_timestamp = _pqc_chain_repository(timestamp_algorithm="ed25519")
+    assert (
+        verify_tuf_timestamp_metadata(
+            root=classical_timestamp["root"]["text"],
+            timestamp=classical_timestamp["timestamp"]["text"],
+            snapshot=classical_timestamp["snapshot"]["text"],
+            expected_root_sha256=classical_timestamp["root"]["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+
+    pqc_delegated = _pqc_delegated_repository("ml-dsa-65")
+    delegated_result = verify_chain(
+        pqc_delegated,
+        delegated_roles={"skill-targets": pqc_delegated["delegated"]["text"]},
+    )
+    assert delegated_result.valid is True
+    classical_delegated = _pqc_delegated_repository("ed25519")
+    classical_delegated_result = verify_chain(
+        classical_delegated,
+        delegated_roles={"skill-targets": classical_delegated["delegated"]["text"]},
+    )
+    assert classical_delegated_result.valid is False
+    assert classical_delegated_result.reason == "TUF_PQC_THRESHOLD_NOT_MET"
+
+
+def test_pqc_required_mirrors_and_high_level_helpers():
+    root_key = generate_key("ml-dsa-65")
+    targets_key = generate_key("ml-dsa-65")
+    mirror_pqc_key = generate_key("ml-dsa-65")
+    mirror_classical_key = generate_key("ed25519")
+    root = create_root_document(
+        root_keys=[root_key],
+        targets_keys=[targets_key],
+        mirrors_keys=[mirror_pqc_key, mirror_classical_key],
+        mirrors_threshold=1,
+    )
+    pqc_mirrors = create_mirrors_document(
+        root=root,
+        mirrors_keys=[mirror_pqc_key, mirror_classical_key],
+        signers=[mirror_pqc_key],
+    )
+    classical_mirrors = create_mirrors_document(
+        root=root,
+        mirrors_keys=[mirror_pqc_key, mirror_classical_key],
+        signers=[mirror_classical_key],
+    )
+    assert (
+        verify_tuf_mirrors_metadata(
+            root=root["text"],
+            mirrors=pqc_mirrors["text"],
+            expected_root_sha256=root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).valid
+        is True
+    )
+    assert (
+        verify_tuf_mirrors_metadata(
+            root=root["text"],
+            mirrors=classical_mirrors["text"],
+            expected_root_sha256=root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        select_tuf_mirror_candidates(
+            root=root["text"],
+            mirrors=classical_mirrors["text"],
+            expected_root_sha256=root["document_sha256"],
+            kind="metadata",
+            path="targets.json",
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        fetch_tuf_mirror_resource(
+            root=root["text"],
+            mirrors=classical_mirrors["text"],
+            expected_root_sha256=root["document_sha256"],
+            kind="metadata",
+            path="targets.json",
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+
+    classical_root_key = generate_key("ed25519")
+    classical_targets_key = generate_key("ed25519")
+    classical_mirror_key = generate_key("ed25519")
+    classical_root = create_root_document(
+        root_keys=[classical_root_key],
+        targets_keys=[classical_targets_key],
+        mirrors_keys=[classical_mirror_key],
+    )
+    classical_targets = create_targets_document(
+        root=classical_root, targets_keys=[classical_targets_key]
+    )
+    classical_mirror_doc = create_mirrors_document(
+        root=classical_root, mirrors_keys=[classical_mirror_key]
+    )
+    assert (
+        fetch_tuf_verified_root_update(
+            root=classical_root["text"],
+            mirrors=classical_mirror_doc["text"],
+            expected_root_sha256=classical_root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        refresh_tuf_client(
+            root=classical_root["text"],
+            mirrors=classical_mirror_doc["text"],
+            expected_root_sha256=classical_root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        fetch_tuf_verified_target(
+            root=classical_root["text"],
+            mirrors=classical_mirror_doc["text"],
+            expected_root_sha256=classical_root["document_sha256"],
+            target_path="skill-publication.json",
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        fetch_tuf_verified_targets(
+            root=classical_root["text"],
+            mirrors=classical_mirror_doc["text"],
+            expected_root_sha256=classical_root["document_sha256"],
+            target_paths=["skill-publication.json"],
+            now=NOW,
+            require_pqc=True,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert classical_targets["text"]
+
+    routes: dict[str, tuple[Any, ...]] = {}
+    with local_mirror_server(routes) as (base_url, hits):
+        sync_root_key = generate_key("ml-dsa-65")
+        sync_pqc_targets_key = generate_key("ml-dsa-65")
+        sync_classical_targets_key = generate_key("ed25519")
+        sync_mirror_key = generate_key("ml-dsa-65")
+        sync_root = create_root_document(
+            root_keys=[sync_root_key],
+            targets_keys=[sync_pqc_targets_key, sync_classical_targets_key],
+            targets_threshold=1,
+            mirrors_keys=[sync_mirror_key],
+        )
+        sync_pqc_targets = create_targets_document(
+            root=sync_root,
+            targets_keys=[sync_pqc_targets_key, sync_classical_targets_key],
+            signers=[sync_pqc_targets_key],
+        )
+        sync_classical_targets = create_targets_document(
+            root=sync_root,
+            targets_keys=[sync_pqc_targets_key, sync_classical_targets_key],
+            signers=[sync_classical_targets_key],
+        )
+        sync_mirrors = create_mirrors_document(
+            root=sync_root,
+            mirrors_keys=[sync_mirror_key],
+            mirrors=[
+                make_mirror_entry(
+                    urlbase=f"{base_url}/m",
+                    metapath="meta/",
+                    targetspath="targets/",
+                    metacontent=["*.json"],
+                    targetscontent=["*.json"],
+                )
+            ],
+        )
+        routes["/m/meta/targets.json"] = (
+            200,
+            {},
+            sync_pqc_targets["text"].encode("utf-8"),
+            0.0,
+        )
+        synced = fetch_tuf_verified_metadata(
+            root=sync_root["text"],
+            mirrors=sync_mirrors["text"],
+            expected_root_sha256=sync_root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        )
+        assert synced.valid is True
+        assert synced.reason == "synced"
+        routes["/m/meta/targets.json"] = (
+            200,
+            {},
+            sync_classical_targets["text"].encode("utf-8"),
+            0.0,
+        )
+        rejected = fetch_tuf_verified_metadata(
+            root=sync_root["text"],
+            mirrors=sync_mirrors["text"],
+            expected_root_sha256=sync_root["document_sha256"],
+            now=NOW,
+            require_pqc=True,
+        )
+        assert rejected.valid is False
+        assert rejected.reason == "TUF_PQC_THRESHOLD_NOT_MET"
+        default_compatible = fetch_tuf_verified_metadata(
+            root=sync_root["text"],
+            mirrors=sync_mirrors["text"],
+            expected_root_sha256=sync_root["document_sha256"],
+            now=NOW,
+        )
+        assert default_compatible.valid is True
+        assert hits == [
+            "/m/meta/targets.json",
+            "/m/meta/targets.json",
+            "/m/meta/targets.json",
+        ]

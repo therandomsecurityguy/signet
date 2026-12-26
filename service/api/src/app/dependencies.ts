@@ -195,6 +195,7 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     tuf: {
       enabled: env.TUF_ENABLED,
       bootstrap_root_sha256: parseTufBootstrapRoots(env.TUF_ROOT_BOOTSTRAP),
+      require_pqc: env.TUF_REQUIRE_PQC,
     },
     webhooks: {
       enabled: env.WEBHOOKS_ENABLED,

@@ -52,6 +52,7 @@ afterEach(async () => {
 async function buildTufApp(input: {
   root: TufTestDocument<TufRootSigned>;
   enabled?: boolean;
+  requirePqc?: boolean;
 }) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-http-'));
   tempDirs.push(tmp);
@@ -67,6 +68,7 @@ async function buildTufApp(input: {
     TIME_AWARE_OBJECTS_DIR: path.join(tmp, 'time-aware-objects'),
     RATE_LIMIT_ENABLED: 'false',
     TUF_ENABLED: input.enabled === false ? 'false' : 'true',
+    ...(input.requirePqc ? { TUF_REQUIRE_PQC: 'true' } : {}),
     TUF_ROOT_BOOTSTRAP: JSON.stringify({
       [input.root.signed.signet.repository_id]: input.root.document_sha256,
     }),
@@ -354,6 +356,151 @@ describe('TUF root/targets HTTP integration', () => {
       root_valid: true,
       targets_valid: false,
       root: { version: 1, document_sha256: fixture.root.document_sha256 },
+    });
+  });
+
+  it('enforces TUF_REQUIRE_PQC for every role threshold', async () => {
+    const classical = createTufRepository();
+    const classicalApp = await buildTufApp({ root: classical.root, requirePqc: true });
+    const classicalWriter = await createScopedKey(classicalApp.deps, 'tuf-pqc-classical-writer', ['tuf:write']);
+    await expectHttpError(
+      await postTuf(classicalApp.app, TUF_REPOSITORY_ID, 'bootstrap', classicalWriter.token, classical.root.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const rootKey = createTufKey('ml-dsa-65');
+    const pqcTargetsKey = createTufKey('ml-dsa-65');
+    const classicalTargetsKey = createTufKey();
+    const pqcSnapshotKey = createTufKey('ml-dsa-65');
+    const classicalSnapshotKey = createTufKey();
+    const pqcTimestampKey = createTufKey('ml-dsa-65');
+    const classicalTimestampKey = createTufKey();
+    const pqcMirrorKey = createTufKey('ml-dsa-65');
+    const classicalMirrorKey = createTufKey();
+    const root = createRootDocument({
+      root_keys: [rootKey],
+      targets_keys: [pqcTargetsKey, classicalTargetsKey],
+      targets_threshold: 1,
+      snapshot_keys: [pqcSnapshotKey, classicalSnapshotKey],
+      snapshot_threshold: 1,
+      timestamp_keys: [pqcTimestampKey, classicalTimestampKey],
+      timestamp_threshold: 1,
+      mirrors_keys: [pqcMirrorKey, classicalMirrorKey],
+      mirrors_threshold: 1,
+    });
+    const { app, deps } = await buildTufApp({ root, requirePqc: true });
+    const writer = await createScopedKey(deps, 'tuf-pqc-writer', ['tuf:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, root, writer.token);
+
+    const classicalTargets = createTargetsDocument({
+      root,
+      targets_keys: [pqcTargetsKey, classicalTargetsKey],
+      signers: [classicalTargetsKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, classicalTargets.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const pqcTargets = createTargetsDocument({
+      root,
+      targets_keys: [pqcTargetsKey, classicalTargetsKey],
+      signers: [pqcTargetsKey],
+    });
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'targets', writer.token, pqcTargets.text);
+    await expectStatus(accepted, 201, 'submit PQC-signed targets');
+    await expect((await accepted.json() as TufMetadataAccepted).details).toMatchObject({
+      valid_signature_count: 1,
+      threshold: 1,
+    });
+
+    const classicalSnapshot = createSnapshotDocument({
+      root,
+      targets: pqcTargets,
+      snapshot_keys: [pqcSnapshotKey, classicalSnapshotKey],
+      signers: [classicalSnapshotKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, classicalSnapshot.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+    const pqcSnapshot = createSnapshotDocument({
+      root,
+      targets: pqcTargets,
+      snapshot_keys: [pqcSnapshotKey, classicalSnapshotKey],
+      signers: [pqcSnapshotKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', writer.token, pqcSnapshot.text),
+      201,
+      'submit PQC-signed snapshot',
+    );
+
+    const classicalTimestamp = createTimestampDocument({
+      root,
+      snapshot: pqcSnapshot,
+      timestamp_keys: [pqcTimestampKey, classicalTimestampKey],
+      signers: [classicalTimestampKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', writer.token, classicalTimestamp.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+    await expectStatus(
+      await postTuf(
+        app,
+        TUF_REPOSITORY_ID,
+        'timestamp',
+        writer.token,
+        createTimestampDocument({
+          root,
+          snapshot: pqcSnapshot,
+          timestamp_keys: [pqcTimestampKey, classicalTimestampKey],
+          signers: [pqcTimestampKey],
+        }).text,
+      ),
+      201,
+      'submit PQC-signed timestamp',
+    );
+
+    const classicalMirrors = createMirrorsDocument({
+      root,
+      mirrors_keys: [pqcMirrorKey, classicalMirrorKey],
+      signers: [classicalMirrorKey],
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'mirrors', writer.token, classicalMirrors.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+    await expectStatus(
+      await postTuf(
+        app,
+        TUF_REPOSITORY_ID,
+        'mirrors',
+        writer.token,
+        createMirrorsDocument({
+          root,
+          mirrors_keys: [pqcMirrorKey, classicalMirrorKey],
+          signers: [pqcMirrorKey],
+        }).text,
+      ),
+      201,
+      'submit PQC-signed mirrors',
+    );
+
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expectStatus(status, 200, 'read PQC repository status');
+    await expect(status.json()).resolves.toMatchObject({
+      root_valid: true,
+      targets_valid: true,
+      snapshot_valid: true,
+      timestamp_valid: true,
+      mirrors_valid: true,
     });
   });
 

@@ -87,6 +87,8 @@ spec:
               value: {{ .Values.registryNamespaces.configured | quote }}
             - name: TUF_ENABLED
               value: {{ .Values.tuf.enabled | quote }}
+            - name: TUF_REQUIRE_PQC
+              value: {{ .Values.tuf.requirePqc | quote }}
             - name: TUF_ROOT_BOOTSTRAP
               value: {{ .Values.tuf.bootstrapRoots | toJson | quote }}
             {{- if eq .Values.registryGraph.backend "d1" }}

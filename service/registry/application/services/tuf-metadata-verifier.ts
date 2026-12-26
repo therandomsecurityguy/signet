@@ -211,13 +211,21 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
   throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
 }
 
+export type TufThresholdVerificationOptions = {
+  /** Require the role threshold to be met by valid ML-DSA-65 signatures alone. */
+  requirePqc?: boolean;
+};
+
 /**
  * Verify a root, targets, snapshot, timestamp, or mirrors signature threshold over the
  * exact JCS canonical signed bytes. Root keys default to root.signed.keys;
  * every non-root role MUST receive the trusted root key map as the fifth
  * argument. Unknown or unauthorized key IDs never count. An invalid
  * recognized signature makes the entire verdict fail closed, even when other
- * signatures meet the threshold.
+ * signatures meet the threshold. With `requirePqc`, classical signatures are
+ * still verified and reported but only ML-DSA-65 signatures count toward the
+ * threshold; insufficient PQC signatures fail with TUF_PQC_THRESHOLD_NOT_MET
+ * unless an invalid signature already makes the verdict fail closed.
  */
 export function verifyTufThreshold(
   envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned>,
@@ -225,8 +233,13 @@ export function verifyTufThreshold(
   roleDefinition: TufRoleDefinition,
   role: TufRole,
   keys?: Record<string, TufKey>,
+  options?: TufThresholdVerificationOptions,
 ): TufThresholdVerdict {
   assertRole(role);
+  if (options?.requirePqc !== undefined && typeof options.requirePqc !== 'boolean') {
+    throw new RegistryCoreError('TUF_OPTION_INVALID', 'requirePqc must be a boolean.');
+  }
+  const requirePqc = options?.requirePqc === true;
   if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
     throw new RegistryCoreError('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
   }
@@ -273,6 +286,7 @@ export function verifyTufThreshold(
 
   const signatures: TufSignatureVerdict[] = [];
   const validKeyIds: string[] = [];
+  const pqcValidKeyIds: string[] = [];
   const seenSignatureIds = new Set<string>();
 
   for (const signature of envelope.signatures) {
@@ -312,6 +326,9 @@ export function verifyTufThreshold(
           );
       if (valid) {
         validKeyIds.push(parsedSignature.keyid);
+        if (material.algorithm === 'ml-dsa-65') {
+          pqcValidKeyIds.push(parsedSignature.keyid);
+        }
         signatures.push({ keyid: parsedSignature.keyid, status: 'valid' });
       } else {
         signatures.push({ keyid: parsedSignature.keyid, status: 'invalid', reason: 'signature_verification_failed' });
@@ -326,12 +343,23 @@ export function verifyTufThreshold(
   }
 
   const hasInvalidSignature = signatures.some((signature) => signature.status === 'invalid');
+  if (
+    requirePqc &&
+    !hasInvalidSignature &&
+    pqcValidKeyIds.length < roleAuthorization.threshold
+  ) {
+    throw new RegistryCoreError(
+      'TUF_PQC_THRESHOLD_NOT_MET',
+      `TUF ${role} signature threshold requires ${roleAuthorization.threshold} valid ML-DSA-65 signature(s); found ${pqcValidKeyIds.length}.`,
+    );
+  }
+  const thresholdKeyCount = requirePqc ? pqcValidKeyIds.length : validKeyIds.length;
   return {
     role,
     threshold: roleAuthorization.threshold,
     valid_key_ids: validKeyIds,
     signatures,
-    verified: !hasInvalidSignature && validKeyIds.length >= roleAuthorization.threshold,
+    verified: !hasInvalidSignature && thresholdKeyCount >= roleAuthorization.threshold,
   };
 }
 

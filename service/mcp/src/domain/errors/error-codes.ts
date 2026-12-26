@@ -48,6 +48,8 @@ export const ErrorCode = {
   TufStateInvalid: 'TUF_STATE_INVALID',
   TufRootExpired: 'TUF_ROOT_EXPIRED',
   TufMetadataExpired: 'TUF_METADATA_EXPIRED',
+  TufThresholdNotMet: 'TUF_THRESHOLD_NOT_MET',
+  TufPqcThresholdNotMet: 'TUF_PQC_THRESHOLD_NOT_MET',
   TufTargetsRootMismatch: 'TUF_TARGETS_ROOT_MISMATCH',
   TufArtifactDigestMismatch: 'TUF_ARTIFACT_DIGEST_MISMATCH',
   TufTargetsRepositoryMismatch: 'TUF_TARGETS_REPOSITORY_MISMATCH',

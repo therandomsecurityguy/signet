@@ -1179,7 +1179,10 @@ def _verify_tuf_threshold(
     role_definition: Any,
     role: str,
     keys: Optional[Mapping[str, Any]] = None,
+    require_pqc: bool = False,
 ) -> _ThresholdVerdict:
+    if not isinstance(require_pqc, bool):
+        _fail("TUF_OPTION_INVALID", "require_pqc must be a boolean.")
     if role not in ("root", "targets", "snapshot", "timestamp", "mirrors"):
         _fail(
             "TUF_ROLE_INVALID",
@@ -1238,6 +1241,7 @@ def _verify_tuf_threshold(
 
     signatures: list[TufSignatureVerdict] = []
     valid_key_ids: list[str] = []
+    pqc_valid_key_ids: list[str] = []
     seen_signature_ids: set[str] = set()
     for signature in signatures_raw:
         parsed_signature = _validate_signature_envelope(signature)
@@ -1278,6 +1282,8 @@ def _verify_tuf_threshold(
                     ec.ECDSA(hash_algorithm),
                 )
             valid_key_ids.append(keyid)
+            if material.algorithm == "ml-dsa-65":
+                pqc_valid_key_ids.append(keyid)
             signatures.append(TufSignatureVerdict(keyid=keyid, status="valid"))
         except _TufError as error:
             signatures.append(
@@ -1293,12 +1299,18 @@ def _verify_tuf_threshold(
             )
 
     has_invalid = any(signature.status == "invalid" for signature in signatures)
+    if require_pqc and not has_invalid and len(pqc_valid_key_ids) < threshold:
+        _fail(
+            "TUF_PQC_THRESHOLD_NOT_MET",
+            f"TUF {role} signature threshold requires {threshold} valid ML-DSA-65 signature(s); found {len(pqc_valid_key_ids)}.",
+        )
+    threshold_key_count = len(pqc_valid_key_ids) if require_pqc else len(valid_key_ids)
     return _ThresholdVerdict(
         role=role,
         threshold=threshold,
         valid_key_ids=tuple(valid_key_ids),
         signatures=tuple(signatures),
-        verified=not has_invalid and len(valid_key_ids) >= threshold,
+        verified=not has_invalid and threshold_key_count >= threshold,
     )
 
 
@@ -2212,6 +2224,7 @@ def _verify_delegated_targets_graph(
     snapshot: _ParsedMetadata,
     delegated_roles: Optional[Mapping[str, BytesLike]],
     now_ms: int,
+    require_pqc: bool = False,
 ) -> tuple[tuple[TufDelegatedRoleSummary, ...], Optional[bool]]:
     delegations = top_targets.signed.get("delegations")
     provided = delegated_roles
@@ -2284,6 +2297,7 @@ def _verify_delegated_targets_graph(
                 role_def,
                 "targets",
                 current["keys"],
+                require_pqc=require_pqc,
             )
             if not role_verdict.verified:
                 _fail(
@@ -2373,6 +2387,7 @@ def verify_tuf_root_metadata(
     previous_root: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufRootVerification:
     """Verify a local TUF root document offline.
 
@@ -2435,6 +2450,7 @@ def verify_tuf_root_metadata(
             signed,
             signed["roles"]["root"],
             "root",
+            require_pqc=require_pqc,
         )
         details["threshold"] = root_verdict.threshold
         details["valid_signature_count"] = len(root_verdict.valid_key_ids)
@@ -2456,6 +2472,7 @@ def verify_tuf_root_metadata(
                 previous_signed,
                 previous_signed["roles"]["root"],
                 "root",
+                require_pqc=require_pqc,
             )
             if not previous_verdict.verified:
                 _fail(
@@ -2468,6 +2485,7 @@ def verify_tuf_root_metadata(
                 previous_signed["roles"]["root"],
                 "root",
                 previous_signed["keys"],
+                require_pqc=require_pqc,
             )
             checks["old_root_threshold_verified"] = old_threshold_verdict.verified
             if not old_threshold_verdict.verified:
@@ -2534,6 +2552,7 @@ def verify_tuf_targets_metadata(
     previous_delegated_roles: Optional[Mapping[str, BytesLike]] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufTargetsVerification:
     """Verify local TUF targets metadata against a pinned root digest.
 
@@ -2623,6 +2642,7 @@ def verify_tuf_targets_metadata(
             root_signed,
             root_signed["roles"]["root"],
             "root",
+            require_pqc=require_pqc,
         )
         checks["root_threshold_verified"] = root_verdict.verified
         if not root_verdict.verified:
@@ -2659,6 +2679,7 @@ def verify_tuf_targets_metadata(
             root_signed["roles"]["targets"],
             "targets",
             root_signed["keys"],
+            require_pqc=require_pqc,
         )
         details["threshold"] = targets_verdict.threshold
         details["valid_signature_count"] = len(targets_verdict.valid_key_ids)
@@ -2755,6 +2776,7 @@ def verify_tuf_targets_metadata(
                 snapshot_role,
                 "snapshot",
                 root_signed["keys"],
+                require_pqc=require_pqc,
             )
             details["snapshot_threshold"] = snapshot_verdict.threshold
             details["snapshot_valid_signature_count"] = len(snapshot_verdict.valid_key_ids)
@@ -2797,6 +2819,7 @@ def verify_tuf_targets_metadata(
                     snapshot=snapshot_parsed,
                     delegated_roles=delegated_roles,
                     now_ms=now_ms,
+                    require_pqc=require_pqc,
                 )
                 checks["delegated_roles_verified"] = delegated_verified
                 details["delegated_roles"] = summaries
@@ -2865,6 +2888,7 @@ def verify_tuf_targets_metadata(
                 timestamp_role,
                 "timestamp",
                 root_signed["keys"],
+                require_pqc=require_pqc,
             )
             details["timestamp_threshold"] = timestamp_verdict.threshold
             details["timestamp_valid_signature_count"] = len(
@@ -2953,6 +2977,7 @@ def verify_tuf_mirrors_metadata(
     previous_mirrors: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufMirrorsVerification:
     """Verify local TUF mirrors metadata against a pinned root digest.
 
@@ -3014,6 +3039,7 @@ def verify_tuf_mirrors_metadata(
             root_signed,
             root_signed["roles"]["root"],
             "root",
+            require_pqc=require_pqc,
         )
         checks["root_threshold_verified"] = root_verdict.verified
         if not root_verdict.verified:
@@ -3053,6 +3079,7 @@ def verify_tuf_mirrors_metadata(
             mirrors_role,
             "mirrors",
             root_signed["keys"],
+            require_pqc=require_pqc,
         )
         details["threshold"] = mirrors_verdict.threshold
         details["valid_signature_count"] = len(mirrors_verdict.valid_key_ids)
@@ -3199,6 +3226,7 @@ def select_tuf_mirror_candidates(
     previous_mirrors: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufMirrorSelectionResult:
     """Select ordered offline mirror candidates for a verified metadata/target path.
 
@@ -3215,6 +3243,7 @@ def select_tuf_mirror_candidates(
         previous_mirrors=previous_mirrors,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
 
     def build_result(
@@ -3654,6 +3683,7 @@ def fetch_tuf_mirror_resource(
     expected_length: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufMirrorFetchResult:
     """Fetch one bounded metadata or target resource from verified mirrors.
 
@@ -3672,6 +3702,7 @@ def fetch_tuf_mirror_resource(
         previous_mirrors=previous_mirrors,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
 
     def build_result(
@@ -3804,6 +3835,7 @@ def verify_tuf_snapshot_metadata(
     previous_snapshot: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufSnapshotVerification:
     """Verify a local TUF snapshot document against a pinned root digest.
 
@@ -3863,6 +3895,7 @@ def verify_tuf_snapshot_metadata(
             root_signed,
             root_signed["roles"]["root"],
             "root",
+            require_pqc=require_pqc,
         )
         checks["root_threshold_verified"] = root_verdict.verified
         if not root_verdict.verified:
@@ -3903,6 +3936,7 @@ def verify_tuf_snapshot_metadata(
             snapshot_role,
             "snapshot",
             root_signed["keys"],
+            require_pqc=require_pqc,
         )
         details["threshold"] = verdict.threshold
         details["valid_signature_count"] = len(verdict.valid_key_ids)
@@ -4033,6 +4067,7 @@ def verify_tuf_timestamp_metadata(
     previous_timestamp: Optional[BytesLike] = None,
     repository_id: Optional[str] = None,
     now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: bool = False,
 ) -> TufTimestampVerification:
     """Verify a local TUF timestamp document against a pinned root digest.
 
@@ -4092,6 +4127,7 @@ def verify_tuf_timestamp_metadata(
             root_signed,
             root_signed["roles"]["root"],
             "root",
+            require_pqc=require_pqc,
         )
         checks["root_threshold_verified"] = root_verdict.verified
         if not root_verdict.verified:
@@ -4132,6 +4168,7 @@ def verify_tuf_timestamp_metadata(
             timestamp_role,
             "timestamp",
             root_signed["keys"],
+            require_pqc=require_pqc,
         )
         details["threshold"] = verdict.threshold
         details["valid_signature_count"] = len(verdict.valid_key_ids)
@@ -4234,6 +4271,7 @@ def fetch_tuf_verified_metadata(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufMetadataSyncResult:
     """Fetch and verify a repository metadata bundle from verified mirrors.
 
@@ -4251,6 +4289,7 @@ def fetch_tuf_verified_metadata(
         expected_sha256=expected_root_sha256,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     base_kwargs: dict[str, Any] = {
         "root_sha256": root_verification.document_sha256,
@@ -4340,6 +4379,7 @@ def fetch_tuf_verified_metadata(
             expected_sha256=expected_sha256,
             max_bytes=resolved_max_bytes,
             timeout_ms=attempt_timeout_ms,
+            require_pqc=require_pqc,
         )
         attempts.extend(fetched.attempts)
         if (
@@ -4397,6 +4437,7 @@ def fetch_tuf_verified_metadata(
             previous_delegated_roles=previous_delegated_roles,
             repository_id=repository_id,
             now=now,
+            require_pqc=require_pqc,
         )
         if not verification.valid:
             return fail(
@@ -4425,6 +4466,7 @@ def fetch_tuf_verified_metadata(
         previous_timestamp=previous_timestamp,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     if not timestamp_initial.valid:
         return fail(
@@ -4460,6 +4502,7 @@ def fetch_tuf_verified_metadata(
         previous_snapshot=previous_snapshot,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     if not snapshot_verification.valid:
         return fail(
@@ -4475,6 +4518,7 @@ def fetch_tuf_verified_metadata(
         previous_timestamp=previous_timestamp,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     if not timestamp_bound.valid:
         return fail(
@@ -4556,6 +4600,7 @@ def fetch_tuf_verified_metadata(
         previous_delegated_roles=previous_delegated_roles,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     if not verification.valid:
         return fail(
@@ -4664,6 +4709,7 @@ def fetch_tuf_verified_target(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufVerifiedTargetResult:
     """Sync verified metadata and fetch one verified target content resource.
 
@@ -4703,6 +4749,7 @@ def fetch_tuf_verified_target(
         now=now,
         max_bytes=max_bytes,
         timeout_ms=timeout_ms,
+        require_pqc=require_pqc,
     )
     metadata_context: dict[str, Any] = {
         "root_sha256": metadata.root_sha256,
@@ -4808,6 +4855,7 @@ def fetch_tuf_verified_target(
             60_000,
             max(1, int(math.ceil(remaining * 1000.0))),
         ),
+        require_pqc=require_pqc,
     )
     attempts = tuple(list(metadata.attempts) + list(fetched.attempts))
     if (
@@ -4905,6 +4953,7 @@ def fetch_tuf_verified_targets(
     now: Optional[Union[datetime, str, int, float]] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufVerifiedTargetsResult:
     """Sync verified metadata and fetch up to 32 verified target resources.
 
@@ -4942,6 +4991,7 @@ def fetch_tuf_verified_targets(
         now=now,
         max_bytes=max_bytes,
         timeout_ms=timeout_ms,
+        require_pqc=require_pqc,
     )
 
     def fail(
@@ -5099,6 +5149,7 @@ def fetch_tuf_verified_targets(
                 60_000,
                 max(1, int(math.ceil(remaining * 1000.0))),
             ),
+            require_pqc=require_pqc,
         )
         attempts.extend(fetched.attempts)
         target_attempts = tuple(fetched.attempts)
@@ -6242,6 +6293,7 @@ def fetch_tuf_verified_root_update(
     max_root_updates: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufRootUpdateResult:
     """Fetch and verify bounded next-version TUF root updates from mirrors.
 
@@ -6262,6 +6314,7 @@ def fetch_tuf_verified_root_update(
         expected_sha256=expected_root_sha256,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     previous_root_sha256 = root_verification.document_sha256
     repository_id = root_verification.repository_id
@@ -6376,6 +6429,7 @@ def fetch_tuf_verified_root_update(
             now=now,
             max_bytes=resolved_max_bytes,
             timeout_ms=fetch_timeout_ms,
+            require_pqc=require_pqc,
         )
         attempts.extend(fetched.attempts)
         if (
@@ -6428,6 +6482,7 @@ def fetch_tuf_verified_root_update(
             expected_sha256=fetched["sha256"],
             repository_id=root_verification.repository_id,
             now=now,
+            require_pqc=require_pqc,
         )
         if not verification.valid:
             return fail(
@@ -6631,6 +6686,7 @@ def refresh_tuf_client(
     max_root_updates: Optional[int] = None,
     max_bytes: Optional[int] = None,
     timeout_ms: Optional[int] = None,
+    require_pqc: bool = False,
 ) -> TufClientRefreshResult:
     """Run bounded root update, metadata sync, and state transition.
 
@@ -6703,6 +6759,7 @@ def refresh_tuf_client(
         max_root_updates=max_root_updates,
         max_bytes=max_bytes,
         timeout_ms=timeout_ms,
+        require_pqc=require_pqc,
     )
     attempts: list[TufMirrorFetchAttempt] = list(root_update.attempts)
     if not root_update.valid:
@@ -6736,6 +6793,7 @@ def refresh_tuf_client(
         previous_mirrors=previous_mirrors,
         repository_id=repository_id,
         now=now,
+        require_pqc=require_pqc,
     )
     if (
         not initial_mirrors_verification.valid
@@ -6778,6 +6836,7 @@ def refresh_tuf_client(
             previous_mirrors=selected_previous_raw,
             repository_id=repository_id,
             now=now,
+            require_pqc=require_pqc,
         )
         if not verification.valid or verification.version is None:
             return TufClientRefreshResult(
@@ -6834,6 +6893,7 @@ def refresh_tuf_client(
                         60_000,
                         max(1, int(math.ceil(remaining_before_mirrors))),
                     ),
+                    require_pqc=require_pqc,
                 )
                 attempts.extend(fetched_mirrors.attempts)
                 if (
@@ -6866,6 +6926,7 @@ def refresh_tuf_client(
                 previous_mirrors=previous_mirrors_input_raw,
                 repository_id=repository_id,
                 now=now,
+                require_pqc=require_pqc,
             )
             if not verification.valid or verification.version is None:
                 return TufClientRefreshResult(
@@ -6951,6 +7012,7 @@ def refresh_tuf_client(
             60_000,
             max(1, int(math.ceil(remaining_before_metadata))),
         ),
+        require_pqc=require_pqc,
     )
     attempts.extend(metadata.attempts)
     metadata_context: dict[str, Any] = {

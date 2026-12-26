@@ -825,6 +825,202 @@ describe('TUF root/targets profile validation', () => {
       expectCode(() => parseRoot(wrongLength), 'TUF_SIGNATURE_INVALID');
     }
   });
+
+  it('requires ML-DSA-65-only threshold counts when requirePqc is enabled', () => {
+    const targetsKey = generateKey('ed25519');
+    const classicalA = generateKey('ed25519');
+    const pqcA = generateKey('ml-dsa-65');
+    const pqcB = generateKey('ml-dsa-65');
+    const targetsKeyId = computeTufKeyId(targetsKey.key);
+
+    const rootFor = (
+      roleKeys: GeneratedKey[],
+      threshold: number,
+      signers: GeneratedKey[],
+    ) => {
+      const signed = {
+        _type: 'root',
+        spec_version: '1.0.37',
+        version: 1,
+        expires: EXPIRES,
+        keys: Object.fromEntries(
+          [...roleKeys, targetsKey].map((entry) => [computeTufKeyId(entry.key), entry.key]),
+        ),
+        roles: {
+          root: {
+            keyids: roleKeys.map((entry) => computeTufKeyId(entry.key)),
+            threshold,
+          },
+          targets: { keyids: [targetsKeyId], threshold: 1 },
+        },
+        signet: { profile: 'signet-root-targets-v1', repository_id: REPOSITORY_ID },
+      } as TufRootSigned;
+      const envelope: TufEnvelope<TufRootSigned> = {
+        signed,
+        signatures: signers.map((entry) => signatureFor(entry, signed)),
+      };
+      return parseTufMetadataDocument(JSON.stringify(envelope), REPOSITORY_ID, 'root');
+    };
+
+    const classical = rootFor([classicalA], 1, [classicalA]);
+    expect(
+      verifyTufThreshold(classical.envelope, classical.signed, classical.signed.roles.root, 'root')
+        .verified,
+    ).toBe(true);
+    expectCode(
+      () => verifyTufThreshold(
+        classical.envelope,
+        classical.signed,
+        classical.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const mixedClassicalOnly = rootFor([classicalA, pqcA], 1, [classicalA]);
+    expect(
+      verifyTufThreshold(
+        mixedClassicalOnly.envelope,
+        mixedClassicalOnly.signed,
+        mixedClassicalOnly.signed.roles.root,
+        'root',
+      ).verified,
+    ).toBe(true);
+    expectCode(
+      () => verifyTufThreshold(
+        mixedClassicalOnly.envelope,
+        mixedClassicalOnly.signed,
+        mixedClassicalOnly.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const mixedPqcOnly = rootFor([classicalA, pqcA], 1, [pqcA]);
+    expect(
+      verifyTufThreshold(
+        mixedPqcOnly.envelope,
+        mixedPqcOnly.signed,
+        mixedPqcOnly.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+    ).toMatchObject({
+      verified: true,
+      threshold: 1,
+      valid_key_ids: [computeTufKeyId(pqcA.key)],
+    });
+
+    const mixedBothValid = rootFor([classicalA, pqcA], 1, [classicalA, pqcA]);
+    expect(
+      verifyTufThreshold(
+        mixedBothValid.envelope,
+        mixedBothValid.signed,
+        mixedBothValid.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+    ).toMatchObject({
+      verified: true,
+      valid_key_ids: [computeTufKeyId(classicalA.key), computeTufKeyId(pqcA.key)],
+    });
+
+    const mixedBelowPqcThreshold = rootFor([classicalA, pqcA], 2, [classicalA, pqcA]);
+    expectCode(
+      () => verifyTufThreshold(
+        mixedBelowPqcThreshold.envelope,
+        mixedBelowPqcThreshold.signed,
+        mixedBelowPqcThreshold.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const pqcThresholdMet = rootFor([pqcA, pqcB], 2, [pqcA, pqcB]);
+    expect(
+      verifyTufThreshold(
+        pqcThresholdMet.envelope,
+        pqcThresholdMet.signed,
+        pqcThresholdMet.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ),
+    ).toMatchObject({ verified: true, threshold: 2 });
+
+    const invalidClassicalWithPqc = rootFor([classicalA, pqcA], 1, [classicalA, pqcA]);
+    const tamperedSig = Buffer.from(invalidClassicalWithPqc.envelope.signatures[0]!.sig, 'hex');
+    tamperedSig[tamperedSig.length - 1] = (tamperedSig[tamperedSig.length - 1]! ^ 0xff) & 0xff;
+    invalidClassicalWithPqc.envelope.signatures[0]!.sig = tamperedSig.toString('hex');
+    const invalidVerdict = verifyTufThreshold(
+      invalidClassicalWithPqc.envelope,
+      invalidClassicalWithPqc.signed,
+      invalidClassicalWithPqc.signed.roles.root,
+      'root',
+      undefined,
+      { requirePqc: true },
+    );
+    expect(invalidVerdict.verified).toBe(false);
+    expect(invalidVerdict.signatures.map((entry) => entry.status)).toEqual(['invalid', 'valid']);
+
+    const nonPqcTargets = makeFixture('ml-dsa-65', 'ed25519');
+    const parsedRoot = parseRoot(nonPqcTargets);
+    expect(
+      verifyTufThreshold(
+        parsedRoot.envelope,
+        parsedRoot.signed,
+        parsedRoot.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: true },
+      ).verified,
+    ).toBe(true);
+    const parsedTargets = parseTargets(nonPqcTargets);
+    expectCode(
+      () => verifyTufThreshold(
+        parsedTargets.envelope,
+        parsedTargets.signed,
+        nonPqcTargets.rootSigned.roles.targets,
+        'targets',
+        nonPqcTargets.rootSigned.keys,
+        { requirePqc: true },
+      ),
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const pqcTargets = makeFixture('ml-dsa-65', 'ml-dsa-65');
+    const pqcTargetsParsed = parseTargets(pqcTargets);
+    expect(
+      verifyTufThreshold(
+        pqcTargetsParsed.envelope,
+        pqcTargetsParsed.signed,
+        pqcTargets.rootSigned.roles.targets,
+        'targets',
+        pqcTargets.rootSigned.keys,
+        { requirePqc: true },
+      ).verified,
+    ).toBe(true);
+
+    expectCode(
+      () => verifyTufThreshold(
+        classical.envelope,
+        classical.signed,
+        classical.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: 'yes' as never },
+      ),
+      'TUF_OPTION_INVALID',
+    );
+  });
 });
 
 describe('TUF consistent snapshots and delegated targets', () => {

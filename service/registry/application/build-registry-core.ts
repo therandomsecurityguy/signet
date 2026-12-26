@@ -86,6 +86,7 @@ export type RegistryCoreConfig = {
   tuf?: {
     enabled: boolean;
     bootstrap_root_sha256?: Readonly<Record<string, string>>;
+    require_pqc?: boolean;
   };
 };
 
@@ -251,6 +252,7 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
     config: {
       enabled: cfg.tuf?.enabled ?? false,
       bootstrap_root_sha256: cfg.tuf?.bootstrap_root_sha256 ?? {},
+      require_pqc: cfg.tuf?.require_pqc === true,
     },
   });
 
