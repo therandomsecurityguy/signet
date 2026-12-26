@@ -26,7 +26,12 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CANONICAL_HEX = /^[0-9a-f]+$/;
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 const P256_CURVE_NAME = 'prime256v1';
+const P384_CURVE_NAME = 'secp384r1';
 const P256_SIGNATURE_MAX_BYTES = 72;
+const P384_SIGNATURE_MAX_BYTES = 104;
+const MAX_SIGNATURE_BYTES = P384_SIGNATURE_MAX_BYTES;
+const P256_SIGNATURE_MAX_INTEGER_BYTES = 33;
+const P384_SIGNATURE_MAX_INTEGER_BYTES = 49;
 const MAX_ROLE_KEYS = 64;
 const MAX_SIGNATURES = 64;
 
@@ -78,8 +83,17 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
     }
     algorithm = 'ed25519';
   } else if (keytype === 'ecdsa') {
-    if (scheme !== 'ecdsa-sha2-nistp256') {
-      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'An ECDSA TUF key must use the ecdsa-sha2-nistp256 scheme.');
+    const expectedCurve =
+      scheme === 'ecdsa-sha2-nistp256'
+        ? P256_CURVE_NAME
+        : scheme === 'ecdsa-sha2-nistp384'
+          ? P384_CURVE_NAME
+          : undefined;
+    if (expectedCurve === undefined) {
+      throw new RegistryCoreError(
+        'TUF_KEY_ALGORITHM_INVALID',
+        'An ECDSA TUF key must use the ecdsa-sha2-nistp256 or ecdsa-sha2-nistp384 scheme.',
+      );
     }
     if (typeof publicValue !== 'string') {
       throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public keys must be SPKI PEM strings.');
@@ -101,17 +115,20 @@ export function parseTufKeyMaterial(key: unknown): TufParsedKeyMaterial {
       const exportedDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
       if (
         publicKey.asymmetricKeyType !== 'ec' ||
-        publicKey.asymmetricKeyDetails?.namedCurve !== P256_CURVE_NAME ||
+        publicKey.asymmetricKeyDetails?.namedCurve !== expectedCurve ||
         !exportedDer.equals(der)
       ) {
-        throw new Error('not a canonical P-256 public key');
+        throw new Error('curve or encoding does not match the declared scheme');
       }
     } catch {
-      throw new RegistryCoreError('TUF_KEY_PUBLIC_INVALID', 'ECDSA public key material must be a valid P-256 SPKI key.');
+      throw new RegistryCoreError(
+        'TUF_KEY_PUBLIC_INVALID',
+        'ECDSA public key material must be a valid canonical P-256 or P-384 SPKI key matching the declared scheme.',
+      );
     }
     algorithm = 'ecdsa';
   } else {
-    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256 TUF keys are supported.');
+    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Only Ed25519 and ECDSA P-256/P-384 TUF keys are supported.');
   }
 
   const materialDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
@@ -139,11 +156,15 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
     return bytes;
   }
   if (key.keytype === 'ecdsa') {
-    if (key.scheme !== 'ecdsa-sha2-nistp256') {
-      throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
+    if (key.scheme === 'ecdsa-sha2-nistp256') {
+      assertStrictEcdsaDer(bytes, P256_SIGNATURE_MAX_INTEGER_BYTES, P256_SIGNATURE_MAX_BYTES);
+      return bytes;
     }
-    assertStrictEcdsaDer(bytes);
-    return bytes;
+    if (key.scheme === 'ecdsa-sha2-nistp384') {
+      assertStrictEcdsaDer(bytes, P384_SIGNATURE_MAX_INTEGER_BYTES, P384_SIGNATURE_MAX_BYTES);
+      return bytes;
+    }
+    throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'ECDSA key scheme mismatch.');
   }
   throw new RegistryCoreError('TUF_KEY_ALGORITHM_INVALID', 'Signature key algorithm is unsupported.');
 }
@@ -239,7 +260,14 @@ export function verifyTufThreshold(
       const signatureBytes = decodeTufSignatureForKey(key, parsedSignature.sig);
       const valid = material.algorithm === 'ed25519'
         ? verifySignature(null, signedBytes, material.public_key, signatureBytes)
-        : verifySignature('sha256', signedBytes, material.public_key, signatureBytes);
+        : verifySignature(
+            material.public_key.asymmetricKeyDetails?.namedCurve === P384_CURVE_NAME
+              ? 'sha384'
+              : 'sha256',
+            signedBytes,
+            material.public_key,
+            signatureBytes,
+          );
       if (valid) {
         validKeyIds.push(parsedSignature.keyid);
         signatures.push({ keyid: parsedSignature.keyid, status: 'valid' });
@@ -312,31 +340,35 @@ function decodeCanonicalHexSignature(value: unknown): Buffer {
   if (
     typeof value !== 'string' ||
     value.length === 0 ||
-    value.length > P256_SIGNATURE_MAX_BYTES * 2 ||
+    value.length > MAX_SIGNATURE_BYTES * 2 ||
     value.length % 2 !== 0 ||
     !CANONICAL_HEX.test(value)
   ) {
     throw new RegistryCoreError(
       'TUF_SIGNATURE_INVALID',
-      `TUF signatures must be nonempty lowercase hex of at most ${P256_SIGNATURE_MAX_BYTES} bytes.`,
+      `TUF signatures must be nonempty lowercase hex of at most ${MAX_SIGNATURE_BYTES} bytes.`,
     );
   }
   return Buffer.from(value, 'hex');
 }
 
 /** Accept only DER, never BER: exact lengths, positive canonical integers. */
-function assertStrictEcdsaDer(signature: Buffer): void {
+function assertStrictEcdsaDer(
+  signature: Buffer,
+  maxIntegerBytes: number,
+  maxSignatureBytes: number,
+): void {
   const invalid = (): never => {
     throw new RegistryCoreError('TUF_SIGNATURE_INVALID', 'ECDSA signature must be canonical DER-encoded (r, s).');
   };
-  if (signature.length < 8 || signature.length > P256_SIGNATURE_MAX_BYTES) invalid();
+  if (signature.length < 8 || signature.length > maxSignatureBytes) invalid();
   if (signature[0] !== 0x30 || signature[1] !== signature.length - 2) invalid();
 
   let offset = 2;
   for (let index = 0; index < 2; index += 1) {
     if (signature[offset] !== 0x02) invalid();
     const length = signature[offset + 1]!;
-    if (length < 1 || length > 33 || offset + 2 + length > signature.length) invalid();
+    if (length < 1 || length > maxIntegerBytes || offset + 2 + length > signature.length) invalid();
     const first = signature[offset + 2]!;
     const second = signature[offset + 3];
     // INTEGERs are positive and minimally encoded. A leading zero is valid

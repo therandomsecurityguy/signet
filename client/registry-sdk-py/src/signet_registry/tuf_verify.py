@@ -4,7 +4,7 @@ Mirrors the registry core and the TypeScript SDK's ``verifyTufRootMetadata`` /
 ``verifyTufTargetsMetadata`` / ``verifyTufMirrorsMetadata`` semantics without
 network access. The bounded
 ``signet-root-targets-v1`` parser enforces strict JSON/UTF-8, RFC 8785 JCS
-over the signed member, canonical key IDs and signatures, Ed25519/P-256
+over the signed member, canonical key IDs and signatures, Ed25519/P-256/P-384
 threshold verification, expiry, root binding, and version progression.
 """
 
@@ -64,7 +64,7 @@ TUF_CLIENT_STATE_LIMITS = {
 }
 
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
-_CANONICAL_HEX_SIGNATURE = re.compile(r"^[0-9a-f]{2,144}$")
+_CANONICAL_HEX_SIGNATURE = re.compile(r"^(?:[0-9a-f]{2}){1,104}$")
 _CANONICAL_HEX_DIGEST = re.compile(r"^(?:[0-9a-f]{2}){32,128}$")
 _REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
 _TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
@@ -82,7 +82,12 @@ _PEM_PATTERN = re.compile(
 )
 _ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 _P256_CURVE_NAME = "secp256r1"
+_P384_CURVE_NAME = "secp384r1"
 _P256_SIGNATURE_MAX_BYTES = 72
+_P384_SIGNATURE_MAX_BYTES = 104
+_MAX_SIGNATURE_BYTES = _P384_SIGNATURE_MAX_BYTES
+_P256_SIGNATURE_MAX_INTEGER_BYTES = 33
+_P384_SIGNATURE_MAX_INTEGER_BYTES = 49
 _MAX_SAFE_INTEGER = 9007199254740991
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _WINDOWS_RESERVED_TARGET_NAMES = {
@@ -908,10 +913,14 @@ def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
                 "Ed25519 public key material is invalid.",
             ) from error
     if keytype == "ecdsa":
-        if scheme != "ecdsa-sha2-nistp256":
+        if scheme == "ecdsa-sha2-nistp256":
+            expected_curve = _P256_CURVE_NAME
+        elif scheme == "ecdsa-sha2-nistp384":
+            expected_curve = _P384_CURVE_NAME
+        else:
             _fail(
                 "TUF_KEY_ALGORITHM_INVALID",
-                "An ECDSA TUF key must use the ecdsa-sha2-nistp256 scheme.",
+                "An ECDSA TUF key must use the ecdsa-sha2-nistp256 or ecdsa-sha2-nistp384 scheme.",
             )
         if not isinstance(public, str):
             _fail("TUF_KEY_PUBLIC_INVALID", "ECDSA public keys must be SPKI PEM strings.")
@@ -946,19 +955,19 @@ def _choose_public_key(key: Any, keytype: str, scheme: str, public: Any) -> Any:
             )
             if (
                 not isinstance(public_key, ec.EllipticCurvePublicKey)
-                or public_key.curve.name != _P256_CURVE_NAME
+                or public_key.curve.name != expected_curve
                 or exported != der
             ):
-                raise ValueError("not a canonical P-256 public key")
+                raise ValueError("curve or encoding does not match the declared scheme")
             return public_key
         except Exception as error:
             raise _TufError(
                 "TUF_KEY_PUBLIC_INVALID",
-                "ECDSA public key material must be a valid P-256 SPKI key.",
+                "ECDSA public key material must be a valid canonical P-256 or P-384 SPKI key matching the declared scheme.",
             ) from error
     _fail(
         "TUF_KEY_ALGORITHM_INVALID",
-        "Only Ed25519 and ECDSA P-256 TUF keys are supported.",
+        "Only Ed25519 and ECDSA P-256/P-384 TUF keys are supported.",
     )
 
 
@@ -985,19 +994,24 @@ def _decode_canonical_hex_signature(value: Any) -> bytes:
     if (
         not isinstance(value, str)
         or len(value) == 0
-        or len(value) > _P256_SIGNATURE_MAX_BYTES * 2
+        or len(value) > _MAX_SIGNATURE_BYTES * 2
         or len(value) % 2 != 0
         or _CANONICAL_HEX.fullmatch(value) is None
     ):
         _fail(
             "TUF_SIGNATURE_INVALID",
-            f"TUF signatures must be nonempty lowercase hex of at most {_P256_SIGNATURE_MAX_BYTES} bytes.",
+            f"TUF signatures must be nonempty lowercase hex of at most {_MAX_SIGNATURE_BYTES} bytes.",
         )
     return bytes.fromhex(value)
 
 
-def _assert_strict_ecdsa_der(signature: bytes) -> None:
-    if len(signature) < 8 or len(signature) > _P256_SIGNATURE_MAX_BYTES:
+def _assert_strict_ecdsa_der(
+    signature: bytes,
+    *,
+    max_integer_bytes: int,
+    max_signature_bytes: int,
+) -> None:
+    if len(signature) < 8 or len(signature) > max_signature_bytes:
         _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
     if signature[0] != 0x30 or signature[1] != len(signature) - 2:
         _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
@@ -1006,7 +1020,7 @@ def _assert_strict_ecdsa_der(signature: bytes) -> None:
         if offset + 2 > len(signature) or signature[offset] != 0x02:
             _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
         length = signature[offset + 1]
-        if length < 1 or length > 33 or offset + 2 + length > len(signature):
+        if length < 1 or length > max_integer_bytes or offset + 2 + length > len(signature):
             _fail("TUF_SIGNATURE_INVALID", "ECDSA signature must be canonical DER-encoded (r, s).")
         first = signature[offset + 2]
         second = signature[offset + 3] if offset + 3 < len(signature) else None
@@ -1030,10 +1044,22 @@ def _decode_tuf_signature_for_key(key: Any, signature: Any) -> bytes:
             _fail("TUF_SIGNATURE_INVALID", "Ed25519 signatures must be exactly 64 bytes.")
         return bytes_value
     if key.get("keytype") == "ecdsa":
-        if key.get("scheme") != "ecdsa-sha2-nistp256":
-            _fail("TUF_KEY_ALGORITHM_INVALID", "ECDSA key scheme mismatch.")
-        _assert_strict_ecdsa_der(bytes_value)
-        return bytes_value
+        scheme = key.get("scheme")
+        if scheme == "ecdsa-sha2-nistp256":
+            _assert_strict_ecdsa_der(
+                bytes_value,
+                max_integer_bytes=_P256_SIGNATURE_MAX_INTEGER_BYTES,
+                max_signature_bytes=_P256_SIGNATURE_MAX_BYTES,
+            )
+            return bytes_value
+        if scheme == "ecdsa-sha2-nistp384":
+            _assert_strict_ecdsa_der(
+                bytes_value,
+                max_integer_bytes=_P384_SIGNATURE_MAX_INTEGER_BYTES,
+                max_signature_bytes=_P384_SIGNATURE_MAX_BYTES,
+            )
+            return bytes_value
+        _fail("TUF_KEY_ALGORITHM_INVALID", "ECDSA key scheme mismatch.")
     _fail("TUF_KEY_ALGORITHM_INVALID", "Signature key algorithm is unsupported.")
 
 
@@ -1186,10 +1212,15 @@ def _verify_tuf_threshold(
             if material.algorithm == "ed25519":
                 material.public_key.verify(signature_bytes, signed_bytes)
             else:
+                hash_algorithm = (
+                    hashes.SHA384()
+                    if material.public_key.curve.name == _P384_CURVE_NAME
+                    else hashes.SHA256()
+                )
                 material.public_key.verify(
                     signature_bytes,
                     signed_bytes,
-                    ec.ECDSA(hashes.SHA256()),
+                    ec.ECDSA(hash_algorithm),
                 )
             valid_key_ids.append(keyid)
             signatures.append(TufSignatureVerdict(keyid=keyid, status="valid"))
@@ -1983,7 +2014,7 @@ def _parse_signatures(value: list[Any], known_keys: Optional[Mapping[str, Any]])
         if not isinstance(sig, str) or _CANONICAL_HEX_SIGNATURE.fullmatch(sig) is None:
             _fail(
                 "TUF_SIGNATURE_INVALID",
-                "TUF signatures must be nonempty even-length lowercase hex of at most 72 bytes.",
+                "TUF signatures must be nonempty even-length lowercase hex of at most 104 bytes.",
             )
         if keyid in seen:
             _fail("TUF_SIGNATURE_DUPLICATE", f"Duplicate TUF signature key ID: {keyid}.")

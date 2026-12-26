@@ -55,7 +55,7 @@ function sha256Hex(value: string | Uint8Array): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function generateKey(algorithm: 'ed25519' | 'ecdsa'): GeneratedKey {
+function generateKey(algorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384'): GeneratedKey {
   if (algorithm === 'ed25519') {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const publicDer = Buffer.from(publicKey.export({ format: 'der', type: 'spki' }));
@@ -68,12 +68,15 @@ function generateKey(algorithm: 'ed25519' | 'ecdsa'): GeneratedKey {
       },
     };
   }
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const p384 = algorithm === 'ecdsa-p384';
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: p384 ? 'P-384' : 'P-256',
+  });
   return {
     privateKey,
     key: {
       keytype: 'ecdsa',
-      scheme: 'ecdsa-sha2-nistp256',
+      scheme: p384 ? 'ecdsa-sha2-nistp384' : 'ecdsa-sha2-nistp256',
       keyval: { public: publicKey.export({ format: 'pem', type: 'spki' }).toString() },
     },
   };
@@ -91,7 +94,11 @@ function signatureFor(
   const sig =
     entry.key.keytype === 'ed25519'
       ? signBytes(null, bytes, entry.privateKey).toString('hex')
-      : signBytes('sha256', bytes, entry.privateKey).toString('hex');
+      : signBytes(
+          entry.key.scheme === 'ecdsa-sha2-nistp384' ? 'sha384' : 'sha256',
+          bytes,
+          entry.privateKey,
+        ).toString('hex');
   return { keyid: keyId(entry.key), sig };
 }
 
@@ -341,7 +348,7 @@ function createMirrorsDocument(input: {
   });
 }
 
-function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' = 'ed25519') {
+function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' = 'ed25519') {
   const rootKey = generateKey(rootAlgorithm);
   const targetsKey = generateKey(rootAlgorithm === 'ed25519' ? 'ecdsa' : 'ed25519');
   const root = createRootDocument({
@@ -356,7 +363,7 @@ function createRepository(rootAlgorithm: 'ed25519' | 'ecdsa' = 'ed25519') {
 }
 
 describe('verifyTufRootMetadata', () => {
-  it.each(['ed25519', 'ecdsa'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
     'verifies a pinned %s root document and reports its checks',
     (algorithm) => {
       const rootKey = generateKey(algorithm);
@@ -666,10 +673,109 @@ describe('verifyTufRootMetadata', () => {
       }),
     ).toMatchObject({ valid: false, reason: 'TUF_ROLE_KEY_REUSE' });
   });
+  it('verifies ECDSA P-384 keys and rejects scheme/curve mismatches and wrong digest', () => {
+    const p384 = generateKey('ecdsa-p384');
+    const targetsKey = generateKey('ecdsa-p384');
+    const root = createRootDocument({ rootKeys: [p384], targetsKeys: [targetsKey] });
+    const targets = createTargetsDocument({ root, targetsKeys: [targetsKey] });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(root.text, 'utf8'),
+        expectedSha256: root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+    expect(
+      verifyTufTargetsMetadata({
+        root: Buffer.from(root.text, 'utf8'),
+        targets: Buffer.from(targets.text, 'utf8'),
+        expectedRootSha256: root.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: true, reason: 'verified' });
+
+    const p256 = generateKey('ecdsa');
+    const mismatchedCurve = {
+      privateKey: p256.privateKey,
+      key: { ...p256.key, scheme: 'ecdsa-sha2-nistp384' },
+    } satisfies GeneratedKey;
+    const mismatchedCurveRoot = createRootDocument({
+      rootKeys: [mismatchedCurve],
+      targetsKeys: [generateKey('ed25519')],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(mismatchedCurveRoot.text, 'utf8'),
+        expectedSha256: mismatchedCurveRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_KEY_PUBLIC_INVALID' });
+
+    const mismatchedScheme = {
+      privateKey: p384.privateKey,
+      key: { ...p384.key, scheme: 'ecdsa-sha2-nistp256' },
+    } satisfies GeneratedKey;
+    const mismatchedSchemeRoot = createRootDocument({
+      rootKeys: [mismatchedScheme],
+      targetsKeys: [generateKey('ed25519')],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(mismatchedSchemeRoot.text, 'utf8'),
+        expectedSha256: mismatchedSchemeRoot.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_KEY_PUBLIC_INVALID' });
+
+    const wrongDigestSignature = signBytes(
+      'sha256',
+      Buffer.from(canonicalJsonString(root.signed), 'utf8'),
+      p384.privateKey,
+    ).toString('hex');
+    const wrongDigest = serialize({
+      signed: root.signed,
+      signatures: [{ keyid: keyId(p384.key), sig: wrongDigestSignature }],
+    });
+    const wrongDigestResult = verifyTufRootMetadata({
+      root: Buffer.from(wrongDigest.text, 'utf8'),
+      expectedSha256: wrongDigest.document_sha256,
+      now: NOW,
+    });
+    expect(wrongDigestResult).toMatchObject({
+      valid: false,
+      reason: 'TUF_THRESHOLD_NOT_MET',
+      signature_checks: [{ status: 'invalid' }],
+    });
+
+    const oversizedP384Der = `30370232${'01'}${'00'.repeat(49)}020101`;
+    const invalidDer = serialize({
+      signed: root.signed,
+      signatures: [{ keyid: keyId(p384.key), sig: oversizedP384Der }],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(invalidDer.text, 'utf8'),
+        expectedSha256: invalidDer.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SIGNATURE_INVALID' });
+
+    const overlongSignature = serialize({
+      signed: root.signed,
+      signatures: [{ keyid: keyId(p384.key), sig: '00'.repeat(105) }],
+    });
+    expect(
+      verifyTufRootMetadata({
+        root: Buffer.from(overlongSignature.text, 'utf8'),
+        expectedSha256: overlongSignature.document_sha256,
+        now: NOW,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_SIGNATURE_INVALID' });
+  });
 });
 
 describe('verifyTufTargetsMetadata', () => {
-  it.each(['ed25519', 'ecdsa'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
     'verifies targets against root pin, bindings, expiry, and %s keys',
     (algorithm) => {
       const repository = createRepository(algorithm);
@@ -1714,7 +1820,7 @@ describe('TUF consistent snapshots and delegation verification', () => {
 });
 
 describe('verifyTufMirrorsMetadata', () => {
-  const createMirrorsRepository = (mirrorAlgorithm: 'ed25519' | 'ecdsa' = 'ed25519') => {
+  const createMirrorsRepository = (mirrorAlgorithm: 'ed25519' | 'ecdsa' | 'ecdsa-p384' = 'ed25519') => {
     const rootKey = generateKey('ed25519');
     const targetsKey = generateKey('ecdsa');
     const mirrorsKey = generateKey(mirrorAlgorithm);
@@ -1727,7 +1833,7 @@ describe('verifyTufMirrorsMetadata', () => {
     return { rootKey, targetsKey, mirrorsKey, root, mirrors };
   };
 
-  it.each(['ed25519', 'ecdsa'] as const)(
+  it.each(['ed25519', 'ecdsa', 'ecdsa-p384'] as const)(
     'verifies a pinned root and %s mirrors metadata',
     (algorithm) => {
       const repo = createMirrorsRepository(algorithm);
