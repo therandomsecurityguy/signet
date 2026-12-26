@@ -247,9 +247,10 @@ describe('ontology governance input/output schemas', () => {
     ).toBe(true);
     expect(
       RegistryGetPublishedOntologyImpactInputSchema.safeParse({
+        ontology_kind: 'registry_shape',
         publication_urn: 'urn:sg:agent-version:agent:review@v1',
         validation_report_artifact_urn: REPORT_URN,
-        target_ontology_version: 'skill-area/v2',
+        target_ontology_version: 'shape/v2',
       }).success,
     ).toBe(true);
     const invalid = [
@@ -274,6 +275,11 @@ describe('ontology governance input/output schemas', () => {
         validation_report_artifact_urn: REPORT_URN,
         target_ontology_version: 'x'.repeat(201),
       },
+      {
+        ontology_kind: 'domain',
+        publication_urn: PUBLICATION_URN,
+        validation_report_artifact_urn: REPORT_URN,
+      },
     ];
     for (const payload of invalid) {
       expect(
@@ -284,6 +290,13 @@ describe('ontology governance input/output schemas', () => {
     expect(RegistryGetPublishedOntologyImpactOutputSchema.safeParse(publishedImpactOutput).success).toBe(
       true,
     );
+    expect(
+      RegistryGetPublishedOntologyImpactOutputSchema.safeParse({
+        ...publishedImpactOutput,
+        ontology_kind: 'registry_shape',
+        current: { ...publishedImpactOutput.current, ontology_kind: 'registry_shape' },
+      }).success,
+    ).toBe(true);
     expect(
       RegistryGetPublishedOntologyImpactOutputSchema.safeParse({
         ...publishedImpactOutput,
@@ -355,6 +368,9 @@ describe('ontology governance tool registry metadata', () => {
     );
     expect(registry.get('registry.get_published_ontology_impact')?.description.toLowerCase()).toContain(
       'never infers',
+    );
+    expect(registry.get('registry.get_published_ontology_impact')?.description.toLowerCase()).toContain(
+      'registry_shape',
     );
   });
 });
@@ -439,16 +455,18 @@ describe('RegistryServiceConnector ontology governance reads', () => {
 
     await connector.getPublishedOntologyImpact(
       {
+        ontology_kind: 'registry_shape',
         publication_urn: PUBLICATION_URN,
         validation_report_artifact_urn: REPORT_URN,
-        target_ontology_version: 'skill-area/v2',
+        target_ontology_version: 'shape/v2',
       },
       ctx,
     );
     expect(getPublishedOntologyImpact).toHaveBeenLastCalledWith({
+      ontology_kind: 'registry_shape',
       publication_urn: PUBLICATION_URN,
       validation_report_artifact_urn: REPORT_URN,
-      target_ontology_version: 'skill-area/v2',
+      target_ontology_version: 'shape/v2',
     });
   });
 

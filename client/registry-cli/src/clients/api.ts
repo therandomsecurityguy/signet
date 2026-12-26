@@ -292,6 +292,7 @@ export type RegistryOperatorApiClient = {
     offset?: number;
   }): Promise<Record<string, unknown>>;
   getPublishedOntologyImpact(input: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
     publicationUrn: string;
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
@@ -1304,12 +1305,13 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   async getPublishedOntologyImpact(input: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
     publicationUrn: string;
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
   }): Promise<Record<string, unknown>> {
     const query = new URLSearchParams({
-      ontology_kind: 'skill_area',
+      ontology_kind: input.ontologyKind ?? 'skill_area',
       publication_urn: input.publicationUrn,
       validation_report_artifact_urn: input.validationReportArtifactUrn,
     });

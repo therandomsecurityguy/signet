@@ -2792,6 +2792,7 @@ const session = await readOperatorSession(c, deps);
     }
 
     const reportValues = {
+      ontologyKind: (c.req.query('report_ontology_kind') ?? '').trim(),
       publicationUrn: (c.req.query('report_publication_urn') ?? '').trim(),
       artifactUrn: (c.req.query('report_artifact_urn') ?? '').trim(),
       target: (c.req.query('report_target') ?? '').trim(),
@@ -2800,6 +2801,13 @@ const session = await readOperatorSession(c, deps);
     let reportError: string | undefined;
     if (c.req.query('report_run') === '1') {
       const errors: string[] = [];
+      if (
+        reportValues.ontologyKind &&
+        reportValues.ontologyKind !== 'skill_area' &&
+        reportValues.ontologyKind !== 'registry_shape'
+      ) {
+        errors.push('Ontology kind must be registry_shape or skill_area.');
+      }
       if (!reportValues.publicationUrn) errors.push('Publication URN is required.');
       if (!reportValues.artifactUrn) errors.push('Validation report artifact URN is required.');
       if (errors.length > 0) {
@@ -2807,6 +2815,9 @@ const session = await readOperatorSession(c, deps);
       } else {
         try {
           publishedImpact = await deps.registryApi.getPublishedOntologyImpact({
+            ...(reportValues.ontologyKind
+              ? { ontologyKind: reportValues.ontologyKind as OntologyKind }
+              : {}),
             publicationUrn: reportValues.publicationUrn,
             validationReportArtifactUrn: reportValues.artifactUrn,
             ...(reportValues.target ? { targetOntologyVersion: reportValues.target } : {}),

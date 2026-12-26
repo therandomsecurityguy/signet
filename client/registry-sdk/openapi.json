@@ -45192,6 +45192,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "registry_shape",
                 "skill_area"
               ]
             },
@@ -45280,6 +45281,7 @@
                     "ontology_kind": {
                       "type": "string",
                       "enum": [
+                        "registry_shape",
                         "skill_area"
                       ]
                     },
@@ -45392,6 +45394,7 @@
                         "ontology_kind": {
                           "type": "string",
                           "enum": [
+                            "registry_shape",
                             "skill_area"
                           ]
                         }

@@ -300,6 +300,7 @@ function makeGovernanceApp(
       offset?: number;
     }) => Promise<OntologyRecertificationImpact>;
     getPublishedOntologyImpact?: (input: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
       publicationUrn: string;
       validationReportArtifactUrn: string;
       targetOntologyVersion?: string;
@@ -334,6 +335,7 @@ function makeGovernanceApp(
       return impactFixture;
     },
     getPublishedOntologyImpact: async (input: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
       publicationUrn: string;
       validationReportArtifactUrn: string;
       targetOntologyVersion?: string;
@@ -404,6 +406,12 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
       validationReportArtifactUrn: `urn:sg:artifact:sha256:${digest}`,
       targetOntologyVersion: 'skill-area/v2',
     });
+    await client.getPublishedOntologyImpact({
+      ontologyKind: 'registry_shape',
+      publicationUrn: 'urn:sg:skill-version:skill:demo@v2',
+      validationReportArtifactUrn: `urn:sg:artifact:sha256:${digest}`,
+      targetOntologyVersion: 'shape/v2',
+    });
 
     expect(seen.map((entry) => entry.url)).toEqual([
       `${apiOrigin}/v1/ontology-current`,
@@ -413,6 +421,7 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
       `${apiOrigin}/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=all&entity_type=agent&base_ontology_version=skill-area%2Fv1&limit=50&offset=10`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}&target_ontology_version=skill-area%2Fv2`,
+      `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=registry_shape&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}&target_ontology_version=shape%2Fv2`,
     ]);
 
     for (const entry of seen) {
@@ -731,6 +740,76 @@ describe('GET /ontology-governance', () => {
     );
     expect(html).toContain('No impact rows were evaluated');
     expect(html).not.toContain('href="/skills/');
+  });
+
+  it('runs published-report impact for registry_shape and forwards the local kind', async () => {
+    const { app, calls } = makeGovernanceApp();
+
+    const res = await app.request(
+      `/ontology-governance?report_run=1&report_ontology_kind=registry_shape&report_publication_urn=${encodeURIComponent(
+        publicationUrn,
+      )}&report_artifact_urn=${encodeURIComponent(validationArtifactUrn)}`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual({
+      method: 'getPublishedOntologyImpact',
+      args: [
+        {
+          ontologyKind: 'registry_shape',
+          publicationUrn,
+          validationReportArtifactUrn: validationArtifactUrn,
+        },
+      ],
+    });
+    expect(html).toMatch(/<option value="registry_shape" selected>registry_shape<\/option>/);
+  });
+
+  it('rejects an invalid published-report ontology kind locally without an API call', async () => {
+    const { app, calls } = makeGovernanceApp();
+
+    const res = await app.request(
+      `/ontology-governance?report_run=1&report_ontology_kind=domain&report_publication_urn=${encodeURIComponent(
+        publicationUrn,
+      )}&report_artifact_urn=${encodeURIComponent(validationArtifactUrn)}`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(calls.map((call) => call.method)).toEqual(['getOntologyCurrent']);
+    expect(html).toContain('Ontology kind must be registry_shape or skill_area.');
+  });
+
+  it('renders registry_shape published-report fail-closed copy dynamically', async () => {
+    const notEvaluated: PublishedOntologyImpact = {
+      ...publishedFixture,
+      ontology_kind: 'registry_shape',
+      evaluated: false,
+      target_source: 'current',
+      target_ontology: null,
+      item: null,
+      drift_reports: [],
+      current: {
+        ontology_kind: 'registry_shape',
+        status: 'undeclared',
+        declaration_sha256: null,
+        ontology_package: null,
+      },
+    };
+    const { app } = makeGovernanceApp({
+      getPublishedOntologyImpact: async () => notEvaluated,
+    });
+
+    const res = await app.request(
+      `/ontology-governance?report_run=1&report_ontology_kind=registry_shape&report_publication_urn=${encodeURIComponent(
+        publicationUrn,
+      )}&report_artifact_urn=${encodeURIComponent(validationArtifactUrn)}`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('registry_shape');
+    expect(html).toContain('Operator-current registry-shape ontology is undeclared.');
   });
 
   it('runs published-report impact with exact args and renders item evidence', async () => {

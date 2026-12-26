@@ -255,7 +255,8 @@ It is intentionally thin:
   over the anonymous ontology governance GET endpoints: operator-current
   declarations, structural drift reports, the certified/deprecated impact
   queue for `skill_area` or `registry_shape`, and published or deprecated
-  validation-report impact. Query forms use GET only
+  validation-report impact for `skill_area` or `registry_shape` (with local
+  invalid-kind validation and no API call on invalid input). Query forms use GET only
   (`drift_run`, `impact_run`, `report_run`) and never mutate current
   declarations or trigger recertification, certification, or validation
 

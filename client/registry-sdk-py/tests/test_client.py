@@ -423,6 +423,11 @@ def test_ontology_governance_optional_defaults():
             "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
             f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
         ): {"advisory": True},
+        (
+            f"{base}/v1/recertification/published-ontology-impact?ontology_kind=registry_shape"
+            "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
+            f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
+        ): {"advisory": True},
     }
     opener = RecordingOpener(routes)
     client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
@@ -430,12 +435,20 @@ def test_ontology_governance_optional_defaults():
     assert client.get_ontology_impact() == {"advisory": True}
     assert client.get_ontology_impact(ontology_kind="registry_shape") == {"advisory": True}
     assert client.get_published_ontology_impact("urn:sg:skill-version:skill:foo@v1", report_urn) == {"advisory": True}
+    assert client.get_published_ontology_impact(
+        "urn:sg:skill-version:skill:foo@v1", report_urn, ontology_kind="registry_shape"
+    ) == {"advisory": True}
     assert [request.full_url for request in opener.requests] == [
         f"{base}/v1/ontology-drift/skill-area%2Fv1",
         f"{base}/v1/recertification/ontology-impact?ontology_kind=skill_area",
         f"{base}/v1/recertification/ontology-impact?ontology_kind=registry_shape",
         (
             f"{base}/v1/recertification/published-ontology-impact?ontology_kind=skill_area"
+            "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
+            f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
+        ),
+        (
+            f"{base}/v1/recertification/published-ontology-impact?ontology_kind=registry_shape"
             "&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1"
             f"&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'b' * 64}"
         ),

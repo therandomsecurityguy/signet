@@ -1768,6 +1768,7 @@ function renderPublishedOntologyImpactResult(impact: PublishedOntologyImpact): s
     <span class="chip">${escapeHtml(impact.evidence_kind)}</span>
   </div>`;
   const targetRows = [
+    kvRow('ontology_kind', escapeHtml(impact.ontology_kind)),
     kvRow('evaluated', escapeHtml(String(impact.evaluated))),
     kvRow('target_source', escapeHtml(impact.target_source)),
     kvRow(
@@ -1807,9 +1808,10 @@ function renderPublishedOntologyImpactResult(impact: PublishedOntologyImpact): s
 
   let outcome: string;
   if (!impact.evaluated) {
+    const kindLabel = impact.ontology_kind === 'registry_shape' ? 'registry-shape' : 'skill-area';
     const currentNote =
       current.status !== 'declared'
-        ? ` Operator-current skill-area ontology is ${escapeHtml(current.status)}${current.reason ? ` (${escapeHtml(current.reason)})` : ''}.`
+        ? ` Operator-current ${kindLabel} ontology is ${escapeHtml(current.status)}${current.reason ? ` (${escapeHtml(current.reason)})` : ''}.`
         : '';
     const targetNote =
       impact.target_source === 'explicit'
@@ -1853,12 +1855,17 @@ export function renderOntologyGovernance(input: {
   };
   publishedImpact?: PublishedOntologyImpact;
   reportError?: string;
-  reportValues?: { publicationUrn?: string; artifactUrn?: string; target?: string };
+  reportValues?: { ontologyKind?: string; publicationUrn?: string; artifactUrn?: string; target?: string };
   page?: PageChromeInput;
 }) {
   const driftValues = input.driftValues ?? {};
   const impactValues = input.impactValues ?? {};
   const reportValues = input.reportValues ?? {};
+  const reportOntologyKindValue =
+    reportValues.ontologyKind &&
+    ['skill_area', 'registry_shape'].includes(reportValues.ontologyKind)
+      ? reportValues.ontologyKind
+      : 'skill_area';
   const ontologyKindValue =
     impactValues.ontologyKind && ['skill_area', 'registry_shape'].includes(impactValues.ontologyKind)
       ? impactValues.ontologyKind
@@ -1982,6 +1989,16 @@ export function renderOntologyGovernance(input: {
         <p class="muted">Inspect one operator-selected exact validation report from a lifecycle-published or lifecycle-deprecated version against verified operator-current or an optional explicit target ontology. Never infers the latest report, validates, certifies, or recertifies.</p>
         <form method="get" action="/ontology-governance">
           <input type="hidden" name="report_run" value="1" />
+          <label for="report_ontology_kind">Ontology kind</label>
+          <select id="report_ontology_kind" name="report_ontology_kind">
+            ${renderSelectOptions(
+              [
+                ['skill_area', 'skill_area'],
+                ['registry_shape', 'registry_shape'],
+              ],
+              reportOntologyKindValue,
+            )}
+          </select>
           <label for="report_publication_urn">Publication URN (required)</label>
           <input id="report_publication_urn" name="report_publication_urn" type="text" value="${escapeHtml(
             reportValues.publicationUrn ?? '',

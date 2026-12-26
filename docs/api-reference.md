@@ -1446,7 +1446,7 @@ refused when the evaluated drift set is too large. Callers can narrow
 `GET /v1/recertification/published-ontology-impact` inspects one explicit,
 operator-selected validation report against verified operator-current or an
 optional exact `target_ontology_version` for preflight simulation. It requires
-`ontology_kind=skill_area`, a lifecycle-`published` or lifecycle-`deprecated`
+`ontology_kind=skill_area|registry_shape`, a lifecycle-`published` or lifecycle-`deprecated`
 skill/agent `publication_urn`,
 a `validation_report_artifact_urn` in `urn:sg:artifact:sha256:<64 lowercase hex>`
 form, and optional `target_ontology_version` (1–200 characters). The response is marked
@@ -1465,18 +1465,18 @@ Output identifies the comparison target with `target_source: "current" | "explic
 and `target_ontology` (the exact package reference when evaluated, otherwise
 `null`). With no target parameter, verified operator-current is required and the
 existing fail-closed current postures/rechecks apply. With an explicit target,
-that exact `skill_area` package is resolved and compared without requiring
-operator-current to be declared or valid; `current` is still returned as
-informational posture, the drift report records `target_source: "explicit"` and
+that exact package of the requested `ontology_kind` is resolved and compared
+without requiring operator-current to be declared or valid; `current` is still
+returned as informational posture, the drift report records `target_source: "explicit"` and
 `current_declaration_sha256: null`, drift items use
 `reasons: ["explicit_target_ontology_differs"]` rather than a current-differs
 claim, and operator-current changes do not abort the simulation. The explicit target is re-resolved after comparison; a changed or
 unreadable target returns `evaluated: false` with no item/reports. An explicit
 aligned result still exposes `target_ontology` even though `item` is `null`.
 Missing explicit packages return `ONTOLOGY_PACKAGE_NOT_FOUND` (404); invalid
-packages/CAS integrity fail with `ONTOLOGY_PACKAGE_INVALID` (400), and a
-non-`skill_area` target fails with `ONTOLOGY_DRIFT_INVALID` (400). No target or
-current declaration is written.
+packages/CAS integrity fail with `ONTOLOGY_PACKAGE_INVALID` (400), and an
+explicit target whose kind differs from `ontology_kind` fails with
+`ONTOLOGY_DRIFT_INVALID` (400). No target or current declaration is written.
 
 The report must be linked to the exact version by `sg:validatedBy` and pass all
 of the following checks: strict version URN/key/number identity; exact report
@@ -1485,9 +1485,10 @@ identity; report focus/entity/version, `validator: "shacl-v1"`,
 `conforms: true`, and validated timestamp; one built-in graph-shape layer with
 the exact document/format/fingerprint and no contradictory blocking violation;
 one resolved policy layer whose graph node, SHA, parsed envelope version/format,
-and report tuple agree; one exact skill-area ontology package tuple; and
-canonical report RDF whose deterministic JSON-LD mapping and canonical N-Quads
-recompute to the recorded digest and bytes. Placeholders, advisory LLM reports,
+and report tuple agree; one exact ontology package tuple of the requested
+`ontology_kind` (evidence bound to the other kind is a soft
+`evidence_mismatch`); and canonical report RDF whose deterministic JSON-LD
+mapping and canonical N-Quads recompute to the recorded digest and bytes. Placeholders, advisory LLM reports,
 unresolved policy/ontology evidence, and legacy reports without explicit package
 URNs are refused rather than guessed.
 
@@ -1499,8 +1500,8 @@ fingerprints, `validated_at`, `binding_source:
 content is aligned, real structural/semantic drift appears as
 `assessment: "drift_detected"`, and its full report appears once in
 `drift_reports`. Missing/corrupt bound packages return `ontology_unreadable`;
-unsupported kinds or package fingerprint disagreement return
-`evidence_mismatch` without an unverified comparison.
+report evidence bound to the other ontology kind or a package fingerprint
+disagreement returns `evidence_mismatch` without an unverified comparison.
 
 Missing/unreadable versions or reports return
 `PUBLISHED_VALIDATION_EVIDENCE_NOT_FOUND` (404); linked evidence that fails a
@@ -1521,11 +1522,14 @@ changes remain outside that boundary.
 
 The GET executes no validation, certification, recertification, revalidation,
 graph/CAS writes, tasks, append intents, gate/trust changes, or automatic action.
-The operator CLI (`registry-operator ontology report-impact`), the webapp
-`/ontology-governance` page, the typed SDK clients
-(`RegistryClient.getPublishedOntologyImpact` in TypeScript,
-`RegistryClient.get_published_ontology_impact` in Python), and the read-only
-MCP tool `registry.get_published_ontology_impact` expose this read-only surface.
+The operator CLI (`registry-operator ontology report-impact [--ontology-kind
+skill_area|registry_shape]`, default `skill_area`), the webapp
+`/ontology-governance` page (ontology-kind selector for the published-report
+form), the typed SDK clients (`RegistryClient.getPublishedOntologyImpact` in
+TypeScript, `RegistryClient.get_published_ontology_impact` in Python; both
+default to `skill_area` and accept `registry_shape`), and the read-only MCP tool
+`registry.get_published_ontology_impact` (same default/optional kind) expose
+this read-only surface.
 The operator attention inbox also evaluates every strict validation report
 linked (`sg:validatedBy`) to a lifecycle-published skill/agent version against
 verified operator-current `skill_area` ontology within bounded scan budgets
@@ -1536,8 +1540,8 @@ and emits `ontology_published_impact_*` items
 without claiming any report is the newest; legacy/advisory/invalid reports are
 skipped. The attention scan remains bounded to lifecycle-published versions;
 selected lifecycle-deprecated versions are available through the drill-down.
-Corpus-wide latest-report inference, mutable report-pointer mutation, and
-registry-shape published-report impact remain deferred.
+Corpus-wide latest-report inference and mutable report-pointer mutation remain
+deferred.
 
 ### Operator attention inbox
 | Method | Path | Description |

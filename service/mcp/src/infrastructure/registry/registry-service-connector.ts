@@ -918,6 +918,7 @@ export class RegistryServiceConnector implements RegistryConnector {
   ): Promise<RegistryGetPublishedOntologyImpactOutput> {
     try {
       return await this.service.getPublishedOntologyImpact({
+        ...(input.ontology_kind !== undefined ? { ontology_kind: input.ontology_kind } : {}),
         publication_urn: input.publication_urn,
         validation_report_artifact_urn: input.validation_report_artifact_urn,
         ...(input.target_ontology_version !== undefined

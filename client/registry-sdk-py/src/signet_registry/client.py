@@ -759,13 +759,14 @@ class RegistryClient:
         publication_urn: str,
         validation_report_artifact_urn: str,
         *,
+        ontology_kind: str = "skill_area",
         target_ontology_version: Optional[str] = None,
     ) -> dict[str, Any]:
         return self._get_json(
             "/v1/recertification/published-ontology-impact",
             _without_none(
                 {
-                    "ontology_kind": "skill_area",
+                    "ontology_kind": ontology_kind,
                     "publication_urn": publication_urn,
                     "validation_report_artifact_urn": validation_report_artifact_urn,
                     "target_ontology_version": target_ontology_version,

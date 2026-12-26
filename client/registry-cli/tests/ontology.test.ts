@@ -353,6 +353,27 @@ describe('runOntologyCommand', () => {
     expect(calls[0]?.method).toBe('GET');
   });
 
+  it('runs report-impact for registry_shape and forwards the kind query', async () => {
+    const payload = { advisory: true, ontology_kind: 'registry_shape' };
+    const { calls, fetchFn } = makeFetch(payload);
+
+    const result = await runOntologyCommand(
+      cfEnv,
+      'report-impact',
+      {
+        'ontology-kind': 'registry_shape',
+        'publication-urn': 'urn:sg:skill-version:skill:demo@v2',
+        'validation-report-artifact-urn': 'urn:sg:artifact:sha256:abcdef',
+      },
+      { fetchFn, log: () => undefined },
+    );
+
+    expect(result).toEqual(payload);
+    expect(calls[0]?.url).toBe(
+      'https://api.example.test/v1/recertification/published-ontology-impact?ontology_kind=registry_shape&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3Aabcdef',
+    );
+  });
+
   it('runs report-impact without target and omits target query', async () => {
     const { calls, fetchFn } = makeFetch({ advisory: true });
     const logs: string[] = [];
@@ -514,6 +535,16 @@ describe('runOntologyCommand', () => {
         'target-ontology-version': true,
       },
       message: /Usage: registry-operator ontology report-impact.*non-empty/,
+    },
+    {
+      name: 'report-impact invalid ontology kind',
+      action: 'report-impact',
+      args: {
+        'ontology-kind': 'domain',
+        'publication-urn': 'urn:sg:skill-version:skill:demo@v1',
+        'validation-report-artifact-urn': 'urn:sg:artifact:sha256:abcdef',
+      },
+      message: /Usage: registry-operator ontology report-impact.*ontology-kind must be one of/,
     },
   ];
 

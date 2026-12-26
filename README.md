@@ -295,7 +295,7 @@ Canonicalization and signatures:
 - `registry-operator ontology current|drift|impact|report-impact`: read-only,
   anonymous advisory ontology governance queries (operator-current
   declarations, drift reports, skill_area or registry_shape recertification
-  impact queue, and published validation-report impact) with JSON output
+  impact queue and published validation-report impact) with JSON output
 - `registry-operator graph subgraph --root-urn <urn> [--depth 1..5]`:
   read-only, anonymous bounded graph subgraph (deterministic sorted nodes and
   edges rooted at one URN; operator-only webhook configuration/delivery and
@@ -786,17 +786,19 @@ Validation (five layers):
   and the typed TS/Python SDKs (`getOntologyImpact` / `get_ontology_impact`)
 - read-only advisory published ontology impact
   (`GET /v1/recertification/published-ontology-impact`) for lifecycle-published
-  and lifecycle-deprecated versions: one operator-selected validation report
-  linked to a published or deprecated
-  skill/agent version after digest, policy-envelope, graph-shape, ontology, and canonical-RDF
-  verification, with optional exact `target_ontology_version` preflight against
-  a candidate ontology without changing current; it never infers a latest report
-  or runs validation/certification; exposed read-only via MCP
-  `registry.get_published_ontology_impact` and the typed TS/Python SDKs
-  (`getPublishedOntologyImpact` / `get_published_ontology_impact`); the operator
-  attention inbox also scans every strict validation report linked to
-  lifecycle-published versions within bounded budgets (never inferring a latest
-  report)
+  and lifecycle-deprecated versions: one operator-selected validation report for
+  the requested `skill_area` or `registry_shape` ontology linked to a published
+  or deprecated skill/agent version after digest, policy-envelope, graph-shape,
+  ontology, and canonical-RDF verification, with optional exact
+  `target_ontology_version` preflight against a candidate of the requested kind
+  without changing current; it never infers a latest report or runs
+  validation/certification; exposed read-only via MCP
+  `registry.get_published_ontology_impact`, CLI `ontology report-impact
+  [--ontology-kind ...]`, webapp `/ontology-governance`, and the typed TS/Python
+  SDKs (`getPublishedOntologyImpact` / `get_published_ontology_impact`); the
+  operator attention inbox also scans every strict validation report linked to
+  lifecycle-published versions against operator-current `skill_area` ontology
+  within bounded budgets (never inferring a latest report)
 - ontology validation of `capability_claims`: concept binding, disjoint
   combination rejection (propagated through the subclass hierarchy with
   the disjoint ancestor pair as evidence), de facto candidate recording;
