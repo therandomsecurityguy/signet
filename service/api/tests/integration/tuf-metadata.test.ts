@@ -9,6 +9,7 @@ import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import type {
   TufMetadataAccepted,
+  TufTargetsMetadataAccepted,
   TufTargetVerification,
 } from '../../src/contracts/tuf.js';
 import type { PublicationEnvelope, PublicationVerification } from '../../src/contracts/publication/envelope.js';
@@ -54,6 +55,7 @@ async function buildTufApp(input: {
   enabled?: boolean;
   requirePqc?: boolean;
   omitRequirePqcEnv?: boolean;
+  extraEnv?: Record<string, string>;
 }) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-http-'));
   tempDirs.push(tmp);
@@ -75,6 +77,7 @@ async function buildTufApp(input: {
     TUF_ROOT_BOOTSTRAP: JSON.stringify({
       [input.root.signed.signet.repository_id]: input.root.document_sha256,
     }),
+    ...(input.extraEnv ?? {}),
   });
   const deps = buildAppDependencies(env);
   dbProviders.push(deps.db);
@@ -82,9 +85,47 @@ async function buildTufApp(input: {
   return { app: buildApp(deps), deps, objectsDir };
 }
 
-async function createScopedKey(deps: AppDependencies, ownerLabel: string, scopes: string[]) {
-  const created = await deps.apiKeys.create({ owner_label: ownerLabel, scopes });
+async function createScopedKey(
+  deps: AppDependencies,
+  ownerLabel: string,
+  scopes: string[],
+  namespace_id?: string,
+) {
+  const created = await deps.apiKeys.create({
+    owner_label: ownerLabel,
+    scopes,
+    ...(namespace_id ? { namespace_id } : {}),
+  });
   return { token: created.token, keyId: created.metadata.key_id };
+}
+
+async function postDelegatedTuf(
+  app: TestApp,
+  roleName: string,
+  token: string,
+  document: string,
+) {
+  return await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/delegated/${roleName}`, {
+    method: 'POST',
+    headers: headers(token),
+    body: document,
+  });
+}
+
+function publicationTargetRecord(
+  publication: Awaited<ReturnType<typeof publishSkill>>,
+  repositoryId = TUF_REPOSITORY_ID,
+) {
+  const versionMatch = /@v([1-9][0-9]*)$/.exec(publication.envelope.publication_urn);
+  if (!versionMatch) throw new Error('Publication URN is missing a version suffix.');
+  return createPublicationTarget({
+    repository_id: repositoryId,
+    publication_urn: publication.envelope.publication_urn,
+    publication_version: Number(versionMatch[1]),
+    envelope_sha256: publication.envelope.publication_envelope_sha256!,
+    envelope_length: publication.frozenBytes.byteLength,
+    artifact_sha256: publication.artifactDigests,
+  });
 }
 
 function headers(token?: string, extra: Record<string, string> = {}): Record<string, string> {
@@ -246,6 +287,54 @@ async function publishSkill(
     });
   }
 
+  return { envelope, frozenBytes, artifactDigests };
+}
+
+async function publishAgent(
+  app: TestApp,
+  agentKey: string,
+  token: string,
+): Promise<{ envelope: PublicationEnvelope; frozenBytes: Buffer; artifactDigests: string[] }> {
+  const create = await postJson(app, '/v1/agents', token, {
+    agent_key: agentKey,
+    display_name: 'TUF integration agent',
+    source_path: `agents/${agentKey}.md`,
+  });
+  await expectStatus(create, 201, 'create agent');
+  const draft = await postJson(
+    app,
+    `/v1/agents/${encodeURIComponent(agentKey)}/drafts`,
+    token,
+    {
+      author: 'tuf-integration',
+      artifact: {
+        content: `# ${agentKey}\n\nAgent publication used by the TUF auto-revocation slice.\n`,
+        encoding: 'utf8',
+        media_type: 'text/markdown',
+        original_path: `agents/${agentKey}.md`,
+      },
+    },
+  );
+  await expectStatus(draft, 200, 'create agent draft');
+  const agentPath = `/v1/agents/${encodeURIComponent(agentKey)}/versions/2`;
+  for (const action of ['validate', 'publish']) {
+    const response = await postJson(app, `${agentPath}/${action}`, token, {
+      author: 'tuf-integration',
+    });
+    await expectStatus(response, 200, `${action} agent`);
+  }
+  const envelopeResponse = await app.request(`${agentPath}/publication-envelope`);
+  await expectStatus(envelopeResponse, 200, 'read frozen agent publication envelope');
+  const envelope = await envelopeResponse.json() as PublicationEnvelope;
+  const envelopeSha256 = envelope.publication_envelope_sha256;
+  expect(envelopeSha256).toMatch(/^[0-9a-f]{64}$/);
+  const artifactResponse = await app.request(`/v1/artifacts/${envelopeSha256}`);
+  await expectStatus(artifactResponse, 200, 'read frozen agent publication envelope bytes');
+  const frozenBytes = Buffer.from(await artifactResponse.arrayBuffer());
+  expect(sha256Text(frozenBytes.toString('utf8'))).toBe(envelopeSha256);
+  const artifactDigests = envelope.artifacts
+    .map((artifact) => artifact.sha256)
+    .filter((digest): digest is string => typeof digest === 'string');
   return { envelope, frozenBytes, artifactDigests };
 }
 
@@ -1568,7 +1657,7 @@ describe('TUF root/targets HTTP integration', () => {
   it('auto-revokes removed top-level target publications and stays idempotent on replay', async () => {
     const fixture = createTufRepository();
     const { app, deps } = await buildTufApp({ root: fixture.root });
-    const tufWriter = await createScopedKey(deps, 'tuf-removal-writer', ['tuf:write']);
+    const tufWriter = await createScopedKey(deps, 'tuf-removal-writer', ['tuf:write', 'skills:write', 'agents:write']);
     const skillWriter = await createScopedKey(deps, 'tuf-removal-skill-writer', ['skills:write', 'public-keys:write']);
     await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
     const publication = await publishSkill(app, 'tuf-removed-target', skillWriter.token);
@@ -1597,7 +1686,7 @@ describe('TUF root/targets HTTP integration', () => {
     });
     const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV2.text);
     await expectStatus(acceptedV2, 201, 'submit targets v2 without removed target');
-    const acceptedV2Body = await acceptedV2.json() as TufMetadataAccepted;
+    const acceptedV2Body = await acceptedV2.json() as TufTargetsMetadataAccepted;
     expect(acceptedV2Body.revoked_publications).toEqual([publication.envelope.publication_urn]);
 
     const version = await app.request('/v1/skills/tuf-removed-target/versions/1');
@@ -1616,7 +1705,7 @@ describe('TUF root/targets HTTP integration', () => {
 
     const replay = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV2.text);
     await expectStatus(replay, 200, 'replay targets v2');
-    const replayBody = await replay.json() as TufMetadataAccepted;
+    const replayBody = await replay.json() as TufTargetsMetadataAccepted;
     expect(replayBody).toMatchObject({ created: false });
     expect(replayBody.revoked_publications).toEqual([publication.envelope.publication_urn]);
   });
@@ -1624,7 +1713,7 @@ describe('TUF root/targets HTTP integration', () => {
   it('fails with retryable TUF_AUTO_REVOCATION_FAILED and completes revocations on exact replay', async () => {
     const fixture = createTufRepository();
     const { app, deps } = await buildTufApp({ root: fixture.root });
-    const tufWriter = await createScopedKey(deps, 'tuf-auto-revoke-retry-writer', ['tuf:write']);
+    const tufWriter = await createScopedKey(deps, 'tuf-auto-revoke-retry-writer', ['tuf:write', 'skills:write', 'agents:write']);
     const skillWriter = await createScopedKey(deps, 'tuf-auto-revoke-retry-skill', ['skills:write', 'public-keys:write']);
     await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
     const publication = await publishSkill(app, 'tuf-retry-target', skillWriter.token);
@@ -1667,8 +1756,18 @@ describe('TUF root/targets HTTP integration', () => {
       await expect(failed.json()).resolves.toMatchObject({
         error: {
           code: 'TUF_AUTO_REVOCATION_FAILED',
-          message: expect.stringContaining('Retrying this exact request is safe and idempotent.'),
+          message: expect.stringContaining('retrying this request or any later TUF write for this repository is safe and idempotent'),
         },
+      });
+      const db = await deps.db.getDb();
+      const audits = await db.all<Array<{ policy_effect: string; policy_reason: string }>>(
+        "SELECT policy_effect, policy_reason FROM audit_events WHERE event_type = 'api_write' AND path = ? AND error_code = ?",
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/targets`,
+        'TUF_AUTO_REVOCATION_FAILED',
+      );
+      expect(audits).toContainEqual({
+        policy_effect: 'allow',
+        policy_reason: 'accepted_auto_revocation_failed',
       });
       const notYetRevoked = await app.request('/v1/skills/tuf-retry-target/versions/1');
       await expectStatus(notYetRevoked, 200, 'read version after failed revocation');
@@ -1766,7 +1865,7 @@ describe('TUF root/targets HTTP integration', () => {
   it('auto-revokes removed delegated targets and publications from removed delegations', async () => {
     const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
     const { app, deps } = await buildTufApp({ root: fixture.root });
-    const tufWriter = await createScopedKey(deps, 'tuf-delegated-removal-writer', ['tuf:write']);
+    const tufWriter = await createScopedKey(deps, 'tuf-delegated-removal-writer', ['tuf:write', 'skills:write', 'agents:write']);
     const skillWriter = await createScopedKey(deps, 'tuf-delegated-removal-skill-writer', ['skills:write', 'public-keys:write']);
     await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
     const publicationA = await publishSkill(app, 'tuf-delegated-removed-target', skillWriter.token);
@@ -1896,6 +1995,981 @@ describe('TUF root/targets HTTP integration', () => {
         },
       });
       expect(publication.envelope.publication_urn).toMatch(/^urn:sg:skill-version:/);
+    }
+  });
+
+  it('drains durable pending revocations before accepting a later targets version', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-pending-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-pending-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-pending-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV1.text),
+      201,
+      'submit targets v1 for pending drain test',
+    );
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    const targetsV3 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 3,
+      targets: {},
+    });
+    const originalRevoke = deps.registryCore.revokeSkillVersion.bind(deps.registryCore);
+    let failuresRemaining = 2;
+    deps.registryCore.revokeSkillVersion = async (input) => {
+      if (failuresRemaining > 0) {
+        failuresRemaining -= 1;
+        throw new Error('transient revocation backend failure');
+      }
+      return await originalRevoke(input);
+    };
+    try {
+      const failedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV2.text);
+      await expectHttpError(failedV2, 500, 'TUF_AUTO_REVOCATION_FAILED');
+
+      // Pending revocation from accepted v2 blocks acceptance of v3 when it
+      // still cannot be completed, and v3 is not committed.
+      const failedV3 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV3.text);
+      await expectHttpError(failedV3, 500, 'TUF_AUTO_REVOCATION_PENDING_FAILED');
+      const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+      await expectStatus(status, 200, 'status after pending revocation failure');
+      await expect(status.json()).resolves.toMatchObject({ targets: { version: 2 } });
+      const stillPublished = await app.request('/v1/skills/tuf-pending-target/versions/1');
+      await expect(stillPublished.json()).resolves.toMatchObject({
+        skill_version: { properties: { lifecycle_status: 'published' } },
+      });
+
+      // A later valid metadata write drains the durable v2 intent before
+      // accepting v3, even though v3 itself removes nothing.
+      const acceptedV3 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV3.text);
+      await expectStatus(acceptedV3, 201, 'submit targets v3 after pending drain recovers');
+      expect(await acceptedV3.json()).not.toHaveProperty('revoked_publications');
+      const revoked = await app.request('/v1/skills/tuf-pending-target/versions/1');
+      await expect(revoked.json()).resolves.toMatchObject({
+        skill_version: { properties: { lifecycle_status: 'revoked' } },
+      });
+    } finally {
+      deps.registryCore.revokeSkillVersion = originalRevoke;
+    }
+  });
+
+  it('requires lifecycle revoke scope before accepting targets that auto-revoke publications', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufOnlyWriter = await createScopedKey(deps, 'tuf-only-no-revoke', ['tuf:write']);
+    const authorizedWriter = await createScopedKey(deps, 'tuf-and-skill-revoke', ['tuf:write', 'skills:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-scope-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufOnlyWriter.token);
+    const publication = await publishSkill(app, 'tuf-scope-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, targetsV1.text),
+      201,
+      'submit targets v1 with tuf-only writer',
+    );
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, targetsV2.text),
+      403,
+      'TUF_AUTO_REVOCATION_FORBIDDEN',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expect(status.json()).resolves.toMatchObject({ targets: { version: 1 } });
+    const stillPublished = await app.request('/v1/skills/tuf-scope-target/versions/1');
+    await expect(stillPublished.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'targets', authorizedWriter.token, targetsV2.text);
+    await expectStatus(accepted, 201, 'submit targets v2 with lifecycle revoke scope');
+    await expect(accepted.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('enforces publication namespace write authority for automatic revocation', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({
+      root: fixture.root,
+      extraEnv: {
+        REGISTRY_NAMESPACE_ENFORCEMENT: 'true',
+        REGISTRY_NAMESPACES: 'global,team-red,team-blue',
+      },
+    });
+    const redSkillWriter = await createScopedKey(
+      deps,
+      'tuf-namespace-red-skill',
+      ['skills:write', 'public-keys:write'],
+      'team-red',
+    );
+    const blueTufWriter = await createScopedKey(
+      deps,
+      'tuf-namespace-blue-writer',
+      ['tuf:write', 'skills:write', 'agents:write'],
+      'team-blue',
+    );
+    const redTufWriter = await createScopedKey(
+      deps,
+      'tuf-namespace-red-writer',
+      ['tuf:write', 'skills:write', 'agents:write'],
+      'team-red',
+    );
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, blueTufWriter.token);
+    const publication = await publishSkill(app, 'tuf-namespace-target', redSkillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', blueTufWriter.token, targetsV1.text),
+      201,
+      'submit targets v1 across namespace',
+    );
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', blueTufWriter.token, targetsV2.text),
+      403,
+      'TUF_AUTO_REVOCATION_FORBIDDEN',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expect(status.json()).resolves.toMatchObject({ targets: { version: 1 } });
+
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'targets', redTufWriter.token, targetsV2.text);
+    await expectStatus(accepted, 201, 'submit targets v2 with matching namespace authority');
+    await expect(accepted.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('revokes publications made unreachable by narrowed delegated path scopes', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-scope-narrow-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-scope-narrow-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-scope-narrowed', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const delegatedKey = createTufKey();
+    const delegations = (paths: string[]): TufDelegations => ({
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'scoped-role',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths,
+      }],
+    });
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: delegations(['skill-*.json']),
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets with matching delegated scope',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'scoped-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [delegatedKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'scoped-role',
+      }).text),
+      201,
+      'submit delegated target under matching scope',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations: delegations(['other-*.json']),
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'narrow delegated scope');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('does not treat out-of-scope delegated targets as preserving a removed top-level publication', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-out-of-scope-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-out-of-scope-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-out-of-scope-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const delegatedKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'out-of-scope-role',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['other-*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets with out-of-scope delegation',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'out-of-scope-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [delegatedKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'out-of-scope-role',
+      }).text),
+      201,
+      'submit out-of-scope delegated target binding',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations,
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'remove top-level target shadowed only by out-of-scope role');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('revokes a publication shadowed by a terminating delegation even when a later role binds it', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-terminating-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-terminating-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-terminating-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const terminatingKey = createTufKey();
+    const fallbackKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: {
+        [terminatingKey.keyid]: terminatingKey.key,
+        [fallbackKey.keyid]: fallbackKey.key,
+      },
+      roles: [
+        {
+          name: 'terminating-empty',
+          keyids: [terminatingKey.keyid],
+          threshold: 1,
+          terminating: true,
+          paths: ['skill-*.json'],
+        },
+        {
+          name: 'fallback-role',
+          keyids: [fallbackKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json'],
+        },
+      ],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets with terminating and fallback roles',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'terminating-empty', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [terminatingKey],
+        targets: {},
+        role_name: 'terminating-empty',
+      }).text),
+      201,
+      'submit empty terminating role',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'fallback-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [fallbackKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'fallback-role',
+      }).text),
+      201,
+      'submit fallback role binding target',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations,
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'remove top-level target shadowed by terminating role');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('revokes delegated publications whose role no longer verifies after delegation key rotation', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-rotation-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-rotation-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-rotation-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const oldDelegatedKey = createTufKey();
+    const newDelegatedKey = createTufKey();
+    const delegations = (key: ReturnType<typeof createTufKey>): TufDelegations => ({
+      keys: { [key.keyid]: key.key },
+      roles: [{
+        name: 'rotated-role',
+        keyids: [key.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    });
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: delegations(oldDelegatedKey),
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets with old delegated key',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'rotated-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [oldDelegatedKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'rotated-role',
+      }).text),
+      201,
+      'submit delegated target signed by old key',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations: delegations(newDelegatedKey),
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'rotate delegated key while old delegated document remains stored');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('revokes a delegated publication stale under a rotated root when newer targets keep the role', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-root-stale-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-root-stale-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-root-stale-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const delegatedKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'stale-root-role',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit targets v1 before root rotation',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'stale-root-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [delegatedKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'stale-root-role',
+      }).text),
+      201,
+      'submit delegated target bound to old root',
+    );
+    const newRootKey = createTufKey();
+    const rotatedRoot = createRootDocument({
+      version: 2,
+      expires: ROTATED_ROOT_EXPIRES,
+      root_keys: [fixture.rootKey, newRootKey],
+      root_threshold: 2,
+      targets_keys: [fixture.targetsKey],
+      snapshot_keys: [fixture.snapshotKey],
+      timestamp_keys: [fixture.timestampKey],
+      signers: [fixture.rootKey, newRootKey],
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'root', tufWriter.token, rotatedRoot.text),
+      201,
+      'rotate root over repository with delegated target',
+    );
+    const topV2 = createTargetsDocument({
+      root: rotatedRoot,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations,
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'submit targets v2 under rotated root with stale delegated claim');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('preserves fallback role publications when a newly declared non-terminating role has no metadata', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-fallback-missing-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-fallback-missing-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-fallback-missing', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const fallbackKey = createTufKey();
+    const newRoleKey = createTufKey();
+    const fallbackDelegations: TufDelegations = {
+      keys: { [fallbackKey.keyid]: fallbackKey.key },
+      roles: [{
+        name: 'fallback-role',
+        keyids: [fallbackKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: fallbackDelegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets v1 with fallback role',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'fallback-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [fallbackKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'fallback-role',
+      }).text),
+      201,
+      'submit fallback delegated target',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations: {
+        keys: {
+          [newRoleKey.keyid]: newRoleKey.key,
+          [fallbackKey.keyid]: fallbackKey.key,
+        },
+        roles: [
+          {
+            name: 'new-role',
+            keyids: [newRoleKey.keyid],
+            threshold: 1,
+            terminating: false,
+            paths: ['skill-*.json'],
+          },
+          fallbackDelegations.roles[0]!,
+        ],
+      },
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'prepend unpublished non-terminating role');
+    expect(await acceptedV2.json()).not.toHaveProperty('revoked_publications');
+    const current = await app.request('/v1/skills/tuf-fallback-missing/versions/1');
+    await expect(current.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+  });
+
+  it('preserves fallback role publications when an earlier delegated role becomes stale', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-fallback-stale-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-fallback-stale-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-fallback-stale', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const staleRoleKey = createTufKey();
+    const rotatedStaleRoleKey = createTufKey();
+    const fallbackKey = createTufKey();
+    const delegations = (
+      staleKey: ReturnType<typeof createTufKey>,
+    ): TufDelegations => ({
+      keys: {
+        [staleKey.keyid]: staleKey.key,
+        [fallbackKey.keyid]: fallbackKey.key,
+      },
+      roles: [
+        {
+          name: 'stale-role',
+          keyids: [staleKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json'],
+        },
+        {
+          name: 'fallback-role',
+          keyids: [fallbackKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['skill-*.json'],
+        },
+      ],
+    });
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: delegations(staleRoleKey),
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets with stale-role and fallback-role',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'stale-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [staleRoleKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'stale-role',
+      }).text),
+      201,
+      'submit stale-role delegated target',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'fallback-role', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [fallbackKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'fallback-role',
+      }).text),
+      201,
+      'submit fallback-role delegated target',
+    );
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+      delegations: delegations(rotatedStaleRoleKey),
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'rotate stale-role key while fallback still binds publication');
+    expect(await acceptedV2.json()).not.toHaveProperty('revoked_publications');
+    const current = await app.request('/v1/skills/tuf-fallback-stale/versions/1');
+    await expect(current.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+  });
+
+  it('preserves bindings through cyclic delegated metadata and still enforces removal authority', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufOnlyWriter = await createScopedKey(deps, 'tuf-cycle-only-writer', ['tuf:write']);
+    const authorizedWriter = await createScopedKey(deps, 'tuf-cycle-authorized-writer', ['tuf:write', 'skills:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-cycle-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufOnlyWriter.token);
+    const topPublication = await publishSkill(app, 'tuf-cycle-top-target', skillWriter.token);
+    const delegatedPublication = await publishSkill(app, 'tuf-cycle-delegated-target', skillWriter.token);
+    const topTarget = publicationTargetRecord(topPublication);
+    const delegatedTarget = publicationTargetRecord(delegatedPublication);
+    const cycleKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [cycleKey.keyid]: cycleKey.key },
+      roles: [{
+        name: 'cycle-role',
+        keyids: [cycleKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: topTarget },
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, topV1.text),
+      201,
+      'submit top targets before cyclic delegated metadata',
+    );
+    const cyclicDelegated = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [cycleKey],
+      targets: { 'cycle-publication.json': delegatedTarget },
+      role_name: 'cycle-role',
+      delegations,
+    });
+    const delegatedResponse = await postDelegatedTuf(app, 'cycle-role', tufOnlyWriter.token, cyclicDelegated.text);
+    await expectStatus(delegatedResponse, 201, 'submit self-cyclic delegated metadata');
+    expect(await delegatedResponse.json()).not.toHaveProperty('revoked_publications');
+    const topAfterCycle = await app.request('/v1/skills/tuf-cycle-top-target/versions/1');
+    await expect(topAfterCycle.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+    const delegatedAfterCycle = await app.request('/v1/skills/tuf-cycle-delegated-target/versions/1');
+    await expect(delegatedAfterCycle.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, topV2.text),
+      403,
+      'TUF_AUTO_REVOCATION_FORBIDDEN',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expect(status.json()).resolves.toMatchObject({ targets: { version: 1 } });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', authorizedWriter.token, topV2.text);
+    await expectStatus(acceptedV2, 201, 'remove targets and cyclic delegation with authority');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [
+        topPublication.envelope.publication_urn,
+        delegatedPublication.envelope.publication_urn,
+      ].sort(),
+    });
+  });
+
+  it('still requires revoke authority and revokes removed targets after the previous targets metadata expires', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufOnlyWriter = await createScopedKey(deps, 'tuf-expired-top-only', ['tuf:write']);
+    const authorizedWriter = await createScopedKey(deps, 'tuf-expired-top-authorized', ['tuf:write', 'skills:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-expired-top-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufOnlyWriter.token);
+    const publication = await publishSkill(app, 'tuf-expired-top-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, targetsV1.text),
+      201,
+      'submit targets v1 before expiry clock advance',
+    );
+    const clock = deps.tuf as unknown as { deps: { config: { now?: () => Date } } };
+    clock.deps.config.now = () => new Date('2099-01-01T12:00:00Z');
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      expires: '2099-01-02T00:00:00Z',
+      targets: {},
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, targetsV2.text),
+      403,
+      'TUF_AUTO_REVOCATION_FORBIDDEN',
+    );
+    const status = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/status`);
+    await expect(status.json()).resolves.toMatchObject({ targets: { version: 1 } });
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'targets', authorizedWriter.token, targetsV2.text);
+    await expectStatus(accepted, 201, 'remove target after prior metadata expiry with authority');
+    await expect(accepted.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('still revokes an expired delegated target removed by newer targets metadata', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufOnlyWriter = await createScopedKey(deps, 'tuf-expired-delegated-only', ['tuf:write']);
+    const authorizedWriter = await createScopedKey(deps, 'tuf-expired-delegated-authorized', ['tuf:write', 'skills:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-expired-delegated-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufOnlyWriter.token);
+    const publication = await publishSkill(app, 'tuf-expired-delegated-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const delegatedKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'expired-role',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, topV1.text),
+      201,
+      'submit top targets before delegated expiry',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'expired-role', tufOnlyWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [delegatedKey],
+        expires: '2098-06-01T00:00:00Z',
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'expired-role',
+      }).text),
+      201,
+      'submit short-lived delegated target',
+    );
+    const clock = deps.tuf as unknown as { deps: { config: { now?: () => Date } } };
+    clock.deps.config.now = () => new Date('2098-07-01T00:00:00Z');
+    const topV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    await expectHttpError(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufOnlyWriter.token, topV2.text),
+      403,
+      'TUF_AUTO_REVOCATION_FORBIDDEN',
+    );
+    const accepted = await postTuf(app, TUF_REPOSITORY_ID, 'targets', authorizedWriter.token, topV2.text);
+    await expectStatus(accepted, 201, 'remove expired delegated role with authority');
+    await expect(accepted.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+  });
+
+  it('revokes only the replaced publication when a target path is rebound', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-rebind-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-rebind-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publicationA = await publishSkill(app, 'tuf-rebind-old', skillWriter.token);
+    const publicationB = await publishSkill(app, 'tuf-rebind-new', skillWriter.token);
+    const targetA = publicationTargetRecord(publicationA);
+    const targetB = publicationTargetRecord(publicationB);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: targetA },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV1.text),
+      201,
+      'submit targets v1 bound to publication A',
+    );
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: { [PUBLICATION_TARGET_PATH]: targetB },
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV2.text);
+    await expectStatus(acceptedV2, 201, 'rebind target path to publication B');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publicationA.envelope.publication_urn],
+    });
+    const oldVersion = await app.request('/v1/skills/tuf-rebind-old/versions/1');
+    await expect(oldVersion.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'revoked' } },
+    });
+    const newVersion = await app.request('/v1/skills/tuf-rebind-new/versions/1');
+    await expect(newVersion.json()).resolves.toMatchObject({
+      skill_version: { properties: { lifecycle_status: 'published' } },
+    });
+  });
+
+  it('auto-revokes removed agent publication targets', async () => {
+    const fixture = createTufRepository();
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-agent-removal-writer', ['tuf:write', 'agents:write']);
+    const agentWriter = await createScopedKey(deps, 'tuf-agent-removal-agent', ['agents:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishAgent(app, 'agent:tuf-auto-revoke', agentWriter.token);
+    const target = publicationTargetRecord(publication);
+    const targetsV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: { [PUBLICATION_TARGET_PATH]: target },
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV1.text),
+      201,
+      'submit agent targets v1',
+    );
+    const targetsV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      version: 2,
+      targets: {},
+    });
+    const acceptedV2 = await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, targetsV2.text);
+    await expectStatus(acceptedV2, 201, 'remove agent target publication');
+    await expect(acceptedV2.json()).resolves.toMatchObject({
+      revoked_publications: [publication.envelope.publication_urn],
+    });
+    const versionsResponse = await app.request('/v1/agents/agent%3Atuf-auto-revoke/versions');
+    await expectStatus(versionsResponse, 200, 'list agent versions after auto-revocation');
+    const versionsBody = await versionsResponse.json() as {
+      versions: Array<{ agent_version: { properties: Record<string, unknown> } }>;
+    };
+    const revokedAgent = versionsBody.versions.find(
+      (entry) => entry.agent_version.properties['version'] === 2,
+    );
+    expect(revokedAgent?.agent_version.properties).toMatchObject({
+      lifecycle_status: 'revoked',
+      revocation_reason: expect.stringContaining('auto-revoked: TUF target removed'),
+    });
+  });
+
+  it('fails delegated post-accept revocation retryably and completes it on exact replay', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID);
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-delegated-retry-writer', ['tuf:write', 'skills:write', 'agents:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-delegated-retry-skill', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-delegated-retry-target', skillWriter.token);
+    const target = publicationTargetRecord(publication);
+    const delegatedKey = createTufKey();
+    const delegations: TufDelegations = {
+      keys: { [delegatedKey.keyid]: delegatedKey.key },
+      roles: [{
+        name: 'delegated-retry',
+        keyids: [delegatedKey.keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['skill-*.json'],
+      }],
+    };
+    const topV1 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations,
+    });
+    await expectStatus(
+      await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topV1.text),
+      201,
+      'submit top targets for delegated retry',
+    );
+    await expectStatus(
+      await postDelegatedTuf(app, 'delegated-retry', tufWriter.token, createTargetsDocument({
+        root: fixture.root,
+        targets_keys: [delegatedKey],
+        targets: { [PUBLICATION_TARGET_PATH]: target },
+        role_name: 'delegated-retry',
+      }).text),
+      201,
+      'submit delegated target before retry',
+    );
+    const delegatedV2 = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [delegatedKey],
+      version: 2,
+      targets: {},
+      role_name: 'delegated-retry',
+    });
+    const originalRevoke = deps.registryCore.revokeSkillVersion.bind(deps.registryCore);
+    let failOnce = true;
+    deps.registryCore.revokeSkillVersion = async (input) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('transient delegated revocation failure');
+      }
+      return await originalRevoke(input);
+    };
+    try {
+      const failed = await postDelegatedTuf(app, 'delegated-retry', tufWriter.token, delegatedV2.text);
+      await expectHttpError(failed, 500, 'TUF_AUTO_REVOCATION_FAILED');
+      const replay = await postDelegatedTuf(app, 'delegated-retry', tufWriter.token, delegatedV2.text);
+      await expectStatus(replay, 200, 'replay delegated v2 after revocation failure');
+      await expect(replay.json()).resolves.toMatchObject({
+        created: false,
+        revoked_publications: [publication.envelope.publication_urn],
+      });
+      const revoked = await app.request('/v1/skills/tuf-delegated-retry-target/versions/1');
+      await expect(revoked.json()).resolves.toMatchObject({
+        skill_version: { properties: { lifecycle_status: 'revoked' } },
+      });
+    } finally {
+      deps.registryCore.revokeSkillVersion = originalRevoke;
     }
   });
 
@@ -2516,7 +3590,7 @@ describe('TUF root/targets HTTP integration', () => {
   it('stops the full delegation search when a nested terminating role yields no target', async () => {
     const fixture = createTufRepositoryWithSnapshotRoles();
     const { app, deps } = await buildTufApp({ root: fixture.root });
-    const tufWriter = await createScopedKey(deps, 'tuf-nested-terminating-writer', ['tuf:write']);
+    const tufWriter = await createScopedKey(deps, 'tuf-nested-terminating-writer', ['tuf:write', 'skills:write', 'agents:write']);
     const skillWriter = await createScopedKey(deps, 'tuf-nested-terminating-skill-writer', ['skills:write', 'public-keys:write']);
     await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
     const publication = await publishSkill(app, 'tuf-nested-terminating-publication', skillWriter.token);

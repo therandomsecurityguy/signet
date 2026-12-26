@@ -917,16 +917,19 @@ API-only and are never exposed through MCP.
 
 All writes require normal registry authentication plus `tuf:write`. The actor is
 derived from the authenticated principal, never from metadata. Every write is
-audited. Accepted writes and core-rejected documents include the repository ID
-and exact submitted-byte SHA-256; pre-handler syntax/body-limit denials record
-the failure category without buffering or hashing an invalid/oversized body.
+audited. Accepting newer targets/delegated targets metadata that removes a
+revocable publication additionally requires lifecycle revoke authority for each
+affected publication (see “Automatic target-removal revocation” below).
+Accepted writes and core-rejected documents include the repository ID and exact
+submitted-byte SHA-256; pre-handler syntax/body-limit denials record the failure
+category without buffering or hashing an invalid/oversized body.
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/tuf/repositories/{repositoryId}/bootstrap` | Install the digest-pinned initial root |
 | POST | `/v1/tuf/repositories/{repositoryId}/root` | Rotate root by exactly one version |
-| POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set (may declare delegations) |
-| POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set |
+| POST | `/v1/tuf/repositories/{repositoryId}/targets` | Publish the next signed target set (may declare delegations; auto-revokes removed target publications) |
+| POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set (auto-revokes removed target publications) |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
@@ -956,30 +959,110 @@ registry's ordinary artifact integrity mode is `warn`.
 ### Automatic target-removal revocation
 
 When a new top-level targets or delegated targets document is accepted, the
-service compares the publication URNs bound by targets reachable before the
-change with those reachable after it (including targets removed from a
-document, targets whose bound publication changed, and targets reachable only
-through a delegation removed from that document or a nested delegation). Each
-removed publication that is currently lifecycle-`published`, `certified`, or
-`deprecated` is automatically revoked through the registry lifecycle using
-the TUF metadata submitter as actor and an `auto-revoked: TUF target removed
-from repository ...` reason. The accepted metadata response includes an
-optional sorted `revoked_publications` list (confirmed revoked removed
-publications, including ones already revoked).
+service compares the publication URNs that TUF target resolution selects before
+the change with those it selects after the change. For each state it evaluates
+every target path present in the state's valid top-level and reachable delegated
+targets documents using the same pre-order resolution as target reads: top-level
+targets win; delegated roles contribute only when their accepted document
+verifies under that state's delegations and root (role name, signature
+threshold, root binding, structural expiry bounds, and parent expiry), and path
+scopes, path-hash prefixes, nesting, and terminating role order determine
+whether a delegated target is selected. Missing, stale, or unauthorized
+delegated roles are skipped and contribute no selected targets; later
+non-terminating verified roles can still be selected, and an out-of-scope
+stored target is never selected. Recursive declarations that exceed
+cycle/duplicate/depth/role limits are skipped rather than aborting the
+comparison, so they cannot discard otherwise valid top-level or sibling
+bindings or bypass removal authority; normal reads and snapshot writes still
+fail closed on structurally invalid delegation graphs. The “after” state uses the newly
+accepted metadata under the current verified root. The “before” state is the
+previously accepted targets graph (with the prior delegated document for
+delegated updates) evaluated under its accepted root binding; if that historical
+root claim is missing or does not verify it contributes no resolvable targets
+(CAS/storage corruption still fails the write closed). Wall-clock expiration is
+deliberately ignored for reachability membership on both sides and for the
+historical root lookup, so expiry alone neither auto-revokes a publication nor
+turns a removal into a no-op that bypasses revocation or authority; structural
+expiry bounds (a document may not outlive its root or delegator) still
+disqualify it. Thus root rotation alone does not auto-revoke publications, but a
+subsequent targets update is compared against what the superseded root-bound
+targets graph selected and revokes publications the new state no longer selects
+(including stale delegated documents still bound to the old root).
+Publications selected before and not selected after are removal candidates,
+including replacement bindings, narrowed scopes, terminating-role shadowing,
+delegation key rotation, removed delegations, and nested role removal. Snapshots
+and timestamps are not involved in this reachability comparison.
 
-Target removal is terminal: re-adding the same publication later does not
-clear its revocation. Publications still bound by any remaining reachable
-target are not revoked. Draft, validated, rejected, archived, or otherwise
-non-revocable versions are not modified and are omitted from
-`revoked_publications`. Revocation happens when target metadata is accepted,
-not when snapshot/timestamp metadata is later reissued. To move a publication
-into delegated metadata without revoking it, publish the new binding first
-and remove the old binding in a later metadata version. If a revocation call
-fails after metadata acceptance, the request fails with
-`TUF_AUTO_REVOCATION_FAILED` (500); retrying the exact metadata request is
-idempotent and completes any remaining removals. This policy does not replace
-`PUBLIC_KEY`, publication verification, or explicit operator revocation
-controls.
+Only candidates currently lifecycle-`published`, `certified`, or `deprecated`
+are auto-revocable. Before accepting the metadata, the request must carry
+lifecycle revoke authority for every such candidate:
+
+- `tuf:write`, plus `skills:write` for skill publications or `agents:write` for
+  agent publications (API-key scope checks are strict; legacy full-access keys
+  qualify through the normal scope rules); and
+- when `REGISTRY_NAMESPACE_ENFORCEMENT=true`, namespace write authority for the
+  publication's logical-root namespace (configured namespace plus key/principal
+  grant, or platform namespace admin).
+
+If authority is missing the request fails with `403
+TUF_AUTO_REVOCATION_FORBIDDEN` before any metadata is accepted. Non-revocable
+candidates (draft, validated, rejected, archived, missing, or already revoked)
+are not modified, require no revoke authority, and are omitted from
+`revoked_publications`. Human principals follow normal write-auth rules, with
+the namespace check still applied when enabled.
+
+Authorized candidate URNs are stored in the immutable accepted targets claim
+(`auto_revoke_publications`) and the service immediately revokes them through
+the registry lifecycle using the metadata submitter as actor and an
+`auto-revoked: TUF target removed from repository ...` reason. Each attempted
+publication writes a deterministic `TUF_REVOCATION` completion record keyed by
+the metadata claim and publication URN with outcome `revoked`,
+`already_revoked`, or `skipped` (when the publication became non-revocable
+between authorization/acceptance and drain or retry). The accepted
+targets/delegated metadata response includes an optional sorted
+`revoked_publications` list of publications confirmed `revoked` or
+`already_revoked`; candidates already revoked or non-revocable before
+acceptance are omitted and never stored as intents, and `already_revoked` in a
+response arises when a publication is revoked externally between acceptance and
+drain/retry.
+
+Target removal is terminal: re-adding the same publication later does not clear
+its revocation. Publications still selected by any other resolvable target are
+preserved. Revocation happens when target metadata is accepted, not when
+snapshot/timestamp metadata is later reissued. To move a publication into
+delegated metadata without revoking it, publish the new binding first and remove
+the old binding in a later metadata version.
+
+#### Durable pending revocations and failures
+
+The accepted metadata claim is the durable revocation intent; there is no
+background worker or signer scheduler. Before a write is accepted, the service
+drains any pending revocation intents for the repository:
+
+- If revocation fails **after** new metadata is accepted, the request returns
+  `500 TUF_AUTO_REVOCATION_FAILED`. The metadata claim remains accepted, any
+  completed revocations keep their completion records, and remaining intents
+  stay pending on the claim. The audit event records the accepted change
+  (`policy_effect: allow`, `policy_reason: accepted_auto_revocation_failed`,
+  `error_code: TUF_AUTO_REVOCATION_FAILED`) rather than denying a committed
+  mutation.
+- If draining an older pending intent fails **before** accepting a newer write,
+  the request returns `500 TUF_AUTO_REVOCATION_PENDING_FAILED`, the newer
+  metadata is not accepted, and the request is audited as denied. Any partial
+  progress is retained in completion records.
+- Exact replay of the accepted targets/delegated request while it still passes
+  normal validation is idempotent: it drains pending intents and returns the
+  same metadata result and `revoked_publications` list. Any later valid TUF
+  write for the repository (bootstrap/root/targets/delegated/snapshot/timestamp/
+  mirrors) drains pending intents before its own mutation can be accepted, even
+  if the newer metadata removes nothing. Advancing targets versions, rotating
+  the root, or changing/removing delegations therefore cannot drop an accepted
+  pending revocation. A request rejected by normal validation (for example an
+  expired exact replay) does not drain pending intents; they remain durable
+  until a valid TUF write reaches the drain step.
+
+This policy does not replace `PUBLIC_KEY`, publication verification, or explicit
+operator revocation controls.
 
 ### MCP read-only inspection
 
@@ -2152,9 +2235,11 @@ When `verify/{targetPath}` is used, Signet requires all of the following:
 9. Every declared implementation artifact re-hashes locally.
 
 A failed verdict is returned as `{ "valid": false, "reason": "TUF_*" }`.
-Removing a target from newer targets metadata (or removing a delegation) does
-not revoke it in the registry, and registry revocation still wins over a TUF
-target entry.
+Removing a target from newer targets metadata (or removing a delegation)
+automatically revokes lifecycle-revocable removed publications as described in
+“Automatic target-removal revocation” above (pre-authentication, pending
+draining, and failure semantics included), and registry revocation still wins
+over a TUF target entry.
 
 ## Explicit non-goals and follow-up work
 

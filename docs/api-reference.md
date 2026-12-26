@@ -281,13 +281,24 @@ authenticated principal. Upload bytes are streamed under a 1 MiB cap and pinned
 exactly; oversized bodies return `413 TUF_DOCUMENT_TOO_LARGE`, while malformed
 UTF-8, BOM-prefixed JSON, and invalid metadata return `400`. Accepting newer
 top-level or delegated targets metadata automatically revokes revocable
-publications bound by targets no longer reachable before/after the change
-(including delegation removal and nested role removal), returning an optional
-sorted `revoked_publications` list; target removal is terminal, remaining
-reachable bindings are preserved, non-revocable lifecycles are skipped, and a
-post-accept revocation failure returns `500 TUF_AUTO_REVOCATION_FAILED` with
-idempotent retry. Public reads require no principal. Raw metadata responses
-are digest-verified and carry `Content-Digest`. See
+publications that were selected by TUF target resolution before the change but
+are no longer selected after it (actual pre-order resolution over valid
+metadata: scopes, path-hash prefixes, terminating order, delegation removal,
+key rotation, and nested role removal all count), returning an optional sorted
+`revoked_publications` list on targets/delegated responses. Target removal is
+terminal, remaining resolvable bindings are preserved, non-revocable lifecycles
+are skipped, and the accepted metadata claim durably records pending revocation
+intents. Automatic revocation additionally requires lifecycle revoke scope
+(`skills:write`/`agents:write`) for each affected publication type and, when
+namespace enforcement is enabled, namespace write authority for its logical
+root; otherwise the request fails `403 TUF_AUTO_REVOCATION_FORBIDDEN` before
+acceptance. A post-accept revocation failure returns
+`500 TUF_AUTO_REVOCATION_FAILED` (audited as an accepted change with pending
+revocations; exact replay and later valid TUF writes drain them idempotently),
+while a failure draining older pending revocations before a newer write returns
+`500 TUF_AUTO_REVOCATION_PENDING_FAILED` without accepting the newer metadata.
+Public reads require no principal. Raw metadata responses are
+digest-verified and carry `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (authenticated
 client state custody, and a complete install/update protocol, online timestamp

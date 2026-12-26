@@ -7078,7 +7078,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7108,7 +7107,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7140,7 +7138,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7387,7 +7385,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7417,7 +7414,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7449,7 +7445,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7670,7 +7666,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description TUF metadata accepted or identically replayed */
+                /** @description TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -7696,11 +7692,12 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            /** @description Sorted publication URNs whose removals from accepted targets metadata were automatically revoked. */
                             revoked_publications?: string[];
                         };
                     };
                 };
-                /** @description TUF metadata accepted or identically replayed */
+                /** @description TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -7726,6 +7723,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            /** @description Sorted publication URNs whose removals from accepted targets metadata were automatically revoked. */
                             revoked_publications?: string[];
                         };
                     };
@@ -7758,7 +7756,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -7981,7 +7979,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description TUF metadata accepted or identically replayed */
+                /** @description TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -8007,11 +8005,12 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            /** @description Sorted publication URNs whose removals from accepted targets metadata were automatically revoked. */
                             revoked_publications?: string[];
                         };
                     };
                 };
-                /** @description TUF metadata accepted or identically replayed */
+                /** @description TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -8037,6 +8036,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            /** @description Sorted publication URNs whose removals from accepted targets metadata were automatically revoked. */
                             revoked_publications?: string[];
                         };
                     };
@@ -8069,7 +8069,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8316,7 +8316,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8346,7 +8345,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8378,7 +8376,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8625,7 +8623,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8655,7 +8652,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8687,7 +8683,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -8934,7 +8930,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8964,7 +8959,6 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
-                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8996,7 +8990,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description tuf:write scope required */
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
                 403: {
                     headers: {
                         [name: string]: unknown;

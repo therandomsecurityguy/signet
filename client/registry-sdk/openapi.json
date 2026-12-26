@@ -17413,13 +17413,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -17523,13 +17516,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -17601,7 +17587,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -17900,13 +17886,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -18010,13 +17989,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -18088,7 +18060,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -18500,7 +18472,7 @@
         },
         "responses": {
           "200": {
-            "description": "TUF metadata accepted or identically replayed",
+            "description": "TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications",
             "content": {
               "application/json": {
                 "schema": {
@@ -18598,7 +18570,8 @@
                       "items": {
                         "type": "string",
                         "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
+                      },
+                      "description": "Sorted publication URNs whose removals from accepted targets metadata were automatically revoked."
                     }
                   },
                   "required": [
@@ -18610,7 +18583,7 @@
             }
           },
           "201": {
-            "description": "TUF metadata accepted or identically replayed",
+            "description": "TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications",
             "content": {
               "application/json": {
                 "schema": {
@@ -18708,7 +18681,8 @@
                       "items": {
                         "type": "string",
                         "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
+                      },
+                      "description": "Sorted publication URNs whose removals from accepted targets metadata were automatically revoked."
                     }
                   },
                   "required": [
@@ -18780,7 +18754,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -19201,7 +19175,7 @@
         },
         "responses": {
           "200": {
-            "description": "TUF metadata accepted or identically replayed",
+            "description": "TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications",
             "content": {
               "application/json": {
                 "schema": {
@@ -19299,7 +19273,8 @@
                       "items": {
                         "type": "string",
                         "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
+                      },
+                      "description": "Sorted publication URNs whose removals from accepted targets metadata were automatically revoked."
                     }
                   },
                   "required": [
@@ -19311,7 +19286,7 @@
             }
           },
           "201": {
-            "description": "TUF metadata accepted or identically replayed",
+            "description": "TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications",
             "content": {
               "application/json": {
                 "schema": {
@@ -19409,7 +19384,8 @@
                       "items": {
                         "type": "string",
                         "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
+                      },
+                      "description": "Sorted publication URNs whose removals from accepted targets metadata were automatically revoked."
                     }
                   },
                   "required": [
@@ -19481,7 +19457,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -19994,13 +19970,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -20104,13 +20073,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -20182,7 +20144,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -20686,13 +20648,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -20796,13 +20751,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -20874,7 +20822,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
@@ -21378,13 +21326,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -21488,13 +21429,6 @@
                     },
                     "created": {
                       "type": "boolean"
-                    },
-                    "revoked_publications": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
-                      }
                     }
                   },
                   "required": [
@@ -21566,7 +21500,7 @@
             }
           },
           "403": {
-            "description": "tuf:write scope required",
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
             "content": {
               "application/json": {
                 "schema": {
