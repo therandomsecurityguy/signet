@@ -83,20 +83,24 @@ const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string }> = [
 ];
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
+const MAX_NODE_EXPRESSION_UNION_DEPTH = 8;
 const MAX_NODE_EXPRESSION_LIST_ITEMS = 64;
 const MAX_NODE_EXPRESSION_FUNCTION_ARGS = 32;
+const MAX_NODE_EXPRESSION_VISITS = 1024;
 
 function assertSparqlTextSafe(selectText: string, context: string): void {
   if (selectText.trim().length === 0) {
     throw new TurtlePolicyError(`${context} SPARQL must be a non-empty string.`);
   }
-  // The SPARQL engines (in-process and the pyshacl runtime) execute REGEX()
-  // with a backtracking regex — the same ReDoS class deliberately banned
-  // from sh:pattern (which stays RE2-owned). Regex work belongs in
-  // sh:pattern.
-  if (/REGEX\s*\(/i.test(selectText)) {
+  // The SPARQL engines (in-process and the pyshacl runtime) execute
+  // REGEX()/REPLACE() with a backtracking regex — the same ReDoS class
+  // deliberately banned from sh:pattern (which stays RE2-owned). Regex work
+  // belongs in sh:pattern.
+  const regexFunction = /\b(REGEX|REPLACE)\s*\(/i.exec(selectText);
+  if (regexFunction) {
+    const name = regexFunction[1]!.toUpperCase();
     throw new TurtlePolicyError(
-      `${context} uses REGEX() in SPARQL: the engines execute it with a backtracking regex (ReDoS-unsafe). Use the RE2-backed sh:pattern constraint for regex checks.`,
+      `${context} uses ${name}() in SPARQL: the engines execute it with a backtracking regex (ReDoS-unsafe). Use the RE2-backed sh:pattern constraint for regex checks.`,
     );
   }
   // pyshacl refuses SERVICE in sh:sparql constraints but EXECUTES it from
@@ -199,6 +203,19 @@ function validateFunctions(store: Store): void {
   }
   for (const fn of functionNodes.values()) {
     validateSparqlBlock(store, fn, `Function ${fn.value}`);
+    const selects = store.getQuads(fn, SELECT, null, null);
+    const asks = store.getQuads(fn, ASK, null, null);
+    const constructs = store.getQuads(fn, CONSTRUCT, null, null);
+    if (
+      constructs.length > 0 ||
+      selects.length > 1 ||
+      asks.length > 1 ||
+      (selects.length === 1) === (asks.length === 1)
+    ) {
+      throw new TurtlePolicyError(
+        `Function ${fn.value} must declare exactly one sh:select or sh:ask (no sh:construct or duplicates); pyshacl SPARQLFunction does not support other shapes.`,
+      );
+    }
   }
 }
 
@@ -249,8 +266,15 @@ function validateNodeExpression(
   expression: Term,
   functionIris: ReadonlySet<string>,
   context: string,
+  budget: { visits: number },
   depth: number,
 ): void {
+  budget.visits += 1;
+  if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
+    throw new TurtlePolicyError(
+      `${context} node-expression graph exceeds the ${MAX_NODE_EXPRESSION_VISITS}-node validation budget.`,
+    );
+  }
   if (depth > MAX_NODE_EXPRESSION_DEPTH) {
     throw new TurtlePolicyError(
       `${context} node-expression nesting exceeds the ${MAX_NODE_EXPRESSION_DEPTH}-level limit.`,
@@ -303,6 +327,11 @@ function validateNodeExpression(
     }
     const listQuad = (unions[0] ?? intersections[0])!;
     const label = unions.length > 0 ? 'sh:union' : 'sh:intersection';
+    if (depth > MAX_NODE_EXPRESSION_UNION_DEPTH) {
+      throw new TurtlePolicyError(
+        `${context} ${label} at node-expression depth ${depth} exceeds pyshacl's depth-${MAX_NODE_EXPRESSION_UNION_DEPTH} union/intersection evaluation limit.`,
+      );
+    }
     const items = readNodeExpressionList(
       store,
       listQuad.object,
@@ -314,7 +343,7 @@ function validateNodeExpression(
       throw new TurtlePolicyError(`${context} ${label} must contain at least one node expression.`);
     }
     for (const item of items) {
-      validateNodeExpression(store, item, functionIris, context, depth + 1);
+      validateNodeExpression(store, item, functionIris, context, budget, depth + 1);
     }
     return;
   }
@@ -355,8 +384,13 @@ function validateNodeExpression(
     `function-call argument list for ${fnQuad.predicate.value}`,
     MAX_NODE_EXPRESSION_FUNCTION_ARGS,
   );
+  if (args.length === 0) {
+    throw new TurtlePolicyError(
+      `${context} function expression ${fnQuad.predicate.value} must pass at least one argument (zero-argument calls are not supported).`,
+    );
+  }
   for (const arg of args) {
-    validateNodeExpression(store, arg, functionIris, context, depth + 1);
+    validateNodeExpression(store, arg, functionIris, context, budget, depth + 1);
   }
 }
 
@@ -366,12 +400,14 @@ function validateNodeExpressions(store: Store): void {
       .getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)
       .map((quad) => quad.subject.value),
   );
+  const budget = { visits: 0 };
   for (const expressionQuad of store.getQuads(null, EXPRESSION, null, null)) {
     validateNodeExpression(
       store,
       expressionQuad.object,
       functionIris,
       `Shape ${expressionQuad.subject.value} sh:expression`,
+      budget,
       0,
     );
   }

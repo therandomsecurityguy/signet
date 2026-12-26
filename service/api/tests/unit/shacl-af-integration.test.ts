@@ -137,7 +137,8 @@ const SPARQL_POLICY_TURTLE = `@prefix sh: <http://www.w3.org/ns/shacl#> .
 const EXPRESSION_POLICY_TURTLE = `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:policy:expression> a sh:NodeShape ;
     sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
-    sh:expression [ sh:path <urn:sg:property:description> ] .
+    sh:expression [ sh:path <urn:sg:property:description> ] ;
+    sh:property [ sh:path <urn:sg:property:description> ; sh:pattern "TODO" ] .
 `;
 
 async function registerPolicy(app: ReturnType<typeof buildApp>, token: string, version: string, turtle: string) {
@@ -237,6 +238,7 @@ describe('SHACL-AF policy execution via the runtime sidecar', () => {
     const shapesSent = String(runtime.requests[0]?.body['shapes_turtle']);
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#expression');
     expect(shapesSent).toContain('http://www.w3.org/ns/shacl#targetNode');
+    expect(shapesSent).not.toContain('http://www.w3.org/ns/shacl#pattern');
   });
 
   it('fails closed for sh:expression policies when the runtime is not configured', async () => {
@@ -400,6 +402,52 @@ ex:isLong a sh:SPARQLFunction ;
     for (const [turtle, pattern] of cases) {
       expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 40)).toThrow(pattern);
     }
+    const nestedUnion = (depth: number, leaf: string): string => {
+      let expression = leaf;
+      for (let index = 0; index < depth; index += 1) {
+        expression = `[ sh:union ( ${expression} ) ]`;
+      }
+      return expression;
+    };
+    const depthPolicy = (expression: string) => `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression ${expression} .
+`;
+    expect(parseTurtlePolicyShapes(depthPolicy(nestedUnion(9, '[ sh:path <urn:sg:property:approved> ]'))))
+      .toEqual({ shape_count: 1 });
+    expect(() => parseTurtlePolicyShapes(depthPolicy(nestedUnion(10, '[ sh:path <urn:sg:property:approved> ]'))))
+      .toThrow(/depth-8 union\/intersection evaluation limit/);
+    const optionalFunction = (argument: string) => `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:> .
+ex:isAbsent a sh:SPARQLFunction ;
+  sh:parameter [ sh:path <urn:example:fn#arg> ; sh:optional true ] ;
+  sh:returnType xsd:boolean ;
+  sh:select "SELECT ?result WHERE { BIND(!BOUND(?arg) AS ?result) }" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:isAbsent ( ${argument} ) ] .
+`;
+    expect(parseTurtlePolicyShapes(optionalFunction(nestedUnion(8, '[ sh:path <urn:sg:property:approved> ]'))))
+      .toEqual({ shape_count: 1 });
+    expect(() => parseTurtlePolicyShapes(optionalFunction(nestedUnion(9, '[ sh:path <urn:sg:property:approved> ]'))))
+      .toThrow(/depth-8 union\/intersection evaluation limit/);
+    expect(() =>
+      parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <urn:example:> .
+ex:F a sh:SPARQLFunction ; sh:select "SELECT ?result WHERE { BIND(false AS ?result) }" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ ex:F () ] .
+`),
+    ).toThrow(/zero-argument calls are not supported/);
+    let sharedDag = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+_:n0 sh:path <urn:sg:property:approved> .
+`;
+    for (let level = 1; level <= 6; level += 1) {
+      const items = Array.from({ length: 8 }, () => `_:n${level - 1}`).join(' ');
+      sharedDag += `_:n${level} sh:union ( ${items} ) .\n`;
+    }
+    sharedDag += `<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ; sh:expression _:n6 .\n`;
+    expect(() => parseTurtlePolicyShapes(sharedDag)).toThrow(/node-expression graph exceeds the 1024-node validation budget/);
   });
 
   it('rejects JS rules, untyped rules/functions, and unsafe SPARQL in AF constructs', () => {
@@ -456,6 +504,23 @@ ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
 ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
   sh:select "SELECT ?result WHERE { BIND(REGEX(STR(?arg), \\"x\\") AS ?result) }" .`,
         /REGEX\(\) in SPARQL/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <urn:example:> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
+ex:F a sh:SPARQLFunction ; sh:parameter [ sh:path <urn:example:fn#arg> ] ;
+  sh:select "SELECT ?result WHERE { BIND(REPLACE(STR(?arg), \\"x\\", \\"y\\") AS ?result) }" .`,
+        /REPLACE\(\) in SPARQL/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <urn:example:> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> .
+ex:F a sh:SPARQLFunction ;
+  sh:select "SELECT ?result WHERE { BIND(true AS ?result) }" ;
+  sh:ask "ASK {}" .`,
+        /exactly one sh:select or sh:ask/,
       ],
     ];
     for (const [turtle, pattern] of cases) {

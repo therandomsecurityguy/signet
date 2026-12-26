@@ -276,6 +276,32 @@ def test_expression_constraints_with_path_and_function_expressions(service):
     } == {"http://www.w3.org/ns/shacl#ExpressionConstraintComponent"}
 
 
+def _nested_union(expression: str, depth: int) -> str:
+    for _ in range(depth):
+        expression = f"[ sh:union ( {expression} ) ]"
+    return expression
+
+
+def test_expression_union_depth_boundary(service):
+    shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:depth> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {_nested_union('[ sh:path <urn:sg:property:approved> ]', 9)} .
+"""
+    status, ok = validate(service[0], EXPRESSION_OK_DATA, shapes)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], EXPRESSION_FAIL_DATA, shapes)
+    assert status == 200
+    assert failed["conforms"] is False
+    assert [row["message"] for row in failed["results"]] == [
+        "Expression evaluation generated constraint did not return true."
+    ]
+
+
 def test_deterministic_results(service):
     _, first = validate(service[0], TODO_DATA, AF_SHAPES)
     _, second = validate(service[0], TODO_DATA, AF_SHAPES)

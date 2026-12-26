@@ -50,10 +50,10 @@ Not an engine swap — a new **inference stage** plus engine-level machinery:
    capacity accounting; an in-process engine would need equivalent budgets
    and cancellation, which — for JavaScript — effectively means re-creating
    the sidecar's guarantees inside the validation process.
-5. **Invariant preservation.** RE2 pattern ownership, `SERVICE`/`REGEX(`
-   dual-scan refusal, prepared-shapes-only inputs, and fail-closed gating all
-   exist around the current boundary; an inference stage must not weaken any
-   of them.
+5. **Invariant preservation.** RE2 pattern ownership, the `SERVICE` sidecar scan /
+   registration refusal of regex-backed `REGEX()`/`REPLACE()`,
+   prepared-shapes-only inputs, and fail-closed gating all exist around the
+   current boundary; an inference stage must not weaken any of them.
 
 ## Options
 
