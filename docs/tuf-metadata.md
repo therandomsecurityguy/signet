@@ -835,8 +835,6 @@ compatibility. In particular, it does not provide:
   keyless release signing remain classical; see `docs/supply-chain-model.md`);
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
-- automatic revocation when a target disappears from a newer targets document
-  or delegation is removed from a newer targets document;
 - authenticated/remote client state custody or a full staged/authenticated
   update protocol (bounded local client refresh across root rotation is
   implemented via `refreshTufClient`/`refresh_tuf_client` and CLI
@@ -954,6 +952,34 @@ Raw metadata responses include `Content-Digest` and
 `x-signet-digest-verified: true`; layout responses also include
 `x-signet-tuf-filename`. CAS digest failures fail closed even when the
 registry's ordinary artifact integrity mode is `warn`.
+
+### Automatic target-removal revocation
+
+When a new top-level targets or delegated targets document is accepted, the
+service compares the publication URNs bound by targets reachable before the
+change with those reachable after it (including targets removed from a
+document, targets whose bound publication changed, and targets reachable only
+through a delegation removed from that document or a nested delegation). Each
+removed publication that is currently lifecycle-`published`, `certified`, or
+`deprecated` is automatically revoked through the registry lifecycle using
+the TUF metadata submitter as actor and an `auto-revoked: TUF target removed
+from repository ...` reason. The accepted metadata response includes an
+optional sorted `revoked_publications` list (confirmed revoked removed
+publications, including ones already revoked).
+
+Target removal is terminal: re-adding the same publication later does not
+clear its revocation. Publications still bound by any remaining reachable
+target are not revoked. Draft, validated, rejected, archived, or otherwise
+non-revocable versions are not modified and are omitted from
+`revoked_publications`. Revocation happens when target metadata is accepted,
+not when snapshot/timestamp metadata is later reissued. To move a publication
+into delegated metadata without revoking it, publish the new binding first
+and remove the old binding in a later metadata version. If a revocation call
+fails after metadata acceptance, the request fails with
+`TUF_AUTO_REVOCATION_FAILED` (500); retrying the exact metadata request is
+idempotent and completes any remaining removals. This policy does not replace
+`PUBLIC_KEY`, publication verification, or explicit operator revocation
+controls.
 
 ### MCP read-only inspection
 

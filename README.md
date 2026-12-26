@@ -145,8 +145,9 @@ Publication and lifecycle:
   `timestamp.json` remains the latest entry), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes, nested
   roles, terminating semantics, exact snapshot bindings), digest-pinned
-  bootstrap, immutable versions, exact frozen-publication target binding,
-  API-only audited writes, and read-only inspection surfaces over the same
+  bootstrap, immutable versions, automatic terminal revocation of removed or
+  delegation-unreachable target publications, exact frozen-publication target
+  binding, API-only audited writes, and read-only inspection surfaces over the same
   core: MCP tools (`registry.get_tuf_status`, `registry.get_tuf_metadata`,
   `registry.get_tuf_target_content`, `registry.verify_tuf_target`), TS/Python
   SDK reads, `registry-operator tuf status|metadata|target-content|verify-target`,

@@ -538,6 +538,7 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       return { status: 404, code: err.code, message: err.message };
     }
     if (err.code === 'TUF_STATE_INVALID') return { status: 500, code: err.code, message: 'TUF repository state is invalid.' };
+    if (err.code === 'TUF_AUTO_REVOCATION_FAILED') return { status: 500, code: err.code, message: err.message };
     if (err.code === 'TUF_DOCUMENT_TOO_LARGE') return { status: 413, code: err.code, message: err.message };
     if (
       err.code === 'TUF_REPOSITORY_ALREADY_BOOTSTRAPPED' ||

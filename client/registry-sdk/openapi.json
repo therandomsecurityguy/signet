@@ -17413,6 +17413,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -17516,6 +17523,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -17886,6 +17900,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -17989,6 +18010,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -18564,6 +18592,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -18667,6 +18702,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -19251,6 +19293,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -19354,6 +19403,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -19938,6 +19994,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -20041,6 +20104,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -20616,6 +20686,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -20719,6 +20796,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -21294,6 +21378,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [
@@ -21397,6 +21488,13 @@
                     },
                     "created": {
                       "type": "boolean"
+                    },
+                    "revoked_publications": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^urn:sg:(?:skill|agent)-version:\\S+@v[1-9][0-9]*$"
+                      }
                     }
                   },
                   "required": [

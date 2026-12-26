@@ -47,6 +47,9 @@ export const TufMetadataAcceptedSchema = z.object({
     root_sha256: Sha256Schema.optional(),
   }),
   created: z.boolean(),
+  revoked_publications: z.array(
+    z.string().regex(/^urn:sg:(?:skill|agent)-version:\S+@v[1-9][0-9]*$/),
+  ).optional(),
 });
 
 export const TufRepositoryStatusSchema = z.object({

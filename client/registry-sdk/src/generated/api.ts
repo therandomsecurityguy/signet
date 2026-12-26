@@ -7078,6 +7078,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7107,6 +7108,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7385,6 +7387,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7414,6 +7417,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7692,6 +7696,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -7721,6 +7726,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8001,6 +8007,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8030,6 +8037,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8308,6 +8316,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8337,6 +8346,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8615,6 +8625,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8644,6 +8655,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8922,6 +8934,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
@@ -8951,6 +8964,7 @@ export interface paths {
                                 root_sha256?: string;
                             };
                             created: boolean;
+                            revoked_publications?: string[];
                         };
                     };
                 };
