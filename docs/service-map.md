@@ -267,8 +267,8 @@ Current responsibilities:
   - read-only operator attention inbox (`GET /v1/attention`) aggregating
     trust-root posture, recertification queue, ontology governance
     (operator-current posture, certified `skill_area`/`registry_shape` impact
-    per declared current cross-kind-safe and per-kind isolated, and — when
-    `skill_area` current is declared — bounded exact scan of strict validation
+    per declared current cross-kind-safe and per-kind isolated, and for each
+    declared current a per-kind bounded exact scan of strict validation
     reports linked to lifecycle-published versions without latest-report
     inference), pending reviews, advisories, and transparency verification
     fail-soft per category;

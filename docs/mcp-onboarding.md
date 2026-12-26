@@ -207,10 +207,10 @@ API-only.
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability
   feedback, ontology governance (operator-current posture, certified
-  `skill_area`/`registry_shape` impact per declared current, and — when
-  `skill_area` current is declared — bounded exact scan of strict validation
-  reports linked to lifecycle-published versions, never inferring a latest
-  report), pending human reviews, advisories, and transparency
+  `skill_area`/`registry_shape` impact per declared current, and per declared
+  current a bounded exact scan of strict validation reports linked to
+  lifecycle-published versions, never inferring a latest report), pending
+  human reviews, advisories, and transparency
   verification/disagreements. Optional `category`, `severity`
   (`critical`/`warning`/`info`), and trust-root `expiring_within_days` (1..365)
   filters; failing categories degrade to `unavailable` instead of failing the

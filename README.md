@@ -110,8 +110,8 @@ For the readiness battery and safe-to-use read surfaces, see
 - Dual ontology packages (`registry_shape` and `skill_area`) in legacy JSON
   and authored OWL Turtle with canonical RDF digests, supersession lineage,
   operator-approved current declarations, deterministic drift reports,
-  certified-impact queues, and exact-evidence published validation-report
-  impact for both kinds.
+  certified-impact queues, per-declared-kind attention scans, and exact-evidence
+  published validation-report impact for both kinds.
 - Capability-claim ontology binding, disjoint-combination checks, de facto
   vocabulary mining with human-reviewed promotion, advisory LLM validation,
   human review workflow, pending-review queue, tags, freshness signals, and
