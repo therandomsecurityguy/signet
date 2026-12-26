@@ -336,7 +336,7 @@ export function buildApp(deps: AppDependencies) {
   registerTaskRoutes(app, {
     tasks: deps.tasks,
   });
-  registerTufRoutes(app, { tuf: deps.tuf, audit: deps.audit });
+  registerTufRoutes(app, { tuf: deps.tuf, audit: deps.audit, env: deps.env });
   registerPublicKeyRoutes(app, {
     listPublicKeys: deps.listPublicKeys,
     getPublicKey: deps.getPublicKey,

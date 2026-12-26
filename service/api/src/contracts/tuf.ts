@@ -28,43 +28,48 @@ const LayoutFilenameSchema = z.string()
     { message: 'Layout filename must be one safe path segment.' },
   );
 
+const TufAcceptedMetadataDetailsSchema = z.object({
+  repository_id: RepositoryIdSchema,
+  role: z.enum(['root', 'targets', 'snapshot', 'timestamp', 'mirrors']),
+  version: z.number().int().positive(),
+  document_sha256: Sha256Schema,
+  signed_sha256: Sha256Schema,
+  length: z.number().int().nonnegative(),
+  expires: z.string(),
+  accepted_at: z.string(),
+  actor: z.string(),
+  request_id: z.string(),
+  valid_signature_count: z.number().int().nonnegative(),
+  threshold: z.number().int().positive(),
+  role_name: DelegatedRoleNameSchema.optional(),
+  root_version: z.number().int().positive().optional(),
+  root_sha256: Sha256Schema.optional(),
+});
+
 export const TufMetadataAcceptedSchema = z.object({
-  details: z.object({
-    repository_id: RepositoryIdSchema,
-    role: z.enum(['root', 'targets', 'snapshot', 'timestamp', 'mirrors']),
-    version: z.number().int().positive(),
-    document_sha256: Sha256Schema,
-    signed_sha256: Sha256Schema,
-    length: z.number().int().nonnegative(),
-    expires: z.string(),
-    accepted_at: z.string(),
-    actor: z.string(),
-    request_id: z.string(),
-    valid_signature_count: z.number().int().nonnegative(),
-    threshold: z.number().int().positive(),
-    role_name: DelegatedRoleNameSchema.optional(),
-    root_version: z.number().int().positive().optional(),
-    root_sha256: Sha256Schema.optional(),
-  }),
+  details: TufAcceptedMetadataDetailsSchema,
   created: z.boolean(),
+});
+
+export const TufTargetsMetadataAcceptedSchema = TufMetadataAcceptedSchema.extend({
   revoked_publications: z.array(
     z.string().regex(/^urn:sg:(?:skill|agent)-version:\S+@v[1-9][0-9]*$/),
-  ).optional(),
+  ).optional().describe('Sorted publication URNs whose removals from accepted targets metadata were automatically revoked.'),
 });
 
 export const TufRepositoryStatusSchema = z.object({
   repository_id: RepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
   consistent_snapshot: z.boolean(),
-  root: TufMetadataAcceptedSchema.shape.details.optional(),
-  targets: TufMetadataAcceptedSchema.shape.details.optional(),
-  snapshot: TufMetadataAcceptedSchema.shape.details.optional(),
-  timestamp: TufMetadataAcceptedSchema.shape.details.optional(),
-  mirrors: TufMetadataAcceptedSchema.shape.details.optional(),
+  root: TufAcceptedMetadataDetailsSchema.optional(),
+  targets: TufAcceptedMetadataDetailsSchema.optional(),
+  snapshot: TufAcceptedMetadataDetailsSchema.optional(),
+  timestamp: TufAcceptedMetadataDetailsSchema.optional(),
+  mirrors: TufAcceptedMetadataDetailsSchema.optional(),
   delegated_targets: z.array(z.object({
     role_name: DelegatedRoleNameSchema,
     valid: z.boolean(),
-    details: TufMetadataAcceptedSchema.shape.details,
+    details: TufAcceptedMetadataDetailsSchema,
   })).optional(),
   root_valid: z.boolean(),
   targets_valid: z.boolean(),
@@ -101,5 +106,6 @@ export const TufRepositoryMetadataParamsSchema = TufRepositoryParamsSchema.exten
 export const TufRepositoryTargetParamsSchema = TufRepositoryParamsSchema.extend({ filename: LayoutFilenameSchema });
 
 export type TufMetadataAccepted = z.infer<typeof TufMetadataAcceptedSchema>;
+export type TufTargetsMetadataAccepted = z.infer<typeof TufTargetsMetadataAcceptedSchema>;
 export type TufRepositoryStatus = z.infer<typeof TufRepositoryStatusSchema>;
 export type TufTargetVerification = z.infer<typeof TufTargetVerificationSchema>;

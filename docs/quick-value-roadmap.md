@@ -252,9 +252,11 @@ bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
 dual-threshold root rotation, expiry/root-binding checks, full
 root→targets→snapshot→timestamp chain enforcement for target reads/verification
 when those roles are configured, automatic terminal revocation of target
-publications removed from newer targets metadata or made unreachable by a
-removed delegation (with `revoked_publications` and idempotent replay), and
-signed allowlisting of exact frozen publication envelopes. Read-only MCP inspection tools (`registry.get_tuf_status`,
+publications that TUF pre-order resolution no longer selects after a targets or
+delegated update (including scope/terminating/delegation/key-rotation changes;
+with lifecycle revoke scope + namespace authority, durable pending intents,
+`revoked_publications`, and idempotent replay), and signed allowlisting of
+exact frozen publication envelopes. Read-only MCP inspection tools (`registry.get_tuf_status`,
 `registry.get_tuf_metadata`, `registry.get_tuf_target_content`,
 `registry.verify_tuf_target`), read-only TS/Python SDK methods, and
 `registry-operator tuf status|metadata|target-content|verify-target` anonymous
