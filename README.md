@@ -132,9 +132,10 @@ Publication and lifecycle:
   analysis, GC plan preview, and GC job summaries) (no create, execute,
   delete, or draft writes)
 - opt-in Signet TUF-style root/targets metadata with threshold roles and
-  optional PQC-required threshold enforcement (`TUF_REQUIRE_PQC`/
-  `requirePqc`/`require_pqc`/`--require-pqc`; valid ML-DSA-65 signatures alone
-  must meet every role threshold, including old-root rotation),
+  PQC-required threshold enforcement by default (`TUF_REQUIRE_PQC`/
+  `requirePqc`/`require_pqc` default true; explicit classical opt-outs false or
+  CLI `--allow-classical`; valid ML-DSA-65 signatures alone must meet every
+  role threshold, including old-root rotation),
   optional paired snapshot/timestamp roles (full root→targets→snapshot→timestamp
   chain required for target reads/verification when configured), optional
   root-authorized mirrors metadata (bounded mirror entries, root-bound

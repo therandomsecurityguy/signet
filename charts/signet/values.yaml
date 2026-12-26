@@ -252,11 +252,12 @@ registryNamespaces:
 # Opt-in Signet TUF-style root/targets metadata. bootstrapRoots maps repository
 # IDs to out-of-band root-document SHA-256 digests; enabling without at least
 # one anchor fails configuration loading. requirePqc requires every TUF role
-# threshold to be met by valid ML-DSA-65 signatures alone (requires enabled).
+# threshold to be met by valid ML-DSA-65 signatures alone (default true; set false
+# to explicitly allow classical threshold signatures for interoperability/testing).
 # This does not replace PUBLIC_KEY.
 tuf:
   enabled: false
-  requirePqc: false
+  requirePqc: true
   bootstrapRoots: {}
 
 # Cloudflare D1 lane (SQL stores and/or graph). `enabled: true` injects the

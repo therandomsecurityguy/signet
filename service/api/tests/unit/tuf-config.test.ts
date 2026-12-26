@@ -13,7 +13,7 @@ describe('TUF bootstrap configuration', () => {
   it('is disabled by default and accepts an empty bootstrap mapping', () => {
     const env = loadEnv(base);
     expect(env.TUF_ENABLED).toBe(false);
-    expect(env.TUF_REQUIRE_PQC).toBe(false);
+    expect(env.TUF_REQUIRE_PQC).toBe(true);
     expect(env.TUF_ROOT_BOOTSTRAP).toBe('{}');
   });
 
@@ -39,14 +39,12 @@ describe('TUF bootstrap configuration', () => {
       TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: 'a'.repeat(64) }),
     });
     expect(env.TUF_ENABLED).toBe(true);
-    expect(env.TUF_REQUIRE_PQC).toBe(false);
+    expect(env.TUF_REQUIRE_PQC).toBe(true);
     expect(JSON.parse(env.TUF_ROOT_BOOTSTRAP)).toEqual({ signet: 'a'.repeat(64) });
   });
 
-  it('requires TUF_ENABLED=true for TUF_REQUIRE_PQC=true and rejects invalid values', () => {
-    expect(() => loadEnv({ ...base, TUF_REQUIRE_PQC: 'true' })).toThrow(
-      'TUF_REQUIRE_PQC=true requires TUF_ENABLED=true.',
-    );
+  it('defaults TUF_REQUIRE_PQC to true, supports explicit opt-out, and rejects invalid values', () => {
+    expect(loadEnv({ ...base, TUF_REQUIRE_PQC: 'true' }).TUF_REQUIRE_PQC).toBe(true);
     expect(() =>
       loadEnv({
         ...base,
@@ -55,12 +53,12 @@ describe('TUF bootstrap configuration', () => {
         TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: 'a'.repeat(64) }),
       }),
     ).toThrow();
-    const env = loadEnv({
+    const optOut = loadEnv({
       ...base,
       TUF_ENABLED: 'true',
-      TUF_REQUIRE_PQC: 'true',
+      TUF_REQUIRE_PQC: 'false',
       TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: 'a'.repeat(64) }),
     });
-    expect(env.TUF_REQUIRE_PQC).toBe(true);
+    expect(optOut.TUF_REQUIRE_PQC).toBe(false);
   });
 });

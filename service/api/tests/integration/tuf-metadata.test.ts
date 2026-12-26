@@ -53,6 +53,7 @@ async function buildTufApp(input: {
   root: TufTestDocument<TufRootSigned>;
   enabled?: boolean;
   requirePqc?: boolean;
+  omitRequirePqcEnv?: boolean;
 }) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-http-'));
   tempDirs.push(tmp);
@@ -68,7 +69,9 @@ async function buildTufApp(input: {
     TIME_AWARE_OBJECTS_DIR: path.join(tmp, 'time-aware-objects'),
     RATE_LIMIT_ENABLED: 'false',
     TUF_ENABLED: input.enabled === false ? 'false' : 'true',
-    ...(input.requirePqc ? { TUF_REQUIRE_PQC: 'true' } : {}),
+    ...(input.omitRequirePqcEnv
+      ? {}
+      : { TUF_REQUIRE_PQC: input.requirePqc === true ? 'true' : 'false' }),
     TUF_ROOT_BOOTSTRAP: JSON.stringify({
       [input.root.signed.signet.repository_id]: input.root.document_sha256,
     }),
@@ -365,6 +368,14 @@ describe('TUF root/targets HTTP integration', () => {
     const classicalWriter = await createScopedKey(classicalApp.deps, 'tuf-pqc-classical-writer', ['tuf:write']);
     await expectHttpError(
       await postTuf(classicalApp.app, TUF_REPOSITORY_ID, 'bootstrap', classicalWriter.token, classical.root.text),
+      409,
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+
+    const defaultPqcApp = await buildTufApp({ root: classical.root, omitRequirePqcEnv: true });
+    const defaultWriter = await createScopedKey(defaultPqcApp.deps, 'tuf-pqc-default-writer', ['tuf:write']);
+    await expectHttpError(
+      await postTuf(defaultPqcApp.app, TUF_REPOSITORY_ID, 'bootstrap', defaultWriter.token, classical.root.text),
       409,
       'TUF_PQC_THRESHOLD_NOT_MET',
     );

@@ -28,8 +28,18 @@ import {
 import {
   computeTufKeyId,
   parseTufKeyMaterial,
-  verifyTufThreshold,
+  verifyTufThreshold as verifyTufThresholdRaw,
 } from '../../../registry/application/services/tuf-metadata-verifier.js';
+
+const verifyTufThreshold: typeof verifyTufThresholdRaw = (
+  envelope,
+  signed,
+  roleDefinition,
+  role,
+  keys,
+  options,
+) =>
+  verifyTufThresholdRaw(envelope, signed, roleDefinition, role, keys, options ?? { requirePqc: false });
 
 const REPOSITORY_ID = 'signet-test';
 const EXPIRES = '2035-01-02T03:04:05Z';
@@ -1020,6 +1030,37 @@ describe('TUF root/targets profile validation', () => {
       ),
       'TUF_OPTION_INVALID',
     );
+  });
+  it('defaults to PQC-required thresholds unless explicitly opted out', () => {
+    const classical = parseRoot(makeFixture('ed25519', 'ed25519'));
+    expectCode(
+      () => verifyTufThresholdRaw(
+        classical.envelope,
+        classical.signed,
+        classical.signed.roles.root,
+        'root',
+      ),
+      'TUF_PQC_THRESHOLD_NOT_MET',
+    );
+    expect(
+      verifyTufThresholdRaw(
+        classical.envelope,
+        classical.signed,
+        classical.signed.roles.root,
+        'root',
+        undefined,
+        { requirePqc: false },
+      ).verified,
+    ).toBe(true);
+    const pqc = parseRoot(makeFixture('ml-dsa-65', 'ml-dsa-65'));
+    expect(
+      verifyTufThresholdRaw(
+        pqc.envelope,
+        pqc.signed,
+        pqc.signed.roles.root,
+        'root',
+      ).verified,
+    ).toBe(true);
   });
 });
 

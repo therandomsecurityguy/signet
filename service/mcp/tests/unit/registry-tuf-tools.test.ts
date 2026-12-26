@@ -919,7 +919,7 @@ describe('TUF env configuration', () => {
   it('defaults to TUF disabled with an empty bootstrap map', () => {
     const env = loadEnv(baseEnv);
     expect(env.TUF_ENABLED).toBe(false);
-    expect(env.TUF_REQUIRE_PQC).toBe(false);
+    expect(env.TUF_REQUIRE_PQC).toBe(true);
     expect(env.TUF_ROOT_BOOTSTRAP).toBe('{}');
   });
 
@@ -930,21 +930,27 @@ describe('TUF env configuration', () => {
       TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: SHA_A }),
     });
     expect(env.TUF_ENABLED).toBe(true);
-    expect(env.TUF_REQUIRE_PQC).toBe(false);
+    expect(env.TUF_REQUIRE_PQC).toBe(true);
     expect(env.TUF_ROOT_BOOTSTRAP).toBe(JSON.stringify({ signet: SHA_A }));
   });
 
-  it('requires TUF_ENABLED=true for TUF_REQUIRE_PQC=true and accepts PQC policy', () => {
-    expect(() => loadEnv({ ...baseEnv, TUF_REQUIRE_PQC: 'true' })).toThrow(
-      'TUF_REQUIRE_PQC=true requires TUF_ENABLED=true.',
-    );
-    const env = loadEnv({
+  it('defaults TUF_REQUIRE_PQC to true, supports explicit opt-out, and rejects invalid values', () => {
+    expect(loadEnv({ ...baseEnv, TUF_REQUIRE_PQC: 'true' }).TUF_REQUIRE_PQC).toBe(true);
+    expect(() =>
+      loadEnv({
+        ...baseEnv,
+        TUF_ENABLED: 'true',
+        TUF_REQUIRE_PQC: 'yes',
+        TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: SHA_A }),
+      }),
+    ).toThrow();
+    const optOut = loadEnv({
       ...baseEnv,
       TUF_ENABLED: 'true',
-      TUF_REQUIRE_PQC: 'true',
+      TUF_REQUIRE_PQC: 'false',
       TUF_ROOT_BOOTSTRAP: JSON.stringify({ signet: SHA_A }),
     });
-    expect(env.TUF_REQUIRE_PQC).toBe(true);
+    expect(optOut.TUF_REQUIRE_PQC).toBe(false);
   });
 
   it('rejects TUF_ENABLED=true without a bootstrap entry and invalid bootstrap config', () => {

@@ -69,6 +69,43 @@ from signet_registry import (
 )
 from signet_registry.tuf_verify import _canonical_json
 
+from signet_registry import (
+    fetch_tuf_mirror_resource as _raw_fetch_tuf_mirror_resource,
+    fetch_tuf_verified_metadata as _raw_fetch_tuf_verified_metadata,
+    fetch_tuf_verified_root_update as _raw_fetch_tuf_verified_root_update,
+    fetch_tuf_verified_target as _raw_fetch_tuf_verified_target,
+    fetch_tuf_verified_targets as _raw_fetch_tuf_verified_targets,
+    refresh_tuf_client as _raw_refresh_tuf_client,
+    select_tuf_mirror_candidates as _raw_select_tuf_mirror_candidates,
+    verify_tuf_mirrors_metadata as _raw_verify_tuf_mirrors_metadata,
+    verify_tuf_root_metadata as _raw_verify_tuf_root_metadata,
+    verify_tuf_snapshot_metadata as _raw_verify_tuf_snapshot_metadata,
+    verify_tuf_targets_metadata as _raw_verify_tuf_targets_metadata,
+    verify_tuf_timestamp_metadata as _raw_verify_tuf_timestamp_metadata,
+)
+
+
+def _with_classical_opt_out(fn):
+    def wrapper(*args, **kwargs):
+        kwargs.setdefault("require_pqc", False)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+fetch_tuf_mirror_resource = _with_classical_opt_out(_raw_fetch_tuf_mirror_resource)
+fetch_tuf_verified_metadata = _with_classical_opt_out(_raw_fetch_tuf_verified_metadata)
+fetch_tuf_verified_root_update = _with_classical_opt_out(_raw_fetch_tuf_verified_root_update)
+fetch_tuf_verified_target = _with_classical_opt_out(_raw_fetch_tuf_verified_target)
+fetch_tuf_verified_targets = _with_classical_opt_out(_raw_fetch_tuf_verified_targets)
+refresh_tuf_client = _with_classical_opt_out(_raw_refresh_tuf_client)
+select_tuf_mirror_candidates = _with_classical_opt_out(_raw_select_tuf_mirror_candidates)
+verify_tuf_mirrors_metadata = _with_classical_opt_out(_raw_verify_tuf_mirrors_metadata)
+verify_tuf_root_metadata = _with_classical_opt_out(_raw_verify_tuf_root_metadata)
+verify_tuf_snapshot_metadata = _with_classical_opt_out(_raw_verify_tuf_snapshot_metadata)
+verify_tuf_targets_metadata = _with_classical_opt_out(_raw_verify_tuf_targets_metadata)
+verify_tuf_timestamp_metadata = _with_classical_opt_out(_raw_verify_tuf_timestamp_metadata)
+
 REPOSITORY_ID = "signet-local-test"
 ROOT_EXPIRES = "2035-01-02T03:04:05Z"
 TARGETS_EXPIRES = "2035-01-01T00:00:00Z"
@@ -7038,7 +7075,7 @@ def _pqc_delegated_repository(delegated_algorithm: str) -> dict[str, Any]:
 def test_pqc_required_root_and_rotation():
     classical = create_repository()
     assert (
-        verify_tuf_root_metadata(
+        _raw_verify_tuf_root_metadata(
             root=classical["root"]["text"],
             expected_sha256=classical["root"]["document_sha256"],
             now=NOW,
@@ -7047,15 +7084,16 @@ def test_pqc_required_root_and_rotation():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        verify_tuf_root_metadata(
+        _raw_verify_tuf_root_metadata(
             root=classical["root"]["text"],
             expected_sha256=classical["root"]["document_sha256"],
             now=NOW,
+            require_pqc=False,
         ).valid
         is True
     )
     assert (
-        verify_tuf_root_metadata(
+        _raw_verify_tuf_root_metadata(
             root=classical["root"]["text"],
             expected_sha256=classical["root"]["document_sha256"],
             now=NOW,
@@ -7065,7 +7103,7 @@ def test_pqc_required_root_and_rotation():
     )
     pqc = create_repository("ml-dsa-65")
     assert (
-        verify_tuf_root_metadata(
+        _raw_verify_tuf_root_metadata(
             root=pqc["root"]["text"],
             expected_sha256=pqc["root"]["document_sha256"],
             now=NOW,
@@ -7085,7 +7123,7 @@ def test_pqc_required_root_and_rotation():
         targets_keys=[targets_key],
         signers=[old_key, new_key],
     )
-    rotation = verify_tuf_root_metadata(
+    rotation = _raw_verify_tuf_root_metadata(
         root=rotated["text"],
         previous_root=old_root["text"],
         expected_sha256=rotated["document_sha256"],
@@ -7094,7 +7132,7 @@ def test_pqc_required_root_and_rotation():
     )
     assert rotation.valid is True
     assert rotation.checks.old_root_threshold_verified is True
-    classical_rotation = verify_tuf_root_metadata(
+    classical_rotation = _raw_verify_tuf_root_metadata(
         root=rotated["text"],
         previous_root=classical["root"]["text"],
         expected_sha256=rotated["document_sha256"],
@@ -7107,7 +7145,7 @@ def test_pqc_required_root_and_rotation():
 
 def test_pqc_required_chain_roles_and_delegation():
     chain = _pqc_chain_repository()
-    verify_chain = lambda repo, **extra: verify_tuf_targets_metadata(
+    verify_chain = lambda repo, **extra: _raw_verify_tuf_targets_metadata(
         root=repo["root"]["text"],
         targets=repo["targets"]["text"],
         snapshot=repo["snapshot"]["text"],
@@ -7130,7 +7168,7 @@ def test_pqc_required_chain_roles_and_delegation():
         assert result.valid is False, role
         assert result.reason == "TUF_PQC_THRESHOLD_NOT_MET", role
 
-    pqc = verify_tuf_snapshot_metadata(
+    pqc = _raw_verify_tuf_snapshot_metadata(
         root=chain["root"]["text"],
         snapshot=chain["snapshot"]["text"],
         expected_root_sha256=chain["root"]["document_sha256"],
@@ -7140,7 +7178,7 @@ def test_pqc_required_chain_roles_and_delegation():
     assert pqc.valid is True
     classical_snapshot = _pqc_chain_repository(snapshot_algorithm="ed25519")
     assert (
-        verify_tuf_snapshot_metadata(
+        _raw_verify_tuf_snapshot_metadata(
             root=classical_snapshot["root"]["text"],
             snapshot=classical_snapshot["snapshot"]["text"],
             expected_root_sha256=classical_snapshot["root"]["document_sha256"],
@@ -7149,7 +7187,7 @@ def test_pqc_required_chain_roles_and_delegation():
         ).reason
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
-    pqc_timestamp = verify_tuf_timestamp_metadata(
+    pqc_timestamp = _raw_verify_tuf_timestamp_metadata(
         root=chain["root"]["text"],
         timestamp=chain["timestamp"]["text"],
         snapshot=chain["snapshot"]["text"],
@@ -7160,7 +7198,7 @@ def test_pqc_required_chain_roles_and_delegation():
     assert pqc_timestamp.valid is True
     classical_timestamp = _pqc_chain_repository(timestamp_algorithm="ed25519")
     assert (
-        verify_tuf_timestamp_metadata(
+        _raw_verify_tuf_timestamp_metadata(
             root=classical_timestamp["root"]["text"],
             timestamp=classical_timestamp["timestamp"]["text"],
             snapshot=classical_timestamp["snapshot"]["text"],
@@ -7208,7 +7246,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         signers=[mirror_classical_key],
     )
     assert (
-        verify_tuf_mirrors_metadata(
+        _raw_verify_tuf_mirrors_metadata(
             root=root["text"],
             mirrors=pqc_mirrors["text"],
             expected_root_sha256=root["document_sha256"],
@@ -7218,7 +7256,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         is True
     )
     assert (
-        verify_tuf_mirrors_metadata(
+        _raw_verify_tuf_mirrors_metadata(
             root=root["text"],
             mirrors=classical_mirrors["text"],
             expected_root_sha256=root["document_sha256"],
@@ -7228,7 +7266,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        select_tuf_mirror_candidates(
+        _raw_select_tuf_mirror_candidates(
             root=root["text"],
             mirrors=classical_mirrors["text"],
             expected_root_sha256=root["document_sha256"],
@@ -7240,7 +7278,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        fetch_tuf_mirror_resource(
+        _raw_fetch_tuf_mirror_resource(
             root=root["text"],
             mirrors=classical_mirrors["text"],
             expected_root_sha256=root["document_sha256"],
@@ -7267,7 +7305,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         root=classical_root, mirrors_keys=[classical_mirror_key]
     )
     assert (
-        fetch_tuf_verified_root_update(
+        _raw_fetch_tuf_verified_root_update(
             root=classical_root["text"],
             mirrors=classical_mirror_doc["text"],
             expected_root_sha256=classical_root["document_sha256"],
@@ -7277,7 +7315,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        refresh_tuf_client(
+        _raw_refresh_tuf_client(
             root=classical_root["text"],
             mirrors=classical_mirror_doc["text"],
             expected_root_sha256=classical_root["document_sha256"],
@@ -7287,7 +7325,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        fetch_tuf_verified_target(
+        _raw_fetch_tuf_verified_target(
             root=classical_root["text"],
             mirrors=classical_mirror_doc["text"],
             expected_root_sha256=classical_root["document_sha256"],
@@ -7298,7 +7336,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         == "TUF_PQC_THRESHOLD_NOT_MET"
     )
     assert (
-        fetch_tuf_verified_targets(
+        _raw_fetch_tuf_verified_targets(
             root=classical_root["text"],
             mirrors=classical_mirror_doc["text"],
             expected_root_sha256=classical_root["document_sha256"],
@@ -7351,7 +7389,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
             sync_pqc_targets["text"].encode("utf-8"),
             0.0,
         )
-        synced = fetch_tuf_verified_metadata(
+        synced = _raw_fetch_tuf_verified_metadata(
             root=sync_root["text"],
             mirrors=sync_mirrors["text"],
             expected_root_sha256=sync_root["document_sha256"],
@@ -7366,7 +7404,7 @@ def test_pqc_required_mirrors_and_high_level_helpers():
             sync_classical_targets["text"].encode("utf-8"),
             0.0,
         )
-        rejected = fetch_tuf_verified_metadata(
+        rejected = _raw_fetch_tuf_verified_metadata(
             root=sync_root["text"],
             mirrors=sync_mirrors["text"],
             expected_root_sha256=sync_root["document_sha256"],
@@ -7375,15 +7413,100 @@ def test_pqc_required_mirrors_and_high_level_helpers():
         )
         assert rejected.valid is False
         assert rejected.reason == "TUF_PQC_THRESHOLD_NOT_MET"
-        default_compatible = fetch_tuf_verified_metadata(
+        default_rejected = _raw_fetch_tuf_verified_metadata(
             root=sync_root["text"],
             mirrors=sync_mirrors["text"],
             expected_root_sha256=sync_root["document_sha256"],
             now=NOW,
         )
-        assert default_compatible.valid is True
+        assert default_rejected.valid is False
+        assert default_rejected.reason == "TUF_PQC_THRESHOLD_NOT_MET"
+        opt_out_compatible = _raw_fetch_tuf_verified_metadata(
+            root=sync_root["text"],
+            mirrors=sync_mirrors["text"],
+            expected_root_sha256=sync_root["document_sha256"],
+            now=NOW,
+            require_pqc=False,
+        )
+        assert opt_out_compatible.valid is True
         assert hits == [
             "/m/meta/targets.json",
             "/m/meta/targets.json",
             "/m/meta/targets.json",
+            "/m/meta/targets.json",
         ]
+
+
+def test_pqc_required_by_default_and_explicit_opt_out():
+    classical = create_repository()
+    assert (
+        _raw_verify_tuf_root_metadata(
+            root=classical["root"]["text"],
+            expected_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        _raw_verify_tuf_root_metadata(
+            root=classical["root"]["text"],
+            expected_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+            require_pqc=False,
+        ).valid
+        is True
+    )
+    assert (
+        _raw_fetch_tuf_verified_metadata(
+            root=classical["root"]["text"],
+            mirrors=b"{}",
+            expected_root_sha256=classical["root"]["document_sha256"],
+            now=NOW,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    classical_chain = _pqc_chain_repository(
+        root_algorithm="ed25519",
+        targets_algorithm="ed25519",
+        snapshot_algorithm="ed25519",
+        timestamp_algorithm="ed25519",
+    )
+    assert (
+        _raw_verify_tuf_snapshot_metadata(
+            root=classical_chain["root"]["text"],
+            snapshot=classical_chain["snapshot"]["text"],
+            expected_root_sha256=classical_chain["root"]["document_sha256"],
+            now=NOW,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        _raw_verify_tuf_timestamp_metadata(
+            root=classical_chain["root"]["text"],
+            timestamp=classical_chain["timestamp"]["text"],
+            snapshot=classical_chain["snapshot"]["text"],
+            expected_root_sha256=classical_chain["root"]["document_sha256"],
+            now=NOW,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    assert (
+        _raw_verify_tuf_targets_metadata(
+            root=classical_chain["root"]["text"],
+            targets=classical_chain["targets"]["text"],
+            snapshot=classical_chain["snapshot"]["text"],
+            timestamp=classical_chain["timestamp"]["text"],
+            expected_root_sha256=classical_chain["root"]["document_sha256"],
+            now=NOW,
+        ).reason
+        == "TUF_PQC_THRESHOLD_NOT_MET"
+    )
+    pqc = create_repository("ml-dsa-65")
+    assert (
+        _raw_verify_tuf_root_metadata(
+            root=pqc["root"]["text"],
+            expected_sha256=pqc["root"]["document_sha256"],
+            now=NOW,
+        ).valid
+        is True
+    )

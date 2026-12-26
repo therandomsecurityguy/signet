@@ -101,11 +101,12 @@ const EnvSchema = z.object({
     .transform((value) => value === 'true'),
   TUF_ROOT_BOOTSTRAP: z.string().default('{}'),
   // Mirror the API deployment's TUF signing policy so MCP read validation
-  // fails closed with the same PQC-required threshold semantics.
+  // fails closed with the same PQC-required threshold semantics (default true;
+  // set false to explicitly allow classical threshold signatures).
   TUF_REQUIRE_PQC: z
     .enum(['true', 'false'])
     .optional()
-    .transform((value) => value === 'true'),
+    .transform((value) => value !== 'false'),
 
   // Keyless (sigstore) signature trust policy, mirroring service/api.
   // KEYLESS_TRUSTED_ROOTS is a comma-separated list of PEM file paths
@@ -248,12 +249,6 @@ const EnvSchema = z.object({
       ctx.addIssue({
         code: 'custom',
         message: 'TUF_ENABLED=true requires at least one TUF_ROOT_BOOTSTRAP entry.',
-      });
-    }
-    if (env.TUF_REQUIRE_PQC && !env.TUF_ENABLED) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'TUF_REQUIRE_PQC=true requires TUF_ENABLED=true.',
       });
     }
   } catch (err) {

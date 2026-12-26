@@ -638,7 +638,7 @@ function verifyTufThreshold(
   if (options?.require_pqc !== undefined && typeof options.require_pqc !== 'boolean') {
     fail('TUF_OPTION_INVALID', 'require_pqc must be a boolean.');
   }
-  const requirePqc = options?.require_pqc === true;
+  const requirePqc = options?.require_pqc !== false;
   if (
     role !== 'root' &&
     role !== 'targets' &&
@@ -2408,7 +2408,7 @@ export function verifyTufRootMetadata(input: {
   previous_root?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufRootVerification {
   const documentSha = sha256Hex(input.root);
@@ -2554,7 +2554,7 @@ export function verifyTufTargetsMetadata(input: {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufTargetsVerification {
   const rootSha = sha256Hex(input.root);
@@ -2935,9 +2935,9 @@ export type RunTufVerifyCommandOptions = {
 };
 
 const ROOT_USAGE =
-  'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
+  'registry-operator verify tuf-root --root <file> (--sha256 <hex> | --previous-root <file>) [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 const TARGETS_USAGE =
-  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
+  'registry-operator verify tuf-targets --root <file> --root-sha256 <hex> --targets <file> [--snapshot <file> --timestamp <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--delegated-role <name>=<file> ...] [--previous-delegated-role <name>=<file> ...] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 
 function readOptionalStringArg(
   args: TufVerifyCliArgs,
@@ -3023,6 +3023,17 @@ function readOptionalBooleanFlag(
   return true;
 }
 
+function readTufRequirePqcFlag(args: TufVerifyCliArgs, usage: string): boolean {
+  const allowClassical = readOptionalBooleanFlag(args, 'allow-classical', usage);
+  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', usage);
+  if (allowClassical && requirePqc) {
+    throw new Error(
+      `Usage: ${usage} (--allow-classical cannot be combined with --require-pqc)`,
+    );
+  }
+  return !allowClassical;
+}
+
 async function readDelegatedRoleArgs(
   args: TufVerifyCliArgs,
   usage: string,
@@ -3084,7 +3095,7 @@ export async function runVerifyTufRootCommand(
   }
   const repositoryId = readOptionalRepositoryIdArg(args, ROOT_USAGE);
   const now = readOptionalNowArg(args, ROOT_USAGE);
-  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', ROOT_USAGE);
+  const requirePqc = readTufRequirePqcFlag(args, ROOT_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const previousRoot =
     previousRootPath !== undefined
@@ -3097,7 +3108,7 @@ export async function runVerifyTufRootCommand(
     ...(previousRoot !== undefined ? { previous_root: previousRoot } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-    ...(requirePqc ? { require_pqc: true } : {}),
+    require_pqc: requirePqc,
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -3127,7 +3138,7 @@ export async function runVerifyTufTargetsCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, TARGETS_USAGE);
   const now = readOptionalNowArg(args, TARGETS_USAGE);
-  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', TARGETS_USAGE);
+  const requirePqc = readTufRequirePqcFlag(args, TARGETS_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const targets = await readInputFile(targetsPath, 'targets');
   const snapshot =
@@ -3162,7 +3173,7 @@ export async function runVerifyTufTargetsCommand(
       : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-    ...(requirePqc ? { require_pqc: true } : {}),
+    require_pqc: requirePqc,
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -3179,7 +3190,7 @@ export function verifyTufMirrorsMetadata(input: {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufMirrorsVerification {
   const rootSha = sha256Hex(input.root);
@@ -3334,7 +3345,7 @@ export function verifyTufMirrorsMetadata(input: {
 
 
 const MIRRORS_USAGE =
-  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
+  'registry-operator verify tuf-mirrors --root <file> --root-sha256 <hex> --mirrors <file> [--previous-mirrors <file>] [--select-kind metadata|target --select-path <path>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 
 export async function runVerifyTufMirrorsCommand(
   args: TufVerifyCliArgs,
@@ -3360,7 +3371,7 @@ export async function runVerifyTufMirrorsCommand(
   }
   const repositoryId = readOptionalRepositoryIdArg(args, MIRRORS_USAGE);
   const now = readOptionalNowArg(args, MIRRORS_USAGE);
-  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', MIRRORS_USAGE);
+  const requirePqc = readTufRequirePqcFlag(args, MIRRORS_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const mirrors = await readInputFile(mirrorsPath, 'mirrors');
   const previousMirrors =
@@ -3374,7 +3385,7 @@ export async function runVerifyTufMirrorsCommand(
     ...(previousMirrors !== undefined ? { previous_mirrors: previousMirrors } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-    ...(requirePqc ? { require_pqc: true } : {}),
+    require_pqc: requirePqc,
   };
 
   const result =
@@ -3482,7 +3493,7 @@ export function selectTufMirrorCandidates(input: {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufMirrorSelectionResult {
   const verification = verifyTufMirrorsMetadata({
@@ -3594,7 +3605,7 @@ export type TufMirrorFetchInput = {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
   expected_sha256?: string;
   expected_length?: number;
@@ -4038,7 +4049,7 @@ export function verifyTufSnapshotMetadata(input: {
   previous_snapshot?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufSnapshotVerification {
   const result: TufSnapshotVerification = {
@@ -4258,7 +4269,7 @@ export function verifyTufTimestampMetadata(input: {
   previous_timestamp?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
 }): TufTimestampVerification {
   const result: TufTimestampVerification = {
@@ -4427,9 +4438,9 @@ export function verifyTufTimestampMetadata(input: {
 }
 
 const SNAPSHOT_USAGE =
-  'registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
+  'registry-operator verify tuf-snapshot --root <file> --root-sha256 <hex> --snapshot <file> [--targets <file>] [--delegated-role <name>=<file> ...] [--previous-snapshot <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 const TIMESTAMP_USAGE =
-  'registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--require-pqc]';
+  'registry-operator verify tuf-timestamp --root <file> --root-sha256 <hex> --timestamp <file> [--snapshot <file>] [--previous-timestamp <file>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 
 export async function runVerifyTufSnapshotCommand(
   args: TufVerifyCliArgs,
@@ -4447,7 +4458,7 @@ export async function runVerifyTufSnapshotCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, SNAPSHOT_USAGE);
   const now = readOptionalNowArg(args, SNAPSHOT_USAGE);
-  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', SNAPSHOT_USAGE);
+  const requirePqc = readTufRequirePqcFlag(args, SNAPSHOT_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const snapshot = await readInputFile(snapshotPath, 'snapshot');
   const targets =
@@ -4466,7 +4477,7 @@ export async function runVerifyTufSnapshotCommand(
     ...(previousSnapshot !== undefined ? { previous_snapshot: previousSnapshot } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-    ...(requirePqc ? { require_pqc: true } : {}),
+    require_pqc: requirePqc,
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -4491,7 +4502,7 @@ export async function runVerifyTufTimestampCommand(
   );
   const repositoryId = readOptionalRepositoryIdArg(args, TIMESTAMP_USAGE);
   const now = readOptionalNowArg(args, TIMESTAMP_USAGE);
-  const requirePqc = readOptionalBooleanFlag(args, 'require-pqc', TIMESTAMP_USAGE);
+  const requirePqc = readTufRequirePqcFlag(args, TIMESTAMP_USAGE);
   const root = await readInputFile(rootPath, 'root');
   const timestamp = await readInputFile(timestampPath, 'timestamp');
   const snapshot =
@@ -4509,7 +4520,7 @@ export async function runVerifyTufTimestampCommand(
     ...(previousTimestamp !== undefined ? { previous_timestamp: previousTimestamp } : {}),
     ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
     ...(now !== undefined ? { now } : {}),
-    ...(requirePqc ? { require_pqc: true } : {}),
+    require_pqc: requirePqc,
   });
   const log = options.log ?? console.log;
   log(JSON.stringify(result, null, 2));
@@ -4556,7 +4567,7 @@ export type TufMetadataSyncInput = {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
   max_bytes?: number;
   timeout_ms?: number;
@@ -6627,7 +6638,7 @@ export type TufRootUpdateInput = {
   previous_mirrors?: Uint8Array;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
   max_root_updates?: number;
   max_bytes?: number;
@@ -6996,7 +7007,7 @@ export type TufClientRefreshInput = {
   previous_delegated_roles?: Record<string, Uint8Array>;
   repository_id?: string;
   now?: Date | number | string;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true; false explicitly allows classical signatures). */
   require_pqc?: boolean;
   max_root_updates?: number;
   max_bytes?: number;

@@ -43,7 +43,7 @@ const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 export type TufMetadataServiceConfig = {
   enabled: boolean;
   bootstrap_root_sha256: Readonly<Record<string, string>>;
-  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /** Require every role threshold to be met by valid ML-DSA-65 signatures alone (default true). */
   require_pqc?: boolean;
   now?: () => Date;
 };
@@ -1733,7 +1733,7 @@ export class TufMetadataService {
       roleDefinition,
       role,
       keys,
-      { requirePqc: this.deps.config.require_pqc === true },
+      { requirePqc: this.deps.config.require_pqc !== false },
     );
   }
 

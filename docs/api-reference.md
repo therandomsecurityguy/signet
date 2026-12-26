@@ -257,7 +257,7 @@ The same read-only inspection surface is exposed through MCP as
 roles `root`/`targets`/`snapshot`/`timestamp`/`mirrors`, plus optional
 `role_name` for delegated targets), `registry.get_tuf_target_content`, and
 `registry.verify_tuf_target` (same `TUF_ENABLED`/`TUF_REQUIRE_PQC`/
-`TUF_ROOT_BOOTSTRAP` configuration; disabled/unbootstrapped repositories fail explicitly; target
+`TUF_ROOT_BOOTSTRAP` configuration, with `TUF_REQUIRE_PQC` defaulting true; disabled/unbootstrapped repositories fail explicitly; target
 content returns repository_id, target_path, signed target_sha256, byte length,
 and the parsed JSON document; verification reports `targets_role` for delegated
 resolution),

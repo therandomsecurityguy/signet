@@ -212,7 +212,11 @@ export function decodeTufSignatureForKey(key: TufKey, signature: unknown): Buffe
 }
 
 export type TufThresholdVerificationOptions = {
-  /** Require the role threshold to be met by valid ML-DSA-65 signatures alone. */
+  /**
+   * Require the role threshold to be met by valid ML-DSA-65 signatures alone.
+   * Defaults to true; set false to explicitly allow classical threshold
+   * signatures for interoperability or testing.
+   */
   requirePqc?: boolean;
 };
 
@@ -222,10 +226,11 @@ export type TufThresholdVerificationOptions = {
  * every non-root role MUST receive the trusted root key map as the fifth
  * argument. Unknown or unauthorized key IDs never count. An invalid
  * recognized signature makes the entire verdict fail closed, even when other
- * signatures meet the threshold. With `requirePqc`, classical signatures are
- * still verified and reported but only ML-DSA-65 signatures count toward the
- * threshold; insufficient PQC signatures fail with TUF_PQC_THRESHOLD_NOT_MET
- * unless an invalid signature already makes the verdict fail closed.
+ * signatures meet the threshold. With `requirePqc` (the default), classical
+ * signatures are still verified and reported but only ML-DSA-65 signatures
+ * count toward the threshold; insufficient PQC signatures fail with
+ * TUF_PQC_THRESHOLD_NOT_MET unless an invalid signature already makes the
+ * verdict fail closed. Pass `{ requirePqc: false }` to allow classical counts.
  */
 export function verifyTufThreshold(
   envelope: TufEnvelope<TufRootSigned | TufTargetsSigned | TufSnapshotSigned | TufTimestampSigned | TufMirrorsSigned>,
@@ -239,7 +244,7 @@ export function verifyTufThreshold(
   if (options?.requirePqc !== undefined && typeof options.requirePqc !== 'boolean') {
     throw new RegistryCoreError('TUF_OPTION_INVALID', 'requirePqc must be a boolean.');
   }
-  const requirePqc = options?.requirePqc === true;
+  const requirePqc = options?.requirePqc !== false;
   if (!isRecord(envelope) || !Array.isArray(envelope.signatures) || !isRecord(signed)) {
     throw new RegistryCoreError('TUF_ENVELOPE_INVALID', 'TUF envelope must contain signed data and a signatures array.');
   }

@@ -211,16 +211,17 @@ it unchanged.
 
 TUF metadata role keys also support ML-DSA-65 (`ml-dsa-65`, FIPS 204) across
 the registry core and all client verifiers, alongside Ed25519 and ECDSA
-P-256/P-384. Deployments can choose ML-DSA-65 keys for root, targets,
-delegated, snapshot, timestamp, and mirrors roles; classical role keys remain
-supported by default for compatibility. Deployments can explicitly require
-PQC-only TUF thresholds (`TUF_REQUIRE_PQC=true` server-side,
-`requirePqc`/`require_pqc` helpers, or CLI `--require-pqc`): each role
-threshold—including both old and new root thresholds during rotation—must then
-be met by valid ML-DSA-65 signatures alone (classical signatures are still
-verified/reported but do not count; insufficient PQC fails closed with
-`TUF_PQC_THRESHOLD_NOT_MET`). This does not change publication/certification
-gates and does not make transparency, witness, or transport surfaces PQC.
+P-256/P-384. TUF verification requires PQC-only thresholds by default
+(`TUF_REQUIRE_PQC` default true server-side, `requirePqc`/`require_pqc`
+default true in SDK helpers, and CLI default): each role threshold—including
+both old and new root thresholds during rotation—must be met by valid
+ML-DSA-65 signatures alone (classical signatures are still verified/reported
+but do not count; insufficient PQC fails closed with
+`TUF_PQC_THRESHOLD_NOT_MET`). Classical TUF keys/signatures remain available
+only through explicit opt-outs (`TUF_REQUIRE_PQC=false`, `requirePqc: false` /
+`require_pqc=False`, or CLI `--allow-classical`) for interoperability/testing.
+This does not change publication/certification gates and does not make
+transparency, witness, or transport surfaces PQC.
 
 Honest boundaries:
 
@@ -306,8 +307,10 @@ Honest boundaries:
   copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
   metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
   nested roles, terminating semantics, exact snapshot role-set bindings),
-  Ed25519/P-256/P-384/ML-DSA-65 role keys with optional PQC-required threshold
-  enforcement (`requirePqc`/`require_pqc`/`--require-pqc`/`TUF_REQUIRE_PQC`),
+  Ed25519/P-256/P-384/ML-DSA-65 role keys with PQC-required threshold
+  enforcement by default (`requirePqc`/`require_pqc` default true,
+  `TUF_REQUIRE_PQC` default true; explicit classical opt-outs via false or CLI
+  `--allow-classical`),
   out-of-band digest-pinned bootstrap, monotonic
   immutable versions, dual-threshold root rotation, expiry/root-binding checks,
   full root→targets→snapshot→timestamp chain enforcement for target reads when

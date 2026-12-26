@@ -7,18 +7,18 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseArgs, runCli } from '../src/operator.js';
-import { runTufCommand } from '../src/tuf.js';
+import { runTufCommand as runTufCommandRaw } from '../src/tuf.js';
 import {
   canonicalJsonString,
-  runVerifyTufMirrorsCommand,
-  runVerifyTufRootCommand,
-  runVerifyTufSnapshotCommand,
-  runVerifyTufTargetsCommand,
-  runVerifyTufTimestampCommand,
-  selectTufMirrorCandidates,
-  verifyTufMirrorsMetadata,
-  verifyTufRootMetadata,
-  verifyTufTargetsMetadata,
+  runVerifyTufMirrorsCommand as runVerifyTufMirrorsCommandRaw,
+  runVerifyTufRootCommand as runVerifyTufRootCommandRaw,
+  runVerifyTufSnapshotCommand as runVerifyTufSnapshotCommandRaw,
+  runVerifyTufTargetsCommand as runVerifyTufTargetsCommandRaw,
+  runVerifyTufTimestampCommand as runVerifyTufTimestampCommandRaw,
+  selectTufMirrorCandidates as selectTufMirrorCandidatesRaw,
+  verifyTufMirrorsMetadata as verifyTufMirrorsMetadataRaw,
+  verifyTufRootMetadata as verifyTufRootMetadataRaw,
+  verifyTufTargetsMetadata as verifyTufTargetsMetadataRaw,
   type TufKey,
 } from '../src/tuf-verify.js';
 
@@ -31,6 +31,31 @@ const MIRRORS_EXPIRES = '2034-02-01T00:00:00Z';
 const ROTATED_ROOT_EXPIRES = '2036-01-02T03:04:05Z';
 const NOW = '2030-01-01T00:00:00Z';
 const SHA256_DIGEST = 'ab'.repeat(32);
+
+const runTufCommand: typeof runTufCommandRaw = (env, action, args, options) =>
+  runTufCommandRaw(env, action, { 'allow-classical': true, ...args }, options);
+const runVerifyTufRootCommand: typeof runVerifyTufRootCommandRaw = (args, options) =>
+  runVerifyTufRootCommandRaw({ 'allow-classical': true, ...args }, options);
+const runVerifyTufSnapshotCommand: typeof runVerifyTufSnapshotCommandRaw = (args, options) =>
+  runVerifyTufSnapshotCommandRaw({ 'allow-classical': true, ...args }, options);
+const runVerifyTufTargetsCommand: typeof runVerifyTufTargetsCommandRaw = (args, options) =>
+  runVerifyTufTargetsCommandRaw({ 'allow-classical': true, ...args }, options);
+const runVerifyTufTimestampCommand: typeof runVerifyTufTimestampCommandRaw = (args, options) =>
+  runVerifyTufTimestampCommandRaw({ 'allow-classical': true, ...args }, options);
+const runVerifyTufMirrorsCommand: typeof runVerifyTufMirrorsCommandRaw = (args, options) =>
+  runVerifyTufMirrorsCommandRaw({ 'allow-classical': true, ...args }, options);
+
+type ClassicalDefaultInput = { require_pqc?: boolean };
+function withClassicalOptOut<T extends ClassicalDefaultInput, R>(
+  fn: (input: T) => R,
+): (input: T) => R {
+  return (input) => fn({ require_pqc: false, ...input });
+}
+
+const selectTufMirrorCandidates = withClassicalOptOut(selectTufMirrorCandidatesRaw);
+const verifyTufMirrorsMetadata = withClassicalOptOut(verifyTufMirrorsMetadataRaw);
+const verifyTufRootMetadata = withClassicalOptOut(verifyTufRootMetadataRaw);
+const verifyTufTargetsMetadata = withClassicalOptOut(verifyTufTargetsMetadataRaw);
 
 type TufDocument<S> = {
   envelope: { signed: S; signatures: Array<{ keyid: string; sig: string }> };
@@ -1687,6 +1712,7 @@ describe('local TUF verification CLI commands', () => {
         repository.root.document_sha256,
         '--now',
         NOW,
+        '--allow-classical',
       ]);
     } finally {
       console.log = originalLog;
@@ -9260,7 +9286,7 @@ describe('TUF PQC-required CLI flags', () => {
     return { root, targets, snapshot, timestamp, mirrors };
   }
 
-  it('supports --require-pqc on all offline verify commands', async () => {
+  it('requires PQC by default on all offline verify commands and supports --allow-classical', async () => {
     const classical = buildTufRepo('ed25519');
     const classicalFiles = await writeTufFiles({
       'root.json': classical.root.text,
@@ -9270,49 +9296,57 @@ describe('TUF PQC-required CLI flags', () => {
       'mirrors.json': classical.mirrors.text,
     });
     const runVerifyCommands = (repo: ReturnType<typeof buildTufRepo>, files: Record<string, string>) => [
-      () => runVerifyTufRootCommand({
+      () => runVerifyTufRootCommandRaw({
         root: files['root.json']!,
         sha256: repo.root.document_sha256,
         now: NOW,
-        'require-pqc': true,
       }, { log: () => {} }),
-      () => runVerifyTufTargetsCommand({
+      () => runVerifyTufTargetsCommandRaw({
         root: files['root.json']!,
         'root-sha256': repo.root.document_sha256,
         targets: files['targets.json']!,
         snapshot: files['snapshot.json']!,
         timestamp: files['timestamp.json']!,
         now: NOW,
-        'require-pqc': true,
       }, { log: () => {} }),
-      () => runVerifyTufSnapshotCommand({
+      () => runVerifyTufSnapshotCommandRaw({
         root: files['root.json']!,
         'root-sha256': repo.root.document_sha256,
         snapshot: files['snapshot.json']!,
         now: NOW,
-        'require-pqc': true,
       }, { log: () => {} }),
-      () => runVerifyTufTimestampCommand({
+      () => runVerifyTufTimestampCommandRaw({
         root: files['root.json']!,
         'root-sha256': repo.root.document_sha256,
         timestamp: files['timestamp.json']!,
         snapshot: files['snapshot.json']!,
         now: NOW,
-        'require-pqc': true,
       }, { log: () => {} }),
-      () => runVerifyTufMirrorsCommand({
+      () => runVerifyTufMirrorsCommandRaw({
         root: files['root.json']!,
         'root-sha256': repo.root.document_sha256,
         mirrors: files['mirrors.json']!,
         now: NOW,
-        'require-pqc': true,
       }, { log: () => {} }),
     ];
 
     for (const command of runVerifyCommands(classical, classicalFiles)) {
       await expect(command()).rejects.toThrow(/TUF_PQC_THRESHOLD_NOT_MET/);
     }
-    await expect(runVerifyTufRootCommand({
+    await expect(runVerifyTufRootCommandRaw({
+      root: classicalFiles['root.json']!,
+      sha256: classical.root.document_sha256,
+      now: NOW,
+      'allow-classical': true,
+    }, { log: () => {} })).resolves.toMatchObject({ valid: true, reason: 'verified' });
+    await expect(runVerifyTufRootCommandRaw({
+      root: classicalFiles['root.json']!,
+      sha256: classical.root.document_sha256,
+      now: NOW,
+      'allow-classical': true,
+      'require-pqc': true,
+    }, { log: () => {} })).rejects.toThrow(/--allow-classical cannot be combined with --require-pqc/);
+    await expect(runVerifyTufRootCommandRaw({
       root: classicalFiles['root.json']!,
       sha256: classical.root.document_sha256,
       now: NOW,
@@ -9332,7 +9366,7 @@ describe('TUF PQC-required CLI flags', () => {
     }
   });
 
-  it('supports --require-pqc on all TUF fetch and update commands', async () => {
+  it('requires PQC by default on all TUF fetch and update commands', async () => {
     const repo = buildTufRepo('ed25519');
     const files = await writeTufFiles({
       'root.json': repo.root.text,
@@ -9345,7 +9379,6 @@ describe('TUF PQC-required CLI flags', () => {
       'root-sha256': repo.root.document_sha256,
       mirrors: files['mirrors.json']!,
       now: NOW,
-      'require-pqc': true,
     };
     let fetchCalls = 0;
     const fetchFn: typeof fetch = async () => {
@@ -9354,31 +9387,31 @@ describe('TUF PQC-required CLI flags', () => {
     };
     const options = { fetchFn, log: () => {} };
     const invocations: Array<() => Promise<unknown>> = [
-      () => runTufCommand(cliEnv, 'fetch', {
+      () => runTufCommandRaw(cliEnv, 'fetch', {
         ...baseArgs,
         kind: 'metadata',
         path: 'targets.json',
         output: path.join(outDir, 'targets.json'),
       }, options),
-      () => runTufCommand(cliEnv, 'update-root', {
+      () => runTufCommandRaw(cliEnv, 'update-root', {
         ...baseArgs,
         output: path.join(outDir, 'root-out.json'),
       }, options),
-      () => runTufCommand(cliEnv, 'sync-metadata', {
+      () => runTufCommandRaw(cliEnv, 'sync-metadata', {
         ...baseArgs,
         'output-dir': path.join(outDir, 'metadata'),
       }, options),
-      () => runTufCommand(cliEnv, 'fetch-target', {
+      () => runTufCommandRaw(cliEnv, 'fetch-target', {
         ...baseArgs,
         'target-path': 'skill-publication.json',
         output: path.join(outDir, 'target.json'),
       }, options),
-      () => runTufCommand(cliEnv, 'fetch-targets', {
+      () => runTufCommandRaw(cliEnv, 'fetch-targets', {
         ...baseArgs,
         'target-path': 'skill-publication.json',
         'output-dir': path.join(outDir, 'targets'),
       }, options),
-      () => runTufCommand(cliEnv, 'refresh', {
+      () => runTufCommandRaw(cliEnv, 'refresh', {
         ...baseArgs,
         'root-output': path.join(outDir, 'refresh-root.json'),
         'mirrors-output': path.join(outDir, 'refresh-mirrors.json'),
@@ -9391,7 +9424,7 @@ describe('TUF PQC-required CLI flags', () => {
     expect(fetchCalls).toBe(0);
   });
 
-  it('rejects --require-pqc=value tokens parsed by the CLI option parser', async () => {
+  it('rejects boolean flag value tokens parsed by the CLI option parser', async () => {
     const repo = buildTufRepo('ed25519');
     const files = await writeTufFiles({
       'root.json': repo.root.text,
@@ -9413,7 +9446,7 @@ describe('TUF PQC-required CLI flags', () => {
     ]);
     expect(verifyParsed).toMatchObject({ group: 'verify', action: 'tuf-root' });
     await expect(
-      runVerifyTufRootCommand(verifyParsed.args, { log: () => {} }),
+      runVerifyTufRootCommandRaw(verifyParsed.args, { log: () => {} }),
     ).rejects.toThrow(/--require-pqc does not take a value/);
 
     const tufParsed = parseArgs([
@@ -9433,7 +9466,22 @@ describe('TUF PQC-required CLI flags', () => {
     ]);
     expect(tufParsed).toMatchObject({ group: 'tuf', action: 'sync-metadata' });
     await expect(
-      runTufCommand(cliEnv, 'sync-metadata', tufParsed.args, { log: () => {} }),
+      runTufCommandRaw(cliEnv, 'sync-metadata', tufParsed.args, { log: () => {} }),
     ).rejects.toThrow(/--require-pqc does not take a value/);
+
+    const allowParsed = parseArgs([
+      'verify',
+      'tuf-root',
+      '--root',
+      files['root.json']!,
+      '--sha256',
+      repo.root.document_sha256,
+      '--now',
+      NOW,
+      '--allow-classical=true',
+    ]);
+    await expect(
+      runVerifyTufRootCommandRaw(allowParsed.args, { log: () => {} }),
+    ).rejects.toThrow(/--allow-classical does not take a value/);
   });
 });
