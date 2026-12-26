@@ -25,6 +25,7 @@ export type WebhookDeliveryUrn = `urn:sg:webhook-delivery:${string}`;
 export type UsageFeedbackReportUrn = `urn:sg:usage-feedback-report:${string}`;
 export type TufRepositoryUrn = `urn:sg:tuf-repository:${string}`;
 export type TufMetadataUrn = `urn:sg:tuf-metadata:${string}`;
+export type TufRevocationUrn = `urn:sg:tuf-revocation:${string}`;
 export type OntologyPackageVersionUrn = `urn:sg:ontology-package-version:${string}`;
 export type OntologyCurrentUrn = `urn:sg:ontology-current:${string}`;
 export type OntologyCurrentDeclarationUrn = `urn:sg:ontology-current-declaration:${string}`;
@@ -149,6 +150,13 @@ export function tufMetadataUrn(
     return `urn:sg:tuf-metadata:${repository_id}:delegated:${role_name}:v${version}` as const;
   }
   return `urn:sg:tuf-metadata:${repository_id}:${role}:v${version}` as const;
+}
+
+export function tufRevocationUrn(
+  repository_id: string,
+  revocation_key: string,
+): TufRevocationUrn {
+  return `urn:sg:tuf-revocation:${repository_id}:${revocation_key}` as const;
 }
 
 export function ontologyPackageVersionUrn(ontology_version: string): OntologyPackageVersionUrn {

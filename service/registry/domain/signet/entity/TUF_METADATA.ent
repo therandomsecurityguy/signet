@@ -32,3 +32,6 @@ fields:
   - name: root_sha256
     type: string
     optional: true
+  - name: auto_revoke_publications
+    type: array
+    optional: true

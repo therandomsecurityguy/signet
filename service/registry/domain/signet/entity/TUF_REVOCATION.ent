@@ -1,0 +1,27 @@
+name: TUF_REVOCATION
+doc: Durable completion record for an automatic publication revocation derived from an immutable TUF targets metadata claim. No completion node means the accepted claim's pending revocation still needs to be applied and retried.
+urn_template: "urn:sg:tuf-revocation:{repository_id}:{revocation_key}"
+fields:
+  - name: repository_id
+    type: string
+  - name: revocation_key
+    type: string
+  - name: publication_urn
+    type: string
+  - name: metadata_urn
+    type: string
+  - name: role
+    type: string
+  - name: role_name
+    type: string
+    optional: true
+  - name: metadata_version
+    type: integer
+  - name: actor
+    type: string
+  - name: note
+    type: string
+  - name: outcome
+    type: string
+  - name: completed_at
+    type: string

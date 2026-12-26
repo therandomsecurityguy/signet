@@ -6,10 +6,24 @@ import { createRoute } from '@hono/zod-openapi';
 import { z } from 'zod';
 
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
-import type { TufMetadataAccepted, TufMetadataService } from '../../../../registry/application/services/tuf-metadata-service.js';
+import {
+  TufAutoRevocationError,
+  type TufMetadataAccepted,
+  type TufMetadataService,
+  type TufRevocationAuthority,
+} from '../../../../registry/application/services/tuf-metadata-service.js';
 import type { TufRole } from '../../../../registry/application/ports/tuf-metadata.js';
 import { TUF_METADATA_LIMITS } from '../../../../registry/application/services/tuf-metadata-format.js';
 import type { AuditPublisher } from '../../application/ports/audit-publisher.js';
+import type { Principal } from '../../domain/principal/principal.js';
+import { keyHasWriteScope } from '../../domain/principal/scopes.js';
+import {
+  GLOBAL_NAMESPACE,
+  isPlatformNamespaceAdmin,
+  normalizeNamespaceIds,
+  writerNamespacesFor,
+} from '../../domain/principal/namespaces.js';
+import type { Env } from '../../infrastructure/config/env.js';
 import { ErrorResponseSchema } from '../../contracts/error.js';
 import {
   TufDelegatedRoleParamsSchema,
@@ -20,6 +34,7 @@ import {
   TufRepositoryParamsSchema,
   TufRepositoryStatusSchema,
   TufRepositoryTargetParamsSchema,
+  TufTargetsMetadataAcceptedSchema,
   TufTargetContentParamsSchema,
   TufTargetVerificationSchema,
   TufVerifyTargetParamsSchema,
@@ -30,6 +45,10 @@ import { auditApiWrite } from './audit.js';
 const acceptedResponse = {
   content: { 'application/json': { schema: TufMetadataAcceptedSchema } },
   description: 'TUF metadata accepted or identically replayed',
+};
+const targetsAcceptedResponse = {
+  content: { 'application/json': { schema: TufTargetsMetadataAcceptedSchema } },
+  description: 'TUF targets metadata accepted or identically replayed, with any automatically revoked removed target publications',
 };
 const readErrorResponses = {
   400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid TUF metadata or parameters' },
@@ -42,7 +61,7 @@ const readErrorResponses = {
 const errorResponses = {
   ...readErrorResponses,
   401: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Authentication required' },
-  403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'tuf:write scope required' },
+  403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required' },
 };
 
 function metadataResponse() {
@@ -121,7 +140,7 @@ const targetsWriteRoute = createRoute({
   method: 'post',
   path: '/v1/tuf/repositories/{repositoryId}/targets',
   request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
-  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+  responses: { 200: targetsAcceptedResponse, 201: targetsAcceptedResponse, ...errorResponses },
 });
 
 const delegatedTargetsWriteRoute = createRoute({
@@ -129,7 +148,7 @@ const delegatedTargetsWriteRoute = createRoute({
   method: 'post',
   path: '/v1/tuf/repositories/{repositoryId}/delegated/{roleName}',
   request: { params: TufDelegatedRoleParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
-  responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+  responses: { 200: targetsAcceptedResponse, 201: targetsAcceptedResponse, ...errorResponses },
 });
 
 const snapshotWriteRoute = createRoute({
@@ -283,7 +302,7 @@ const repositoryTargetRoute = createRoute({
 
 export function registerTufRoutes(
   app: OpenAPIHono<AppEnv>,
-  deps: { tuf: TufMetadataService; audit: AuditPublisher },
+  deps: { tuf: TufMetadataService; audit: AuditPublisher; env: Env },
 ) {
   app.openapi(bootstrapRoute, (c) => handleWrite(c, deps, 'bootstrap'));
   app.openapi(rootWriteRoute, (c) => handleWrite(c, deps, 'root'));
@@ -398,9 +417,43 @@ export function registerTufRoutes(
   });
 }
 
+function revocationAuthorityFor(principal: Principal, env: Env): TufRevocationAuthority {
+  const canRevokeSkillScope =
+    principal.type !== 'api_key' ||
+    keyHasWriteScope({ scopes: principal.scopes, required: 'skills:write' });
+  const canRevokeAgentScope =
+    principal.type !== 'api_key' ||
+    keyHasWriteScope({ scopes: principal.scopes, required: 'agents:write' });
+  const namespaceEnforcement = env.REGISTRY_NAMESPACE_ENFORCEMENT === true;
+  const configured = normalizeNamespaceIds([
+    GLOBAL_NAMESPACE,
+    ...(env.REGISTRY_NAMESPACES ?? GLOBAL_NAMESPACE).split(',').map((entry) => entry.trim()),
+  ]);
+  if (!namespaceEnforcement) {
+    return {
+      can_revoke_skill: canRevokeSkillScope,
+      can_revoke_agent: canRevokeAgentScope,
+      namespace_enforcement: false,
+      allowed_namespaces: [],
+    };
+  }
+  const allowedNamespaces = isPlatformNamespaceAdmin(principal)
+    ? configured
+    : (() => {
+        const grants = writerNamespacesFor(principal);
+        return configured.filter((namespace) => grants.includes(namespace));
+      })();
+  return {
+    can_revoke_skill: canRevokeSkillScope,
+    can_revoke_agent: canRevokeAgentScope,
+    namespace_enforcement: true,
+    allowed_namespaces: allowedNamespaces,
+  };
+}
+
 async function handleWrite(
   c: Context<AppEnv>,
-  deps: { tuf: TufMetadataService; audit: AuditPublisher },
+  deps: { tuf: TufMetadataService; audit: AuditPublisher; env: Env },
   action: 'bootstrap' | 'root' | 'targets' | 'delegated' | 'snapshot' | 'timestamp' | 'mirrors',
 ) {
   const repositoryId = c.req.param('repositoryId')!;
@@ -422,6 +475,7 @@ async function handleWrite(
     document,
     actor: principal.id,
     request_id: c.get('requestId'),
+    revocation_authority: revocationAuthorityFor(principal, deps.env),
     ...(roleName !== undefined ? { role_name: roleName } : {}),
   };
   let result: TufMetadataAccepted;
@@ -440,19 +494,49 @@ async function handleWrite(
                 ? await deps.tuf.submitTimestamp(input)
                 : await deps.tuf.submitMirrors(input);
   } catch (err) {
-    const mapped = mapTufError(err);
-    await auditApiWrite({
-      audit: deps.audit,
-      request_id: c.get('requestId'),
-      client_name: c.req.header('X-Agent-Client') ?? 'unknown',
-      principal,
-      path: c.req.path,
-      method: 'POST',
-      raw_input: auditInput,
-      policy_effect: 'deny',
-      policy_reason: mapped.code,
-      error_code: mapped.code,
-    });
+    const mapped = err instanceof RegistryCoreError && err.code === 'TUF_AUTO_REVOCATION_FORBIDDEN'
+      ? { status: 403 as const, code: err.code, message: err.message }
+      : mapTufError(err);
+    const metadataAccepted = err instanceof TufAutoRevocationError && err.metadata_accepted;
+    if (metadataAccepted) {
+      // The immutable metadata claim was committed before revocation failed;
+      // record the request as accepted (with pending revocation evidence)
+      // rather than misreporting the trust mutation as denied.
+      try {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: auditInput,
+          policy_effect: 'allow',
+          policy_reason: 'accepted_auto_revocation_failed',
+          error_code: mapped.code,
+        });
+      } catch {
+        return c.json({
+          error: {
+            code: 'TUF_AUDIT_DELIVERY_FAILED',
+            message: 'TUF metadata was accepted, but automatic revocation and audit delivery failed. Retrying this request or any later TUF write for this repository is safe and idempotent.',
+          },
+        }, 500);
+      }
+    } else {
+      await auditApiWrite({
+        audit: deps.audit,
+        request_id: c.get('requestId'),
+        client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+        principal,
+        path: c.req.path,
+        method: 'POST',
+        raw_input: auditInput,
+        policy_effect: 'deny',
+        policy_reason: mapped.code,
+        error_code: mapped.code,
+      });
+    }
     return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.status);
   }
 
@@ -538,7 +622,12 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       return { status: 404, code: err.code, message: err.message };
     }
     if (err.code === 'TUF_STATE_INVALID') return { status: 500, code: err.code, message: 'TUF repository state is invalid.' };
-    if (err.code === 'TUF_AUTO_REVOCATION_FAILED') return { status: 500, code: err.code, message: err.message };
+    if (
+      err.code === 'TUF_AUTO_REVOCATION_FAILED' ||
+      err.code === 'TUF_AUTO_REVOCATION_PENDING_FAILED'
+    ) {
+      return { status: 500, code: err.code, message: err.message };
+    }
     if (err.code === 'TUF_DOCUMENT_TOO_LARGE') return { status: 413, code: err.code, message: err.message };
     if (
       err.code === 'TUF_REPOSITORY_ALREADY_BOOTSTRAPPED' ||
