@@ -333,7 +333,9 @@ ex:v a sh:SPARQLSelectValidator ;
     const tripleRule = `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:x> ;
-    sh:object [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; sh:nodes sh:this ] ] .
+    sh:object [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; sh:nodes sh:this ] ] ;
+  sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:y> ;
+    sh:object [ sh:path [ sh:inversePath <urn:sg:property:x> ] ] ] .
 `;
     expect(parseTurtlePolicyShapes(tripleRule)).toEqual({ shape_count: 1 });
 
@@ -366,7 +368,13 @@ ex:isLong a sh:SPARQLFunction ;
   sh:expression [ sh:union ( [ sh:path <urn:sg:property:a> ] [ sh:path <urn:sg:property:b> ] ) ] ;
   sh:expression [ sh:intersection ( [ sh:path <urn:sg:property:c> ] sh:this ) ] ;
   sh:expression [ sh:filterShape [ a sh:NodeShape ; sh:property [ sh:path <urn:sg:property:description> ; sh:minCount 1 ] ] ; sh:nodes sh:this ] ;
-  sh:expression [ ex:isLong ( [ sh:path <urn:sg:property:description> ] ) ] .
+  sh:expression [ sh:path [ sh:inversePath <urn:sg:property:parent> ] ] ;
+  sh:expression [ sh:path [ sh:alternativePath ( <urn:sg:property:a> <urn:sg:property:b> ) ] ] ;
+  sh:expression [ sh:path ( <urn:sg:property:a> <urn:sg:property:b> ) ] ;
+  sh:expression [ sh:path [ sh:zeroOrMorePath [ sh:inversePath <urn:sg:property:parent> ] ] ] ;
+  sh:expression [ sh:path [ sh:zeroOrOnePath <urn:sg:property:parent> ] ] ;
+  sh:expression [ sh:path [ sh:oneOrMorePath <urn:sg:property:parent> ] ] ;
+  sh:expression [ ex:isLong ( [ sh:path [ sh:inversePath <urn:sg:property:description> ] ] ) ] .
 `;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
   });
@@ -438,6 +446,56 @@ ex:isLong a sh:SPARQLFunction ;
 `,
         /at least one node expression/,
       ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path "not-a-path" ] .
+`,
+        /paths must not be literals/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path <urn:example:foreign> ] .
+`,
+        /path IRIs must use urn:sg:property:/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <urn:example:> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path [ ex:weird <urn:sg:property:a> ] ] .
+`,
+        /unsupported predicate/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path [ sh:inversePath <urn:sg:property:a> ; sh:zeroOrMorePath <urn:sg:property:b> ] ] .
+`,
+        /must declare one supported property path/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path [ sh:alternativePath ( <urn:sg:property:a> ) ] ] .
+`,
+        /sh:alternativePath list must contain between 2 and 64 paths/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ sh:path ( <urn:sg:property:a> ) ] .
+`,
+        /sh:path sequence list must contain between 2 and 64 paths/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:property [ sh:path [ sh:inversePath <urn:sg:property:a> ] ] .
+`,
+        /Policy shapes sh:path must be a simple IRI/,
+      ],
     ];
     for (const [turtle, pattern] of cases) {
       expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 40)).toThrow(pattern);
@@ -471,6 +529,17 @@ ex:isAbsent a sh:SPARQLFunction ;
       .toEqual({ shape_count: 1 });
     expect(() => parseTurtlePolicyShapes(optionalFunction(nestedUnion(9, '[ sh:path <urn:sg:property:approved> ]'))))
       .toThrow(/depth-8 union\/intersection evaluation limit/);
+    const nestedInversePath = (depth: number): string => {
+      let path = '<urn:sg:property:approved>';
+      for (let index = 0; index < depth; index += 1) {
+        path = `[ sh:inversePath ${path} ]`;
+      }
+      return `[ sh:path ${path} ]`;
+    };
+    expect(parseTurtlePolicyShapes(depthPolicy(nestedInversePath(8)))).toEqual({ shape_count: 1 });
+    expect(() => parseTurtlePolicyShapes(depthPolicy(nestedInversePath(9)))).toThrow(
+      /sh:path node-expression path nesting exceeds the depth-8 evaluation limit/,
+    );
     expect(() =>
       parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix ex: <urn:example:> .

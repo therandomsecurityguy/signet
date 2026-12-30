@@ -116,6 +116,38 @@ ex:isLong a sh:SPARQLFunction ;
     sh:expression [ ex:isLong ( [ sh:path <urn:sg:property:description> ] ) ; sh:message "description too short" ] .
 """
 
+PROPERTY_PATH_EXPRESSION_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:path-expressions> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [ sh:path [ sh:alternativePath ( <urn:sg:property:approved> <urn:sg:property:approvedAlt> ) ] ; sh:message "approved via alternative" ] ;
+    sh:expression [ sh:path ( [ sh:inversePath <urn:sg:predicate:pointsToFocus> ] <urn:sg:property:approved> ) ; sh:message "approved via inverse sequence" ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:reachable> ; sh:object [ sh:path [ sh:zeroOrMorePath <urn:sg:property:step> ] ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:strictly_reachable> ; sh:object [ sh:path [ sh:oneOrMorePath <urn:sg:property:step> ] ] ] ;
+    sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:optionally_reachable> ; sh:object [ sh:path [ sh:zeroOrOnePath <urn:sg:property:step> ] ] ] ;
+    sh:property [ sh:path <urn:sg:property:reachable> ; sh:minCount 3 ; sh:message "reachable count" ] ;
+    sh:property [ sh:path <urn:sg:property:strictly_reachable> ; sh:minCount 2 ; sh:message "strict count" ] ;
+    sh:property [ sh:path <urn:sg:property:optionally_reachable> ; sh:minCount 2 ; sh:message "optional count" ] .
+"""
+
+PROPERTY_PATH_EXPRESSION_OK_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approvedAlt> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:step> <urn:item:x> .
+<urn:item:x> <urn:sg:property:step> <urn:item:y> .
+<urn:sg:skill-version:demo@v1> <urn:sg:predicate:pointsToFocus> <urn:item:child> .
+<urn:item:child> <urn:sg:predicate:pointsToFocus> <urn:sg:skill-version:demo@v1> .
+<urn:item:child> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+"""
+
+PROPERTY_PATH_EXPRESSION_FAIL_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approvedAlt> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:predicate:pointsToFocus> <urn:item:child> .
+<urn:item:child> <urn:sg:property:approved> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+"""
+
 FILTER_EXPRESSION_SHAPES = """
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -343,6 +375,27 @@ def test_expression_constraints_with_path_and_function_expressions(service):
     assert {
         row["sourceConstraintComponent"] for row in failed["results"]
     } == {"http://www.w3.org/ns/shacl#ExpressionConstraintComponent"}
+
+
+def test_expression_property_path_operators(service):
+    status, ok = validate(
+        service[0], PROPERTY_PATH_EXPRESSION_OK_DATA, PROPERTY_PATH_EXPRESSION_SHAPES
+    )
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(
+        service[0], PROPERTY_PATH_EXPRESSION_FAIL_DATA, PROPERTY_PATH_EXPRESSION_SHAPES
+    )
+    assert status == 200
+    assert failed["conforms"] is False
+    messages = sorted(row["message"] for row in failed["results"])
+    assert "approved via alternative" in messages
+    assert "approved via inverse sequence" in messages
+    assert "reachable count" in messages
+    assert "strict count" in messages
+    assert "optional count" in messages
 
 
 def test_expression_filter_shape_and_nodes(service):

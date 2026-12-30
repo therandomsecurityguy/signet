@@ -5,9 +5,11 @@ SHACL-AF rules (`sh:TripleRule`, `sh:SPARQLRule`), SPARQL functions
 (`sh:SPARQLFunction`), custom SPARQL-based constraint components
 (`sh:ConstraintComponent` + `sh:parameter` + `sh:propertyValidator`), and
 bounded node-expression constraints (`sh:expression` and `sh:TripleRule`
-expressions with paths, `sh:union`/`sh:intersection`,
-`sh:filterShape`/`sh:nodes`, and declared SPARQL functions) — the features
-no in-process JS engine in the registry implements.
+expressions with simple or nested property paths — sequence, inverse,
+alternative, zero-or-more, one-or-more, zero-or-one — `sh:union`/
+`sh:intersection`, `sh:filterShape`/`sh:nodes`, and declared SPARQL
+functions) — the features no in-process JS engine in the registry
+implements.
 
 The registry's `service/registry` selects this runtime **per shapes
 document** (any `sh:rule` / `sh:function` / custom component / `sh:expression`) and sends
