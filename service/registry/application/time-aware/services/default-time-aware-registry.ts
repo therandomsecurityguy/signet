@@ -55,6 +55,10 @@ import {
   TIME_AWARE_COMMIT_MERGE_BASE_DEFAULT_NODES,
   TIME_AWARE_COMMIT_MERGE_BASE_MAX_DEPTH,
   TIME_AWARE_COMMIT_MERGE_BASE_MAX_NODES,
+  TIME_AWARE_COMMIT_RANGE_DEFAULT_DEPTH,
+  TIME_AWARE_COMMIT_RANGE_DEFAULT_NODES,
+  TIME_AWARE_COMMIT_RANGE_MAX_DEPTH,
+  TIME_AWARE_COMMIT_RANGE_MAX_NODES,
   TIME_AWARE_POINTER_TIMELINE_DEFAULT_LIMIT,
   TIME_AWARE_POINTER_TIMELINE_MAX_LIMIT,
   type TimeAwareCommitAncestry,
@@ -63,6 +67,8 @@ import {
   type TimeAwareCommitDescendants,
   type TimeAwareCommitMergeBase,
   type TimeAwareCommitMergeBaseEntry,
+  type TimeAwareCommitRange,
+  type TimeAwareCommitRangeEntry,
   type TimeAwarePointerKind,
   type TimeAwarePointerTimeline,
   type TimeAwarePointerTimelineEntry,
@@ -759,6 +765,112 @@ export class DefaultTimeAwareRegistry implements TimeAwareRegistry {
       max_nodes: maxNodes,
       truncated: left.truncated || right.truncated,
       merge_bases: mergeBases,
+    };
+  }
+
+  async getCommitRange(
+    input: {
+      commit_urn: string;
+      base_commit_urn: string;
+      max_depth?: number;
+      max_nodes?: number;
+    } & TimeAwareTemporalQuery,
+  ): Promise<TimeAwareCommitRange | null> {
+    const maxDepth = input.max_depth ?? TIME_AWARE_COMMIT_RANGE_DEFAULT_DEPTH;
+    const maxNodes = input.max_nodes ?? TIME_AWARE_COMMIT_RANGE_DEFAULT_NODES;
+    if (
+      !Number.isSafeInteger(maxDepth) ||
+      maxDepth < 1 ||
+      maxDepth > TIME_AWARE_COMMIT_RANGE_MAX_DEPTH
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        `max_depth must be an integer between 1 and ${TIME_AWARE_COMMIT_RANGE_MAX_DEPTH}.`,
+      );
+    }
+    if (
+      !Number.isSafeInteger(maxNodes) ||
+      maxNodes < 1 ||
+      maxNodes > TIME_AWARE_COMMIT_RANGE_MAX_NODES
+    ) {
+      throw new TimeAwareRegistryError(
+        'TIME_AWARE_QUERY_INVALID',
+        `max_nodes must be an integer between 1 and ${TIME_AWARE_COMMIT_RANGE_MAX_NODES}.`,
+      );
+    }
+    const commit = await this.deps.graph.getNode(input.commit_urn);
+    if (!commit || commit.entity_type !== 'COMMIT' || !matchesTemporalQuery(commit, input)) {
+      return null;
+    }
+    const baseCommit = await this.deps.graph.getNode(input.base_commit_urn);
+    if (
+      !baseCommit ||
+      baseCommit.entity_type !== 'COMMIT' ||
+      !matchesTemporalQuery(baseCommit, input)
+    ) {
+      throw new TimeAwareRegistryError(
+        'COMMIT_BASE_NOT_FOUND',
+        `Base commit not found: ${input.base_commit_urn}`,
+      );
+    }
+    const focus = toSummary(commit);
+    const base = toSummary(baseCommit);
+    const collectAncestors = async (start: TimeAwareSummary) => {
+      const visited = new Map<string, { commit: TimeAwareSummary; depth: number }>([
+        [start.urn, { commit: start, depth: 0 }],
+      ]);
+      const queue: Array<{ commit: TimeAwareSummary; depth: number }> = [
+        { commit: start, depth: 0 },
+      ];
+      let truncated = false;
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        const current = queue[cursor]!;
+        const parentEdges = await this.deps.graph.listEdgesFrom(
+          current.commit.urn,
+          'sg:parentCommit',
+        );
+        const parentUrns = [...new Set(parentEdges.map((edge) => edge.to_urn))].sort();
+        for (const parentUrn of parentUrns) {
+          const parent = await this.deps.graph.getNode(parentUrn);
+          if (
+            !parent ||
+            parent.entity_type !== 'COMMIT' ||
+            !matchesTemporalQuery(parent, input)
+          ) {
+            continue;
+          }
+          if (current.depth >= maxDepth) {
+            if (!visited.has(parentUrn)) truncated = true;
+            continue;
+          }
+          if (visited.has(parentUrn)) continue;
+          if (visited.size - 1 >= maxNodes) {
+            truncated = true;
+            continue;
+          }
+          const entry = { commit: toSummary(parent), depth: current.depth + 1 };
+          visited.set(parentUrn, entry);
+          queue.push(entry);
+        }
+      }
+      return { visited, truncated };
+    };
+    const focusClosure = await collectAncestors(focus);
+    const baseClosure = await collectAncestors(base);
+    const commits: TimeAwareCommitRangeEntry[] = [...focusClosure.visited.entries()]
+      .filter(([urn]) => !baseClosure.visited.has(urn))
+      .map(([, entry]) => ({ commit: entry.commit, depth: entry.depth }))
+      .sort(
+        (left, right) =>
+          left.depth - right.depth || left.commit.urn.localeCompare(right.commit.urn),
+      );
+    return {
+      commit: focus,
+      base_commit: base,
+      max_depth: maxDepth,
+      max_nodes: maxNodes,
+      truncated: focusClosure.truncated || baseClosure.truncated,
+      commits,
     };
   }
 

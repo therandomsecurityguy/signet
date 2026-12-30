@@ -50,6 +50,7 @@ import {
   RegistryGetCommitMergeBaseInputSchema,
   RegistryGetCommitMergeBaseOutputSchema,
 } from '../../src/contracts/tools/registry-get-commit-merge-base.js';
+import { RegistryGetCommitRangeOutputSchema } from '../../src/contracts/tools/registry-get-commit-range.js';
 import {
   RegistryGetPointerTimelineInputSchema,
   RegistryGetPointerTimelineOutputSchema,
@@ -234,6 +235,15 @@ const commitMergeBase = {
       depth_from_other: 0,
     },
   ],
+};
+
+const commitRange = {
+  commit: summary(C1, { commit_id: 'c1' }),
+  base_commit: summary(C0, { commit_id: 'c0' }),
+  max_depth: 10,
+  max_nodes: 200,
+  truncated: false,
+  commits: [{ commit: summary(C1, { commit_id: 'c1' }), depth: 0 }],
 };
 
 const pointerTimeline = {
@@ -935,6 +945,7 @@ describe('time-aware tool schemas', () => {
     expect(RegistryGetCommitAncestryOutputSchema.safeParse(commitAncestry).success).toBe(true);
     expect(RegistryGetCommitDescendantsOutputSchema.safeParse(commitDescendants).success).toBe(true);
     expect(RegistryGetCommitMergeBaseOutputSchema.safeParse(commitMergeBase).success).toBe(true);
+    expect(RegistryGetCommitRangeOutputSchema.safeParse(commitRange).success).toBe(true);
     expect(RegistryGetPointerTimelineOutputSchema.safeParse(pointerTimeline).success).toBe(true);
     expect(RegistryGetArtifactManifestDiffOutputSchema.safeParse(manifestDiff).success).toBe(true);
     expect(RegistryListRefsOutputSchema.safeParse({ refs: [summary(REF_MAIN)] }).success).toBe(true);
@@ -1037,6 +1048,16 @@ describe('time-aware tool schemas', () => {
       },
     ]) {
       expect(RegistryGetCommitMergeBaseOutputSchema.safeParse(payload).success).toBe(false);
+    }
+    for (const payload of [
+      null,
+      {},
+      { ...commitRange, max_depth: 0 },
+      { ...commitRange, max_nodes: 501 },
+      { ...commitRange, commits: [{ commit: summary(C1), depth: -1 }] },
+      { ...commitRange, commits: [{ commit: summary(C1), depth: 26 }] },
+    ]) {
+      expect(RegistryGetCommitRangeOutputSchema.safeParse(payload).success).toBe(false);
     }
     for (const payload of [
       null,
@@ -1273,7 +1294,7 @@ describe('time-aware read core factory', () => {
 });
 
 describe('time-aware tool registry metadata', () => {
-  it('registers twenty-seven READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
+  it('registers twenty-eight READ_ONLY version 1.0.0 tools beside graph subgraph', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
     const graphSubgraph = names.indexOf('registry.get_graph_subgraph');
@@ -1284,6 +1305,7 @@ describe('time-aware tool registry metadata', () => {
       'registry.get_commit_ancestry',
       'registry.get_commit_descendants',
       'registry.get_commit_merge_base',
+      'registry.get_commit_range',
       'registry.get_pointer_timeline',
       'registry.list_refs',
       'registry.get_ref',
@@ -1316,7 +1338,7 @@ describe('time-aware tool registry metadata', () => {
       expect(description, name).toContain('read-only');
       expect(description, name).toContain('no writes');
     });
-    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 28);
+    expect(names.indexOf('registry.list_tasks')).toBe(graphSubgraph + 29);
     expect(registry.get('registry.get_commit_diff')?.description).toContain('COMMIT_NOT_FOUND');
     expect(registry.get('registry.get_commit_ancestry')?.description).toContain(
       'COMMIT_NOT_FOUND',
@@ -1325,6 +1347,9 @@ describe('time-aware tool registry metadata', () => {
       'COMMIT_NOT_FOUND',
     );
     expect(registry.get('registry.get_commit_merge_base')?.description).toContain(
+      'COMMIT_NOT_FOUND',
+    );
+    expect(registry.get('registry.get_commit_range')?.description).toContain(
       'COMMIT_NOT_FOUND',
     );
     expect(registry.get('registry.get_pointer_timeline')?.description).toContain(
@@ -1387,6 +1412,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
       getPointerTimeline: vi.fn(async () => pointerTimeline),
       getCommitDescendants: vi.fn(async () => commitDescendants),
       getCommitMergeBase: vi.fn(async () => commitMergeBase),
+      getCommitRange: vi.fn(async () => commitRange),
       listRefs: vi.fn(async () => ({ refs: [summary(REF_MAIN)] })),
       getRefDetails: vi.fn(async () => refDetails),
       getRefHistory: vi.fn(async () => refHistory),
@@ -1486,6 +1512,25 @@ describe('RegistryServiceConnector time-aware reads', () => {
     expect(timeAware.getCommitMergeBase).toHaveBeenCalledWith({
       commit_urn: C1,
       other_commit_urn: C0,
+      max_depth: 5,
+      max_nodes: 70,
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
+    await expect(
+      connector.getCommitRange(
+        {
+          commit_id: 'c1',
+          base_commit_id: 'c0',
+          max_depth: 5,
+          max_nodes: 70,
+          transaction_as_of: '2026-03-10T00:00:00Z',
+        },
+        ctx,
+      ),
+    ).resolves.toEqual(commitRange);
+    expect(timeAware.getCommitRange).toHaveBeenCalledWith({
+      commit_urn: C1,
+      base_commit_urn: C0,
       max_depth: 5,
       max_nodes: 70,
       transaction_as_of: '2026-03-10T00:00:00Z',
@@ -1641,6 +1686,7 @@ describe('RegistryServiceConnector time-aware reads', () => {
       getPointerTimeline: vi.fn(),
       getCommitDescendants: vi.fn(async () => null),
       getCommitMergeBase: vi.fn(async () => null),
+      getCommitRange: vi.fn(async () => null),
       getRefDetails: vi.fn(async () => null),
       getRefHistory: vi.fn(async () => null),
       getTagDetails: vi.fn(async () => null),
@@ -1679,6 +1725,16 @@ describe('RegistryServiceConnector time-aware reads', () => {
       ],
       [
         () => connector.getCommitMergeBase({ commit_id: 'c1', other_commit_id: 'missing' }, ctx),
+        ErrorCode.CommitNotFound,
+        'Commit not found.',
+      ],
+      [
+        () => connector.getCommitRange({ commit_id: 'missing', base_commit_id: 'c0' }, ctx),
+        ErrorCode.CommitNotFound,
+        'Commit not found.',
+      ],
+      [
+        () => connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'missing' }, ctx),
         ErrorCode.CommitNotFound,
         'Commit not found.',
       ],
@@ -1846,6 +1902,24 @@ describe('RegistryServiceConnector time-aware reads', () => {
     });
   });
 
+  it('maps invalid commit range bounds to validation errors', async () => {
+    const connector = makeServiceConnector({
+      getCommitRange: vi.fn(async () => {
+        throw new TimeAwareRegistryError(
+          'TIME_AWARE_QUERY_INVALID',
+          'max_nodes must be an integer between 1 and 500.',
+        );
+      }),
+    });
+    await expect(
+      connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'c0', max_nodes: 501 }, ctx),
+    ).rejects.toMatchObject({
+      code: ErrorCode.ValidationError,
+      httpStatus: 400,
+      safeMessage: 'max_nodes must be an integer between 1 and 500.',
+    });
+  });
+
   it('maps invalid commit descendants bounds to validation errors', async () => {
     const connector = makeServiceConnector({
       getCommitDescendants: vi.fn(async () => {
@@ -1995,6 +2069,26 @@ describe('InMemoryRegistryConnector time-aware reads', () => {
         { commit_id: 'c1', other_commit_id: 'c0', max_depth: 0 },
         ctx,
       ),
+    ).rejects.toMatchObject({ code: ErrorCode.ValidationError, httpStatus: 400 });
+    const range = RegistryGetCommitRangeOutputSchema.parse(
+      await connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'c0' }, ctx),
+    );
+    expect(range).toMatchObject({
+      commit: { urn: C1 },
+      base_commit: { urn: C0 },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      commits: [{ commit: { urn: C1 }, depth: 0 }],
+    });
+    await expect(
+      connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'c1' }, ctx),
+    ).resolves.toMatchObject({ truncated: false, commits: [] });
+    await expect(
+      connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'missing' }, ctx),
+    ).rejects.toMatchObject({ code: ErrorCode.CommitNotFound, httpStatus: 404 });
+    await expect(
+      connector.getCommitRange({ commit_id: 'c1', base_commit_id: 'c0', max_depth: 0 }, ctx),
     ).rejects.toMatchObject({ code: ErrorCode.ValidationError, httpStatus: 400 });
 
     expect((await connector.listRefs({}, ctx)).refs.map((item) => item.urn)).toEqual([REF_MAIN]);
@@ -2321,6 +2415,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPointerTimeline: vi.fn(),
     getCommitDescendants: vi.fn(),
     getCommitMergeBase: vi.fn(),
+    getCommitRange: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),
@@ -2456,6 +2551,17 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
         max_nodes: 50,
       },
       result: commitMergeBase,
+    },
+    {
+      tool_name: 'registry.get_commit_range',
+      connector_key: 'getCommitRange' as const,
+      raw_input: {
+        commit_id: 'c1',
+        base_commit_id: 'c0',
+        max_depth: 3,
+        max_nodes: 50,
+      },
+      result: commitRange,
     },
     {
       tool_name: 'registry.get_pointer_timeline',
@@ -2638,6 +2744,11 @@ describe('ExecuteToolUseCase time-aware dispatch', () => {
       ['registry.get_commit_merge_base', { commit_id: 'c1', other_commit_id: '' }],
       ['registry.get_commit_merge_base', { commit_id: 'c1', other_commit_id: 'c0', max_depth: 0 }],
       ['registry.get_commit_merge_base', { commit_id: 'c1', other_commit_id: 'c0', max_nodes: 501 }],
+      ['registry.get_commit_range', {}],
+      ['registry.get_commit_range', { commit_id: 'c1' }],
+      ['registry.get_commit_range', { commit_id: 'c1', base_commit_id: '' }],
+      ['registry.get_commit_range', { commit_id: 'c1', base_commit_id: 'c0', max_depth: 0 }],
+      ['registry.get_commit_range', { commit_id: 'c1', base_commit_id: 'c0', max_nodes: 501 }],
       ['registry.get_pointer_timeline', null],
       ['registry.get_pointer_timeline', { pointer_kind: 'tag' }],
       ['registry.get_pointer_timeline', { pointer_name: '' }],

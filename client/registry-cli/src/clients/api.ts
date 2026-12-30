@@ -224,6 +224,16 @@ export type RegistryOperatorApiClient = {
       transactionAsOf?: string;
     },
   ): Promise<Record<string, unknown>>;
+  getCommitRange(
+    commitId: string,
+    baseCommitId: string,
+    options?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<Record<string, unknown>>;
   getPointerTimeline(options?: {
     pointerKind?: 'ref' | 'workspace';
     pointerName?: string;
@@ -1107,6 +1117,27 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
     return await this.fetchJson(
       timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}/merge-base`, {
         other_commit_id: otherCommitId,
+        max_depth: options.maxDepth === undefined ? undefined : String(options.maxDepth),
+        max_nodes: options.maxNodes === undefined ? undefined : String(options.maxNodes),
+        valid_at: options.validAt,
+        transaction_as_of: options.transactionAsOf,
+      }),
+    );
+  }
+
+  async getCommitRange(
+    commitId: string,
+    baseCommitId: string,
+    options: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    } = {},
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      timeAwarePath(`/v1/time-aware/commits/${encodeURIComponent(commitId)}/range`, {
+        base_commit_id: baseCommitId,
         max_depth: options.maxDepth === undefined ? undefined : String(options.maxDepth),
         max_nodes: options.maxNodes === undefined ? undefined : String(options.maxNodes),
         valid_at: options.validAt,

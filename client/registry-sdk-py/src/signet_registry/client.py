@@ -568,6 +568,29 @@ class RegistryClient:
             ),
         )
 
+    def get_commit_range(
+        self,
+        commit_id: str,
+        base_commit_id: str,
+        *,
+        max_depth: Optional[int] = None,
+        max_nodes: Optional[int] = None,
+        valid_at: Optional[str] = None,
+        transaction_as_of: Optional[str] = None,
+    ) -> dict[str, Any]:
+        return self._get_json(
+            f"/v1/time-aware/commits/{_segment(commit_id)}/range",
+            _without_none(
+                {
+                    "base_commit_id": base_commit_id,
+                    "max_depth": max_depth,
+                    "max_nodes": max_nodes,
+                    "valid_at": valid_at,
+                    "transaction_as_of": transaction_as_of,
+                }
+            ),
+        )
+
     def get_pointer_timeline(
         self,
         *,

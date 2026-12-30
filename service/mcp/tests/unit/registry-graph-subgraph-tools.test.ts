@@ -163,7 +163,7 @@ describe('graph subgraph tool registry metadata', () => {
     const names = registry.list().map((entry) => entry.name);
     const index = names.indexOf('registry.get_graph_subgraph');
     expect(index).toBe(names.indexOf('registry.get_provenance') + 1);
-    expect(names.indexOf('registry.list_tasks')).toBe(index + 28);
+    expect(names.indexOf('registry.list_tasks')).toBe(index + 29);
   });
 });
 
@@ -329,6 +329,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPointerTimeline: vi.fn(),
     getCommitDescendants: vi.fn(),
     getCommitMergeBase: vi.fn(),
+    getCommitRange: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),

@@ -162,6 +162,20 @@ export const TimeAwareCommitMergeBaseSchema = z.object({
   merge_bases: z.array(TimeAwareCommitMergeBaseEntrySchema),
 });
 
+export const TimeAwareCommitRangeEntrySchema = z.object({
+  commit: TimeAwareSummarySchema,
+  depth: z.number().int().min(0).max(25),
+});
+
+export const TimeAwareCommitRangeSchema = z.object({
+  commit: TimeAwareSummarySchema,
+  base_commit: TimeAwareSummarySchema,
+  max_depth: z.number().int().min(1).max(25),
+  max_nodes: z.number().int().min(1).max(500),
+  truncated: z.boolean(),
+  commits: z.array(TimeAwareCommitRangeEntrySchema),
+});
+
 export const TimeAwarePointerTimelineEntrySchema = z.object({
   pointer_kind: z.enum(['ref', 'workspace']),
   pointer_name: z.string().min(1).max(500),

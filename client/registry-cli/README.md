@@ -326,6 +326,11 @@ Its first job is local-first bootstrap:
   — read-only bounded commit merge-base query (`GET
   /v1/time-aware/commits/{commitId}/merge-base?other_commit_id=<id>`;
   deterministic lowest common ancestors with per-side depths and truncation)
+- `registry-operator time-aware commits range --commit-id <id> --base-commit-id <id> [--max-depth <1..25>] [--max-nodes <1..500>] [--valid-at <iso>] [--transaction-as-of <iso>]`
+  — read-only bounded commit range query (`GET
+  /v1/time-aware/commits/{commitId}/range?base_commit_id=<id>`;
+  deterministic breadth-first commits reachable from the commit excluding the
+  base closure, with depths and truncation reporting)
 - `registry-operator time-aware timeline get [--pointer-kind ref|workspace] [--pointer-name <name>] [--author <name>] [--since <iso>] [--until <iso>] [--valid-at <iso>] [--transaction-as-of <iso>] [--limit 1..200] [--offset >=0]`
   — read-only bounded pointer activity timeline (`GET /v1/time-aware/timeline`;
   newest-first ref/workspace pointer history entries with optional exact

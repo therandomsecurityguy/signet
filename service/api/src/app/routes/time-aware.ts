@@ -28,6 +28,8 @@ import {
   TimeAwareCommitDetailsSchema,
   TimeAwareCommitMergeBaseQuerySchema,
   TimeAwareCommitMergeBaseSchema,
+  TimeAwareCommitRangeQuerySchema,
+  TimeAwareCommitRangeSchema,
   TimeAwareCommitDiffQuerySchema,
   TimeAwareCommitDiffSchema,
   TimeAwareCommitFilterSchema,
@@ -175,6 +177,21 @@ const getCommitMergeBaseRoute = createRoute({
     200: { content: { 'application/json': { schema: TimeAwareCommitMergeBaseSchema } }, description: 'Get bounded deterministic commit merge bases' },
     400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit merge-base query parameters' },
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit or other commit not found' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getCommitRangeRoute = createRoute({
+  method: 'get',
+  path: '/v1/time-aware/commits/{commitId}/range',
+  request: {
+    params: z.object({ commitId: z.string() }),
+    query: TimeAwareCommitRangeQuerySchema,
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: TimeAwareCommitRangeSchema } }, description: 'Get bounded deterministic commit range' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid commit range query parameters' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Commit or base commit not found' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -818,6 +835,42 @@ export function registerTimeAwareRoutes(
       const got = await deps.timeAware.getCommitMergeBase({
         commit_urn: commitUrn(commitId),
         other_commit_urn: commitUrn(parsed.data.other_commit_id),
+        ...(parsed.data.max_depth !== undefined ? { max_depth: parsed.data.max_depth } : {}),
+        ...(parsed.data.max_nodes !== undefined ? { max_nodes: parsed.data.max_nodes } : {}),
+        ...(parsed.data.valid_at ? { valid_at: parsed.data.valid_at } : {}),
+        ...(parsed.data.transaction_as_of
+          ? { transaction_as_of: parsed.data.transaction_as_of }
+          : {}),
+      });
+      if (!got) {
+        return c.json(
+          { error: { code: 'COMMIT_NOT_FOUND', message: 'Commit not found.' } },
+          404,
+        );
+      }
+      return c.json(got, 200);
+    } catch (err) {
+      const apiError = toTimeAwareApiError(err);
+      return c.json(
+        { error: { code: apiError.code, message: apiError.message } },
+        apiError.httpStatus as 400 | 404 | 500,
+      );
+    }
+  });
+
+  app.openapi(getCommitRangeRoute, async (c) => {
+    const commitId = c.req.param('commitId');
+    const parsed = TimeAwareCommitRangeQuerySchema.safeParse(c.req.query());
+    if (!commitId || !parsed.success) {
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Invalid commit range query parameters.' } },
+        400,
+      );
+    }
+    try {
+      const got = await deps.timeAware.getCommitRange({
+        commit_urn: commitUrn(commitId),
+        base_commit_urn: commitUrn(parsed.data.base_commit_id),
         ...(parsed.data.max_depth !== undefined ? { max_depth: parsed.data.max_depth } : {}),
         ...(parsed.data.max_nodes !== undefined ? { max_nodes: parsed.data.max_nodes } : {}),
         ...(parsed.data.valid_at ? { valid_at: parsed.data.valid_at } : {}),

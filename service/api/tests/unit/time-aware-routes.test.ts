@@ -1828,6 +1828,123 @@ describe('time-aware routes', () => {
     }
   });
 
+  it('serves bounded commit range reads with validation and not-found handling', async () => {
+    const { app, deps } = await buildTestApp();
+    const c0 = await deps.timeAwareCore.createCommit({
+      commit_id: 'cr-c0',
+      author: 'pablo',
+      message: 'c0',
+      transaction_time: '2026-03-01T00:00:00Z',
+    });
+    const a1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'cr-a1',
+      author: 'pablo',
+      message: 'a1',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-02T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'cr-a2',
+      author: 'pablo',
+      message: 'a2',
+      parent_commit_urns: [a1.value.urn],
+      transaction_time: '2026-03-03T00:00:00Z',
+    });
+    const b1 = await deps.timeAwareCore.createCommit({
+      commit_id: 'cr-b1',
+      author: 'pablo',
+      message: 'b1',
+      parent_commit_urns: [c0.value.urn],
+      transaction_time: '2026-03-04T00:00:00Z',
+    });
+    await deps.timeAwareCore.createCommit({
+      commit_id: 'cr-b2',
+      author: 'pablo',
+      message: 'b2',
+      parent_commit_urns: [b1.value.urn],
+      transaction_time: '2026-03-05T00:00:00Z',
+    });
+
+    const crossBranch = await app.request(
+      '/v1/time-aware/commits/cr-a2/range?base_commit_id=cr-b2',
+    );
+    expect(crossBranch.status, await crossBranch.clone().text()).toBe(200);
+    await expect(crossBranch.json()).resolves.toMatchObject({
+      commit: { urn: 'urn:sg:commit:cr-a2' },
+      base_commit: { urn: 'urn:sg:commit:cr-b2' },
+      max_depth: 10,
+      max_nodes: 200,
+      truncated: false,
+      commits: [
+        { commit: { urn: 'urn:sg:commit:cr-a2' }, depth: 0 },
+        { commit: { urn: 'urn:sg:commit:cr-a1' }, depth: 1 },
+      ],
+    });
+
+    const bounded = await app.request(
+      '/v1/time-aware/commits/cr-b2/range?base_commit_id=cr-c0&max_depth=1&max_nodes=5',
+    );
+    expect(bounded.status).toBe(200);
+    await expect(bounded.json()).resolves.toMatchObject({
+      max_depth: 1,
+      max_nodes: 5,
+      truncated: true,
+      commits: [
+        { commit: { urn: 'urn:sg:commit:cr-b2' }, depth: 0 },
+        { commit: { urn: 'urn:sg:commit:cr-b1' }, depth: 1 },
+      ],
+    });
+
+    const self = await app.request(
+      '/v1/time-aware/commits/cr-a2/range?base_commit_id=cr-a2',
+    );
+    expect(self.status).toBe(200);
+    await expect(self.json()).resolves.toMatchObject({ truncated: false, commits: [] });
+
+    const temporal = await app.request(
+      '/v1/time-aware/commits/cr-a2/range?base_commit_id=cr-b2&transaction_as_of=2026-03-04T00:00:00Z',
+    );
+    expect(temporal.status).toBe(404);
+    await expect(temporal.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_BASE_NOT_FOUND' },
+    });
+
+    const missingFocus = await app.request(
+      '/v1/time-aware/commits/missing/range?base_commit_id=cr-a1',
+    );
+    expect(missingFocus.status).toBe(404);
+    await expect(missingFocus.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_NOT_FOUND' },
+    });
+
+    const missingBase = await app.request(
+      '/v1/time-aware/commits/cr-a2/range?base_commit_id=missing',
+    );
+    expect(missingBase.status).toBe(404);
+    await expect(missingBase.json()).resolves.toMatchObject({
+      error: { code: 'COMMIT_BASE_NOT_FOUND' },
+    });
+
+    for (const query of [
+      '',
+      'base_commit_id=',
+      'base_commit_id=cr-b2&max_depth=0',
+      'base_commit_id=cr-b2&max_depth=26',
+      'base_commit_id=cr-b2&max_nodes=0',
+      'base_commit_id=cr-b2&max_nodes=501',
+      'base_commit_id=cr-b2&valid_at=nope',
+      'base_commit_id=cr-b2&base_commit_id=cr-b1',
+    ]) {
+      const invalid = await app.request(
+        `/v1/time-aware/commits/cr-a2/range${query ? `?${query}` : ''}`,
+      );
+      expect(invalid.status, query).toBe(400);
+      await expect(invalid.json()).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+  });
+
   it('serves a read-only bounded pointer activity timeline with filters and validation', async () => {
     const { app, deps } = await buildTestApp();
     const c0 = await deps.timeAwareCore.createCommit({

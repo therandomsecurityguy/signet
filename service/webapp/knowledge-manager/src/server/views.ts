@@ -61,6 +61,7 @@ import type {
   TimeAwareCommitDetails,
   TimeAwareCommitDiff,
   TimeAwareCommitMergeBase,
+  TimeAwareCommitRange,
   TimeAwareManifestDelta,
   TimeAwarePointerTimeline,
   TimeAwareGcJobDetails,
@@ -4623,7 +4624,7 @@ const TIME_AWARE_FIELDS: Array<{
   {
     key: 'baseCommitId',
     name: 'base_commit_id',
-    label: 'Base commit id for diff (optional; defaults to the single parent)',
+    label: 'Base commit id for diff/range (optional; diff defaults to the single parent)',
     placeholder: 'c0',
     maxLength: 500,
   },
@@ -4637,14 +4638,14 @@ const TIME_AWARE_FIELDS: Array<{
   {
     key: 'maxDepth',
     name: 'max_depth',
-    label: 'Commit graph max depth for ancestry/descendants (1..25, optional)',
+    label: 'Commit graph max depth for ancestry/descendants/merge-base/range (1..25, optional)',
     placeholder: '10',
     maxLength: 2,
   },
   {
     key: 'maxNodes',
     name: 'max_nodes',
-    label: 'Commit graph max nodes for ancestry/descendants (1..500, optional)',
+    label: 'Commit graph max nodes for ancestry/descendants/merge-base/range (1..500, optional)',
     placeholder: '200',
     maxLength: 3,
   },
@@ -5118,6 +5119,45 @@ function renderTimeAwareCommitMergeBasePanel(input: {
   </section>`;
 }
 
+function renderTimeAwareCommitRangePanel(input: {
+  range: TimeAwareCommitRange;
+  requestedCommitId: string;
+  requestedBaseCommitId: string;
+}): string {
+  const commitId =
+    timeAwareEntityId(input.range.commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedCommitId;
+  const baseCommitId =
+    timeAwareEntityId(input.range.base_commit, 'commit_id', 'urn:sg:commit:') ||
+    input.requestedBaseCommitId;
+  const commits =
+    input.range.commits.length === 0
+      ? '<p class="muted">No commits in the requested range within the traversal bounds.</p>'
+      : renderTable(
+          ['Commit URN', 'Depth from commit', 'Properties'],
+          input.range.commits.map((entry) => [
+            `<code>${escapeHtml(entry.commit.urn)}</code> ${copyButton(entry.commit.urn)}`,
+            escapeHtml(String(entry.depth)),
+            renderTimeAwareProperties(entry.commit.properties),
+          ]),
+          '',
+          'time-aware-commit-range',
+        );
+  return `<section class="panel" id="time-aware-commit-range-panel">
+    <h2>Commit range <code>${escapeHtml(baseCommitId)}</code>..<code>${escapeHtml(
+      commitId,
+    )}</code></h2>
+    <p class="muted">Bounded breadth-first commits reachable from the commit and excluding the base commit and its reachable ancestors (max depth ${escapeHtml(
+      String(input.range.max_depth),
+    )}, max nodes ${escapeHtml(String(input.range.max_nodes))})${
+      input.range.truncated
+        ? '; result truncated by the requested bounds.'
+        : '; no matching commits fell outside the requested bounds.'
+    } Optional temporal filters apply to commit/base visibility and ancestor traversal.</p>
+    ${commits}
+  </section>`;
+}
+
 function renderTimeAwarePointerTimelinePanel(input: {
   timeline: TimeAwarePointerTimeline;
   values: TimeAwareFormValues;
@@ -5254,6 +5294,7 @@ export function renderTimeAware(input: {
   selectedCommitAncestry?: TimeAwareCommitAncestry;
   selectedCommitDescendants?: TimeAwareCommitDescendants;
   selectedCommitMergeBase?: TimeAwareCommitMergeBase;
+  selectedCommitRange?: TimeAwareCommitRange;
   pointerTimeline?: TimeAwarePointerTimeline;
   selectedRef?: TimeAwareRefDetails;
   selectedRefHistory?: TimeAwareRefHistory;
@@ -5359,6 +5400,13 @@ export function renderTimeAware(input: {
         mergeBase: input.selectedCommitMergeBase,
         requestedCommitId: values.commitId ?? '',
         requestedOtherCommitId: values.otherCommitId ?? '',
+      })
+    : '';
+  const selectedCommitRangeSection = input.selectedCommitRange
+    ? renderTimeAwareCommitRangePanel({
+        range: input.selectedCommitRange,
+        requestedCommitId: values.commitId ?? '',
+        requestedBaseCommitId: values.baseCommitId ?? '',
       })
     : '';
   const pointerTimelineSection = input.pointerTimeline
@@ -5482,6 +5530,7 @@ export function renderTimeAware(input: {
       ${selectedCommitAncestrySection}
       ${selectedCommitDescendantsSection}
       ${selectedCommitMergeBaseSection}
+      ${selectedCommitRangeSection}
       ${pointerTimelineSection}
       ${refSection}
       ${selectedRefSection}

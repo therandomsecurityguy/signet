@@ -1065,6 +1065,20 @@ export type TimeAwareCommitMergeBase = {
   merge_bases: TimeAwareCommitMergeBaseEntry[];
 };
 
+export type TimeAwareCommitRangeEntry = {
+  commit: TimeAwareSummary;
+  depth: number;
+};
+
+export type TimeAwareCommitRange = {
+  commit: TimeAwareSummary;
+  base_commit: TimeAwareSummary;
+  max_depth: number;
+  max_nodes: number;
+  truncated: boolean;
+  commits: TimeAwareCommitRangeEntry[];
+};
+
 export type TimeAwarePointerTimelineEntry = {
   pointer_kind: 'ref' | 'workspace';
   pointer_name: string;
@@ -1845,6 +1859,16 @@ export interface RegistryApiClient {
       transactionAsOf?: string;
     },
   ): Promise<TimeAwareCommitMergeBase>;
+  getCommitRange(
+    commitId: string,
+    baseCommitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitRange>;
   getPointerTimeline(opts?: {
     pointerKind?: 'ref' | 'workspace';
     pointerName?: string;
@@ -2430,6 +2454,24 @@ export class HttpRegistryApiClient implements RegistryApiClient {
     return await this.fetchJson(
       `/v1/time-aware/commits/${encodeURIComponent(commitId)}/merge-base${timeAwareQuery({
         otherCommitId,
+        ...(opts ?? {}),
+      })}`,
+    );
+  }
+
+  async getCommitRange(
+    commitId: string,
+    baseCommitId: string,
+    opts?: {
+      maxDepth?: number;
+      maxNodes?: number;
+      validAt?: string;
+      transactionAsOf?: string;
+    },
+  ): Promise<TimeAwareCommitRange> {
+    return await this.fetchJson(
+      `/v1/time-aware/commits/${encodeURIComponent(commitId)}/range${timeAwareQuery({
+        baseCommitId,
         ...(opts ?? {}),
       })}`,
     );

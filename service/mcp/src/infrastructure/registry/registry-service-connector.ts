@@ -104,6 +104,10 @@ import type {
   RegistryGetCommitMergeBaseOutput,
 } from '../../contracts/tools/registry-get-commit-merge-base.js';
 import type {
+  RegistryGetCommitRangeInput,
+  RegistryGetCommitRangeOutput,
+} from '../../contracts/tools/registry-get-commit-range.js';
+import type {
   RegistryGetPointerTimelineInput,
   RegistryGetPointerTimelineOutput,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -737,6 +741,37 @@ export class RegistryServiceConnector implements RegistryConnector {
       const got = await this.requireTimeAware().getCommitMergeBase({
         commit_urn: commitUrn(input.commit_id),
         other_commit_urn: commitUrn(input.other_commit_id),
+        ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
+        ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),
+        ...temporalQuery(input),
+      });
+      if (!got) throw commitNotFoundError();
+      return got;
+    } catch (err) {
+      if (err instanceof TimeAwareRegistryError) {
+        if (err.code === 'TIME_AWARE_QUERY_INVALID') {
+          throw new DomainError({
+            code: ErrorCode.ValidationError,
+            httpStatus: 400,
+            safeMessage: err.message,
+          });
+        }
+        if (err.code === 'COMMIT_NOT_FOUND' || err.code === 'COMMIT_BASE_NOT_FOUND') {
+          throw commitNotFoundError();
+        }
+      }
+      throw err;
+    }
+  }
+
+  async getCommitRange(
+    input: RegistryGetCommitRangeInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetCommitRangeOutput> {
+    try {
+      const got = await this.requireTimeAware().getCommitRange({
+        commit_urn: commitUrn(input.commit_id),
+        base_commit_urn: commitUrn(input.base_commit_id),
         ...(input.max_depth !== undefined ? { max_depth: input.max_depth } : {}),
         ...(input.max_nodes !== undefined ? { max_nodes: input.max_nodes } : {}),
         ...temporalQuery(input),
