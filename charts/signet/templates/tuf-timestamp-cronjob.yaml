@@ -1,0 +1,162 @@
+{{- if .Values.tufTimestamp.enabled }}
+{{- if not .Values.tuf.enabled }}
+{{- fail "tufTimestamp.enabled requires tuf.enabled" }}
+{{- end }}
+{{- if not .Values.tuf.signer.url }}
+{{- fail "tufTimestamp.enabled requires tuf.signer.url (external TUF signer seam; no inline keys)" }}
+{{- end }}
+{{- if not .Values.tufTimestamp.repositories }}
+{{- fail "tufTimestamp.enabled requires tufTimestamp.repositories (comma-separated repository IDs)" }}
+{{- end }}
+{{- if not .Values.tufTimestamp.apiKeySecretRef }}
+{{- fail "tufTimestamp.enabled requires tufTimestamp.apiKeySecretRef (Secret name holding key 'tuf-timestamp-api-key')" }}
+{{- end }}
+# Scheduled bounded online TUF timestamp renewal: calls
+# POST /v1/tuf/repositories/{repositoryId}/timestamp/renew for configured
+# repositories through the deployment's external signer seam. Fresh timestamps
+# are skipped by the API; failures fail the job with metadata unchanged. The
+# API key needs tuf:write (or legacy write/lifecycle full access) under
+# tufTimestamp.apiKeySecretRef key `tuf-timestamp-api-key`.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "signet.fullname" . }}-tuf-timestamp
+  labels:
+    {{- include "signet.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tuf-timestamp
+spec:
+  schedule: {{ .Values.tufTimestamp.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            {{- include "signet.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: tuf-timestamp
+        spec:
+          serviceAccountName: {{ .Values.serviceAccount.name }}
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: tuf-timestamp
+              image: {{ include "signet.image" (dict "repository" .Values.api.image.repository "tag" .Values.api.image.tag "digest" .Values.api.image.digest "registry" .Values.image.registry "Chart" .Chart) }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              command: ["node", "--input-type=module", "-e"]
+              args:
+                - |
+                  const base = process.env.TUF_TIMESTAMP_API_ORIGIN;
+                  const key = process.env.TUF_TIMESTAMP_API_KEY;
+                  if (!key) {
+                    console.error('TUF_TIMESTAMP_API_KEY is empty; refusing to run.');
+                    process.exit(1);
+                  }
+                  const repositories = (process.env.TUF_TIMESTAMP_REPOSITORIES || '')
+                    .split(',')
+                    .map((entry) => entry.trim())
+                    .filter(Boolean);
+                  const maxRepositories = Number(process.env.TUF_TIMESTAMP_MAX_REPOSITORIES || '50');
+                  if (!Number.isSafeInteger(maxRepositories) || maxRepositories < 1 || maxRepositories > 200) {
+                    console.error('invalid TUF_TIMESTAMP_MAX_REPOSITORIES', process.env.TUF_TIMESTAMP_MAX_REPOSITORIES);
+                    process.exit(1);
+                  }
+                  if (repositories.length === 0) {
+                    console.error('TUF_TIMESTAMP_REPOSITORIES is empty; refusing to run.');
+                    process.exit(1);
+                  }
+                  if (repositories.length > maxRepositories) {
+                    console.error('TUF_TIMESTAMP_REPOSITORIES exceeds TUF_TIMESTAMP_MAX_REPOSITORIES');
+                    process.exit(1);
+                  }
+                  if (new Set(repositories).size !== repositories.length) {
+                    console.error('TUF_TIMESTAMP_REPOSITORIES contains duplicates');
+                    process.exit(1);
+                  }
+                  const repositoryPattern = /^[a-z][a-z0-9-]{2,62}$/;
+                  if (repositories.some((repository) => !repositoryPattern.test(repository))) {
+                    console.error('TUF_TIMESTAMP_REPOSITORIES contains an invalid repository ID');
+                    process.exit(1);
+                  }
+                  const minRemaining = Number(process.env.TUF_TIMESTAMP_MIN_REMAINING_SECONDS || '3600');
+                  if (!Number.isSafeInteger(minRemaining) || minRemaining < 0 || minRemaining > 31536000) {
+                    console.error('invalid TUF_TIMESTAMP_MIN_REMAINING_SECONDS', process.env.TUF_TIMESTAMP_MIN_REMAINING_SECONDS);
+                    process.exit(1);
+                  }
+                  let failed = 0;
+                  for (const repositoryId of repositories) {
+                    const response = await fetch(
+                      base + '/v1/tuf/repositories/' + encodeURIComponent(repositoryId) + '/timestamp/renew',
+                      {
+                        method: 'POST',
+                        headers: {
+                          authorization: 'Bearer ' + key,
+                          'content-type': 'application/json',
+                          'x-agent-client': 'tuf-timestamp-cron',
+                        },
+                        body: JSON.stringify({ min_remaining_seconds: minRemaining }),
+                      },
+                    );
+                    const text = await response.text();
+                    if (!response.ok) {
+                      failed += 1;
+                      console.error('TUF timestamp renewal failed', repositoryId, response.status, text);
+                      continue;
+                    }
+                    try {
+                      const summary = JSON.parse(text);
+                      console.log(JSON.stringify({
+                        event: 'tuf_timestamp_cron_repository',
+                        repository_id: repositoryId,
+                        renewed: summary.renewed,
+                        skipped: summary.skipped,
+                        reason: summary.reason,
+                        version: summary.version,
+                        expires: summary.expires,
+                      }));
+                    } catch {
+                      console.log(JSON.stringify({ event: 'tuf_timestamp_cron_repository', repository_id: repositoryId, status: response.status }));
+                    }
+                  }
+                  if (failed > 0) {
+                    console.error('TUF timestamp renewal failed for', failed, 'repository(ies)');
+                    process.exit(1);
+                  }
+              env:
+                - name: NODE_ENV
+                  value: production
+                - name: TUF_TIMESTAMP_API_ORIGIN
+                  value: {{ printf "http://%s-api:%v" (include "signet.fullname" .) .Values.api.port | quote }}
+                - name: TUF_TIMESTAMP_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.tufTimestamp.apiKeySecretRef | quote }}
+                      key: tuf-timestamp-api-key
+                - name: TUF_TIMESTAMP_REPOSITORIES
+                  value: {{ .Values.tufTimestamp.repositories | quote }}
+                - name: TUF_TIMESTAMP_MIN_REMAINING_SECONDS
+                  value: {{ .Values.tufTimestamp.minRemainingSeconds | quote }}
+                - name: TUF_TIMESTAMP_MAX_REPOSITORIES
+                  value: {{ .Values.tufTimestamp.maxRepositories | quote }}
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+{{- end }}

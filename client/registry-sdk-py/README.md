@@ -228,6 +228,18 @@ What you get:
   immutability report (`sha256`, `present`, `object_lock` mode/retention/
   legal-hold or null on non-WORM backends, and `immutability_enforced`; 404
   `ARTIFACT_NOT_FOUND` for missing artifacts; no writes).
+- `RegistryClient.renew_tuf_timestamp(repository_id, *,
+  min_remaining_seconds=None, lifetime_seconds=None)` — authenticated
+  management-plane online timestamp renewal (`tuf:write`). Validates repository
+  ID and 0..31536000 / 1..31536000 integer bounds locally before POSTing
+  `/v1/tuf/repositories/{id}/timestamp/renew`; returns the accepted/skipped
+  summary (versions, expiry, clamping flags, sanitized signer metadata).
+  Requires the API deployment to configure an external `TUF_SIGNER_URL`
+  signer; signer output is re-verified against trusted root keys/threshold/PQC.
+  Fresh timestamps skip (`skipped: true`), exact deterministic replay returns
+  `created: false`, and signer/threshold/PQC/conflict errors surface as
+  `RegistryClientError` with their HTTP status/code. See
+  `docs/tuf-signer-custody.md`.
 - `RegistryClient` TUF reads — `get_tuf_status`, `get_tuf_metadata`,
   `fetch_tuf_metadata` (exact bytes, parsed document, local SHA-256, and
   `digest_verified`; roles `root`, `targets`, `snapshot`, `timestamp`, or

@@ -7536,7 +7536,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7655,7 +7669,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7843,7 +7871,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -7962,7 +8004,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8154,7 +8210,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8274,7 +8344,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8467,7 +8551,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8586,7 +8684,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8774,7 +8886,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -8893,7 +9019,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9081,7 +9221,292 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tuf/repositories/{repositoryId}/timestamp/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    repositoryId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        min_remaining_seconds?: number;
+                        lifetime_seconds?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Timestamp skipped as fresh or exact identical replay */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            repository_id: string;
+                            renewed: boolean;
+                            skipped: boolean;
+                            created?: boolean;
+                            /** @enum {string} */
+                            reason: "renewed" | "replayed" | "timestamp_fresh";
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp" | "mirrors";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            previous_version: number | null;
+                            version: number;
+                            expires: string;
+                            root_version: number;
+                            root_sha256: string;
+                            snapshot_version: number;
+                            snapshot_sha256: string;
+                            requested_lifetime_seconds?: number;
+                            lifetime_seconds: number;
+                            max_lifetime_seconds: number;
+                            clamped_by_root: boolean;
+                            clamped_by_snapshot: boolean;
+                            remaining_seconds?: number;
+                            signer?: {
+                                request_id: string;
+                                key_refs: string[];
+                                algorithms: string[];
+                                signed_at?: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Online timestamp metadata renewed and accepted */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            repository_id: string;
+                            renewed: boolean;
+                            skipped: boolean;
+                            created?: boolean;
+                            /** @enum {string} */
+                            reason: "renewed" | "replayed" | "timestamp_fresh";
+                            details: {
+                                repository_id: string;
+                                /** @enum {string} */
+                                role: "root" | "targets" | "snapshot" | "timestamp" | "mirrors";
+                                version: number;
+                                document_sha256: string;
+                                signed_sha256: string;
+                                length: number;
+                                expires: string;
+                                accepted_at: string;
+                                actor: string;
+                                request_id: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                                role_name?: string;
+                                root_version?: number;
+                                root_sha256?: string;
+                            };
+                            previous_version: number | null;
+                            version: number;
+                            expires: string;
+                            root_version: number;
+                            root_sha256: string;
+                            snapshot_version: number;
+                            snapshot_sha256: string;
+                            requested_lifetime_seconds?: number;
+                            lifetime_seconds: number;
+                            max_lifetime_seconds: number;
+                            clamped_by_root: boolean;
+                            clamped_by_snapshot: boolean;
+                            remaining_seconds?: number;
+                            signer?: {
+                                request_id: string;
+                                key_refs: string[];
+                                algorithms: string[];
+                                signed_at?: string;
+                                valid_signature_count: number;
+                                threshold: number;
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid TUF metadata or parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Repository, metadata, or target not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF threshold, version, expiry, root-binding, or digest conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF metadata exceeds the request-body byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9200,7 +9625,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9388,7 +9827,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9556,6 +10009,20 @@ export interface paths {
                             snapshot_valid: boolean;
                             timestamp_valid: boolean;
                             mirrors_valid: boolean;
+                            expiry_posture?: {
+                                timestamp?: {
+                                    expires: string;
+                                    remaining_seconds: number;
+                                    /** @enum {string} */
+                                    state: "ok" | "expiring" | "expired";
+                                };
+                                snapshot?: {
+                                    expires: string;
+                                    remaining_seconds: number;
+                                    /** @enum {string} */
+                                    state: "ok" | "expiring" | "expired";
+                                };
+                            };
                         };
                     };
                 };
@@ -9629,7 +10096,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9751,7 +10232,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9873,7 +10368,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -9996,7 +10505,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10118,7 +10641,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10240,7 +10777,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10362,7 +10913,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10485,7 +11050,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10624,7 +11203,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10746,7 +11339,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -10869,7 +11476,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description TUF is disabled or not bootstrapped */
+                /** @description External TUF signer unavailable or returned an invalid response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description TUF is disabled, not bootstrapped, or no signer is configured */
                 503: {
                     headers: {
                         [name: string]: unknown;

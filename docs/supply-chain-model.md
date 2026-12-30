@@ -412,14 +412,21 @@ Honest boundaries:
   re-authenticated high-water checks, preserved-target copies, and non-atomic
   remote custody publication) with a checked-in `python-tuf 7.0.1` +
   `securesystemslib 1.6.0` interoperability fixture corpus consumed by
-  core/API, SDK, staged updater, and CLI tests. It does not replace `PUBLIC_KEY`
-  or existing publication verification. A complete external-updater-compatible
-  install/update protocol beyond this bounded staged updater, online timestamp
-  scheduling/external key custody, automatic old-generation deletion,
+  core/API, SDK, staged updater, and CLI tests. Opt-in online timestamp renewal
+  uses an external `signet-tuf-signer-v1` signer/key-custody seam (strict
+  HTTPS/origin/token/timeout/retry bounds; signer output is untrusted input
+  re-verified against current root role keys/threshold/PQC; monotonic version
+  and snapshot/root-capped expiry; fresh skip; deterministic identical replay;
+  disabled-default Helm/Cloudflare schedulers; read-only status expiry posture;
+  loopback dev-only CLI signer helper; no private key material in
+  registry/graph/CAS). It does not replace `PUBLIC_KEY` or existing publication
+  verification. A complete external-updater-compatible install/update protocol
+  beyond this bounded staged updater, online signing of roles beyond timestamp
+  plus built-in production key custody, automatic old-generation deletion,
   automatic/unattended pruning or deletion, crash-atomic multi-file prune
   transactions, and `python-tuf`/`go-tuf` updater interoperability remain
-  proposed; see `docs/tuf-metadata.md` and
-  `docs/tuf-staged-updater-design.md`. Key-rotation POLICY for detached publication keys
+  proposed; see `docs/tuf-metadata.md`, `docs/tuf-staged-updater-design.md`,
+  and `docs/tuf-signer-custody.md`. Key-rotation POLICY for detached publication keys
   remains independently implemented.
 - First-class external witness policy integration (witness attestations,
   cosignatures, quorum, and independence enforcement are implemented).

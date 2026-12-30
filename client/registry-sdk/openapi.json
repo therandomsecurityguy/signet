@@ -18799,8 +18799,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -19272,8 +19302,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -19477,8 +19537,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -19966,8 +20056,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -20171,8 +20291,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -20669,8 +20819,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -20883,8 +21063,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -21356,8 +21566,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -21561,8 +21801,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -22034,8 +22304,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -22239,8 +22539,808 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tuf/repositories/{repositoryId}/timestamp/renew": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{2,62}$"
+            },
+            "required": true,
+            "name": "repositoryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "min_remaining_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 31536000
+                  },
+                  "lifetime_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31536000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Timestamp skipped as fresh or exact identical replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "repository_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                    },
+                    "renewed": {
+                      "type": "boolean"
+                    },
+                    "skipped": {
+                      "type": "boolean"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "renewed",
+                        "replayed",
+                        "timestamp_fresh"
+                      ]
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "repository_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "root",
+                            "targets",
+                            "snapshot",
+                            "timestamp",
+                            "mirrors"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "document_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "signed_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "expires": {
+                          "type": "string"
+                        },
+                        "accepted_at": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "role_name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "root_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "root_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "repository_id",
+                        "role",
+                        "version",
+                        "document_sha256",
+                        "signed_sha256",
+                        "length",
+                        "expires",
+                        "accepted_at",
+                        "actor",
+                        "request_id",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    },
+                    "previous_version": {
+                      "type": "integer",
+                      "nullable": true,
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "expires": {
+                      "type": "string"
+                    },
+                    "root_version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "root_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "snapshot_version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "snapshot_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "requested_lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "max_lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "clamped_by_root": {
+                      "type": "boolean"
+                    },
+                    "clamped_by_snapshot": {
+                      "type": "boolean"
+                    },
+                    "remaining_seconds": {
+                      "type": "integer"
+                    },
+                    "signer": {
+                      "type": "object",
+                      "properties": {
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "key_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "algorithms": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "signed_at": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        }
+                      },
+                      "required": [
+                        "request_id",
+                        "key_refs",
+                        "algorithms",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "repository_id",
+                    "renewed",
+                    "skipped",
+                    "reason",
+                    "details",
+                    "previous_version",
+                    "version",
+                    "expires",
+                    "root_version",
+                    "root_sha256",
+                    "snapshot_version",
+                    "snapshot_sha256",
+                    "lifetime_seconds",
+                    "max_lifetime_seconds",
+                    "clamped_by_root",
+                    "clamped_by_snapshot"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Online timestamp metadata renewed and accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "repository_id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                    },
+                    "renewed": {
+                      "type": "boolean"
+                    },
+                    "skipped": {
+                      "type": "boolean"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "renewed",
+                        "replayed",
+                        "timestamp_fresh"
+                      ]
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "repository_id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{2,62}$"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "root",
+                            "targets",
+                            "snapshot",
+                            "timestamp",
+                            "mirrors"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "document_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "signed_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "length": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "expires": {
+                          "type": "string"
+                        },
+                        "accepted_at": {
+                          "type": "string"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "role_name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                        },
+                        "root_version": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "root_sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        }
+                      },
+                      "required": [
+                        "repository_id",
+                        "role",
+                        "version",
+                        "document_sha256",
+                        "signed_sha256",
+                        "length",
+                        "expires",
+                        "accepted_at",
+                        "actor",
+                        "request_id",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    },
+                    "previous_version": {
+                      "type": "integer",
+                      "nullable": true,
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "expires": {
+                      "type": "string"
+                    },
+                    "root_version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "root_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "snapshot_version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "snapshot_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "requested_lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "max_lifetime_seconds": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "clamped_by_root": {
+                      "type": "boolean"
+                    },
+                    "clamped_by_snapshot": {
+                      "type": "boolean"
+                    },
+                    "remaining_seconds": {
+                      "type": "integer"
+                    },
+                    "signer": {
+                      "type": "object",
+                      "properties": {
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "key_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "algorithms": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "signed_at": {
+                          "type": "string"
+                        },
+                        "valid_signature_count": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "threshold": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        }
+                      },
+                      "required": [
+                        "request_id",
+                        "key_refs",
+                        "algorithms",
+                        "valid_signature_count",
+                        "threshold"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "repository_id",
+                    "renewed",
+                    "skipped",
+                    "reason",
+                    "details",
+                    "previous_version",
+                    "version",
+                    "expires",
+                    "root_version",
+                    "root_sha256",
+                    "snapshot_version",
+                    "snapshot_sha256",
+                    "lifetime_seconds",
+                    "max_lifetime_seconds",
+                    "clamped_by_root",
+                    "clamped_by_snapshot"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid TUF metadata or parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "tuf:write scope and lifecycle revoke authority (scope and namespace) for automatic target-removal revocation required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository, metadata, or target not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TUF threshold, version, expiry, root-binding, or digest conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "TUF metadata exceeds the request-body byte limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -22712,8 +23812,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -22917,8 +24047,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -23522,6 +24682,59 @@
                     },
                     "mirrors_valid": {
                       "type": "boolean"
+                    },
+                    "expiry_posture": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "object",
+                          "properties": {
+                            "expires": {
+                              "type": "string"
+                            },
+                            "remaining_seconds": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "expiring",
+                                "expired"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "expires",
+                            "remaining_seconds",
+                            "state"
+                          ]
+                        },
+                        "snapshot": {
+                          "type": "object",
+                          "properties": {
+                            "expires": {
+                              "type": "string"
+                            },
+                            "remaining_seconds": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "expiring",
+                                "expired"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "expires",
+                            "remaining_seconds",
+                            "state"
+                          ]
+                        }
+                      }
                     }
                   },
                   "required": [
@@ -23688,8 +24901,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -23906,8 +25149,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -24124,8 +25397,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -24351,8 +25654,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -24569,8 +25902,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -24787,8 +26150,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -25005,8 +26398,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -25222,8 +26645,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -25514,8 +26967,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -25730,8 +27213,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -25948,8 +27461,38 @@
               }
             }
           },
+          "502": {
+            "description": "External TUF signer unavailable or returned an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
           "503": {
-            "description": "TUF is disabled or not bootstrapped",
+            "description": "TUF is disabled, not bootstrapped, or no signer is configured",
             "content": {
               "application/json": {
                 "schema": {

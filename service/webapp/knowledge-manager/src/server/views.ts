@@ -88,6 +88,7 @@ import type {
   TufDelegatedTargetsStatus,
   TufMetadataDetails,
   TufMetadataFetch,
+  TufExpiryPosture,
   TufRepositoryStatus,
   TufTargetContentFetch,
   TufTargetVerification,
@@ -3826,6 +3827,15 @@ function renderTufOptionalCode(value: number | undefined): string {
   return value === undefined ? '<span class="muted">—</span>' : `<code>${escapeHtml(String(value))}</code>`;
 }
 
+function renderTufExpiryPosture(label: string, posture: TufExpiryPosture | undefined): string {
+  if (!posture) return '';
+  const badgeClass = posture.state === 'ok' ? 'published' : 'revoked';
+  return kvRow(
+    label,
+    `<span class="state-badge ${badgeClass}">${escapeHtml(posture.state)}</span> expires <code>${escapeHtml(posture.expires)}</code> (${escapeHtml(String(posture.remaining_seconds))}s remaining)`,
+  );
+}
+
 function renderTufStatusPanel(status: TufRepositoryStatus): string {
   const roles = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as const;
   const details = roles
@@ -3877,6 +3887,8 @@ function renderTufStatusPanel(status: TufRepositoryStatus): string {
       ${kvRow('snapshot_valid', renderTufValidityBadge(status.snapshot_valid))}
       ${kvRow('timestamp_valid', renderTufValidityBadge(status.timestamp_valid))}
       ${kvRow('mirrors_valid', renderTufValidityBadge(status.mirrors_valid))}
+      ${renderTufExpiryPosture('timestamp_expiry', status.expiry_posture?.timestamp)}
+      ${renderTufExpiryPosture('snapshot_expiry', status.expiry_posture?.snapshot)}
     </div>
     <h3>Accepted metadata</h3>
     ${detailsTable}

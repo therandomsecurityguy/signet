@@ -73,6 +73,9 @@ The TUF scenario covers:
    the same valid status, current and historical metadata versions,
    consistent-snapshot layout documents, client-state record/state, CAS state
    bytes, and optimistic-concurrency conflict behavior
+7. opt-in online timestamp renewal through a test `TufSigner` (external signer
+   seam) advances timestamp version 2 → 3 with accepted details, updated
+   status/posture/layout reads, and no private-key custody in graph/CAS
 
 ## Governance/certification pack
 

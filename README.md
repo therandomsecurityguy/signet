@@ -168,9 +168,12 @@ For the readiness battery and safe-to-use read surfaces, see
   verification plus bounded refresh/update/fetch/install-state tooling
   (including nested target install, verification, scan, and pruning), a
   bounded local staged updater with immutable generations/lock/journal
-  recovery, and a checked-in `python-tuf` interoperability fixture corpus. See
-  [`docs/tuf-metadata.md`](docs/tuf-metadata.md) and
-  [`docs/tuf-staged-updater-design.md`](docs/tuf-staged-updater-design.md).
+  recovery, a checked-in `python-tuf` interoperability fixture corpus, and an
+  opt-in external signer seam with bounded online timestamp renewal,
+  disabled-default schedulers, and read-only expiry posture. See
+  [`docs/tuf-metadata.md`](docs/tuf-metadata.md),
+  [`docs/tuf-staged-updater-design.md`](docs/tuf-staged-updater-design.md), and
+  [`docs/tuf-signer-custody.md`](docs/tuf-signer-custody.md).
 
 ### Discovery, operations, and interfaces
 

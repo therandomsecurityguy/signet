@@ -91,6 +91,33 @@ spec:
               value: {{ .Values.tuf.requirePqc | quote }}
             - name: TUF_ROOT_BOOTSTRAP
               value: {{ .Values.tuf.bootstrapRoots | toJson | quote }}
+            - name: TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS
+              value: {{ .Values.tuf.timestampRenewal.defaultLifetimeSeconds | quote }}
+            - name: TUF_TIMESTAMP_MAX_LIFETIME_SECONDS
+              value: {{ .Values.tuf.timestampRenewal.maxLifetimeSeconds | quote }}
+            - name: TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS
+              value: {{ .Values.tuf.timestampRenewal.expiringWithinSeconds | quote }}
+            {{- if .Values.tuf.signer.url }}
+            - name: TUF_SIGNER_URL
+              value: {{ .Values.tuf.signer.url | quote }}
+            {{- end }}
+            {{- if .Values.tuf.signer.allowedOrigins }}
+            - name: TUF_SIGNER_ALLOWED_ORIGINS
+              value: {{ .Values.tuf.signer.allowedOrigins | quote }}
+            {{- end }}
+            {{- if and .Values.tuf.signer.url .Values.tuf.signer.tokenSecretRef }}
+            - name: TUF_SIGNER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.tuf.signer.tokenSecretRef | quote }}
+                  key: {{ .Values.tuf.signer.tokenSecretKey | quote }}
+            {{- end }}
+            - name: TUF_SIGNER_TIMEOUT_MS
+              value: {{ .Values.tuf.signer.timeoutMs | quote }}
+            - name: TUF_SIGNER_MAX_ATTEMPTS
+              value: {{ .Values.tuf.signer.maxAttempts | quote }}
+            - name: TUF_SIGNER_ALLOW_HTTP
+              value: {{ .Values.tuf.signer.allowHttp | quote }}
             - name: REVALIDATION_AUTO_RECERTIFY
               value: {{ .Values.revalidation.autoRecertify | quote }}
             {{- if eq .Values.registryGraph.backend "d1" }}

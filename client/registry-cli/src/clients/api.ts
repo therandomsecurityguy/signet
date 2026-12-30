@@ -406,6 +406,14 @@ export type RegistryOperatorApiClient = {
   listRevalidationJobs(): Promise<Record<string, unknown>>;
   getRevalidationJob(jobId: string): Promise<Record<string, unknown>>;
   getTufStatus(repositoryId: string): Promise<Record<string, unknown>>;
+  renewTufTimestamp(
+    input: {
+      repositoryId: string;
+      minRemainingSeconds?: number;
+      lifetimeSeconds?: number;
+    },
+    apiToken: string,
+  ): Promise<Record<string, unknown>>;
   getTufClientState(repositoryId: string, apiToken: string): Promise<Record<string, unknown>>;
   putTufClientState(
     input: {
@@ -1943,6 +1951,31 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   async getTufStatus(repositoryId: string): Promise<Record<string, unknown>> {
     return await this.fetchJson(
       `/v1/tuf/repositories/${encodeURIComponent(repositoryId)}/status`,
+    );
+  }
+
+  async renewTufTimestamp(
+    input: {
+      repositoryId: string;
+      minRemainingSeconds?: number;
+      lifetimeSeconds?: number;
+    },
+    apiToken: string,
+  ): Promise<Record<string, unknown>> {
+    return await this.fetchJson(
+      `/v1/tuf/repositories/${encodeURIComponent(input.repositoryId)}/timestamp/renew`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...(input.minRemainingSeconds !== undefined
+            ? { min_remaining_seconds: input.minRemainingSeconds }
+            : {}),
+          ...(input.lifetimeSeconds !== undefined
+            ? { lifetime_seconds: input.lifetimeSeconds }
+            : {}),
+        }),
+      },
+      apiToken,
     );
   }
 

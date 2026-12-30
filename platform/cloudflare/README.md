@@ -279,6 +279,17 @@ loopback request:
   the scheduled invocation. Helm `revalidation.autoRecertify` and API
   `REVALIDATION_AUTO_RECERTIFY` mirror this opt-in and pass the flag to API
   attention readiness.
+- Opt-in `TUF_TIMESTAMP_ENABLED=true` (default false, strict boolean;
+  requires `TUF_ENABLED=true` and an external `TUF_SIGNER_URL` signer via
+  `TUF_SIGNER_ALLOWED_ORIGINS` / optional `TUF_SIGNER_TOKEN` and bounded
+  timeout/retry vars) runs bounded online timestamp renewal in-process for
+  `TUF_TIMESTAMP_REPOSITORIES` (comma-separated, no duplicates, at most
+  `TUF_TIMESTAMP_MAX_REPOSITORIES` 1..200 default 50), skipping timestamps with
+  at least `TUF_TIMESTAMP_MIN_REMAINING_SECONDS` (0..31536000 default 3600).
+  Fresh timestamps skip; any repository failure rejects the scheduled
+  invocation with metadata unchanged and failure audit rows. The scheduled
+  handler runs this lane alongside revalidation/webhooks/workspace expiry.
+  See `docs/tuf-signer-custody.md`.
 - Opt-in `WORKSPACE_EXPIRY_ENABLED=true` (default false; invalid values fail
   closed) also runs the bounded workspace expiry sweep in-process on the
   scheduled handler with `author: "workspace-expiry-cron"` and

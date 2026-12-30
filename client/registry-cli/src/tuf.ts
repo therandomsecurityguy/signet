@@ -4,6 +4,7 @@ import { lstat, mkdir, open, opendir, readFile, readlink, realpath, rename, rm, 
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
+import { startTufLocalSignerServer } from './tuf-signer.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
 import { sha256Hex } from './clients/verify.js';
 import {
@@ -67,6 +68,8 @@ import {
 
 export type TufAction =
   | 'status'
+  | 'timestamp-renew'
+  | 'signer-serve'
   | 'metadata'
   | 'target-content'
   | 'verify-target'
@@ -135,6 +138,10 @@ const STAGED_USAGE_FLAGS =
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
+  'timestamp-renew':
+    'registry-operator tuf timestamp renew --repository-id <id> --api-token <token> [--min-remaining-seconds <n>] [--lifetime-seconds <n>]',
+  'signer-serve':
+    'registry-operator tuf signer serve --key-file <pem> --keyid <hex> --repository-id <id> [--repository-id <id> ...] [--host 127.0.0.1|::1|localhost] [--port <n>] [--key-ref <label>]',
   metadata:
     'registry-operator tuf metadata --repository-id <id> --role root|targets|snapshot|timestamp|mirrors [--version <n>] [--role-name <delegated-role>]',
   'target-content':
@@ -4657,6 +4664,94 @@ export async function runTufCommand(
       }
       throw error;
     }
+  }
+
+  if (action === 'signer-serve') {
+    const usage = USAGE['signer-serve'];
+    const keyFilePath = requireStringArg(args, 'key-file', usage);
+    const keyid = requireStringArg(args, 'keyid', usage);
+    if (!SHA256_HEX.test(keyid)) {
+      throw new Error(`Usage: ${usage} (--keyid must be 64 lowercase hex characters)`);
+    }
+    const rawRepositories = args['repository-id'];
+    const repositoryIds = (
+      Array.isArray(rawRepositories)
+        ? rawRepositories
+        : rawRepositories !== undefined
+          ? [rawRepositories]
+          : []
+    )
+      .flatMap((entry) => (typeof entry === 'string' ? entry.split(',') : []))
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.length > 0);
+    if (repositoryIds.length === 0) {
+      throw new Error(`Usage: ${usage} (at least one --repository-id is required)`);
+    }
+    if (repositoryIds.some((id) => !REPOSITORY_ID_PATTERN.test(id))) {
+      throw new Error(
+        `Usage: ${usage} (--repository-id must be 3-63 lowercase letters, digits, or dashes and start with a letter)`,
+      );
+    }
+    const host = readOptionalStringArg(args, 'host', usage) ?? '127.0.0.1';
+    const port =
+      readOptionalIntegerArg(args, 'port', usage, { min: 0, max: 65535 }) ?? 8787;
+    const keyRef = readOptionalStringArg(args, 'key-ref', usage) ?? 'local-dev-key-file';
+    const server = await startTufLocalSignerServer({
+      keyFilePath,
+      keyid,
+      repositoryIds,
+      keyRef,
+      host,
+      port,
+    });
+    log(
+      redactTufSummary({
+        dev_only: true,
+        protocol: 'signet-tuf-signer-v1',
+        url: server.url,
+        host: server.host,
+        port: server.port,
+        keyid: server.signer.keyid,
+        algorithm: server.signer.algorithm,
+        key_ref: server.signer.keyRef,
+        repository_ids: server.signer.repositoryIds,
+      }),
+    );
+    await new Promise<void>((resolve) => {
+      const stop = () => {
+        process.off('SIGINT', stop);
+        process.off('SIGTERM', stop);
+        resolve();
+      };
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+    });
+    await server.close();
+    return { stopped: true };
+  }
+
+  if (action === 'timestamp-renew') {
+    const usage = USAGE['timestamp-renew'];
+    const repositoryId = requireRepositoryId(args, usage);
+    const apiToken = requireStringArg(args, 'api-token', usage);
+    const minRemainingSeconds = readOptionalIntegerArg(args, 'min-remaining-seconds', usage, {
+      min: 0,
+      max: 31_536_000,
+    });
+    const lifetimeSeconds = readOptionalIntegerArg(args, 'lifetime-seconds', usage, {
+      min: 1,
+      max: 31_536_000,
+    });
+    const result = await api.renewTufTimestamp(
+      {
+        repositoryId,
+        ...(minRemainingSeconds !== undefined ? { minRemainingSeconds } : {}),
+        ...(lifetimeSeconds !== undefined ? { lifetimeSeconds } : {}),
+      },
+      apiToken,
+    );
+    log(redactTufSummary(result));
+    return result;
   }
 
   if (action === 'client-state-get') {
