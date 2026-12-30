@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Mapping, Optional, Sequence, Union
@@ -7827,3 +7827,1470 @@ __all__ = [
     "tuf_client_state_previous_inputs",
     "verify_tuf_timestamp_metadata",
 ]
+
+
+
+class TufStagedUpdateError(ValueError):
+    """Raised when a TUF staged update manifest or request is invalid."""
+
+    def __init__(self, message: str, code: str = "TUF_STAGED_UPDATE_INVALID"):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+TUF_STAGED_GENERATION_FORMAT = "signet-tuf-generation-v1"
+TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES = 1024 * 1024
+TUF_STAGED_GENERATION_MAX_FILES = 512
+TUF_STAGED_GENERATION_MAX_FILE_BYTES = 16 * 1024 * 1024
+TUF_STAGED_GENERATION_MAX_TOTAL_BYTES = 256 * 1024 * 1024
+_STAGED_METADATA_FILENAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+_STAGED_MANIFEST_LIMITS = {
+    "max_depth": 32,
+    "max_nodes": 8192,
+    "max_object_fields": 4096,
+    "max_array_items": 2048,
+    "max_json_string_characters": 65536,
+}
+
+
+@dataclass(frozen=True)
+class TufStagedUpdateVersions:
+    root: int
+    targets: int
+    snapshot: Optional[int]
+    timestamp: Optional[int]
+    delegated: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class TufStagedUpdatePlanTarget:
+    target_path: str
+    action: str
+    targets_role: str
+    targets_version: int
+    target_sha256: str
+    length: int
+    previous_sha256: Optional[str] = None
+    previous_length: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class TufStagedUpdatePlan:
+    valid: bool
+    reason: str
+    previous_generation_id: Optional[str]
+    previous_root_sha256: str
+    root_sha256: str
+    root_updated: bool
+    target_paths: Sequence[str] = ()
+    targets: Sequence[TufStagedUpdatePlanTarget] = ()
+    install_target_paths: Sequence[str] = ()
+    update_target_paths: Sequence[str] = ()
+    unchanged_target_paths: Sequence[str] = ()
+    all_install_target_paths: Sequence[str] = ()
+    preserved_target_paths: Sequence[str] = ()
+    attempts: Sequence[TufMirrorFetchAttempt] = ()
+    message: Optional[str] = None
+    previous_root_version: Optional[int] = None
+    root_version: Optional[int] = None
+    repository_id: Optional[str] = None
+    consistent_snapshot: Optional[bool] = None
+    versions: Optional[TufStagedUpdateVersions] = None
+    previous_versions: Optional[TufStagedUpdateVersions] = None
+    state: Optional[TufClientState] = None
+    failed_path: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class TufStagedUpdateResult:
+    valid: bool
+    reason: str
+    message: Optional[str] = None
+    generation_id: Optional[str] = None
+    manifest_sha256: Optional[str] = None
+    repository_id: Optional[str] = None
+    root_sha256: Optional[str] = None
+    root_version: Optional[int] = None
+    consistent_snapshot: Optional[bool] = None
+    require_pqc: Optional[bool] = None
+    previous_generation_id: Optional[str] = None
+    previous_root_sha256: Optional[str] = None
+    root_updated: Optional[bool] = None
+    versions: Optional[TufStagedUpdateVersions] = None
+    target_paths: Optional[Sequence[str]] = None
+    file_count: Optional[int] = None
+    total_bytes: Optional[int] = None
+    manifest: Optional[Mapping[str, Any]] = None
+    manifest_bytes: Optional[bytes] = None
+    files: Optional[Mapping[str, bytes]] = None
+    client_state: Optional[TufClientState] = None
+    install_state: Optional[TufInstallState] = None
+
+
+@dataclass(frozen=True)
+class TufStagedUpdateVerification:
+    valid: bool
+    reason: str
+    target_paths: Sequence[str] = ()
+    files_verified: int = 0
+    total_bytes: int = 0
+    message: Optional[str] = None
+    generation_id: Optional[str] = None
+    manifest_sha256: Optional[str] = None
+    repository_id: Optional[str] = None
+    root_sha256: Optional[str] = None
+    root_version: Optional[int] = None
+    consistent_snapshot: Optional[bool] = None
+    require_pqc: Optional[bool] = None
+    previous_generation_id: Optional[str] = None
+    previous_root_sha256: Optional[str] = None
+    root_updated: Optional[bool] = None
+    versions: Optional[TufStagedUpdateVersions] = None
+
+
+def _staged_is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and _SHA256_HEX.fullmatch(value) is not None
+
+
+def _staged_is_positive_int(value: Any) -> bool:
+    return _is_positive_safe_integer(value)
+
+
+def _staged_is_non_negative_int(value: Any) -> bool:
+    return _is_safe_integer(value) and float(value) >= 0
+
+
+def _staged_is_generation_id(value: Any) -> bool:
+    return _staged_is_sha256(value)
+
+
+def _staged_is_safe_metadata_filename(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and _STAGED_METADATA_FILENAME_PATTERN.fullmatch(value) is not None
+        and ".." not in value
+        and not value.endswith(".")
+    )
+
+
+def _staged_bytes(value: Any, label: str) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, bytearray):
+        return bytes(value)
+    if isinstance(value, str):
+        try:
+            return value.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise TufStagedUpdateError(f"{label} must be valid UTF-8.") from error
+    raise TufStagedUpdateError(f"{label} must be bytes or UTF-8 text.")
+
+
+def _staged_failure(reason: str, message: Optional[str] = None) -> TufStagedUpdateVerification:
+    return TufStagedUpdateVerification(
+        valid=False,
+        reason=reason,
+        message=message,
+    )
+
+
+def _staged_versions_to_dict(versions: TufStagedUpdateVersions) -> dict[str, Any]:
+    return {
+        "root": int(versions.root),
+        "targets": int(versions.targets),
+        "snapshot": None if versions.snapshot is None else int(versions.snapshot),
+        "timestamp": None if versions.timestamp is None else int(versions.timestamp),
+        "delegated": {
+            role_name: int(version)
+            for role_name, version in sorted(versions.delegated.items())
+        },
+    }
+
+
+def _staged_versions_from_dict(value: Mapping[str, Any]) -> TufStagedUpdateVersions:
+    return TufStagedUpdateVersions(
+        root=int(value["root"]),
+        targets=int(value["targets"]),
+        snapshot=None if value["snapshot"] is None else int(value["snapshot"]),
+        timestamp=None if value["timestamp"] is None else int(value["timestamp"]),
+        delegated={
+            role_name: int(version)
+            for role_name, version in sorted(value["delegated"].items())
+        },
+    )
+
+
+def _staged_version_summary(state: TufClientState) -> TufStagedUpdateVersions:
+    return TufStagedUpdateVersions(
+        root=state.root_version,
+        targets=state.targets.version,
+        snapshot=None if state.snapshot is None else state.snapshot.version,
+        timestamp=None if state.timestamp is None else state.timestamp.version,
+        delegated={
+            role_name: state.delegated[role_name].version
+            for role_name in sorted(state.delegated)
+        }
+        if state.delegated
+        else {},
+    )
+
+
+def _normalize_staged_versions(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise TufStagedUpdateError("Manifest versions must be an object.")
+    allowed = {"root", "targets", "snapshot", "timestamp", "delegated"}
+    if any(key not in allowed for key in raw):
+        raise TufStagedUpdateError("Manifest versions contains an unsupported field.")
+    if not _staged_is_positive_int(raw.get("root")):
+        raise TufStagedUpdateError("Manifest versions.root must be a positive integer.")
+    if not _staged_is_positive_int(raw.get("targets")):
+        raise TufStagedUpdateError("Manifest versions.targets must be a positive integer.")
+    snapshot = raw.get("snapshot")
+    if snapshot is not None and not _staged_is_positive_int(snapshot):
+        raise TufStagedUpdateError("Manifest versions.snapshot must be null or a positive integer.")
+    timestamp = raw.get("timestamp")
+    if timestamp is not None and not _staged_is_positive_int(timestamp):
+        raise TufStagedUpdateError("Manifest versions.timestamp must be null or a positive integer.")
+    delegated_raw = raw.get("delegated")
+    if not isinstance(delegated_raw, dict):
+        raise TufStagedUpdateError("Manifest versions.delegated must be an object.")
+    delegated: dict[str, int] = {}
+    for role_name in sorted(delegated_raw):
+        version = delegated_raw[role_name]
+        if not _is_valid_delegated_role_name(role_name) or not _staged_is_positive_int(version):
+            raise TufStagedUpdateError(
+                "Manifest versions.delegated must map delegated role names to positive integers."
+            )
+        delegated[role_name] = int(float(version))
+    return {
+        "root": int(float(raw["root"])),
+        "targets": int(float(raw["targets"])),
+        "snapshot": None if snapshot is None else int(float(snapshot)),
+        "timestamp": None if timestamp is None else int(float(timestamp)),
+        "delegated": delegated,
+    }
+
+
+def _normalize_staged_manifest(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise TufStagedUpdateError("TUF generation manifest must be a JSON object.")
+    allowed = {
+        "format",
+        "repository_id",
+        "root_sha256",
+        "root_version",
+        "consistent_snapshot",
+        "require_pqc",
+        "previous_generation_id",
+        "previous_root_sha256",
+        "root_updated",
+        "versions",
+        "metadata",
+        "targets",
+        "client_state_sha256",
+        "install_state_sha256",
+        "files",
+    }
+    if any(key not in allowed for key in raw):
+        raise TufStagedUpdateError("Manifest contains an unsupported field.")
+    if raw.get("format") != TUF_STAGED_GENERATION_FORMAT:
+        raise TufStagedUpdateError(f"Manifest format must be {TUF_STAGED_GENERATION_FORMAT}.")
+    repository_id = raw.get("repository_id")
+    if not isinstance(repository_id, str) or _REPOSITORY_ID_PATTERN.fullmatch(repository_id) is None:
+        raise TufStagedUpdateError("Manifest repository_id is invalid.")
+    root_sha256 = raw.get("root_sha256")
+    if not _staged_is_sha256(root_sha256):
+        raise TufStagedUpdateError("Manifest root_sha256 is invalid.")
+    root_version_raw = raw.get("root_version")
+    if not _staged_is_positive_int(root_version_raw):
+        raise TufStagedUpdateError("Manifest root_version must be a positive integer.")
+    root_version = int(float(root_version_raw))
+    consistent_snapshot = raw.get("consistent_snapshot")
+    if not isinstance(consistent_snapshot, bool):
+        raise TufStagedUpdateError("Manifest consistent_snapshot must be a boolean.")
+    require_pqc = raw.get("require_pqc")
+    if not isinstance(require_pqc, bool):
+        raise TufStagedUpdateError("Manifest require_pqc must be a boolean.")
+    previous_generation_id = raw.get("previous_generation_id")
+    if previous_generation_id is not None and not _staged_is_generation_id(previous_generation_id):
+        raise TufStagedUpdateError(
+            "Manifest previous_generation_id must be null or a SHA-256 hex digest."
+        )
+    previous_root_sha256 = raw.get("previous_root_sha256")
+    if not _staged_is_sha256(previous_root_sha256):
+        raise TufStagedUpdateError("Manifest previous_root_sha256 is invalid.")
+    root_updated = raw.get("root_updated")
+    if not isinstance(root_updated, bool):
+        raise TufStagedUpdateError("Manifest root_updated must be a boolean.")
+    if not root_updated and previous_root_sha256 != root_sha256:
+        raise TufStagedUpdateError(
+            "Manifest previous_root_sha256 must equal root_sha256 when root_updated is false."
+        )
+    if root_updated and previous_root_sha256 == root_sha256:
+        raise TufStagedUpdateError(
+            "Manifest previous_root_sha256 must differ from root_sha256 when root_updated is true."
+        )
+    client_state_sha256 = raw.get("client_state_sha256")
+    if not _staged_is_sha256(client_state_sha256):
+        raise TufStagedUpdateError("Manifest client_state_sha256 is invalid.")
+    install_state_sha256 = raw.get("install_state_sha256")
+    if not _staged_is_sha256(install_state_sha256):
+        raise TufStagedUpdateError("Manifest install_state_sha256 is invalid.")
+    versions = _normalize_staged_versions(raw.get("versions"))
+    if versions["root"] != root_version:
+        raise TufStagedUpdateError("Manifest versions.root must match root_version.")
+    if consistent_snapshot and (versions["snapshot"] is None or versions["timestamp"] is None):
+        raise TufStagedUpdateError(
+            "Consistent-snapshot manifests must include snapshot and timestamp versions."
+        )
+
+    raw_metadata = raw.get("metadata")
+    if not isinstance(raw_metadata, list) or len(raw_metadata) > 129:
+        raise TufStagedUpdateError("Manifest metadata must be an array with at most 129 entries.")
+    metadata: list[dict[str, Any]] = []
+    metadata_keys: set[str] = set()
+    metadata_paths: set[str] = set()
+    for item in raw_metadata:
+        if not isinstance(item, dict):
+            raise TufStagedUpdateError("Manifest metadata entries must be objects.")
+        entry_allowed = {"role", "role_name", "version", "sha256", "length", "path"}
+        if any(key not in entry_allowed for key in item):
+            raise TufStagedUpdateError("Manifest metadata entry contains an unsupported field.")
+        role = item.get("role")
+        role_name = item.get("role_name")
+        if role not in ("targets", "snapshot", "timestamp"):
+            raise TufStagedUpdateError(
+                "Manifest metadata role must be targets, snapshot, or timestamp."
+            )
+        if role_name is not None and not _is_valid_delegated_role_name(role_name):
+            raise TufStagedUpdateError(
+                "Manifest metadata role_name must be null or a delegated role name."
+            )
+        if role != "targets" and role_name is not None:
+            raise TufStagedUpdateError(
+                "Manifest metadata role_name is only valid for targets metadata."
+            )
+        if not _staged_is_positive_int(item.get("version")):
+            raise TufStagedUpdateError("Manifest metadata version must be a positive integer.")
+        if not _staged_is_sha256(item.get("sha256")):
+            raise TufStagedUpdateError("Manifest metadata sha256 is invalid.")
+        if not _staged_is_non_negative_int(item.get("length")):
+            raise TufStagedUpdateError("Manifest metadata length must be a non-negative integer.")
+        path_value = item.get("path")
+        if (
+            not isinstance(path_value, str)
+            or not path_value.startswith("metadata/")
+            or not _staged_is_safe_metadata_filename(path_value[len("metadata/"):])
+        ):
+            raise TufStagedUpdateError("Manifest metadata path must be metadata/<safe filename>.")
+        key = f"{role}:{role_name or ''}"
+        if key in metadata_keys:
+            raise TufStagedUpdateError(f"Manifest contains duplicate metadata role entry: {key}.")
+        if path_value in metadata_paths:
+            raise TufStagedUpdateError(f"Manifest contains duplicate metadata path: {path_value}.")
+        metadata_keys.add(key)
+        metadata_paths.add(path_value)
+        metadata.append(
+            {
+                "role": role,
+                "role_name": role_name,
+                "version": int(float(item["version"])),
+                "sha256": item["sha256"],
+                "length": int(float(item["length"])),
+                "path": path_value,
+            }
+        )
+    for index in range(1, len(metadata)):
+        if metadata[index - 1]["path"] >= metadata[index]["path"]:
+            raise TufStagedUpdateError("Manifest metadata entries must be sorted by path.")
+
+    raw_targets = raw.get("targets")
+    if not isinstance(raw_targets, list) or len(raw_targets) > 256:
+        raise TufStagedUpdateError("Manifest targets must be an array with at most 256 entries.")
+    targets: list[dict[str, Any]] = []
+    target_paths: set[str] = set()
+    for item in raw_targets:
+        if not isinstance(item, dict):
+            raise TufStagedUpdateError("Manifest target entries must be objects.")
+        entry_allowed = {
+            "target_path",
+            "sha256",
+            "length",
+            "targets_role",
+            "targets_version",
+            "path",
+        }
+        if any(key not in entry_allowed for key in item):
+            raise TufStagedUpdateError("Manifest target entry contains an unsupported field.")
+        target_path = item.get("target_path")
+        if not _is_valid_target_path(target_path):
+            raise TufStagedUpdateError("Manifest target_path is invalid.")
+        if not _staged_is_sha256(item.get("sha256")):
+            raise TufStagedUpdateError("Manifest target sha256 is invalid.")
+        if not _staged_is_non_negative_int(item.get("length")):
+            raise TufStagedUpdateError("Manifest target length must be a non-negative integer.")
+        targets_role = item.get("targets_role")
+        if not _is_valid_install_state_role(targets_role):
+            raise TufStagedUpdateError("Manifest target targets_role is invalid.")
+        if not _staged_is_positive_int(item.get("targets_version")):
+            raise TufStagedUpdateError(
+                "Manifest target targets_version must be a positive integer."
+            )
+        if item.get("path") != f"targets/{target_path}":
+            raise TufStagedUpdateError("Manifest target path must be targets/<target_path>.")
+        if target_path in target_paths:
+            raise TufStagedUpdateError(f"Manifest contains duplicate target path: {target_path}.")
+        target_paths.add(target_path)
+        targets.append(
+            {
+                "target_path": target_path,
+                "sha256": item["sha256"],
+                "length": int(float(item["length"])),
+                "targets_role": targets_role,
+                "targets_version": int(float(item["targets_version"])),
+                "path": item["path"],
+            }
+        )
+    for index in range(1, len(targets)):
+        if targets[index - 1]["target_path"] >= targets[index]["target_path"]:
+            raise TufStagedUpdateError("Manifest targets must be sorted by target_path.")
+
+    raw_files = raw.get("files")
+    if not isinstance(raw_files, list) or len(raw_files) > TUF_STAGED_GENERATION_MAX_FILES:
+        raise TufStagedUpdateError(
+            f"Manifest files must be an array with at most {TUF_STAGED_GENERATION_MAX_FILES} entries."
+        )
+    expected_kinds: dict[str, str] = {
+        "root.json": "root",
+        "mirrors.json": "mirrors",
+        "client-state.json": "client_state",
+        "install-state.json": "install_state",
+    }
+    for entry in metadata:
+        expected_kinds[entry["path"]] = "metadata"
+    for entry in targets:
+        expected_kinds[entry["path"]] = "target"
+    files: list[dict[str, Any]] = []
+    file_paths: set[str] = set()
+    total_bytes = 0
+    for item in raw_files:
+        if not isinstance(item, dict):
+            raise TufStagedUpdateError("Manifest file entries must be objects.")
+        entry_allowed = {"path", "sha256", "length", "kind"}
+        if any(key not in entry_allowed for key in item):
+            raise TufStagedUpdateError("Manifest file entry contains an unsupported field.")
+        path_value = item.get("path")
+        kind = item.get("kind")
+        if not isinstance(path_value, str) or not path_value or len(path_value) > 600:
+            raise TufStagedUpdateError("Manifest file path is invalid.")
+        if kind not in (
+            "root",
+            "mirrors",
+            "metadata",
+            "target",
+            "client_state",
+            "install_state",
+        ):
+            raise TufStagedUpdateError("Manifest file kind is invalid.")
+        if not _staged_is_sha256(item.get("sha256")):
+            raise TufStagedUpdateError("Manifest file sha256 is invalid.")
+        length = item.get("length")
+        if (
+            not _staged_is_non_negative_int(length)
+            or float(length) > TUF_STAGED_GENERATION_MAX_FILE_BYTES
+        ):
+            raise TufStagedUpdateError(
+                f"Manifest file length must be between 0 and {TUF_STAGED_GENERATION_MAX_FILE_BYTES}."
+            )
+        length_int = int(float(length))
+        if expected_kinds.get(path_value) != kind:
+            raise TufStagedUpdateError(f"Manifest file entry path/kind mismatch: {path_value}.")
+        if path_value in file_paths:
+            raise TufStagedUpdateError(f"Manifest contains duplicate file path: {path_value}.")
+        file_paths.add(path_value)
+        total_bytes += length_int
+        if total_bytes > TUF_STAGED_GENERATION_MAX_TOTAL_BYTES:
+            raise TufStagedUpdateError(
+                f"Manifest total file bytes exceed {TUF_STAGED_GENERATION_MAX_TOTAL_BYTES}."
+            )
+        files.append(
+            {
+                "path": path_value,
+                "sha256": item["sha256"],
+                "length": length_int,
+                "kind": kind,
+            }
+        )
+    for index in range(1, len(files)):
+        if files[index - 1]["path"] >= files[index]["path"]:
+            raise TufStagedUpdateError("Manifest files must be sorted by path.")
+    for expected_path in expected_kinds:
+        if expected_path not in file_paths:
+            raise TufStagedUpdateError(
+                f"Manifest files is missing required path: {expected_path}."
+            )
+    by_path = {entry["path"]: entry for entry in files}
+    if by_path["root.json"]["sha256"] != root_sha256:
+        raise TufStagedUpdateError("Manifest root.json file digest must equal root_sha256.")
+    if by_path["client-state.json"]["sha256"] != client_state_sha256:
+        raise TufStagedUpdateError(
+            "Manifest client-state.json file digest must equal client_state_sha256."
+        )
+    if by_path["install-state.json"]["sha256"] != install_state_sha256:
+        raise TufStagedUpdateError(
+            "Manifest install-state.json file digest must equal install_state_sha256."
+        )
+    for entry in metadata:
+        file_entry = by_path[entry["path"]]
+        if file_entry["sha256"] != entry["sha256"] or file_entry["length"] != entry["length"]:
+            raise TufStagedUpdateError(
+                f"Manifest metadata file entry does not match {entry['path']}."
+            )
+    for entry in targets:
+        file_entry = by_path[entry["path"]]
+        if file_entry["sha256"] != entry["sha256"] or file_entry["length"] != entry["length"]:
+            raise TufStagedUpdateError(
+                f"Manifest target file entry does not match {entry['path']}."
+            )
+    normalized = {
+        "format": TUF_STAGED_GENERATION_FORMAT,
+        "repository_id": repository_id,
+        "root_sha256": root_sha256,
+        "root_version": root_version,
+        "consistent_snapshot": consistent_snapshot,
+        "require_pqc": require_pqc,
+        "previous_generation_id": previous_generation_id,
+        "previous_root_sha256": previous_root_sha256,
+        "root_updated": root_updated,
+        "versions": versions,
+        "metadata": metadata,
+        "targets": targets,
+        "client_state_sha256": client_state_sha256,
+        "install_state_sha256": install_state_sha256,
+        "files": files,
+    }
+    canonical_bytes = len(_canonical_json(normalized).encode("utf-8"))
+    if canonical_bytes > TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES:
+        raise TufStagedUpdateError(
+            f"Manifest exceeds {TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES} bytes."
+        )
+    return normalized
+
+
+def parse_tuf_generation_manifest(document: Union[Mapping[str, Any], bytes, bytearray, str]) -> dict[str, Any]:
+    if isinstance(document, (bytes, bytearray, str)):
+        raw_bytes = _staged_bytes(document, "TUF generation manifest")
+        if len(raw_bytes) > TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES:
+            raise TufStagedUpdateError(
+                f"Manifest exceeds {TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES} bytes."
+            )
+        try:
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise TufStagedUpdateError("TUF generation manifest must be valid UTF-8.") from error
+        try:
+            parsed = json.loads(
+                text,
+                object_pairs_hook=_strict_pairs,
+                parse_constant=_reject_constant,
+                parse_int=_parse_js_number,
+                parse_float=_parse_js_number,
+            )
+        except _TufError as error:
+            raise TufStagedUpdateError("TUF generation manifest must be valid JSON.") from error
+        except RecursionError as error:
+            raise TufStagedUpdateError("TUF generation manifest exceeds JSON nesting limits.") from error
+        except (json.JSONDecodeError, ValueError, OverflowError) as error:
+            raise TufStagedUpdateError("TUF generation manifest must be valid JSON.") from error
+        try:
+            _validate_json_limits(
+                parsed,
+                0,
+                {"nodes": 0, "object_fields": 0, "array_items": 0},
+                _STAGED_MANIFEST_LIMITS,
+            )
+        except _TufError as error:
+            raise TufStagedUpdateError("TUF generation manifest exceeds JSON limits.") from error
+        normalized = _normalize_staged_manifest(parsed)
+        if text != _canonical_json(normalized):
+            raise TufStagedUpdateError("TUF generation manifest must be canonical JSON.")
+        return normalized
+    if isinstance(document, Mapping):
+        return _normalize_staged_manifest(dict(document))
+    raise TufStagedUpdateError("TUF generation manifest must be bytes, text, or an object.")
+
+
+def _staged_file_bytes(
+    files: Mapping[str, Any], entry: Mapping[str, Any]
+) -> bytes:
+    path = entry["path"]
+    if path not in files:
+        raise TufStagedUpdateError(
+            f"Generation file is missing: {path}.", code="TUF_GENERATION_CORRUPT"
+        )
+    try:
+        data = _staged_bytes(files[path], f"Generation file {path}")
+    except TufStagedUpdateError as error:
+        raise TufStagedUpdateError(error.message, code="TUF_GENERATION_CORRUPT") from error
+    if len(data) != entry["length"]:
+        raise TufStagedUpdateError(
+            f"Generation file length mismatch: {path}.", code="TUF_GENERATION_CORRUPT"
+        )
+    if _sha256_hex(data) != entry["sha256"]:
+        raise TufStagedUpdateError(
+            f"Generation file digest mismatch: {path}.", code="TUF_GENERATION_CORRUPT"
+        )
+    return data
+
+
+def verify_tuf_staged_update(
+    *,
+    manifest: Union[Mapping[str, Any], bytes, bytearray, str],
+    files: Mapping[str, Any],
+    generation_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: Optional[bool] = None,
+) -> TufStagedUpdateVerification:
+    """Verify an immutable TUF staged generation manifest and file bundle offline."""
+    try:
+        normalized = parse_tuf_generation_manifest(manifest)
+        canonical_bytes = _canonical_json(normalized).encode("utf-8")
+        computed_id = _sha256_hex(canonical_bytes)
+        if generation_id is not None:
+            if not _staged_is_generation_id(generation_id) or generation_id != computed_id:
+                return _staged_failure(
+                    "TUF_STAGED_UPDATE_ID_MISMATCH",
+                    "Generation directory id does not match the manifest digest.",
+                )
+        if require_pqc is not None:
+            if not isinstance(require_pqc, bool):
+                raise TufStagedUpdateError("require_pqc must be a boolean when provided.")
+            if require_pqc != normalized["require_pqc"]:
+                return _staged_failure(
+                    "TUF_STAGED_UPDATE_PQC_MISMATCH",
+                    f"Manifest requires require_pqc={normalized['require_pqc']}, not {require_pqc}.",
+                )
+        if not isinstance(files, Mapping):
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Generation files must map relative paths to bytes or UTF-8 text.",
+            )
+        bytes_by_path: dict[str, bytes] = {}
+        total_bytes = 0
+        for entry in normalized["files"]:
+            data = _staged_file_bytes(files, entry)
+            total_bytes += len(data)
+            bytes_by_path[entry["path"]] = data
+        root_bytes = bytes_by_path["root.json"]
+        mirrors_bytes = bytes_by_path["mirrors.json"]
+        client_state_bytes = bytes_by_path["client-state.json"]
+        install_state_bytes = bytes_by_path["install-state.json"]
+
+        root_verification = verify_tuf_root_metadata(
+            root=root_bytes,
+            expected_sha256=normalized["root_sha256"],
+            repository_id=normalized["repository_id"],
+            now=now,
+            require_pqc=normalized["require_pqc"],
+        )
+        if not root_verification.valid:
+            return _staged_failure(root_verification.reason, root_verification.message)
+        if (
+            root_verification.version != normalized["root_version"]
+            or root_verification.repository_id != normalized["repository_id"]
+            or root_verification.consistent_snapshot != normalized["consistent_snapshot"]
+        ):
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Manifest root context does not match root metadata.",
+            )
+        mirrors_verification = verify_tuf_mirrors_metadata(
+            root=root_bytes,
+            mirrors=mirrors_bytes,
+            expected_root_sha256=normalized["root_sha256"],
+            repository_id=normalized["repository_id"],
+            now=now,
+            require_pqc=normalized["require_pqc"],
+        )
+        if not mirrors_verification.valid:
+            return _staged_failure(mirrors_verification.reason, mirrors_verification.message)
+
+        try:
+            client_state = parse_tuf_client_state(client_state_bytes)
+        except TufClientStateError as error:
+            return _staged_failure(error.code, error.message)
+        if (
+            client_state.repository_id != normalized["repository_id"]
+            or client_state.root_sha256 != normalized["root_sha256"]
+            or client_state.root_version != normalized["root_version"]
+            or client_state.consistent_snapshot != normalized["consistent_snapshot"]
+        ):
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Client state root context does not match the manifest.",
+            )
+        state_verification = verify_tuf_client_state(
+            state=client_state,
+            root=root_bytes,
+            expected_root_sha256=normalized["root_sha256"],
+            repository_id=normalized["repository_id"],
+            now=now,
+            require_pqc=normalized["require_pqc"],
+        )
+        if not state_verification.valid:
+            return _staged_failure(state_verification.reason, state_verification.message)
+
+        state_versions = _staged_versions_to_dict(_staged_version_summary(client_state))
+        if state_versions != normalized["versions"]:
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Manifest versions do not match client state metadata versions.",
+            )
+        state_entries: dict[str, TufClientStateEntry] = {
+            "targets:": client_state.targets,
+        }
+        if client_state.timestamp is not None:
+            state_entries["timestamp:"] = client_state.timestamp
+        if client_state.snapshot is not None:
+            state_entries["snapshot:"] = client_state.snapshot
+        if client_state.delegated:
+            for role_name, entry in client_state.delegated.items():
+                state_entries[f"targets:{role_name}"] = entry
+        seen_metadata_keys: set[str] = set()
+        for entry in normalized["metadata"]:
+            key = f"{entry['role']}:{entry['role_name'] or ''}"
+            state_entry = state_entries.get(key)
+            if state_entry is None:
+                return _staged_failure(
+                    "TUF_GENERATION_CORRUPT",
+                    f"Manifest metadata entry is missing from client state: {key}.",
+                )
+            text_bytes = state_entry.text.encode("utf-8")
+            if (
+                state_entry.version != entry["version"]
+                or state_entry.sha256 != entry["sha256"]
+                or state_entry.length != entry["length"]
+                or _sha256_hex(text_bytes) != entry["sha256"]
+                or len(text_bytes) != entry["length"]
+            ):
+                return _staged_failure(
+                    "TUF_GENERATION_CORRUPT",
+                    f"Manifest metadata entry does not match client state: {key}.",
+                )
+            if bytes_by_path[entry["path"]] != text_bytes:
+                return _staged_failure(
+                    "TUF_GENERATION_CORRUPT",
+                    f"Metadata file bytes do not match client state text: {entry['path']}.",
+                )
+            seen_metadata_keys.add(key)
+        if len(seen_metadata_keys) != len(state_entries):
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Manifest metadata entries do not cover every client state metadata role.",
+            )
+
+        try:
+            install_state = parse_tuf_install_state(install_state_bytes)
+        except TufInstallStateError as error:
+            return _staged_failure(error.code, error.message)
+        if install_state.repository_id != normalized["repository_id"]:
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Install state repository_id does not match the manifest.",
+            )
+        install_paths = sorted(install_state.targets)
+        manifest_target_paths = [entry["target_path"] for entry in normalized["targets"]]
+        if install_paths != manifest_target_paths:
+            return _staged_failure(
+                "TUF_GENERATION_CORRUPT",
+                "Manifest targets do not match install state targets.",
+            )
+        target_files: dict[str, bytes] = {}
+        for entry in normalized["targets"]:
+            state_target = install_state.targets[entry["target_path"]]
+            if (
+                state_target.sha256 != entry["sha256"]
+                or state_target.length != entry["length"]
+                or state_target.targets_role != entry["targets_role"]
+                or state_target.targets_version != entry["targets_version"]
+            ):
+                return _staged_failure(
+                    "TUF_GENERATION_CORRUPT",
+                    f"Manifest target entry does not match install state: {entry['target_path']}.",
+                )
+            target_files[entry["target_path"]] = bytes_by_path[entry["path"]]
+        install_verification = verify_tuf_install_state(install_state, target_files)
+        if not install_verification.valid:
+            return _staged_failure(
+                install_verification.reason, install_verification.message
+            )
+        try:
+            targets_parsed = _parse_tuf_metadata_bytes(
+                client_state.targets.text.encode("utf-8"),
+                normalized["repository_id"],
+                "targets",
+            )
+            delegated_parsed = {}
+            for role_name, entry in (client_state.delegated or {}).items():
+                role_parsed = _parse_tuf_metadata_bytes(
+                    entry.text.encode("utf-8"),
+                    normalized["repository_id"],
+                    "targets",
+                )
+                role_label = role_parsed.signed.get("signet", {}).get("role_name")
+                if role_label != role_name:
+                    return _staged_failure(
+                        "TUF_DELEGATED_ROLE_MISMATCH",
+                        f"Delegated targets metadata role_name must match role {role_name}.",
+                    )
+                delegated_parsed[role_name] = role_parsed
+            allow_missing = normalized["previous_generation_id"] is not None
+            for target_path in sorted(install_state.targets):
+                state_target = install_state.targets[target_path]
+                try:
+                    target_record, targets_role, targets_version = _resolve_verified_tuf_target(
+                        targets=targets_parsed,
+                        delegated=delegated_parsed,
+                        target_path=target_path,
+                    )
+                except _TufError as error:
+                    if allow_missing and error.code == "TUF_TARGET_NOT_FOUND":
+                        continue
+                    raise
+                if (
+                    state_target.sha256 != target_record["hashes"]["sha256"]
+                    or state_target.length != int(float(target_record["length"]))
+                    or state_target.targets_role != targets_role
+                    or state_target.targets_version > targets_version
+                ):
+                    return _staged_failure(
+                        "TUF_GENERATION_CORRUPT",
+                        f"Install state target does not match verified targets metadata: {target_path}.",
+                    )
+        except _TufError as error:
+            return _staged_failure(error.code, error.message)
+        return TufStagedUpdateVerification(
+            valid=True,
+            reason="verified",
+            generation_id=computed_id,
+            manifest_sha256=computed_id,
+            repository_id=normalized["repository_id"],
+            root_sha256=normalized["root_sha256"],
+            root_version=normalized["root_version"],
+            consistent_snapshot=normalized["consistent_snapshot"],
+            require_pqc=normalized["require_pqc"],
+            previous_generation_id=normalized["previous_generation_id"],
+            previous_root_sha256=normalized["previous_root_sha256"],
+            root_updated=normalized["root_updated"],
+            versions=_staged_versions_from_dict(normalized["versions"]),
+            target_paths=tuple(manifest_target_paths),
+            files_verified=len(normalized["files"]),
+            total_bytes=total_bytes,
+        )
+    except TufStagedUpdateError as error:
+        return _staged_failure(error.code, error.message)
+    except _TufError as error:
+        return _staged_failure(error.code, error.message)
+
+
+def validate_tuf_staged_update_high_water(
+    previous_state: TufClientState,
+    next_state: TufClientState,
+) -> dict[str, Any]:
+    """Validate that a newly verified client state does not regress a previous state."""
+    try:
+        previous = _validate_client_state_value(_client_state_payload(previous_state))
+        next_state_normalized = _validate_client_state_value(_client_state_payload(next_state))
+    except TufClientStateError as error:
+        return {"valid": False, "reason": error.code, "message": error.message}
+    if previous.repository_id != next_state_normalized.repository_id:
+        return {
+            "valid": False,
+            "reason": "TUF_CLIENT_STATE_INVALID",
+            "message": "TUF client state repository_id changed between generations.",
+        }
+    if next_state_normalized.root_version < previous.root_version:
+        return {
+            "valid": False,
+            "reason": "TUF_VERSION_ROLLBACK",
+            "message": "TUF root version regressed relative to the previous client state.",
+        }
+    if (
+        next_state_normalized.root_version == previous.root_version
+        and next_state_normalized.root_sha256 != previous.root_sha256
+    ):
+        return {
+            "valid": False,
+            "reason": "TUF_VERSION_ROLLBACK",
+            "message": "TUF root bytes changed without advancing the root version.",
+        }
+    if previous.consistent_snapshot and not next_state_normalized.consistent_snapshot:
+        return {
+            "valid": False,
+            "reason": "TUF_CONSISTENT_SNAPSHOT_DOWNGRADE",
+            "message": "TUF consistent_snapshot cannot be disabled after it is enabled.",
+        }
+
+    def check_entry(
+        label: str,
+        previous_entry: Optional[TufClientStateEntry],
+        next_entry: Optional[TufClientStateEntry],
+    ) -> Optional[dict[str, Any]]:
+        if previous_entry is None:
+            return None
+        if next_entry is None:
+            return {
+                "valid": False,
+                "reason": "TUF_VERSION_ROLLBACK",
+                "message": f"TUF {label} metadata is missing relative to the previous client state.",
+            }
+        if next_entry.version == previous_entry.version:
+            if (
+                next_entry.text != previous_entry.text
+                or next_entry.sha256 != previous_entry.sha256
+                or next_entry.length != previous_entry.length
+            ):
+                return {
+                    "valid": False,
+                    "reason": "TUF_VERSION_ROLLBACK",
+                    "message": f"TUF {label} metadata replay differs from the previous client state.",
+                }
+            return None
+        if next_entry.version == previous_entry.version + 1:
+            return None
+        return {
+            "valid": False,
+            "reason": "TUF_VERSION_ROLLBACK",
+            "message": (
+                f"TUF {label} metadata versions must advance by exactly one or replay identical bytes."
+            ),
+        }
+
+    targets_check = check_entry("targets", previous.targets, next_state_normalized.targets)
+    if targets_check is not None:
+        return targets_check
+    if previous.timestamp is not None or previous.snapshot is not None:
+        snapshot_check = check_entry(
+            "snapshot", previous.snapshot, next_state_normalized.snapshot
+        )
+        if snapshot_check is not None:
+            return snapshot_check
+        timestamp_check = check_entry(
+            "timestamp", previous.timestamp, next_state_normalized.timestamp
+        )
+        if timestamp_check is not None:
+            return timestamp_check
+    elif (
+        next_state_normalized.timestamp is not None
+        or next_state_normalized.snapshot is not None
+    ) and next_state_normalized.root_version <= previous.root_version:
+        return {
+            "valid": False,
+            "reason": "TUF_VERSION_ROLLBACK",
+            "message": "TUF snapshot/timestamp metadata cannot appear without root rotation.",
+        }
+    next_delegated = next_state_normalized.delegated or {}
+    for role_name, previous_role in (previous.delegated or {}).items():
+        next_role = next_delegated.get(role_name)
+        if next_role is None:
+            if next_state_normalized.targets.version <= previous.targets.version:
+                return {
+                    "valid": False,
+                    "reason": "TUF_VERSION_ROLLBACK",
+                    "message": (
+                        f"Delegated role {role_name} was removed without advancing targets metadata."
+                    ),
+                }
+            continue
+        role_check = check_entry(
+            f"delegated targets role {role_name}", previous_role, next_role
+        )
+        if role_check is not None:
+            return role_check
+    return {"valid": True, "reason": "verified"}
+
+
+def _staged_create_invalid(message: str) -> TufStagedUpdateResult:
+    return TufStagedUpdateResult(
+        valid=False, reason="TUF_STAGED_UPDATE_INVALID", message=message
+    )
+
+
+def create_tuf_staged_update(
+    *,
+    update: TufClientUpdateResult,
+    previous_generation_id: Optional[str] = None,
+    previous_state: Optional[TufClientState] = None,
+    previous_target_files: Optional[Mapping[str, BytesLike]] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    require_pqc: Optional[bool] = True,
+) -> TufStagedUpdateResult:
+    """Create an immutable verifiable TUF staged generation bundle from a verified update."""
+    try:
+        if not isinstance(require_pqc, bool):
+            return _staged_create_invalid("require_pqc must be a boolean.")
+        if previous_generation_id is not None and not _staged_is_generation_id(
+            previous_generation_id
+        ):
+            return _staged_create_invalid(
+                "previous_generation_id must be null or 64 lowercase hex characters."
+            )
+        if (
+            not isinstance(update, TufClientUpdateResult)
+            or not update.valid
+            or update.reason != "updated"
+            or update.refresh is None
+            or update.targets is None
+            or update.install_state is None
+            or update.refresh.root_update is None
+            or update.refresh.root_update.root is None
+            or update.refresh.mirrors is None
+            or update.refresh.metadata is None
+            or update.refresh.state is None
+            or not update.targets.valid
+        ):
+            return _staged_create_invalid(
+                "TUF staged update creation requires a successful verified client update result."
+            )
+        root_bytes = update.refresh.root_update.root.bytes
+        mirrors_bytes = update.refresh.mirrors.bytes
+        metadata = update.refresh.metadata
+        state = update.refresh.state
+        if previous_state is not None:
+            high_water = validate_tuf_staged_update_high_water(previous_state, state)
+            if not high_water["valid"]:
+                return TufStagedUpdateResult(
+                    valid=False,
+                    reason=high_water["reason"],
+                    message=high_water.get("message"),
+                )
+        try:
+            client_state_bytes = serialize_tuf_client_state(state).encode("utf-8")
+            install_state = _validate_install_state_value(
+                _install_state_payload(update.install_state)
+            )
+            install_state_bytes = serialize_tuf_install_state(install_state).encode("utf-8")
+        except (TufClientStateError, TufInstallStateError) as error:
+            return TufStagedUpdateResult(valid=False, reason=error.code, message=error.message)
+        previous_files: dict[str, bytes] = {}
+        if previous_target_files is not None:
+            if not isinstance(previous_target_files, Mapping):
+                return _staged_create_invalid("previous_target_files must be a mapping.")
+            for target_path, value in previous_target_files.items():
+                if not _is_valid_target_path(target_path):
+                    return _staged_create_invalid(
+                        f"previous_target_files contains an invalid target path: {target_path}."
+                    )
+                previous_files[target_path] = _staged_bytes(
+                    value, f"previous_target_files[{target_path}]"
+                )
+        fetched_targets: dict[str, bytes] = {}
+        for entry in update.targets.targets:
+            if (
+                not entry.valid
+                or entry.document is None
+                or not _is_valid_target_path(entry.target_path)
+            ):
+                return _staged_create_invalid(
+                    f"Verified target result is incomplete for {entry.target_path}."
+                )
+            fetched_targets[entry.target_path] = entry.document.bytes
+        target_bytes: dict[str, bytes] = {}
+        for target_path in sorted(install_state.targets):
+            expected = install_state.targets[target_path]
+            data = fetched_targets.get(target_path, previous_files.get(target_path))
+            if data is None:
+                return _staged_create_invalid(
+                    f"Staged update is missing preserved target bytes for {target_path}."
+                )
+            if len(data) != expected.length or _sha256_hex(data) != expected.sha256:
+                return _staged_create_invalid(
+                    f"Staged update target bytes do not match install state for {target_path}."
+                )
+            target_bytes[target_path] = data
+        for target_path in fetched_targets:
+            if target_path not in install_state.targets:
+                return _staged_create_invalid(
+                    f"Fetched target {target_path} is not present in the merged install state."
+                )
+        files: dict[str, bytes] = {
+            "root.json": root_bytes,
+            "mirrors.json": mirrors_bytes,
+            "client-state.json": client_state_bytes,
+            "install-state.json": install_state_bytes,
+        }
+        for target_path, data in target_bytes.items():
+            files[f"targets/{target_path}"] = data
+        metadata_entries: list[tuple[dict[str, Any], bytes]] = []
+        metadata_mismatch = False
+
+        def add_metadata_doc(
+            role: str,
+            role_name: Optional[str],
+            document: Optional[TufSyncedMetadataDocument],
+            state_entry: Optional[TufClientStateEntry],
+        ) -> None:
+            nonlocal metadata_mismatch
+            if document is None and state_entry is None:
+                return
+            if document is None or state_entry is None:
+                metadata_mismatch = True
+                return
+            if not _staged_is_safe_metadata_filename(document.path):
+                metadata_mismatch = True
+                return
+            metadata_entries.append(
+                (
+                    {
+                        "role": role,
+                        "role_name": role_name,
+                        "version": state_entry.version,
+                        "sha256": document.sha256,
+                        "length": document.length,
+                        "path": f"metadata/{document.path}",
+                    },
+                    document.bytes,
+                )
+            )
+
+        add_metadata_doc("timestamp", None, metadata.timestamp, state.timestamp)
+        add_metadata_doc("snapshot", None, metadata.snapshot, state.snapshot)
+        add_metadata_doc("targets", None, metadata.targets, state.targets)
+        metadata_delegated = metadata.delegated or {}
+        state_delegated = state.delegated or {}
+        for role_name in sorted(set(metadata_delegated) | set(state_delegated)):
+            add_metadata_doc(
+                "targets",
+                role_name,
+                metadata_delegated.get(role_name),
+                state_delegated.get(role_name),
+            )
+        if metadata_mismatch:
+            return _staged_create_invalid(
+                "Update metadata documents do not match client state roles."
+            )
+        metadata_entries.sort(key=lambda item: item[0]["path"])
+        for entry, data in metadata_entries:
+            if entry["path"] in files:
+                return _staged_create_invalid(
+                    f"Staged update contains duplicate metadata filename: {entry['path']}."
+                )
+            files[entry["path"]] = data
+        manifest_metadata = [entry for entry, _ in metadata_entries]
+        manifest_targets = [
+            {
+                "target_path": target_path,
+                "sha256": install_state.targets[target_path].sha256,
+                "length": install_state.targets[target_path].length,
+                "targets_role": install_state.targets[target_path].targets_role,
+                "targets_version": install_state.targets[target_path].targets_version,
+                "path": f"targets/{target_path}",
+            }
+            for target_path in sorted(install_state.targets)
+        ]
+        file_entries = []
+        for path_value in sorted(files):
+            if path_value == "root.json":
+                kind = "root"
+            elif path_value == "mirrors.json":
+                kind = "mirrors"
+            elif path_value == "client-state.json":
+                kind = "client_state"
+            elif path_value == "install-state.json":
+                kind = "install_state"
+            elif path_value.startswith("metadata/"):
+                kind = "metadata"
+            else:
+                kind = "target"
+            data = files[path_value]
+            file_entries.append(
+                {
+                    "path": path_value,
+                    "sha256": _sha256_hex(data),
+                    "length": len(data),
+                    "kind": kind,
+                }
+            )
+        versions = _staged_versions_to_dict(_staged_version_summary(state))
+        if not _staged_is_sha256(update.previous_root_sha256):
+            return _staged_create_invalid("Update previous_root_sha256 is invalid.")
+        manifest = {
+            "format": TUF_STAGED_GENERATION_FORMAT,
+            "repository_id": install_state.repository_id,
+            "root_sha256": update.root_sha256,
+            "root_version": int(update.root_version or state.root_version),
+            "consistent_snapshot": state.consistent_snapshot,
+            "require_pqc": require_pqc,
+            "previous_generation_id": previous_generation_id,
+            "previous_root_sha256": update.previous_root_sha256,
+            "root_updated": update.root_updated,
+            "versions": versions,
+            "metadata": manifest_metadata,
+            "targets": manifest_targets,
+            "client_state_sha256": _sha256_hex(client_state_bytes),
+            "install_state_sha256": _sha256_hex(install_state_bytes),
+            "files": file_entries,
+        }
+        manifest_bytes = _canonical_json(manifest).encode("utf-8")
+        generation_id = _sha256_hex(manifest_bytes)
+        files_record = {path_value: files[path_value] for path_value in sorted(files)}
+        verification = verify_tuf_staged_update(
+            manifest=manifest_bytes,
+            files=files_record,
+            generation_id=generation_id,
+            now=now,
+            require_pqc=require_pqc,
+        )
+        if not verification.valid:
+            return TufStagedUpdateResult(
+                valid=False,
+                reason=verification.reason,
+                message=verification.message,
+            )
+        return TufStagedUpdateResult(
+            valid=True,
+            reason="staged",
+            generation_id=generation_id,
+            manifest_sha256=generation_id,
+            repository_id=manifest["repository_id"],
+            root_sha256=manifest["root_sha256"],
+            root_version=manifest["root_version"],
+            consistent_snapshot=manifest["consistent_snapshot"],
+            require_pqc=manifest["require_pqc"],
+            previous_generation_id=manifest["previous_generation_id"],
+            previous_root_sha256=manifest["previous_root_sha256"],
+            root_updated=manifest["root_updated"],
+            versions=_staged_versions_from_dict(manifest["versions"]),
+            target_paths=tuple(entry["target_path"] for entry in manifest["targets"]),
+            file_count=len(manifest["files"]),
+            total_bytes=verification.total_bytes,
+            manifest=manifest,
+            manifest_bytes=manifest_bytes,
+            files=files_record,
+            client_state=state,
+            install_state=install_state,
+        )
+    except TufStagedUpdateError as error:
+        return TufStagedUpdateResult(valid=False, reason=error.code, message=error.message)
+    except _TufError as error:
+        return TufStagedUpdateResult(valid=False, reason=error.code, message=error.message)
+
+
+def check_tuf_staged_update(
+    *,
+    root: BytesLike,
+    mirrors: BytesLike,
+    expected_root_sha256: str,
+    target_paths: Sequence[str],
+    updated_mirrors: Optional[BytesLike] = None,
+    previous_state: Optional[TufClientState] = None,
+    previous_install_state: Optional[TufInstallState] = None,
+    previous_generation_id: Optional[str] = None,
+    repository_id: Optional[str] = None,
+    now: Optional[Union[datetime, str, int, float]] = None,
+    max_root_updates: Optional[int] = None,
+    max_bytes: Optional[int] = None,
+    timeout_ms: Optional[int] = None,
+    require_pqc: bool = True,
+) -> TufStagedUpdatePlan:
+    """Authenticate metadata and compute a staged-update plan without writing outputs."""
+    expected = expected_root_sha256 if isinstance(expected_root_sha256, str) else ""
+    base_kwargs: dict[str, Any] = {
+        "valid": False,
+        "previous_generation_id": previous_generation_id,
+        "previous_root_sha256": expected,
+        "root_sha256": expected,
+        "root_updated": False,
+    }
+    if previous_generation_id is not None and not _staged_is_generation_id(previous_generation_id):
+        return TufStagedUpdatePlan(
+            **base_kwargs,
+            reason="TUF_STAGED_UPDATE_INVALID",
+            message="previous_generation_id must be null or 64 lowercase hex characters.",
+        )
+    validated_paths, path_reason, path_message = _validate_tuf_target_batch_paths(target_paths)
+    if validated_paths is None:
+        return TufStagedUpdatePlan(
+            **base_kwargs,
+            reason=path_reason or "TUF_TARGET_PATHS_INVALID",
+            message=path_message,
+        )
+    requested_paths = validated_paths
+    validated_previous_install: Optional[TufInstallState] = None
+    if previous_install_state is not None:
+        try:
+            validated_previous_install = _validate_install_state_value(
+                _install_state_payload(previous_install_state)
+            )
+        except TufInstallStateError as error:
+            return TufStagedUpdatePlan(
+                **base_kwargs, reason=error.code, message=error.message
+            )
+        if (
+            repository_id is not None
+            and validated_previous_install.repository_id != repository_id
+        ):
+            return TufStagedUpdatePlan(
+                **base_kwargs,
+                reason="TUF_INSTALL_STATE_INVALID",
+                message="Previous install state repository_id does not match repository_id.",
+            )
+    if previous_state is not None:
+        state_verification = verify_tuf_client_state(
+            state=previous_state,
+            root=root,
+            expected_root_sha256=expected_root_sha256,
+            repository_id=repository_id,
+            now=now,
+            require_pqc=require_pqc,
+        )
+        if not state_verification.valid:
+            return TufStagedUpdatePlan(
+                **base_kwargs,
+                reason=state_verification.reason,
+                message=state_verification.message,
+            )
+        if (
+            validated_previous_install is not None
+            and validated_previous_install.repository_id != previous_state.repository_id
+        ):
+            return TufStagedUpdatePlan(
+                **base_kwargs,
+                reason="TUF_INSTALL_STATE_INVALID",
+                message=(
+                    "Previous install state repository_id does not match "
+                    "previous_state.repository_id."
+                ),
+            )
+    refresh = refresh_tuf_client(
+        root=root,
+        mirrors=mirrors,
+        expected_root_sha256=expected_root_sha256,
+        updated_mirrors=updated_mirrors,
+        repository_id=repository_id,
+        now=now,
+        max_root_updates=max_root_updates,
+        max_bytes=max_bytes,
+        timeout_ms=timeout_ms,
+        require_pqc=require_pqc,
+    )
+
+    def failed(reason: str, message: Optional[str] = None) -> TufStagedUpdatePlan:
+        return TufStagedUpdatePlan(
+            valid=False,
+            reason=reason,
+            message=message,
+            previous_generation_id=previous_generation_id,
+            previous_root_sha256=refresh.previous_root_sha256,
+            previous_root_version=refresh.previous_root_version,
+            root_sha256=refresh.root_sha256,
+            root_version=refresh.root_version,
+            repository_id=refresh.repository_id,
+            consistent_snapshot=refresh.consistent_snapshot,
+            root_updated=refresh.root_updated,
+            target_paths=tuple(requested_paths),
+            failed_path=refresh.failed_path,
+            attempts=tuple(refresh.attempts),
+        )
+
+    if not refresh.valid:
+        return failed(refresh.reason, refresh.message)
+    if refresh.state is None or refresh.metadata is None:
+        return failed(
+            "TUF_STAGED_UPDATE_INVALID",
+            "Verified refresh result is missing state or metadata.",
+        )
+    if previous_state is not None:
+        high_water = validate_tuf_staged_update_high_water(previous_state, refresh.state)
+        if not high_water["valid"]:
+            return failed(high_water["reason"], high_water.get("message"))
+    state = refresh.state
+    try:
+        targets_parsed = _parse_tuf_metadata_bytes(
+            state.targets.text.encode("utf-8"), state.repository_id, "targets"
+        )
+        delegated_parsed = {
+            role_name: _parse_tuf_metadata_bytes(
+                entry.text.encode("utf-8"), state.repository_id, "targets"
+            )
+            for role_name, entry in (state.delegated or {}).items()
+        }
+    except _TufError as error:
+        return failed(error.code, error.message)
+    plan_targets: list[TufStagedUpdatePlanTarget] = []
+    install_paths: list[str] = []
+    update_paths: list[str] = []
+    unchanged_paths: list[str] = []
+    for target_path in requested_paths:
+        try:
+            record, role_name, role_version = _resolve_verified_tuf_target(
+                targets=targets_parsed,
+                delegated=delegated_parsed,
+                target_path=target_path,
+            )
+        except _TufError as error:
+            return failed(error.code, error.message)
+        sha256 = record["hashes"]["sha256"]
+        length = int(float(record["length"]))
+        previous = (
+            validated_previous_install.targets.get(target_path)
+            if validated_previous_install is not None
+            else None
+        )
+        if previous is None:
+            action = "install"
+            install_paths.append(target_path)
+        elif previous.sha256 == sha256 and previous.length == length:
+            action = "unchanged"
+            unchanged_paths.append(target_path)
+        else:
+            action = "update"
+            update_paths.append(target_path)
+        plan_targets.append(
+            TufStagedUpdatePlanTarget(
+                target_path=target_path,
+                action=action,
+                targets_role=role_name,
+                targets_version=role_version,
+                target_sha256=sha256,
+                length=length,
+                previous_sha256=previous.sha256 if previous is not None else None,
+                previous_length=previous.length if previous is not None else None,
+            )
+        )
+    requested_set = set(requested_paths)
+    previous_paths = (
+        sorted(validated_previous_install.targets)
+        if validated_previous_install is not None
+        else []
+    )
+    all_install = sorted(set(previous_paths) | requested_set)
+    preserved = [path for path in previous_paths if path not in requested_set]
+    return TufStagedUpdatePlan(
+        valid=True,
+        reason="planned",
+        previous_generation_id=previous_generation_id,
+        previous_root_sha256=refresh.previous_root_sha256,
+        previous_root_version=refresh.previous_root_version,
+        root_sha256=refresh.root_sha256,
+        root_version=refresh.root_version,
+        repository_id=state.repository_id,
+        consistent_snapshot=state.consistent_snapshot,
+        root_updated=refresh.root_updated,
+        target_paths=tuple(requested_paths),
+        targets=tuple(plan_targets),
+        install_target_paths=tuple(sorted(install_paths)),
+        update_target_paths=tuple(sorted(update_paths)),
+        unchanged_target_paths=tuple(sorted(unchanged_paths)),
+        all_install_target_paths=tuple(all_install),
+        preserved_target_paths=tuple(preserved),
+        versions=_staged_version_summary(state),
+        previous_versions=(
+            _staged_version_summary(previous_state)
+            if previous_state is not None
+            else None
+        ),
+        state=state,
+        attempts=tuple(refresh.attempts),
+    )

@@ -543,6 +543,26 @@ What you get:
   refresh context; target failures preserve valid refresh context and omit
   `install_state`. It does not schedule timestamps, persist files, prune
   targets, or implement a complete TUF updater protocol.
+- Bounded local staged updater — `check_tuf_staged_update(...)` plans a
+  verified staged update without writes (re-authenticates `previous_state`
+  against the pinned root, refreshes metadata, enforces high-water
+  byte-identical same-version replay or exact `+1` progression, rejects raw
+  previous-metadata inputs, returns `TufStagedUpdatePlan` with target
+  `install`/`update`/`unchanged` actions and versions);
+  `create_tuf_staged_update(update=..., previous_generation_id=None,
+  previous_state=None, previous_target_files=None, now=None,
+  require_pqc=True)` builds a self-contained immutable generation bundle
+  (`TufStagedUpdateResult` with `generation_id`, canonical
+  `manifest_bytes`, bounded `files` mapping, client/install state) including
+  preserved target bytes; `parse_tuf_generation_manifest(document)`,
+  `verify_tuf_staged_update(manifest=..., files=..., generation_id=None,
+  now=None, require_pqc=None)` (`TufStagedUpdateVerification`), and
+  `validate_tuf_staged_update_high_water(previous_state, next_state)` mirror
+  the TypeScript SDK manifest/bounds/error semantics (`TufStagedUpdateError`,
+  `TUF_STAGED_UPDATE_*`, `TUF_GENERATION_CORRUPT`). The same checked-in
+  `python-tuf 7.0.1`/`securesystemslib 1.6.0` fixture corpus under
+  `security/tuf-interop-vectors/` is exercised by the Python SDK verifier
+  tests.
 - Bounded local TUF client state — `create_tuf_client_state(metadata),
   `serialize_tuf_client_state(state)`, `parse_tuf_client_state(document)`, and
   `tuf_client_state_previous_inputs(state)` persist/restore a successful

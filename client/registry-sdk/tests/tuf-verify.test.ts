@@ -25,6 +25,11 @@ import {
   pruneTufInstallState,
   refreshTufClient as refreshTufClientRaw,
   updateTufClient as updateTufClientRaw,
+  checkTufStagedUpdate as checkTufStagedUpdateRaw,
+  createTufStagedUpdate as createTufStagedUpdateRaw,
+  verifyTufStagedUpdate,
+  validateTufStagedUpdateHighWater,
+  parseTufGenerationManifest,
   serializeTufClientState,
   serializeTufInstallState,
   verifyTufInstallState,
@@ -60,6 +65,8 @@ const fetchTufVerifiedTarget = withClassicalOptOut(fetchTufVerifiedTargetRaw);
 const fetchTufVerifiedTargets = withClassicalOptOut(fetchTufVerifiedTargetsRaw);
 const refreshTufClient = withClassicalOptOut(refreshTufClientRaw);
 const updateTufClient = withClassicalOptOut(updateTufClientRaw);
+const checkTufStagedUpdate = withClassicalOptOut(checkTufStagedUpdateRaw);
+const createTufStagedUpdate = withClassicalOptOut(createTufStagedUpdateRaw);
 const selectTufMirrorCandidates = withClassicalOptOut(selectTufMirrorCandidatesRaw);
 const verifyTufClientState = withClassicalOptOut(verifyTufClientStateRaw);
 const verifyTufMirrorsMetadata = withClassicalOptOut(verifyTufMirrorsMetadataRaw);
@@ -8377,6 +8384,373 @@ describe('updateTufClient', () => {
     expect(routes.calls).not.toContain(`${targetsBase}${repo.betaFilename}`);
   });
 
+
+  it('plans staged updates without writes and classifies install/update/unchanged targets', async () => {
+    const repo = createUpdateRepository();
+    const oldState = await initialStateFor(repo);
+    const routes = makeRouteFetch({
+      [`${base}2.root.json`]: repo.root2.text,
+      [`${base}2.mirrors.json`]: repo.mirrors2.text,
+      [`${base}timestamp.json`]: repo.timestamp2.text,
+      [`${base}2.snapshot.json`]: repo.snapshot2.text,
+      [`${base}2.targets.json`]: repo.targets2.text,
+    });
+    routes.calls.length = 0;
+    const first = await checkTufStagedUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      previousGenerationId: null,
+      targetPaths: [repo.alphaPath],
+      now: NOW,
+      requirePqc: false,
+      fetchFn: routes.fetchFn,
+    });
+    expect(first).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      previous_generation_id: null,
+      previous_root_sha256: repo.root1.document_sha256,
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      repository_id: REPOSITORY_ID,
+      consistent_snapshot: true,
+      root_updated: true,
+      target_paths: [repo.alphaPath],
+      install_target_paths: [repo.alphaPath],
+      update_target_paths: [],
+      unchanged_target_paths: [],
+      all_install_target_paths: [repo.alphaPath],
+      preserved_target_paths: [],
+      versions: { root: 2, targets: 2, snapshot: 2, timestamp: 2, delegated: {} },
+      previous_versions: { root: 1, targets: 1, snapshot: 1, timestamp: 1, delegated: {} },
+      targets: [
+        {
+          target_path: repo.alphaPath,
+          action: 'install',
+          targets_role: 'targets',
+          targets_version: 2,
+          target_sha256: repo.alphaSha,
+          length: Buffer.byteLength(repo.alphaContent, 'utf8'),
+        },
+      ],
+      state: { root_version: 2 },
+    });
+    expect(first.attempts.length).toBeGreaterThan(0);
+    expect(routes.calls).not.toContain(`${targetsBase}${repo.alphaFilename}`);
+
+    const previousInstall = parseTufInstallState(
+      JSON.stringify({
+        state_version: 1,
+        repository_id: REPOSITORY_ID,
+        targets: {
+          [repo.alphaPath]: {
+            sha256: repo.alphaSha,
+            length: Buffer.byteLength(repo.alphaContent, 'utf8'),
+            targets_role: 'targets',
+            targets_version: 1,
+            root_sha256: repo.root1.document_sha256,
+            root_version: 1,
+          },
+          [repo.betaPath]: {
+            sha256: SHA256_DIGEST,
+            length: 7,
+            targets_role: 'targets',
+            targets_version: 1,
+            root_sha256: repo.root1.document_sha256,
+            root_version: 1,
+          },
+          'keep.json': {
+            sha256: SHA256_DIGEST,
+            length: 5,
+            targets_role: 'targets',
+            targets_version: 1,
+            root_sha256: repo.root1.document_sha256,
+            root_version: 1,
+          },
+        },
+      }),
+    );
+    const second = await checkTufStagedUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      previousInstallState: previousInstall,
+      previousGenerationId: 'a'.repeat(64),
+      targetPaths: [repo.alphaPath, repo.betaPath],
+      now: NOW,
+      requirePqc: false,
+      fetchFn: routes.fetchFn,
+    });
+    expect(second).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      previous_generation_id: 'a'.repeat(64),
+      install_target_paths: [],
+      update_target_paths: [repo.betaPath],
+      unchanged_target_paths: [repo.alphaPath],
+      all_install_target_paths: ['alpha.json', 'beta.json', 'keep.json'],
+      preserved_target_paths: ['keep.json'],
+      targets: [
+        { target_path: repo.alphaPath, action: 'unchanged', previous_sha256: repo.alphaSha },
+        { target_path: repo.betaPath, action: 'update', previous_sha256: SHA256_DIGEST },
+      ],
+    });
+
+    const tamperedState = { ...oldState, root_sha256: 'b'.repeat(64) };
+    const noFetch = makeRouteFetch({});
+    const invalid = await checkTufStagedUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: tamperedState,
+      previousGenerationId: 'not-a-digest' as never,
+      targetPaths: [repo.alphaPath],
+      now: NOW,
+      requirePqc: false,
+      fetchFn: noFetch.fetchFn,
+    });
+    expect(invalid).toMatchObject({
+      valid: false,
+      reason: 'TUF_STAGED_UPDATE_INVALID',
+      attempts: [],
+    });
+    const tampered = await checkTufStagedUpdate({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: tamperedState,
+      targetPaths: [repo.alphaPath],
+      now: NOW,
+      requirePqc: false,
+      fetchFn: noFetch.fetchFn,
+    });
+    expect(tampered).toMatchObject({
+      valid: false,
+      reason: 'TUF_CLIENT_STATE_INVALID',
+      attempts: [],
+    });
+    expect(noFetch.calls).toEqual([]);
+  });
+
+  it('creates and verifies immutable staged generations including preserved targets', async () => {
+    const repo = createUpdateRepository();
+    const oldState = await initialStateFor(repo);
+    const previousInstall = parseTufInstallState(
+      JSON.stringify({
+        state_version: 1,
+        repository_id: REPOSITORY_ID,
+        targets: {
+          [repo.alphaPath]: {
+            sha256: repo.alphaSha,
+            length: Buffer.byteLength(repo.alphaContent, 'utf8'),
+            targets_role: 'targets',
+            targets_version: 1,
+            root_sha256: repo.root1.document_sha256,
+            root_version: 1,
+          },
+        },
+      }),
+    );
+    const routes = makeRouteFetch(updateRoutes(repo));
+    const update = await updateTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.document_sha256,
+      previousState: oldState,
+      previousInstallState: previousInstall,
+      targetPaths: [repo.betaPath],
+      now: NOW,
+      fetchFn: routes.fetchFn,
+    });
+    expect(update).toMatchObject({ valid: true, reason: 'updated' });
+    expect(
+      validateTufStagedUpdateHighWater(update.refresh!.state!, update.refresh!.state!),
+    ).toEqual({ valid: true, reason: 'verified' });
+    expect(
+      validateTufStagedUpdateHighWater(oldState, update.refresh!.state!),
+    ).toEqual({ valid: true, reason: 'verified' });
+    expect(
+      validateTufStagedUpdateHighWater(update.refresh!.state!, oldState),
+    ).toMatchObject({ valid: false, reason: 'TUF_VERSION_ROLLBACK' });
+    expect(Object.keys(update.install_state!.targets).sort()).toEqual([
+      repo.alphaPath,
+      repo.betaPath,
+    ]);
+
+    const missingPreserved = createTufStagedUpdate({
+      update,
+      previousGenerationId: 'f'.repeat(64),
+      now: NOW,
+      requirePqc: false,
+    });
+    expect(missingPreserved).toMatchObject({
+      valid: false,
+      reason: 'TUF_STAGED_UPDATE_INVALID',
+    });
+
+    const staged = createTufStagedUpdate({
+      update,
+      previousGenerationId: 'f'.repeat(64),
+      previousTargetFiles: { [repo.alphaPath]: repo.alphaContent },
+      now: NOW,
+      requirePqc: false,
+    });
+    expect(staged).toMatchObject({
+      valid: true,
+      reason: 'staged',
+      repository_id: REPOSITORY_ID,
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      consistent_snapshot: true,
+      require_pqc: false,
+      previous_generation_id: 'f'.repeat(64),
+      previous_root_sha256: repo.root1.document_sha256,
+      root_updated: true,
+      versions: { root: 2, targets: 2, snapshot: 2, timestamp: 2, delegated: {} },
+      target_paths: [repo.alphaPath, repo.betaPath],
+    });
+    expect(staged.generation_id).toMatch(/^[0-9a-f]{64}$/);
+    expect(staged.manifest_sha256).toBe(staged.generation_id);
+    expect(Object.keys(staged.files!).sort()).toEqual([
+      'client-state.json',
+      'install-state.json',
+      'metadata/2.snapshot.json',
+      'metadata/2.targets.json',
+      'metadata/timestamp.json',
+      'mirrors.json',
+      'root.json',
+      'targets/alpha.json',
+      'targets/beta.json',
+    ]);
+    expect(staged.manifest!.metadata.map((entry) => entry.role)).toEqual([
+      'snapshot',
+      'targets',
+      'timestamp',
+    ]);
+
+    const verified = verifyTufStagedUpdate({
+      manifest: staged.manifest_bytes!,
+      files: staged.files!,
+      generationId: staged.generation_id,
+      now: NOW,
+      requirePqc: false,
+    });
+    expect(verified).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      generation_id: staged.generation_id,
+      repository_id: REPOSITORY_ID,
+      root_version: 2,
+      versions: { root: 2, targets: 2, snapshot: 2, timestamp: 2, delegated: {} },
+      target_paths: [repo.alphaPath, repo.betaPath],
+      files_verified: 9,
+    });
+    expect(parseTufGenerationManifest(staged.manifest_bytes!)).toEqual(staged.manifest);
+    expect(
+      verifyTufStagedUpdate({
+        manifest: staged.manifest_bytes!,
+        files: staged.files!,
+        generationId: staged.generation_id,
+        now: NOW,
+        requirePqc: true,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_STAGED_UPDATE_PQC_MISMATCH' });
+    expect(
+      verifyTufStagedUpdate({
+        manifest: staged.manifest_bytes!,
+        files: staged.files!,
+        generationId: '0'.repeat(64),
+        now: NOW,
+        requirePqc: false,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_STAGED_UPDATE_ID_MISMATCH' });
+
+    const tamperedFiles = {
+      ...staged.files!,
+      'targets/alpha.json': Buffer.from('tampered', 'utf8'),
+    };
+    expect(
+      verifyTufStagedUpdate({
+        manifest: staged.manifest_bytes!,
+        files: tamperedFiles,
+        generationId: staged.generation_id,
+        now: NOW,
+        requirePqc: false,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_GENERATION_CORRUPT' });
+    expect(() =>
+      parseTufGenerationManifest(`${Buffer.from(staged.manifest_bytes!).toString('utf8')}\n`),
+    ).toThrow(TufVerificationError);
+    const manifest = JSON.parse(Buffer.from(staged.manifest_bytes!).toString('utf8')) as Record<string, unknown>;
+    expect(() =>
+      parseTufGenerationManifest({ ...manifest, extra: true }),
+    ).toThrow(/unsupported field/);
+
+    const forgedTarget = Buffer.from('forged-target-bytes', 'utf8');
+    const forgedTargetSha = sha256Hex(forgedTarget);
+    const forgedInstall = parseTufInstallState(staged.files!['install-state.json']!);
+    const forgedInstallBytes = new Uint8Array(
+      Buffer.from(
+        serializeTufInstallState({
+          ...forgedInstall,
+          targets: {
+            ...forgedInstall.targets,
+            [repo.alphaPath]: {
+              ...forgedInstall.targets[repo.alphaPath]!,
+              sha256: forgedTargetSha,
+              length: forgedTarget.byteLength,
+            },
+          },
+        }),
+        'utf8',
+      ),
+    );
+    const forgedFiles = {
+      ...staged.files!,
+      'targets/alpha.json': forgedTarget,
+      'install-state.json': forgedInstallBytes,
+    };
+    const forgedManifest = JSON.parse(
+      Buffer.from(staged.manifest_bytes!).toString('utf8'),
+    ) as {
+      install_state_sha256: string;
+      targets: Array<Record<string, unknown>>;
+      files: Array<Record<string, unknown>>;
+    };
+    forgedManifest.install_state_sha256 = sha256Hex(forgedInstallBytes);
+    const forgedTargetEntry = forgedManifest.targets.find(
+      (entry) => entry['target_path'] === repo.alphaPath,
+    )!;
+    forgedTargetEntry['sha256'] = forgedTargetSha;
+    forgedTargetEntry['length'] = forgedTarget.byteLength;
+    const forgedInstallFile = forgedManifest.files.find(
+      (entry) => entry['path'] === 'install-state.json',
+    )!;
+    forgedInstallFile['sha256'] = sha256Hex(forgedInstallBytes);
+    forgedInstallFile['length'] = forgedInstallBytes.byteLength;
+    const forgedTargetFile = forgedManifest.files.find(
+      (entry) => entry['path'] === `targets/${repo.alphaPath}`,
+    )!;
+    forgedTargetFile['sha256'] = forgedTargetSha;
+    forgedTargetFile['length'] = forgedTarget.byteLength;
+    const forgedManifestBytes = new Uint8Array(
+      Buffer.from(canonicalJsonString(forgedManifest), 'utf8'),
+    );
+    expect(
+      verifyTufStagedUpdate({
+        manifest: forgedManifestBytes,
+        files: forgedFiles,
+        generationId: sha256Hex(forgedManifestBytes),
+        now: NOW,
+        requirePqc: false,
+      }),
+    ).toMatchObject({ valid: false, reason: 'TUF_GENERATION_CORRUPT' });
+
+  });
+
 describe('TUF path and glob parity vectors', () => {
   it('matches the shared TUF path and glob vectors and consistent filename layout', () => {
     const vectors = JSON.parse(
@@ -8416,4 +8790,376 @@ describe('TUF path and glob parity vectors', () => {
     );
   });
 });
+});
+
+type InteropFixtureDocument = { text: string; sha256: string; length: number };
+type InteropFixtures = {
+  repository_id: string;
+  now: string;
+  root_rotation: {
+    root1: InteropFixtureDocument;
+    root2: InteropFixtureDocument;
+    mirrors1: InteropFixtureDocument;
+    mirrors2: InteropFixtureDocument;
+    targets1: InteropFixtureDocument;
+    targets2: InteropFixtureDocument;
+    delegated1: InteropFixtureDocument;
+    delegated2: InteropFixtureDocument;
+    snapshot1: InteropFixtureDocument;
+    snapshot2: InteropFixtureDocument;
+    timestamp1: InteropFixtureDocument;
+    timestamp2: InteropFixtureDocument;
+    targets: Record<string, { v1: string; v2: string }>;
+  };
+  malformed: {
+    targets_invalid_json: InteropFixtureDocument;
+    tampered_timestamp: InteropFixtureDocument;
+    malformed_signature_timestamp: InteropFixtureDocument;
+    expired_timestamp: InteropFixtureDocument;
+    snapshot_wrong_targets: InteropFixtureDocument;
+    timestamp_wrong_snapshot: InteropFixtureDocument;
+  };
+  expected: {
+    root1: Record<string, unknown>;
+    root_rotation: Record<string, unknown>;
+    targets1: Record<string, unknown>;
+    targets2: Record<string, unknown>;
+    snapshot1: Record<string, unknown>;
+    snapshot2: Record<string, unknown>;
+    timestamp1: Record<string, unknown>;
+    timestamp2: Record<string, unknown>;
+    mirrors1: Record<string, unknown>;
+    mirrors2: Record<string, unknown>;
+    negative: Record<string, { valid: boolean; reason: string }>;
+  };
+};
+
+describe('external python-tuf interoperability fixture corpus', () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL('../../../security/tuf-interop-vectors/fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as InteropFixtures;
+  const repo = fixture.root_rotation;
+  const malformed = fixture.malformed;
+  const now = fixture.now;
+
+  it('verifies root rotation, consistent snapshot, delegated roles, nested targets, mirrors, and expiry verdicts', () => {
+    expect(
+      verifyTufRootMetadata({
+        root: repo.root1.text,
+        expectedSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.root1);
+    expect(
+      verifyTufRootMetadata({
+        root: repo.root2.text,
+        previousRoot: repo.root1.text,
+        expectedSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.root_rotation);
+    expect(
+      verifyTufMirrorsMetadata({
+        root: repo.root1.text,
+        mirrors: repo.mirrors1.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.mirrors1);
+    expect(
+      verifyTufMirrorsMetadata({
+        root: repo.root2.text,
+        mirrors: repo.mirrors2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.mirrors2);
+    expect(
+      verifyTufSnapshotMetadata({
+        root: repo.root1.text,
+        snapshot: repo.snapshot1.text,
+        targets: repo.targets1.text,
+        delegatedRoles: { 'skill-targets': repo.delegated1.text },
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.snapshot1);
+    expect(
+      verifyTufSnapshotMetadata({
+        root: repo.root2.text,
+        snapshot: repo.snapshot2.text,
+        targets: repo.targets2.text,
+        delegatedRoles: { 'skill-targets': repo.delegated2.text },
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.snapshot2);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root1.text,
+        timestamp: repo.timestamp1.text,
+        snapshot: repo.snapshot1.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.timestamp1);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root2.text,
+        timestamp: repo.timestamp2.text,
+        snapshot: repo.snapshot2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.timestamp2);
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root1.text,
+        targets: repo.targets1.text,
+        snapshot: repo.snapshot1.text,
+        timestamp: repo.timestamp1.text,
+        delegatedRoles: { 'skill-targets': repo.delegated1.text },
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.targets1);
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root2.text,
+        targets: repo.targets2.text,
+        snapshot: repo.snapshot2.text,
+        timestamp: repo.timestamp2.text,
+        delegatedRoles: { 'skill-targets': repo.delegated2.text },
+        previousTargets: repo.targets1.text,
+        previousSnapshot: repo.snapshot1.text,
+        previousTimestamp: repo.timestamp1.text,
+        previousDelegatedRoles: { 'skill-targets': repo.delegated1.text },
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(fixture.expected.targets2);
+  });
+
+  it('fails malformed, expired, mismatch, and rollback vectors with documented reasons', () => {
+    const negative = fixture.expected.negative;
+    expect(
+      verifyTufRootMetadata({
+        root: repo.root1.text,
+        previousRoot: repo.root1.text,
+        expectedSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['root_rollback']!);
+    expect(
+      verifyTufRootMetadata({
+        root: repo.root2.text,
+        expectedSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['root_sha_mismatch']!);
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root1.text,
+        targets: repo.targets1.text,
+        snapshot: repo.snapshot1.text,
+        timestamp: repo.timestamp1.text,
+        previousTargets: repo.targets2.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['targets_rollback']!);
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root1.text,
+        targets: malformed.targets_invalid_json.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['targets_invalid_json']!);
+    expect(
+      verifyTufTargetsMetadata({
+        root: repo.root2.text,
+        targets: repo.targets2.text,
+        snapshot: malformed.snapshot_wrong_targets.text,
+        timestamp: repo.timestamp2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['snapshot_targets_mismatch']!);
+    expect(
+      verifyTufSnapshotMetadata({
+        root: repo.root1.text,
+        snapshot: repo.snapshot1.text,
+        previousSnapshot: repo.snapshot2.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['snapshot_rollback']!);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root2.text,
+        timestamp: malformed.timestamp_wrong_snapshot.text,
+        snapshot: repo.snapshot1.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['timestamp_snapshot_mismatch']!);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root1.text,
+        timestamp: repo.timestamp1.text,
+        snapshot: repo.snapshot1.text,
+        previousTimestamp: repo.timestamp2.text,
+        expectedRootSha256: repo.root1.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['timestamp_rollback']!);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root2.text,
+        timestamp: malformed.tampered_timestamp.text,
+        snapshot: repo.snapshot2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['tampered_timestamp']!);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root2.text,
+        timestamp: malformed.malformed_signature_timestamp.text,
+        snapshot: repo.snapshot2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['malformed_signature_timestamp']!);
+    expect(
+      verifyTufTimestampMetadata({
+        root: repo.root2.text,
+        timestamp: malformed.expired_timestamp.text,
+        snapshot: repo.snapshot2.text,
+        expectedRootSha256: repo.root2.sha256,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject(negative['expired_timestamp']!);
+  });
+
+  it('runs the staged updater against the external fixture repository', async () => {
+    const metaBase = 'https://mirror.example.test/meta/';
+    const targetBase = 'https://mirror.example.test/targets/';
+    const targetPaths = Object.keys(repo.targets);
+    const routes: Record<string, string> = {
+      [`${metaBase}2.root.json`]: repo.root2.text,
+      [`${metaBase}2.mirrors.json`]: repo.mirrors2.text,
+      [`${metaBase}timestamp.json`]: repo.timestamp2.text,
+      [`${metaBase}2.snapshot.json`]: repo.snapshot2.text,
+      [`${metaBase}2.targets.json`]: repo.targets2.text,
+      [`${metaBase}2.skill-targets.json`]: repo.delegated2.text,
+    };
+    for (const targetPath of targetPaths) {
+      const content = repo.targets[targetPath]!.v2;
+      const sha = sha256Hex(Buffer.from(content, 'utf8'));
+      routes[`${targetBase}${tufConsistentTargetFilename(sha, targetPath)}`] = content;
+    }
+    const calls: string[] = [];
+    const fetchFn: typeof fetch = async (input) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      calls.push(url);
+      const body = routes[url];
+      return body === undefined
+        ? new Response('missing', { status: 404 })
+        : new Response(body, { status: 200 });
+    };
+    const update = await updateTufClient({
+      root: repo.root1.text,
+      mirrors: repo.mirrors1.text,
+      expectedRootSha256: repo.root1.sha256,
+      targetPaths,
+      now,
+      requirePqc: false,
+      fetchFn,
+    });
+    expect(update).toMatchObject({
+      valid: true,
+      reason: 'updated',
+      root_version: 2,
+      root_sha256: repo.root2.sha256,
+      root_updated: true,
+      target_paths: targetPaths,
+      install_state: {
+        repository_id: fixture.repository_id,
+      },
+    });
+    expect(calls).toContain(`${metaBase}2.skill-targets.json`);
+    expect(calls).toContain(
+      `${targetBase}${tufConsistentTargetFilename(
+        sha256Hex(Buffer.from(repo.targets['nested/dir/skill-publication.json']!.v2, 'utf8')),
+        'nested/dir/skill-publication.json',
+      )}`,
+    );
+    const staged = createTufStagedUpdate({
+      update,
+      previousGenerationId: null,
+      now,
+      requirePqc: false,
+    });
+    expect(staged).toMatchObject({
+      valid: true,
+      reason: 'staged',
+      repository_id: fixture.repository_id,
+      root_version: 2,
+      previous_root_sha256: repo.root1.sha256,
+      target_paths: [...targetPaths].sort(),
+      versions: {
+        root: 2,
+        targets: 2,
+        snapshot: 2,
+        timestamp: 2,
+        delegated: { 'skill-targets': 2 },
+      },
+    });
+    expect(staged.manifest!.metadata).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: 'targets', role_name: 'skill-targets', version: 2 }),
+      ]),
+    );
+    expect(
+      verifyTufStagedUpdate({
+        manifest: staged.manifest_bytes!,
+        files: staged.files!,
+        generationId: staged.generation_id,
+        now,
+        requirePqc: false,
+      }),
+    ).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      repository_id: fixture.repository_id,
+      root_version: 2,
+    });
+  });
 });

@@ -25,6 +25,17 @@ from signet_registry import (
     TufClientStateError,
     TufClientStateVerification,
     TufClientStateVerificationChecks,
+    TufStagedUpdateError,
+    TufStagedUpdatePlan,
+    TufStagedUpdatePlanTarget,
+    TufStagedUpdateResult,
+    TufStagedUpdateVerification,
+    TufStagedUpdateVersions,
+    check_tuf_staged_update,
+    create_tuf_staged_update,
+    parse_tuf_generation_manifest,
+    verify_tuf_staged_update,
+    validate_tuf_staged_update_high_water,
     TufInstallPruneError,
     TufInstallState,
     TufInstallStateError,
@@ -7750,6 +7761,369 @@ class TestUpdateTufClient:
                 f"/m/targets/{repo['alpha_filename']}",
             ]
 
+    def test_plans_staged_updates_without_writes_and_classifies_target_actions(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_repository(base_url)
+            old_state = self.initial_state(routes, repo)
+            self.set_update_routes(routes, repo)
+            hit_count = len(hits)
+            first = check_tuf_staged_update(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                previous_state=old_state,
+                previous_generation_id=None,
+                target_paths=[repo["alpha_path"]],
+                now=NOW,
+                require_pqc=False,
+            )
+            assert isinstance(first, TufStagedUpdatePlan)
+            assert first.valid is True
+            assert first.reason == "planned"
+            assert first.previous_generation_id is None
+            assert first.previous_root_sha256 == repo["root1"]["document_sha256"]
+            assert first.root_sha256 == repo["root2"]["document_sha256"]
+            assert first.root_version == 2
+            assert first.repository_id == REPOSITORY_ID
+            assert first.consistent_snapshot is True
+            assert first.root_updated is True
+            assert tuple(first.target_paths) == (repo["alpha_path"],)
+            assert tuple(first.install_target_paths) == (repo["alpha_path"],)
+            assert tuple(first.update_target_paths) == ()
+            assert tuple(first.unchanged_target_paths) == ()
+            assert first.versions == TufStagedUpdateVersions(
+                root=2, targets=2, snapshot=2, timestamp=2, delegated={}
+            )
+            assert first.previous_versions == TufStagedUpdateVersions(
+                root=1, targets=1, snapshot=1, timestamp=1, delegated={}
+            )
+            assert len(first.targets) == 1
+            assert first.targets[0] == TufStagedUpdatePlanTarget(
+                target_path=repo["alpha_path"],
+                action="install",
+                targets_role="targets",
+                targets_version=2,
+                target_sha256=repo["alpha_sha"],
+                length=len(repo["alpha_bytes"]),
+            )
+            assert first.state is not None and first.state.root_version == 2
+            assert hits[hit_count:] == [
+                "/m/meta/2.root.json",
+                "/m/meta/3.root.json",
+                "/m/meta/2.mirrors.json",
+                "/m/meta/timestamp.json",
+                "/m/meta/2.snapshot.json",
+                "/m/meta/2.targets.json",
+            ]
+
+            previous_install = parse_tuf_install_state(
+                json.dumps(
+                    {
+                        "state_version": 1,
+                        "repository_id": REPOSITORY_ID,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                "sha256": repo["alpha_sha"],
+                                "length": len(repo["alpha_bytes"]),
+                                "targets_role": "targets",
+                                "targets_version": 1,
+                                "root_sha256": repo["root1"]["document_sha256"],
+                                "root_version": 1,
+                            },
+                            repo["beta_path"]: {
+                                "sha256": SHA256_DIGEST,
+                                "length": 7,
+                                "targets_role": "targets",
+                                "targets_version": 1,
+                                "root_sha256": repo["root1"]["document_sha256"],
+                                "root_version": 1,
+                            },
+                            "keep.json": {
+                                "sha256": SHA256_DIGEST,
+                                "length": 5,
+                                "targets_role": "targets",
+                                "targets_version": 1,
+                                "root_sha256": repo["root1"]["document_sha256"],
+                                "root_version": 1,
+                            },
+                        },
+                    }
+                )
+            )
+            second = check_tuf_staged_update(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                previous_state=old_state,
+                previous_install_state=previous_install,
+                previous_generation_id="a" * 64,
+                target_paths=[repo["alpha_path"], repo["beta_path"]],
+                now=NOW,
+                require_pqc=False,
+            )
+            assert second.valid is True
+            assert second.previous_generation_id == "a" * 64
+            assert tuple(second.install_target_paths) == ()
+            assert tuple(second.update_target_paths) == (repo["beta_path"],)
+            assert tuple(second.unchanged_target_paths) == (repo["alpha_path"],)
+            assert tuple(second.all_install_target_paths) == (
+                "alpha.json",
+                "beta.json",
+                "keep.json",
+            )
+            assert tuple(second.preserved_target_paths) == ("keep.json",)
+            assert [target.action for target in second.targets] == [
+                "unchanged",
+                "update",
+            ]
+            assert second.targets[1].previous_sha256 == SHA256_DIGEST
+
+            before_invalid = len(hits)
+            invalid_generation = check_tuf_staged_update(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                previous_state=old_state,
+                previous_generation_id="not-a-digest",
+                target_paths=[repo["alpha_path"]],
+                now=NOW,
+                require_pqc=False,
+            )
+            assert invalid_generation.valid is False
+            assert invalid_generation.reason == "TUF_STAGED_UPDATE_INVALID"
+            assert len(hits) == before_invalid
+            tampered_state = replace(old_state, root_sha256="b" * 64)
+            tampered = check_tuf_staged_update(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                previous_state=tampered_state,
+                target_paths=[repo["alpha_path"]],
+                now=NOW,
+                require_pqc=False,
+            )
+            assert tampered.valid is False
+            assert tampered.reason == "TUF_CLIENT_STATE_INVALID"
+            assert len(hits) == before_invalid
+
+    def test_creates_and_verifies_immutable_staged_generations(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        with local_mirror_server(routes) as (base_url, _hits):
+            repo = self.create_repository(base_url)
+            old_state = self.initial_state(routes, repo)
+            previous_install = parse_tuf_install_state(
+                json.dumps(
+                    {
+                        "state_version": 1,
+                        "repository_id": REPOSITORY_ID,
+                        "targets": {
+                            repo["alpha_path"]: {
+                                "sha256": repo["alpha_sha"],
+                                "length": len(repo["alpha_bytes"]),
+                                "targets_role": "targets",
+                                "targets_version": 1,
+                                "root_sha256": repo["root1"]["document_sha256"],
+                                "root_version": 1,
+                            },
+                        },
+                    }
+                )
+            )
+            self.set_update_routes(routes, repo)
+            update = update_tuf_client(
+                root=repo["root1"]["text"],
+                mirrors=repo["mirrors1"]["text"],
+                expected_root_sha256=repo["root1"]["document_sha256"],
+                previous_state=old_state,
+                previous_install_state=previous_install,
+                target_paths=[repo["beta_path"]],
+                now=NOW,
+            )
+            assert update.valid is True
+            assert update.reason == "updated"
+            assert update.refresh is not None and update.refresh.state is not None
+            assert validate_tuf_staged_update_high_water(
+                update.refresh.state, update.refresh.state
+            ) == {"valid": True, "reason": "verified"}
+            assert validate_tuf_staged_update_high_water(
+                old_state, update.refresh.state
+            ) == {"valid": True, "reason": "verified"}
+            rolled_back = validate_tuf_staged_update_high_water(
+                update.refresh.state, old_state
+            )
+            assert rolled_back["valid"] is False
+            assert rolled_back["reason"] == "TUF_VERSION_ROLLBACK"
+            missing = create_tuf_staged_update(
+                update=update,
+                previous_generation_id="f" * 64,
+                now=NOW,
+                require_pqc=False,
+            )
+            assert missing.valid is False
+            assert missing.reason == "TUF_STAGED_UPDATE_INVALID"
+            staged = create_tuf_staged_update(
+                update=update,
+                previous_generation_id="f" * 64,
+                previous_target_files={repo["alpha_path"]: repo["alpha_content"]},
+                now=NOW,
+                require_pqc=False,
+            )
+            assert isinstance(staged, TufStagedUpdateResult)
+            assert staged.valid is True
+            assert staged.reason == "staged"
+            assert staged.repository_id == REPOSITORY_ID
+            assert staged.root_sha256 == repo["root2"]["document_sha256"]
+            assert staged.root_version == 2
+            assert staged.consistent_snapshot is True
+            assert staged.require_pqc is False
+            assert staged.previous_generation_id == "f" * 64
+            assert staged.previous_root_sha256 == repo["root1"]["document_sha256"]
+            assert staged.root_updated is True
+            assert staged.versions == TufStagedUpdateVersions(
+                root=2, targets=2, snapshot=2, timestamp=2, delegated={}
+            )
+            assert staged.target_paths == (repo["alpha_path"], repo["beta_path"])
+            assert staged.generation_id is not None and len(staged.generation_id) == 64
+            assert staged.manifest_sha256 == staged.generation_id
+            assert staged.files is not None
+            assert sorted(staged.files) == [
+                "client-state.json",
+                "install-state.json",
+                "metadata/2.snapshot.json",
+                "metadata/2.targets.json",
+                "metadata/timestamp.json",
+                "mirrors.json",
+                "root.json",
+                "targets/alpha.json",
+                "targets/beta.json",
+            ]
+            verified = verify_tuf_staged_update(
+                manifest=staged.manifest_bytes,
+                files=staged.files,
+                generation_id=staged.generation_id,
+                now=NOW,
+                require_pqc=False,
+            )
+            assert isinstance(verified, TufStagedUpdateVerification)
+            assert verified.valid is True
+            assert verified.reason == "verified"
+            assert verified.generation_id == staged.generation_id
+            assert verified.repository_id == REPOSITORY_ID
+            assert verified.root_version == 2
+            assert verified.versions == TufStagedUpdateVersions(
+                root=2, targets=2, snapshot=2, timestamp=2, delegated={}
+            )
+            assert verified.target_paths == (repo["alpha_path"], repo["beta_path"])
+            assert verified.files_verified == 9
+            assert (
+                parse_tuf_generation_manifest(staged.manifest_bytes) == staged.manifest
+            )
+            pqc_mismatch = verify_tuf_staged_update(
+                manifest=staged.manifest_bytes,
+                files=staged.files,
+                generation_id=staged.generation_id,
+                now=NOW,
+                require_pqc=True,
+            )
+            assert pqc_mismatch.valid is False
+            assert pqc_mismatch.reason == "TUF_STAGED_UPDATE_PQC_MISMATCH"
+            id_mismatch = verify_tuf_staged_update(
+                manifest=staged.manifest_bytes,
+                files=staged.files,
+                generation_id="0" * 64,
+                now=NOW,
+                require_pqc=False,
+            )
+            assert id_mismatch.valid is False
+            assert id_mismatch.reason == "TUF_STAGED_UPDATE_ID_MISMATCH"
+            tampered_files = {
+                **staged.files,
+                "targets/alpha.json": b"tampered",
+            }
+            tampered = verify_tuf_staged_update(
+                manifest=staged.manifest_bytes,
+                files=tampered_files,
+                generation_id=staged.generation_id,
+                now=NOW,
+                require_pqc=False,
+            )
+            assert tampered.valid is False
+            assert tampered.reason == "TUF_GENERATION_CORRUPT"
+            with pytest.raises(TufStagedUpdateError):
+                parse_tuf_generation_manifest(
+                    staged.manifest_bytes.decode("utf-8") + "\n"
+                )
+            manifest = json.loads(staged.manifest_bytes.decode("utf-8"))
+            with pytest.raises(TufStagedUpdateError):
+                parse_tuf_generation_manifest({**manifest, "extra": True})
+
+            forged_target = b"forged-target-bytes"
+            forged_target_sha = hashlib.sha256(forged_target).hexdigest()
+            forged_install_state = parse_tuf_install_state(
+                staged.files["install-state.json"]
+            )
+            forged_targets = dict(forged_install_state.targets)
+            forged_targets[repo["alpha_path"]] = replace(
+                forged_targets[repo["alpha_path"]],
+                sha256=forged_target_sha,
+                length=len(forged_target),
+            )
+            forged_install_bytes = serialize_tuf_install_state(
+                replace(forged_install_state, targets=forged_targets)
+            ).encode("utf-8")
+            forged_files = {
+                **staged.files,
+                "targets/alpha.json": forged_target,
+                "install-state.json": forged_install_bytes,
+            }
+            forged_manifest = json.loads(staged.manifest_bytes.decode("utf-8"))
+            forged_manifest["install_state_sha256"] = hashlib.sha256(
+                forged_install_bytes
+            ).hexdigest()
+            for entry in forged_manifest["targets"]:
+                if entry["target_path"] == repo["alpha_path"]:
+                    entry["sha256"] = forged_target_sha
+                    entry["length"] = len(forged_target)
+            for entry in forged_manifest["files"]:
+                if entry["path"] == "install-state.json":
+                    entry["sha256"] = hashlib.sha256(forged_install_bytes).hexdigest()
+                    entry["length"] = len(forged_install_bytes)
+                if entry["path"] == f"targets/{repo['alpha_path']}":
+                    entry["sha256"] = forged_target_sha
+                    entry["length"] = len(forged_target)
+            forged_manifest_bytes = json.dumps(
+                forged_manifest,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+            forged_verification = verify_tuf_staged_update(
+                manifest=forged_manifest_bytes,
+                files=forged_files,
+                generation_id=hashlib.sha256(forged_manifest_bytes).hexdigest(),
+                now=NOW,
+                require_pqc=False,
+            )
+            assert forged_verification.valid is False
+            assert forged_verification.reason == "TUF_GENERATION_CORRUPT"
+
+
+            import signet_registry as package
+
+            for name in (
+                "check_tuf_staged_update",
+                "create_tuf_staged_update",
+                "verify_tuf_staged_update",
+                "parse_tuf_generation_manifest",
+                "TufStagedUpdatePlan",
+                "TufStagedUpdateResult",
+                "TufStagedUpdateVerification",
+                "TufStagedUpdateVersions",
+                "validate_tuf_staged_update_high_water",
+            ):
+                assert name in package.__all__
+
 
 def _pqc_chain_repository(
     *,
@@ -8307,3 +8681,284 @@ def test_tuf_path_and_glob_parity_vectors():
         tuf_verify_module._tuf_consistent_target_filename(sha, "nested/dir/file.json")
         == f"nested/dir/{sha}.file.json"
     )
+
+
+def test_external_python_tuf_interop_fixture_corpus():
+    fixtures = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "security"
+            / "tuf-interop-vectors"
+            / "fixtures.json"
+        ).read_text()
+    )
+    repo = fixtures["root_rotation"]
+    malformed = fixtures["malformed"]
+    expected = fixtures["expected"]
+    now = fixtures["now"]
+
+    def assert_expected(result, want):
+        for key, value in want.items():
+            if key == "checks":
+                for check_key, check_value in value.items():
+                    assert getattr(result.checks, check_key) is check_value, (
+                        check_key,
+                        getattr(result.checks, check_key),
+                    )
+            elif key == "delegated_roles":
+                actual_roles = [
+                    {
+                        "role_name": role.role_name,
+                        "version": role.version,
+                        "document_sha256": role.document_sha256,
+                    }
+                    for role in result.delegated_roles
+                ]
+                assert actual_roles == value
+            else:
+                assert getattr(result, key) == value, (key, getattr(result, key), value)
+
+    assert_expected(
+        verify_tuf_root_metadata(
+            root=repo["root1"]["text"],
+            expected_sha256=repo["root1"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["root1"],
+    )
+    assert_expected(
+        verify_tuf_root_metadata(
+            root=repo["root2"]["text"],
+            previous_root=repo["root1"]["text"],
+            expected_sha256=repo["root2"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["root_rotation"],
+    )
+    assert_expected(
+        verify_tuf_mirrors_metadata(
+            root=repo["root1"]["text"],
+            mirrors=repo["mirrors1"]["text"],
+            expected_root_sha256=repo["root1"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["mirrors1"],
+    )
+    assert_expected(
+        verify_tuf_mirrors_metadata(
+            root=repo["root2"]["text"],
+            mirrors=repo["mirrors2"]["text"],
+            expected_root_sha256=repo["root2"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["mirrors2"],
+    )
+    assert_expected(
+        verify_tuf_snapshot_metadata(
+            root=repo["root1"]["text"],
+            snapshot=repo["snapshot1"]["text"],
+            targets=repo["targets1"]["text"],
+            delegated_roles={"skill-targets": repo["delegated1"]["text"]},
+            expected_root_sha256=repo["root1"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["snapshot1"],
+    )
+    assert_expected(
+        verify_tuf_snapshot_metadata(
+            root=repo["root2"]["text"],
+            snapshot=repo["snapshot2"]["text"],
+            targets=repo["targets2"]["text"],
+            delegated_roles={"skill-targets": repo["delegated2"]["text"]},
+            expected_root_sha256=repo["root2"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["snapshot2"],
+    )
+    assert_expected(
+        verify_tuf_timestamp_metadata(
+            root=repo["root1"]["text"],
+            timestamp=repo["timestamp1"]["text"],
+            snapshot=repo["snapshot1"]["text"],
+            expected_root_sha256=repo["root1"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["timestamp1"],
+    )
+    assert_expected(
+        verify_tuf_timestamp_metadata(
+            root=repo["root2"]["text"],
+            timestamp=repo["timestamp2"]["text"],
+            snapshot=repo["snapshot2"]["text"],
+            expected_root_sha256=repo["root2"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["timestamp2"],
+    )
+    assert_expected(
+        verify_tuf_targets_metadata(
+            root=repo["root1"]["text"],
+            targets=repo["targets1"]["text"],
+            snapshot=repo["snapshot1"]["text"],
+            timestamp=repo["timestamp1"]["text"],
+            delegated_roles={"skill-targets": repo["delegated1"]["text"]},
+            expected_root_sha256=repo["root1"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["targets1"],
+    )
+    assert_expected(
+        verify_tuf_targets_metadata(
+            root=repo["root2"]["text"],
+            targets=repo["targets2"]["text"],
+            snapshot=repo["snapshot2"]["text"],
+            timestamp=repo["timestamp2"]["text"],
+            delegated_roles={"skill-targets": repo["delegated2"]["text"]},
+            previous_targets=repo["targets1"]["text"],
+            previous_snapshot=repo["snapshot1"]["text"],
+            previous_timestamp=repo["timestamp1"]["text"],
+            previous_delegated_roles={"skill-targets": repo["delegated1"]["text"]},
+            expected_root_sha256=repo["root2"]["sha256"],
+            now=now,
+            require_pqc=False,
+        ),
+        expected["targets2"],
+    )
+
+    negative = expected["negative"]
+    cases = [
+        (
+            "root_rollback",
+            verify_tuf_root_metadata(
+                root=repo["root1"]["text"],
+                previous_root=repo["root1"]["text"],
+                expected_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "root_sha_mismatch",
+            verify_tuf_root_metadata(
+                root=repo["root2"]["text"],
+                expected_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "targets_rollback",
+            verify_tuf_targets_metadata(
+                root=repo["root1"]["text"],
+                targets=repo["targets1"]["text"],
+                snapshot=repo["snapshot1"]["text"],
+                timestamp=repo["timestamp1"]["text"],
+                previous_targets=repo["targets2"]["text"],
+                expected_root_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "targets_invalid_json",
+            verify_tuf_targets_metadata(
+                root=repo["root1"]["text"],
+                targets=malformed["targets_invalid_json"]["text"],
+                expected_root_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "snapshot_targets_mismatch",
+            verify_tuf_targets_metadata(
+                root=repo["root2"]["text"],
+                targets=repo["targets2"]["text"],
+                snapshot=malformed["snapshot_wrong_targets"]["text"],
+                timestamp=repo["timestamp2"]["text"],
+                expected_root_sha256=repo["root2"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "snapshot_rollback",
+            verify_tuf_snapshot_metadata(
+                root=repo["root1"]["text"],
+                snapshot=repo["snapshot1"]["text"],
+                previous_snapshot=repo["snapshot2"]["text"],
+                expected_root_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "timestamp_snapshot_mismatch",
+            verify_tuf_timestamp_metadata(
+                root=repo["root2"]["text"],
+                timestamp=malformed["timestamp_wrong_snapshot"]["text"],
+                snapshot=repo["snapshot1"]["text"],
+                expected_root_sha256=repo["root2"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "timestamp_rollback",
+            verify_tuf_timestamp_metadata(
+                root=repo["root1"]["text"],
+                timestamp=repo["timestamp1"]["text"],
+                snapshot=repo["snapshot1"]["text"],
+                previous_timestamp=repo["timestamp2"]["text"],
+                expected_root_sha256=repo["root1"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "tampered_timestamp",
+            verify_tuf_timestamp_metadata(
+                root=repo["root2"]["text"],
+                timestamp=malformed["tampered_timestamp"]["text"],
+                snapshot=repo["snapshot2"]["text"],
+                expected_root_sha256=repo["root2"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "malformed_signature_timestamp",
+            verify_tuf_timestamp_metadata(
+                root=repo["root2"]["text"],
+                timestamp=malformed["malformed_signature_timestamp"]["text"],
+                snapshot=repo["snapshot2"]["text"],
+                expected_root_sha256=repo["root2"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+        (
+            "expired_timestamp",
+            verify_tuf_timestamp_metadata(
+                root=repo["root2"]["text"],
+                timestamp=malformed["expired_timestamp"]["text"],
+                snapshot=repo["snapshot2"]["text"],
+                expected_root_sha256=repo["root2"]["sha256"],
+                now=now,
+                require_pqc=False,
+            ),
+        ),
+    ]
+    for name, result in cases:
+        want = negative[name]
+        assert result.valid is want["valid"], name
+        assert result.reason == want["reason"], (name, result.reason, result.message)

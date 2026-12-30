@@ -15,7 +15,22 @@ import {
   writeTufFilesAtomically,
 } from './tuf-transaction.js';
 import {
+  TufStagedError,
+  acquireTufUpdaterLock,
+  applyTufPendingGeneration,
+  discardTufPendingGeneration,
+  inspectTufGenerationStatus,
+  readTufActiveGeneration,
+  recoverTufApplyTransaction,
+  removeIncompleteTufStageTemp,
+  tufPendingGenerationExists,
+  writeTufPendingGeneration,
+  createTufStagedUpdate,
+  type TufGenerationStatusResult,
+} from './tuf-staged.js';
+import {
   canonicalJsonString,
+  checkTufStagedUpdate,
   createTufClientState,
   createTufInstallState,
   fetchTufMirrorResource,
@@ -32,6 +47,7 @@ import {
   serializeTufClientState,
   serializeTufInstallState,
   tufClientStatePreviousInputs,
+  verifyTufClientState,
   type TufClientRefreshResult,
   type TufClientUpdateResult,
   type TufClientState,
@@ -68,7 +84,12 @@ export type TufAction =
   | 'fetch-targets'
   | 'client-state-get'
   | 'client-state-put'
-  | 'client-state-clear';
+  | 'client-state-clear'
+  | 'staged-check'
+  | 'staged-stage'
+  | 'staged-apply'
+  | 'staged-status'
+  | 'staged-discard';
 
 export type TufCliArgs = Record<string, string | boolean | string[] | undefined>;
 
@@ -107,7 +128,10 @@ const REMOTE_STATE_ACTIONS: readonly TufAction[] = [
   'fetch-targets',
   'refresh',
   'update',
+  'staged-apply',
 ];
+const STAGED_USAGE_FLAGS =
+  '[--updated-mirrors <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]';
 
 const USAGE = {
   status: 'registry-operator tuf status --repository-id <id>',
@@ -147,6 +171,16 @@ const USAGE = {
     'registry-operator tuf client-state put --repository-id <id> --api-token <token> --state <file> [--expected-revision <n>]',
   'client-state-clear':
     'registry-operator tuf client-state clear --repository-id <id> --api-token <token> --expected-revision <n>',
+  'staged-check':
+    `registry-operator tuf staged check --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] ${STAGED_USAGE_FLAGS}`,
+  'staged-stage':
+    `registry-operator tuf staged stage --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] ${STAGED_USAGE_FLAGS}`,
+  'staged-apply':
+    'registry-operator tuf staged apply --output-dir <dir> [--remote-state --api-token <token> --repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
+  'staged-status':
+    'registry-operator tuf staged status --output-dir <dir> [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]',
+  'staged-discard':
+    'registry-operator tuf staged discard --output-dir <dir>',
 } as const;
 
 function readOptionalStringArg(
@@ -1852,6 +1886,33 @@ function classifyTufDirectoryEntries(
   return { unrecordedEntries, unrecordedIndexes };
 }
 
+function assertNoStagedRawStateArgs(args: TufCliArgs, usage: string): void {
+  for (const key of [
+    'state',
+    'previous-mirrors',
+    'previous-targets',
+    'previous-snapshot',
+    'previous-timestamp',
+    'previous-delegated-role',
+  ]) {
+    if (args[key] !== undefined) {
+      throw new Error(`Usage: ${usage} (--${key} is not supported by tuf staged commands)`);
+    }
+  }
+}
+
+function stagedFailureSummary(
+  outputDir: string,
+  error: TufStagedError,
+): Record<string, unknown> {
+  return {
+    valid: false,
+    reason: error.reason,
+    message: error.message,
+    output_dir: outputDir,
+  };
+}
+
 export async function runTufCommand(
   env: Env,
   action: TufAction,
@@ -1886,7 +1947,7 @@ export async function runTufCommand(
   }
   if (args['remote-state'] !== undefined && !REMOTE_STATE_ACTIONS.includes(action)) {
     throw new Error(
-      `Usage: ${USAGE[action]} (--remote-state is only supported by tuf sync-metadata, tuf fetch-target, tuf fetch-targets, tuf refresh, and tuf update)`,
+      `Usage: ${USAGE[action]} (--remote-state is only supported by tuf sync-metadata, tuf fetch-target, tuf fetch-targets, tuf refresh, tuf update, and tuf staged apply)`,
     );
   }
   if (
@@ -4261,6 +4322,341 @@ export async function runTufCommand(
         : summary;
     log(redactTufSummary(finalSummary));
     return finalSummary;
+  }
+
+  if (action === 'staged-check' || action === 'staged-stage') {
+    const usage = USAGE[action];
+    const isStage = action === 'staged-stage';
+    assertNoStagedRawStateArgs(args, usage);
+    const rootPath = requireStringArg(args, 'root', usage);
+    const expectedRootSha256 = readOptionalSha256Arg(args, 'root-sha256', usage);
+    if (expectedRootSha256 === undefined) {
+      throw new Error(`Usage: ${usage} (missing required --root-sha256)`);
+    }
+    const mirrorsPath = requireStringArg(args, 'mirrors', usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const targetPaths = requireTargetPaths(args, usage);
+    const updatedMirrorsPath = readOptionalStringArg(args, 'updated-mirrors', usage);
+    const maxUpdates = readOptionalIntegerArg(args, 'max-updates', usage, { min: 1, max: 32 });
+    const maxBytes = readOptionalIntegerArg(args, 'max-bytes', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_BYTES,
+    });
+    const timeoutMs = readOptionalIntegerArg(args, 'timeout-ms', usage, {
+      min: 1,
+      max: TUF_MIRROR_FETCH_MAX_TIMEOUT_MS,
+    });
+    const repositoryId = readOptionalRepositoryId(args, usage);
+    const now = readOptionalNowArg(args, usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
+    const root = await readTufFetchInputFile(rootPath, 'root');
+    const mirrors = await readTufFetchInputFile(mirrorsPath, 'mirrors');
+    const updatedMirrors =
+      updatedMirrorsPath !== undefined
+        ? await readTufFetchInputFile(updatedMirrorsPath, 'updated-mirrors')
+        : undefined;
+
+    if (!isStage) {
+      const active = await readTufActiveGeneration(outputDir, {
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+      let previousState: TufClientState | undefined;
+      let previousInstallState: TufInstallState | undefined;
+      if (active !== null) {
+        previousState = parseTufClientState(active.generation.files['client-state.json']!);
+        previousInstallState = parseTufInstallState(active.generation.files['install-state.json']!);
+      }
+      const plan = await checkTufStagedUpdate({
+        root,
+        mirrors,
+        expected_root_sha256: expectedRootSha256,
+        target_paths: targetPaths,
+        ...(updatedMirrors !== undefined ? { updated_mirrors: updatedMirrors } : {}),
+        ...(previousState !== undefined ? { previous_state: previousState } : {}),
+        ...(previousInstallState !== undefined
+          ? { previous_install_state: previousInstallState }
+          : {}),
+        previous_generation_id: active?.pointer.generation_id ?? null,
+        ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+        ...(now !== undefined ? { now } : {}),
+        ...(maxUpdates !== undefined ? { max_root_updates: maxUpdates } : {}),
+        ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+        ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+        require_pqc: requirePqc,
+        ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+      });
+      const summary: Record<string, unknown> = { ...plan, output_dir: outputDir };
+      delete summary['state'];
+      log(redactTufSummary(summary));
+      if (!plan.valid) {
+        throw new Error(`TUF staged check failed: ${plan.reason}`);
+      }
+      return summary;
+    }
+
+    let lock: Awaited<ReturnType<typeof acquireTufUpdaterLock>>;
+    try {
+      lock = await acquireTufUpdaterLock(outputDir);
+    } catch (error) {
+      if (error instanceof TufStagedError) {
+        log(redactTufSummary(stagedFailureSummary(outputDir, error)));
+        throw new Error(`TUF staged update failed: ${error.reason}`, { cause: error });
+      }
+      throw error;
+    }
+    try {
+      const recovery = await recoverTufApplyTransaction(outputDir);
+      const removedIncomplete = await removeIncompleteTufStageTemp(outputDir);
+      if (await tufPendingGenerationExists(outputDir)) {
+        throw new TufStagedError(
+          'TUF_STAGED_UPDATE_PENDING',
+          'A pending staged TUF update already exists; apply or discard it first.',
+        );
+      }
+      const active = await readTufActiveGeneration(outputDir, {
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+      let previousState: TufClientState | undefined;
+      let previousInstallState: TufInstallState | undefined;
+      let previousTargetFiles: Record<string, Uint8Array> | undefined;
+      if (active !== null) {
+        previousState = parseTufClientState(active.generation.files['client-state.json']!);
+        previousInstallState = parseTufInstallState(active.generation.files['install-state.json']!);
+        const stateVerification = verifyTufClientState({
+          state: previousState,
+          root,
+          expected_root_sha256: expectedRootSha256,
+          ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+          ...(now !== undefined ? { now } : {}),
+          require_pqc: requirePqc,
+        });
+        if (!stateVerification.valid) {
+          throw new TufStagedError(
+            stateVerification.reason,
+            stateVerification.message ??
+              'Active TUF generation client state does not verify against the pinned root.',
+          );
+        }
+        previousTargetFiles = Object.fromEntries(
+          active.generation.manifest.targets.map((entry) => [
+            entry.target_path,
+            active.generation.files[entry.path]!,
+          ]),
+        );
+      }
+      const update = await updateTufClient({
+        root,
+        mirrors,
+        expected_root_sha256: expectedRootSha256,
+        target_paths: targetPaths,
+        ...(updatedMirrors !== undefined ? { updated_mirrors: updatedMirrors } : {}),
+        ...(previousInstallState !== undefined
+          ? { previous_install_state: previousInstallState }
+          : {}),
+        ...(repositoryId !== undefined ? { repository_id: repositoryId } : {}),
+        ...(now !== undefined ? { now } : {}),
+        ...(maxUpdates !== undefined ? { max_root_updates: maxUpdates } : {}),
+        ...(maxBytes !== undefined ? { max_bytes: maxBytes } : {}),
+        ...(timeoutMs !== undefined ? { timeout_ms: timeoutMs } : {}),
+        require_pqc: requirePqc,
+        ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+      });
+      if (!update.valid) {
+        const summary: Record<string, unknown> = {
+          valid: false,
+          reason: update.reason,
+          ...(update.message !== undefined ? { message: update.message } : {}),
+          output_dir: outputDir,
+          root_sha256: update.root_sha256,
+          ...(update.root_version !== undefined ? { root_version: update.root_version } : {}),
+          root_updated: update.root_updated,
+          target_paths: update.target_paths,
+          ...(update.failed_path !== undefined ? { failed_path: update.failed_path } : {}),
+          ...(update.failed_target_path !== undefined
+            ? { failed_target_path: update.failed_target_path }
+            : {}),
+          attempts: update.attempts,
+        };
+        log(redactTufSummary(summary));
+        throw new Error(`TUF staged update failed: ${update.reason}`);
+      }
+      const staged = createTufStagedUpdate({
+        update,
+        previous_generation_id: active?.pointer.generation_id ?? null,
+        ...(previousState !== undefined ? { previous_state: previousState } : {}),
+        ...(previousTargetFiles !== undefined
+          ? { previous_target_files: previousTargetFiles }
+          : {}),
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+      if (!staged.valid) {
+        log(
+          redactTufSummary({
+            valid: false,
+            reason: staged.reason,
+            ...(staged.message !== undefined ? { message: staged.message } : {}),
+            output_dir: outputDir,
+          }),
+        );
+        throw new Error(`TUF staged update preparation failed: ${staged.reason}`);
+      }
+      const pending = await writeTufPendingGeneration(outputDir, staged, {
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+      const summary: Record<string, unknown> = {
+        valid: true,
+        reason: 'staged',
+        output_dir: outputDir,
+        ...pending.summary,
+        requested_target_paths: targetPaths,
+        ...(recovery !== null
+          ? { recovered: recovery.status }
+          : removedIncomplete
+            ? { recovered: 'incomplete_staging_removed' }
+            : {}),
+      };
+      log(redactTufSummary(summary));
+      return summary;
+    } catch (error) {
+      if (error instanceof TufStagedError) {
+        log(redactTufSummary(stagedFailureSummary(outputDir, error)));
+        throw new Error(`TUF staged update failed: ${error.reason}`, { cause: error });
+      }
+      throw error;
+    } finally {
+      await lock.release();
+    }
+  }
+
+  if (action === 'staged-apply') {
+    const usage = USAGE['staged-apply'];
+    assertNoStagedRawStateArgs(args, usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const now = readOptionalNowArg(args, usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
+    let remoteContext:
+      | { repositoryId: string; apiToken: string; revision: number | null }
+      | undefined;
+    if (readOptionalBooleanFlag(args, 'remote-state', usage)) {
+      const repositoryId = requireRepositoryId(args, usage);
+      const apiToken = requireStringArg(args, 'api-token', usage);
+      let raw: Record<string, unknown> | undefined;
+      try {
+        raw = await api.getTufClientState(repositoryId, apiToken);
+      } catch (error) {
+        if (
+          error instanceof RegistryOperatorApiError &&
+          error.status === 404 &&
+          error.code === 'TUF_CLIENT_STATE_NOT_FOUND'
+        ) {
+          remoteContext = { repositoryId, apiToken, revision: null };
+        } else {
+          throw new Error(
+            `Unable to read remote TUF client state: ${formatTufCliError(error)}`,
+            { cause: error },
+          );
+        }
+      }
+      if (remoteContext === undefined) {
+        const record = parseRemoteTufClientStateRecord(raw, repositoryId);
+        assertRemoteTufClientStateDigest(record);
+        let remoteState: TufClientState;
+        try {
+          remoteState = parseTufClientState(JSON.stringify(record.state));
+        } catch (error) {
+          throw new Error(
+            `Invalid remote TUF client state: ${formatTufCliError(error)}`,
+            { cause: error },
+          );
+        }
+        if (remoteState.repository_id !== repositoryId) {
+          throw new Error(
+            'Invalid remote TUF client state: repository_id does not match --repository-id.',
+          );
+        }
+        remoteContext = {
+          repositoryId,
+          apiToken,
+          revision: record.revision,
+        };
+      }
+    }
+    let result;
+    try {
+      result = await applyTufPendingGeneration(outputDir, {
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+    } catch (error) {
+      if (error instanceof TufStagedError) {
+        log(redactTufSummary(stagedFailureSummary(outputDir, error)));
+        throw new Error(`TUF staged apply failed: ${error.reason}`, { cause: error });
+      }
+      throw error;
+    }
+    let summary: Record<string, unknown> = { ...result, output_dir: outputDir };
+    if (remoteContext !== undefined) {
+      const active = await readTufActiveGeneration(outputDir, {
+        ...(now !== undefined ? { now } : {}),
+        require_pqc: requirePqc,
+      });
+      if (active === null) {
+        throw new Error(
+          'Unable to read active TUF generation after local apply to publish remote client state.',
+        );
+      }
+      const state = parseTufClientState(active.generation.files['client-state.json']!);
+      summary['local_commit_complete'] = true;
+      summary = await putRemoteTufClientState({
+        api,
+        remote: remoteContext,
+        state,
+        log,
+        summary,
+      });
+    } else {
+      log(redactTufSummary(summary));
+    }
+    return summary;
+  }
+
+  if (action === 'staged-status') {
+    const usage = USAGE['staged-status'];
+    assertNoStagedRawStateArgs(args, usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    const now = readOptionalNowArg(args, usage);
+    const requirePqc = readTufRequirePqcFlag(args, usage);
+    const status: TufGenerationStatusResult = await inspectTufGenerationStatus(outputDir, {
+      ...(now !== undefined ? { now } : {}),
+      require_pqc: requirePqc,
+    });
+    log(redactTufSummary(status));
+    if (!status.valid) {
+      throw new Error(`TUF staged status failed: ${status.reason}`);
+    }
+    return status;
+  }
+
+  if (action === 'staged-discard') {
+    const usage = USAGE['staged-discard'];
+    assertNoStagedRawStateArgs(args, usage);
+    const outputDir = requireStringArg(args, 'output-dir', usage);
+    try {
+      const result = await discardTufPendingGeneration(outputDir);
+      const summary: Record<string, unknown> = { ...result, output_dir: outputDir };
+      log(redactTufSummary(summary));
+      return summary;
+    } catch (error) {
+      if (error instanceof TufStagedError) {
+        log(redactTufSummary(stagedFailureSummary(outputDir, error)));
+        throw new Error(`TUF staged discard failed: ${error.reason}`, { cause: error });
+      }
+      throw error;
+    }
   }
 
   if (action === 'client-state-get') {

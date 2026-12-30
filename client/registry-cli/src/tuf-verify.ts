@@ -8105,3 +8105,522 @@ export async function updateTufClient(
     attempts: combinedAttempts,
   });
 }
+
+export type TufStagedUpdateVersions = {
+  root: number;
+  targets: number;
+  snapshot: number | null;
+  timestamp: number | null;
+  delegated: Record<string, number>;
+};
+
+export type TufStagedUpdatePlanTarget = {
+  target_path: string;
+  action: 'install' | 'update' | 'unchanged';
+  targets_role: string;
+  targets_version: number;
+  target_sha256: string;
+  length: number;
+  previous_sha256?: string;
+  previous_length?: number;
+};
+
+export type TufStagedUpdatePlan = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+  previous_generation_id: string | null;
+  previous_root_sha256: string;
+  previous_root_version?: number;
+  root_sha256: string;
+  root_version?: number;
+  repository_id?: string;
+  consistent_snapshot?: boolean;
+  root_updated: boolean;
+  target_paths: string[];
+  targets: TufStagedUpdatePlanTarget[];
+  install_target_paths: string[];
+  update_target_paths: string[];
+  unchanged_target_paths: string[];
+  all_install_target_paths: string[];
+  preserved_target_paths: string[];
+  versions?: TufStagedUpdateVersions;
+  previous_versions?: TufStagedUpdateVersions;
+  state?: TufClientState;
+  failed_path?: string;
+  attempts: TufMirrorFetchAttempt[];
+};
+
+export type TufStagedUpdateCheckInput = {
+  root: Uint8Array;
+  mirrors: Uint8Array;
+  expected_root_sha256: string;
+  updated_mirrors?: Uint8Array;
+  previous_state?: TufClientState;
+  previous_install_state?: TufInstallState;
+  previous_generation_id?: string | null;
+  repository_id?: string;
+  now?: Date | number | string;
+  require_pqc?: boolean;
+  max_root_updates?: number;
+  max_bytes?: number;
+  timeout_ms?: number;
+  fetchFn?: typeof fetch;
+  target_paths: string[];
+};
+
+export type TufStagedHighWaterVerification = {
+  valid: boolean;
+  reason: string;
+  message?: string;
+};
+
+export type TufStagedTargetBindingInput = {
+  repository_id: string;
+  targets: string;
+  delegated?: Record<string, string>;
+  install_state: TufInstallState;
+  allow_missing?: boolean;
+};
+
+/** Verify install-state target bindings against verified targets/delegated metadata and root context. */
+export function verifyTufStagedTargetBindings(
+  input: TufStagedTargetBindingInput,
+): TufStagedHighWaterVerification {
+  try {
+    const targets = parseTufMetadataBytes(
+      new Uint8Array(Buffer.from(input.targets, 'utf8')),
+      input.repository_id,
+      'targets',
+    ) as ParsedTargets;
+    const delegated = new Map<string, ParsedTargets>();
+    for (const [roleName, text] of Object.entries(input.delegated ?? {})) {
+      const parsed = parseTufMetadataBytes(
+        new Uint8Array(Buffer.from(text, 'utf8')),
+        input.repository_id,
+        'targets',
+      ) as ParsedTargets;
+      if (parsed.signed.signet.role_name !== roleName) {
+        return {
+          valid: false,
+          reason: 'TUF_DELEGATED_ROLE_MISMATCH',
+          message: `Delegated targets metadata role_name must match role ${roleName}.`,
+        };
+      }
+      delegated.set(roleName, parsed);
+    }
+    const state = validateTufInstallStateValue(input.install_state);
+    for (const targetPath of Object.keys(state.targets).sort()) {
+      const entry = state.targets[targetPath]!;
+      let resolved: { record: TufTarget; role: string; version: number };
+      try {
+        resolved = resolveVerifiedTufTarget({ targets, delegated, targetPath });
+      } catch (error) {
+        if (error instanceof TufVerificationError) {
+          if (input.allow_missing === true && error.code === 'TUF_TARGET_NOT_FOUND') {
+            continue;
+          }
+          return { valid: false, reason: error.code, message: error.message };
+        }
+        throw error;
+      }
+      if (
+        entry.sha256 !== resolved.record.hashes.sha256 ||
+        entry.length !== resolved.record.length ||
+        entry.targets_role !== resolved.role ||
+        entry.targets_version > resolved.version
+      ) {
+        return {
+          valid: false,
+          reason: 'TUF_GENERATION_CORRUPT',
+          message: `Install state target does not match verified targets metadata: ${targetPath}.`,
+        };
+      }
+    }
+    return { valid: true, reason: 'verified' };
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return { valid: false, reason: error.code, message: error.message };
+    }
+    throw error;
+  }
+}
+
+/** Validate that a newly verified client state does not regress a previous state. */
+export function validateTufStagedUpdateHighWater(
+  previousState: TufClientState,
+  nextState: TufClientState,
+): TufStagedHighWaterVerification {
+  let previous: TufClientState;
+  let next: TufClientState;
+  try {
+    previous = validateTufClientStateValue(previousState);
+    next = validateTufClientStateValue(nextState);
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return { valid: false, reason: error.code, message: error.message };
+    }
+    throw error;
+  }
+  if (previous.repository_id !== next.repository_id) {
+    return {
+      valid: false,
+      reason: 'TUF_CLIENT_STATE_INVALID',
+      message: 'TUF client state repository_id changed between generations.',
+    };
+  }
+  if (next.root_version < previous.root_version) {
+    return {
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      message: 'TUF root version regressed relative to the previous client state.',
+    };
+  }
+  if (
+    next.root_version === previous.root_version &&
+    next.root_sha256 !== previous.root_sha256
+  ) {
+    return {
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      message: 'TUF root bytes changed without advancing the root version.',
+    };
+  }
+  if (previous.consistent_snapshot && !next.consistent_snapshot) {
+    return {
+      valid: false,
+      reason: 'TUF_CONSISTENT_SNAPSHOT_DOWNGRADE',
+      message: 'TUF consistent_snapshot cannot be disabled after it is enabled.',
+    };
+  }
+  const checkEntry = (
+    label: string,
+    previousEntry: TufClientStateEntry | undefined,
+    nextEntry: TufClientStateEntry | undefined,
+  ): TufStagedHighWaterVerification | null => {
+    if (previousEntry === undefined) return null;
+    if (nextEntry === undefined) {
+      return {
+        valid: false,
+        reason: 'TUF_VERSION_ROLLBACK',
+        message: `TUF ${label} metadata is missing relative to the previous client state.`,
+      };
+    }
+    if (nextEntry.version === previousEntry.version) {
+      if (
+        nextEntry.text !== previousEntry.text ||
+        nextEntry.sha256 !== previousEntry.sha256 ||
+        nextEntry.length !== previousEntry.length
+      ) {
+        return {
+          valid: false,
+          reason: 'TUF_VERSION_ROLLBACK',
+          message: `TUF ${label} metadata replay differs from the previous client state.`,
+        };
+      }
+      return null;
+    }
+    if (nextEntry.version === previousEntry.version + 1) return null;
+    return {
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      message: `TUF ${label} metadata versions must advance by exactly one or replay identical bytes.`,
+    };
+  };
+  const targetsCheck = checkEntry('targets', previous.targets, next.targets);
+  if (targetsCheck !== null) return targetsCheck;
+  if (previous.timestamp !== undefined || previous.snapshot !== undefined) {
+    const snapshotCheck = checkEntry('snapshot', previous.snapshot, next.snapshot);
+    if (snapshotCheck !== null) return snapshotCheck;
+    const timestampCheck = checkEntry('timestamp', previous.timestamp, next.timestamp);
+    if (timestampCheck !== null) return timestampCheck;
+  } else if (
+    (next.timestamp !== undefined || next.snapshot !== undefined) &&
+    next.root_version <= previous.root_version
+  ) {
+    return {
+      valid: false,
+      reason: 'TUF_VERSION_ROLLBACK',
+      message: 'TUF snapshot/timestamp metadata cannot appear without root rotation.',
+    };
+  }
+  for (const [roleName, previousRole] of Object.entries(previous.delegated ?? {})) {
+    const nextRole = next.delegated?.[roleName];
+    if (nextRole === undefined) {
+      if (next.targets.version <= previous.targets.version) {
+        return {
+          valid: false,
+          reason: 'TUF_VERSION_ROLLBACK',
+          message: `Delegated role ${roleName} was removed without advancing targets metadata.`,
+        };
+      }
+      continue;
+    }
+    const roleCheck = checkEntry(`delegated targets role ${roleName}`, previousRole, nextRole);
+    if (roleCheck !== null) return roleCheck;
+  }
+  return { valid: true, reason: 'verified' };
+}
+
+function tufClientStateVersions(state: TufClientState): TufStagedUpdateVersions {
+  const delegated: Record<string, number> = {};
+  for (const roleName of Object.keys(state.delegated ?? {}).sort()) {
+    delegated[roleName] = state.delegated![roleName]!.version;
+  }
+  return {
+    root: state.root_version,
+    targets: state.targets.version,
+    snapshot: state.snapshot?.version ?? null,
+    timestamp: state.timestamp?.version ?? null,
+    delegated,
+  };
+}
+
+/** Plan or check a staged TUF update without modifying install outputs. */
+export async function checkTufStagedUpdate(
+  input: TufStagedUpdateCheckInput,
+): Promise<TufStagedUpdatePlan> {
+  const expectedRootSha256 =
+    typeof input?.expected_root_sha256 === 'string' ? input.expected_root_sha256 : '';
+  const base: TufStagedUpdatePlan = {
+    valid: false,
+    reason: 'TUF_STAGED_UPDATE_INVALID',
+    previous_generation_id: null,
+    previous_root_sha256: expectedRootSha256,
+    root_sha256: expectedRootSha256,
+    root_updated: false,
+    target_paths: [],
+    targets: [],
+    install_target_paths: [],
+    update_target_paths: [],
+    unchanged_target_paths: [],
+    all_install_target_paths: [],
+    preserved_target_paths: [],
+    attempts: [],
+  };
+  if (typeof input !== 'object' || input === null) {
+    return { ...base, message: 'TUF staged update check input must be an object.' };
+  }
+  const prevGen = input.previous_generation_id;
+  if (
+    prevGen !== undefined &&
+    prevGen !== null &&
+    (typeof prevGen !== 'string' || !SHA256_HEX.test(prevGen))
+  ) {
+    return {
+      ...base,
+      message: 'previousGenerationId must be null or 64 lowercase hex characters.',
+    };
+  }
+  const previousGenerationId = prevGen ?? null;
+  const withPrev = { ...base, previous_generation_id: previousGenerationId };
+  const validatedPaths = validateTufTargetBatchPaths(input.target_paths);
+  if (!validatedPaths.ok) {
+    return { ...withPrev, reason: validatedPaths.reason, message: validatedPaths.message };
+  }
+  const targetPaths = validatedPaths.paths;
+  let previousInstallState: TufInstallState | undefined;
+  if (input.previous_install_state !== undefined) {
+    try {
+      previousInstallState = validateTufInstallStateValue(input.previous_install_state);
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        return { ...withPrev, reason: error.code, message: error.message };
+      }
+      throw error;
+    }
+    if (
+      input.repository_id !== undefined &&
+      previousInstallState.repository_id !== input.repository_id
+    ) {
+      return {
+        ...withPrev,
+        reason: 'TUF_INSTALL_STATE_INVALID',
+        message: 'Previous install state repository_id does not match repositoryId.',
+      };
+    }
+  }
+  if (input.previous_state !== undefined) {
+    let stateVerification;
+    try {
+      stateVerification = verifyTufClientState({
+        state: input.previous_state,
+        root: input.root,
+        expected_root_sha256: input.expected_root_sha256,
+        ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
+        ...(input.now !== undefined ? { now: input.now } : {}),
+        ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
+      });
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        return { ...withPrev, reason: error.code, message: error.message };
+      }
+      throw error;
+    }
+    if (!stateVerification.valid) {
+      return {
+        ...withPrev,
+        reason: stateVerification.reason,
+        ...(stateVerification.message !== undefined
+          ? { message: stateVerification.message }
+          : {}),
+      };
+    }
+    if (
+      previousInstallState !== undefined &&
+      previousInstallState.repository_id !== input.previous_state.repository_id
+    ) {
+      return {
+        ...withPrev,
+        reason: 'TUF_INSTALL_STATE_INVALID',
+        message: 'Previous install state repository_id does not match previousState.repository_id.',
+      };
+    }
+  }
+  const refreshInput: TufClientRefreshInput = {
+    root: input.root,
+    mirrors: input.mirrors,
+    expected_root_sha256: input.expected_root_sha256,
+    ...(input.updated_mirrors !== undefined ? { updated_mirrors: input.updated_mirrors } : {}),
+    ...(input.repository_id !== undefined ? { repository_id: input.repository_id } : {}),
+    ...(input.now !== undefined ? { now: input.now } : {}),
+    ...(input.require_pqc !== undefined ? { require_pqc: input.require_pqc } : {}),
+    ...(input.max_root_updates !== undefined ? { max_root_updates: input.max_root_updates } : {}),
+    ...(input.max_bytes !== undefined ? { max_bytes: input.max_bytes } : {}),
+    ...(input.timeout_ms !== undefined ? { timeout_ms: input.timeout_ms } : {}),
+    ...(input.fetchFn ? { fetchFn: input.fetchFn } : {}),
+  };
+  const refresh = await refreshTufClient(refreshInput);
+  const failed = (reason: string, message?: string, failedPath?: string): TufStagedUpdatePlan => ({
+    ...withPrev,
+    reason,
+    ...(message !== undefined ? { message } : {}),
+    previous_root_sha256: refresh.previous_root_sha256,
+    ...(refresh.previous_root_version !== undefined
+      ? { previous_root_version: refresh.previous_root_version }
+      : {}),
+    root_sha256: refresh.root_sha256,
+    ...(refresh.root_version !== undefined ? { root_version: refresh.root_version } : {}),
+    ...(refresh.repository_id !== undefined ? { repository_id: refresh.repository_id } : {}),
+    ...(refresh.consistent_snapshot !== undefined
+      ? { consistent_snapshot: refresh.consistent_snapshot }
+      : {}),
+    root_updated: refresh.root_updated,
+    target_paths: targetPaths,
+    ...(failedPath !== undefined ? { failed_path: failedPath } : {}),
+    attempts: [...refresh.attempts],
+  });
+  if (!refresh.valid) {
+    return failed(refresh.reason, refresh.message, refresh.failed_path);
+  }
+  if (refresh.state === undefined || refresh.metadata === undefined) {
+    return failed(
+      'TUF_STAGED_UPDATE_INVALID',
+      'Verified refresh result is missing state or metadata.',
+    );
+  }
+  if (input.previous_state !== undefined) {
+    const highWater = validateTufStagedUpdateHighWater(input.previous_state, refresh.state);
+    if (!highWater.valid) {
+      return failed(highWater.reason, highWater.message);
+    }
+  }
+  const state = refresh.state;
+  let targetsParsed: ParsedTargets;
+  const delegatedParsed = new Map<string, ParsedTargets>();
+  try {
+    targetsParsed = parseTufMetadataBytes(
+      new Uint8Array(Buffer.from(state.targets.text, 'utf8')),
+      state.repository_id,
+      'targets',
+    ) as ParsedTargets;
+    for (const [roleName, entry] of Object.entries(state.delegated ?? {})) {
+      delegatedParsed.set(
+        roleName,
+        parseTufMetadataBytes(
+          new Uint8Array(Buffer.from(entry.text, 'utf8')),
+          state.repository_id,
+          'targets',
+        ) as ParsedTargets,
+      );
+    }
+  } catch (error) {
+    if (error instanceof TufVerificationError) {
+      return failed(error.code, error.message);
+    }
+    throw error;
+  }
+  const planTargets: TufStagedUpdatePlanTarget[] = [];
+  const installPaths: string[] = [];
+  const updatePaths: string[] = [];
+  const unchangedPaths: string[] = [];
+  for (const targetPath of targetPaths) {
+    let resolved;
+    try {
+      resolved = resolveVerifiedTufTarget({
+        targets: targetsParsed,
+        delegated: delegatedParsed,
+        targetPath,
+      });
+    } catch (error) {
+      if (error instanceof TufVerificationError) {
+        return failed(error.code, error.message);
+      }
+      throw error;
+    }
+    const sha256 = resolved.record.hashes.sha256;
+    const length = resolved.record.length;
+    const previous = previousInstallState?.targets[targetPath];
+    const action =
+      previous === undefined
+        ? 'install'
+        : previous.sha256 === sha256 && previous.length === length
+          ? 'unchanged'
+          : 'update';
+    if (action === 'install') installPaths.push(targetPath);
+    else if (action === 'update') updatePaths.push(targetPath);
+    else unchangedPaths.push(targetPath);
+    planTargets.push({
+      target_path: targetPath,
+      action,
+      targets_role: resolved.role,
+      targets_version: resolved.version,
+      target_sha256: sha256,
+      length,
+      ...(previous !== undefined
+        ? { previous_sha256: previous.sha256, previous_length: previous.length }
+        : {}),
+    });
+  }
+  const requestedSet = new Set(targetPaths);
+  const previousPaths = Object.keys(previousInstallState?.targets ?? {}).sort();
+  const allInstall = [...new Set([...previousPaths, ...targetPaths])].sort();
+  const preserved = previousPaths.filter((path) => !requestedSet.has(path));
+  return {
+    valid: true,
+    reason: 'planned',
+    previous_generation_id: previousGenerationId,
+    previous_root_sha256: refresh.previous_root_sha256,
+    ...(refresh.previous_root_version !== undefined
+      ? { previous_root_version: refresh.previous_root_version }
+      : {}),
+    root_sha256: refresh.root_sha256,
+    ...(refresh.root_version !== undefined ? { root_version: refresh.root_version } : {}),
+    repository_id: state.repository_id,
+    consistent_snapshot: state.consistent_snapshot,
+    root_updated: refresh.root_updated,
+    target_paths: targetPaths,
+    targets: planTargets,
+    install_target_paths: installPaths.sort(),
+    update_target_paths: updatePaths.sort(),
+    unchanged_target_paths: unchangedPaths.sort(),
+    all_install_target_paths: allInstall,
+    preserved_target_paths: preserved,
+    versions: tufClientStateVersions(state),
+    ...(input.previous_state !== undefined
+      ? { previous_versions: tufClientStateVersions(input.previous_state) }
+      : {}),
+    state,
+    attempts: [...refresh.attempts],
+  };
+}

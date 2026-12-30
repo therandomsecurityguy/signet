@@ -59,7 +59,7 @@
     "body-parser": "^2.4.0",
     "fast-uri": "^3.1.9",
     "follow-redirects": "^1.16.2",
-    "glob": "^14.0.2",
+    "glob": "^15.0.20",
     "minimatch": "^11.0.1",
     "semver": "^7.8.6",
     "tar": "^7.5.24",

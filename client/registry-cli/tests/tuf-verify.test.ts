@@ -21,6 +21,8 @@ import {
 } from '../src/tuf-transaction.js';
 import {
   canonicalJsonString,
+  parseTufInstallState,
+  serializeTufInstallState,
   runVerifyTufClientStateCommand as runVerifyTufClientStateCommandRaw,
   runVerifyTufMirrorsCommand as runVerifyTufMirrorsCommandRaw,
   runVerifyTufRootCommand as runVerifyTufRootCommandRaw,
@@ -11579,6 +11581,531 @@ describe('TUF update CLI command', () => {
     });
   });
 
+  it('checks, stages, applies, and inspects immutable TUF generations', async () => {
+    const repo = createUpdateCliRepository();
+    const files = await writeUpdateFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-staged-flow-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const calls: string[] = [];
+    const logs: string[] = [];
+    const routes = updateRoutes(repo);
+    const fetchFn = makeFetch(routes, calls);
+    const commonArgs = {
+      root: files['root.json']!,
+      'root-sha256': repo.root1.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'output-dir': outputDir,
+      'target-path': [repo.alphaPath, repo.betaPath],
+      now: NOW,
+    };
+
+    const parsed = parseArgs(['tuf', 'staged', 'stage', '--output-dir', outputDir]);
+    expect(parsed).toMatchObject({ group: 'tuf', action: 'staged-stage' });
+
+    const check = await runTufCommand(cliEnv, 'staged-check', commonArgs, {
+      fetchFn,
+      log: (line) => logs.push(line),
+    });
+    expect(check).toMatchObject({
+      valid: true,
+      reason: 'planned',
+      previous_generation_id: null,
+      root_version: 2,
+      root_updated: true,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      install_target_paths: [repo.alphaPath, repo.betaPath],
+      versions: { root: 2, targets: 2, snapshot: 2, timestamp: 2, delegated: {} },
+    });
+    expect(check).not.toHaveProperty('state');
+    expect(JSON.parse(logs.at(-1)!)).not.toHaveProperty('state');
+    await expect(lstat(outputDir)).rejects.toThrow();
+
+    const staged = await runTufCommand(cliEnv, 'staged-stage', commonArgs, {
+      fetchFn,
+      log: (line) => logs.push(line),
+    });
+    expect(staged).toMatchObject({
+      valid: true,
+      reason: 'staged',
+      repository_id: REPOSITORY_ID,
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      previous_generation_id: null,
+      previous_root_sha256: repo.root1.document_sha256,
+      root_updated: true,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      requested_target_paths: [repo.alphaPath, repo.betaPath],
+      versions: { root: 2, targets: 2, snapshot: 2, timestamp: 2, delegated: {} },
+    });
+    const generationId = (staged as { generation_id: string }).generation_id;
+    expect(generationId).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      (await lstat(path.join(outputDir, '.tuf-generations', 'pending', 'generation.json'))).isFile(),
+    ).toBe(true);
+    await expect(
+      lstat(path.join(outputDir, '.tuf-generations', 'active.json')),
+    ).rejects.toThrow();
+
+    const callsBeforePending = calls.length;
+    await expect(
+      runTufCommand(cliEnv, 'staged-stage', commonArgs, {
+        fetchFn,
+        log: (line) => logs.push(line),
+      }),
+    ).rejects.toThrow(/TUF_STAGED_UPDATE_PENDING/);
+    expect(calls.length).toBe(callsBeforePending);
+
+    const pendingStatus = await runTufCommand(
+      cliEnv,
+      'staged-status',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(pendingStatus).toMatchObject({
+      valid: true,
+      reason: 'ready',
+      has_active: false,
+      pending_matches_active: false,
+      recovery_needed: false,
+      incomplete_staging: false,
+      locked: false,
+      pending: { generation_id: generationId, matches_active: false },
+    });
+    expect(pendingStatus).not.toHaveProperty('active');
+
+    const applied = await runTufCommand(
+      cliEnv,
+      'staged-apply',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(applied).toMatchObject({
+      valid: true,
+      reason: 'applied',
+      changed: true,
+      generation_id: generationId,
+      manifest_sha256: generationId,
+      repository_id: REPOSITORY_ID,
+      root_sha256: repo.root2.document_sha256,
+      root_version: 2,
+      previous_generation_id: null,
+      previous_root_sha256: repo.root1.document_sha256,
+      root_updated: true,
+      target_paths: [repo.alphaPath, repo.betaPath],
+    });
+    expect(applied).not.toHaveProperty('recovered');
+    const generationDir = path.join(outputDir, '.tuf-generations', generationId);
+    expect(
+      JSON.parse(await readFile(path.join(generationDir, 'generation.json'), 'utf8')),
+    ).toMatchObject({ format: 'signet-tuf-generation-v1', root_version: 2 });
+    expect(
+      await readFile(path.join(generationDir, 'targets', repo.alphaPath), 'utf8'),
+    ).toBe(repo.alphaContent);
+    expect(
+      JSON.parse(await readFile(path.join(generationDir, 'install-state.json'), 'utf8')),
+    ).toMatchObject({
+      targets: {
+        [repo.alphaPath]: { sha256: repo.alphaSha },
+        [repo.betaPath]: { sha256: repo.betaSha },
+      },
+    });
+    await expect(
+      lstat(path.join(outputDir, '.tuf-generations', 'pending')),
+    ).rejects.toThrow();
+    expect(
+      JSON.parse(
+        await readFile(path.join(outputDir, '.tuf-generations', 'active.json'), 'utf8'),
+      ),
+    ).toEqual({
+      format: 'signet-tuf-active-generation-v1',
+      generation_id: generationId,
+      manifest_sha256: generationId,
+    });
+
+    const activeStatus = await runTufCommand(
+      cliEnv,
+      'staged-status',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(activeStatus).toMatchObject({
+      valid: true,
+      reason: 'ready',
+      has_active: true,
+      active: {
+        generation_id: generationId,
+        root_version: 2,
+        target_paths: [repo.alphaPath, repo.betaPath],
+      },
+      recovery_needed: false,
+    });
+    expect(activeStatus).not.toHaveProperty('pending');
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-apply',
+        { 'output-dir': outputDir, now: NOW },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_STAGED_UPDATE_NONE/);
+
+    const files2 = await writeUpdateFiles({
+      'root.json': repo.root2.text,
+      'mirrors.json': repo.mirrors2.text,
+    });
+    const stagedSecond = await runTufCommand(
+      cliEnv,
+      'staged-stage',
+      {
+        ...commonArgs,
+        root: files2['root.json']!,
+        'root-sha256': repo.root2.document_sha256,
+        mirrors: files2['mirrors.json']!,
+        'target-path': [repo.alphaPath],
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    expect(stagedSecond).toMatchObject({
+      valid: true,
+      reason: 'staged',
+      previous_generation_id: generationId,
+      previous_root_sha256: repo.root2.document_sha256,
+      root_updated: false,
+      target_paths: [repo.alphaPath, repo.betaPath],
+      requested_target_paths: [repo.alphaPath],
+    });
+    const discarded = await runTufCommand(
+      cliEnv,
+      'staged-discard',
+      { 'output-dir': outputDir },
+      { log: (line) => logs.push(line) },
+    );
+    expect(discarded).toMatchObject({
+      valid: true,
+      reason: 'discarded',
+      discarded: true,
+      output_dir: outputDir,
+    });
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-apply',
+        { 'output-dir': outputDir, now: NOW },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_STAGED_UPDATE_NONE/);
+  });
+
+  it('rejects forged staged target bindings on apply and preserves pending state', async () => {
+    const repo = createUpdateCliRepository();
+    const files = await writeUpdateFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-staged-forge-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const gensDir = path.join(outputDir, '.tuf-generations');
+    const pendingDir = path.join(gensDir, 'pending');
+    const fetchFn = makeFetch(updateRoutes(repo), []);
+    const logs: string[] = [];
+    await runTufCommand(
+      cliEnv,
+      'staged-stage',
+      {
+        root: files['root.json']!,
+        'root-sha256': repo.root1.document_sha256,
+        mirrors: files['mirrors.json']!,
+        'output-dir': outputDir,
+        'target-path': [repo.alphaPath],
+        now: NOW,
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    const forgedTarget = Buffer.from('forged-target-bytes', 'utf8');
+    const forgedTargetSha = sha256Hex(forgedTarget);
+    const installStatePath = path.join(pendingDir, 'install-state.json');
+    const installState = parseTufInstallState(await readFile(installStatePath, 'utf8'));
+    const forgedInstallBytes = Buffer.from(
+      serializeTufInstallState({
+        ...installState,
+        targets: {
+          ...installState.targets,
+          [repo.alphaPath]: {
+            ...installState.targets[repo.alphaPath]!,
+            sha256: forgedTargetSha,
+            length: forgedTarget.byteLength,
+          },
+        },
+      }),
+      'utf8',
+    );
+    const manifestPath = path.join(pendingDir, 'generation.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
+      install_state_sha256: string;
+      targets: Array<Record<string, unknown>>;
+      files: Array<Record<string, unknown>>;
+    };
+    manifest.install_state_sha256 = sha256Hex(forgedInstallBytes);
+    const targetEntry = manifest.targets.find(
+      (entry) => entry['target_path'] === repo.alphaPath,
+    )!;
+    targetEntry['sha256'] = forgedTargetSha;
+    targetEntry['length'] = forgedTarget.byteLength;
+    const installEntry = manifest.files.find(
+      (entry) => entry['path'] === 'install-state.json',
+    )!;
+    installEntry['sha256'] = sha256Hex(forgedInstallBytes);
+    installEntry['length'] = forgedInstallBytes.byteLength;
+    const targetFileEntry = manifest.files.find(
+      (entry) => entry['path'] === `targets/${repo.alphaPath}`,
+    )!;
+    targetFileEntry['sha256'] = forgedTargetSha;
+    targetFileEntry['length'] = forgedTarget.byteLength;
+    await writeFile(path.join(pendingDir, 'targets', repo.alphaPath), forgedTarget);
+    await writeFile(installStatePath, forgedInstallBytes);
+    await writeFile(manifestPath, canonicalJsonString(manifest), 'utf8');
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-apply',
+        { 'output-dir': outputDir, now: NOW },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_GENERATION_CORRUPT/);
+    await expect(lstat(path.join(gensDir, 'active.json'))).rejects.toThrow();
+    await expect(lstat(path.join(pendingDir, 'generation.json'))).resolves.toBeTruthy();
+  });
+
+  it('recovers staged locks, incomplete staging, apply journals, and remote custody failures', async () => {
+    const repo = createUpdateCliRepository();
+    const files = await writeUpdateFiles({
+      'root.json': repo.root1.text,
+      'mirrors.json': repo.mirrors1.text,
+    });
+    const outDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-staged-recovery-'));
+    tempDirs.push(outDir);
+    const outputDir = path.join(outDir, 'installed');
+    const gensDir = path.join(outputDir, '.tuf-generations');
+    const calls: string[] = [];
+    const logs: string[] = [];
+    const fetchFn = makeFetch(updateRoutes(repo), calls);
+    const args = {
+      root: files['root.json']!,
+      'root-sha256': repo.root1.document_sha256,
+      mirrors: files['mirrors.json']!,
+      'output-dir': outputDir,
+      'target-path': [repo.alphaPath],
+      now: NOW,
+    };
+
+    await mkdir(gensDir, { recursive: true });
+    const lockPath = path.join(gensDir, 'updater.lock');
+    await writeFile(
+      lockPath,
+      canonicalJsonString({
+        version: 1,
+        pid: process.pid,
+        hostname: os.hostname(),
+        started_at: new Date().toISOString(),
+        token: 'a'.repeat(32),
+      }),
+      'utf8',
+    );
+    await expect(
+      runTufCommand(cliEnv, 'staged-stage', args, {
+        fetchFn,
+        log: (line) => logs.push(line),
+      }),
+    ).rejects.toThrow(/TUF_UPDATER_LOCKED/);
+    expect(calls).toEqual([]);
+    await rm(lockPath, { force: true });
+    await rm(gensDir, { recursive: true, force: true });
+
+    await mkdir(path.join(gensDir, '.stage-incomplete'), { recursive: true });
+    await writeFile(path.join(gensDir, '.stage-incomplete', 'partial'), 'x');
+    const recoveringStatus = await runTufCommand(
+      cliEnv,
+      'staged-status',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(recoveringStatus).toMatchObject({
+      valid: true,
+      reason: 'recovery_needed',
+      incomplete_staging: true,
+      recovery_needed: true,
+    });
+    await expect(
+      runTufCommand(
+        cliEnv,
+        'staged-apply',
+        { 'output-dir': outputDir, now: NOW },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_STAGED_UPDATE_NONE/);
+    await expect(lstat(path.join(gensDir, '.stage-incomplete'))).rejects.toThrow();
+
+    const staged = await runTufCommand(cliEnv, 'staged-stage', args, {
+      fetchFn,
+      log: (line) => logs.push(line),
+    });
+    const generationId = (staged as { generation_id: string }).generation_id;
+    const pendingDir = path.join(gensDir, 'pending');
+    const generationDir = path.join(gensDir, generationId);
+    const activePath = path.join(gensDir, 'active.json');
+    const journalPath = path.join(gensDir, 'apply-transaction.json');
+    await rename(pendingDir, generationDir);
+    await writeFile(
+      journalPath,
+      canonicalJsonString({
+        version: 1,
+        kind: 'tuf_apply_transaction',
+        status: 'prepared',
+        generation_id: generationId,
+        manifest_sha256: generationId,
+        previous_active: null,
+      }),
+      'utf8',
+    );
+    const recoveredApply = await runTufCommand(
+      cliEnv,
+      'staged-apply',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(recoveredApply).toMatchObject({
+      valid: true,
+      reason: 'applied',
+      changed: true,
+      recovered: 'rolled_back',
+      generation_id: generationId,
+    });
+    expect(JSON.parse(await readFile(activePath, 'utf8'))).toMatchObject({
+      generation_id: generationId,
+    });
+    await expect(lstat(journalPath)).rejects.toThrow();
+
+    await writeFile(
+      journalPath,
+      canonicalJsonString({
+        version: 1,
+        kind: 'tuf_apply_transaction',
+        status: 'committed',
+        generation_id: generationId,
+        manifest_sha256: generationId,
+        previous_active: null,
+      }),
+      'utf8',
+    );
+    const rolledForward = await runTufCommand(
+      cliEnv,
+      'staged-apply',
+      { 'output-dir': outputDir, now: NOW },
+      { log: (line) => logs.push(line) },
+    );
+    expect(rolledForward).toMatchObject({
+      valid: true,
+      reason: 'already_applied',
+      changed: false,
+      recovered: 'rolled_forward',
+      generation_id: generationId,
+    });
+    await expect(lstat(journalPath)).rejects.toThrow();
+
+    await expect(
+      runTufCommand(cliEnv, 'staged-stage', args, {
+        fetchFn,
+        log: (line) => logs.push(line),
+      }),
+    ).rejects.toThrow(/TUF_CLIENT_STATE_INVALID/);
+
+    const files2 = await writeUpdateFiles({
+      'root.json': repo.root2.text,
+      'mirrors.json': repo.mirrors2.text,
+    });
+    await runTufCommand(
+      cliEnv,
+      'staged-stage',
+      {
+        ...args,
+        root: files2['root.json']!,
+        'root-sha256': repo.root2.document_sha256,
+        mirrors: files2['mirrors.json']!,
+        'target-path': [repo.betaPath],
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+    const remoteUrl = `https://api.example.test/v1/tuf-client-state/${REPOSITORY_ID}`;
+    const apiCalls: Array<{ method: string; auth: string | null }> = [];
+    const remoteFetch: typeof fetch = async (input, init) => {
+      const url =
+        input instanceof URL ? input.toString() : typeof input === 'string' ? input : input.url;
+      const method = init?.method ?? 'GET';
+      if (url === remoteUrl) {
+        const headers = new Headers(init?.headers);
+        apiCalls.push({ method, auth: headers.get('authorization') });
+        if (method === 'GET') {
+          return new Response(
+            JSON.stringify({
+              error: { code: 'TUF_CLIENT_STATE_NOT_FOUND', message: 'not found' },
+            }),
+            { status: 404, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        const stateObject = body['state'] as Record<string, unknown>;
+        const canonical = canonicalJsonString(stateObject);
+        return new Response(
+          JSON.stringify({
+            repository_id: REPOSITORY_ID,
+            revision: 1,
+            state_sha256: sha256Hex(Buffer.from(canonical, 'utf8')),
+            length: Buffer.byteLength(canonical, 'utf8'),
+            state: stateObject,
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+            created: true,
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('missing', { status: 404 });
+    };
+    const remoteApply = await runTufCommand(
+      cliEnv,
+      'staged-apply',
+      {
+        'output-dir': outputDir,
+        'repository-id': REPOSITORY_ID,
+        'remote-state': true,
+        'api-token': 'agk_remote',
+        now: NOW,
+      },
+      { fetchFn: remoteFetch, log: (line) => logs.push(line) },
+    );
+    expect(remoteApply).toMatchObject({
+      valid: true,
+      reason: 'applied',
+      changed: true,
+      local_commit_complete: true,
+      remote_state: {
+        repository_id: REPOSITORY_ID,
+        previous_revision: null,
+        revision: 1,
+        created: true,
+      },
+    });
+    expect(apiCalls).toEqual([
+      { method: 'GET', auth: 'Bearer agk_remote' },
+      { method: 'PUT', auth: 'Bearer agk_remote' },
+    ]);
+  });
+
 });
 
 describe('TUF path and glob parity vectors', () => {
@@ -11618,5 +12145,241 @@ describe('TUF path and glob parity vectors', () => {
     expect(tufConsistentTargetFilename(sha, 'nested/dir/file.json')).toBe(
       `nested/dir/${sha}.file.json`,
     );
+  });
+});
+
+type InteropCliFixtureDocument = { text: string; sha256: string; length: number };
+type InteropCliFixtures = {
+  repository_id: string;
+  now: string;
+  root_rotation: {
+    root1: InteropCliFixtureDocument;
+    root2: InteropCliFixtureDocument;
+    mirrors1: InteropCliFixtureDocument;
+    mirrors2: InteropCliFixtureDocument;
+    targets1: InteropCliFixtureDocument;
+    targets2: InteropCliFixtureDocument;
+    delegated1: InteropCliFixtureDocument;
+    delegated2: InteropCliFixtureDocument;
+    snapshot1: InteropCliFixtureDocument;
+    snapshot2: InteropCliFixtureDocument;
+    timestamp1: InteropCliFixtureDocument;
+    timestamp2: InteropCliFixtureDocument;
+  };
+  malformed: Record<string, InteropCliFixtureDocument>;
+  expected: Record<string, Record<string, unknown>>;
+};
+
+describe('external python-tuf interoperability fixture corpus (CLI)', () => {
+  async function writeFixtureFiles(
+    fixtures: InteropCliFixtures,
+  ): Promise<Record<string, string>> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-interop-'));
+    tempDirs.push(dir);
+    const docs: Record<string, InteropCliFixtureDocument> = {
+      root1: fixtures.root_rotation.root1,
+      root2: fixtures.root_rotation.root2,
+      mirrors1: fixtures.root_rotation.mirrors1,
+      mirrors2: fixtures.root_rotation.mirrors2,
+      targets1: fixtures.root_rotation.targets1,
+      targets2: fixtures.root_rotation.targets2,
+      delegated1: fixtures.root_rotation.delegated1,
+      delegated2: fixtures.root_rotation.delegated2,
+      snapshot1: fixtures.root_rotation.snapshot1,
+      snapshot2: fixtures.root_rotation.snapshot2,
+      timestamp1: fixtures.root_rotation.timestamp1,
+      timestamp2: fixtures.root_rotation.timestamp2,
+      ...fixtures.malformed,
+    };
+    const paths: Record<string, string> = {};
+    for (const [name, document] of Object.entries(docs)) {
+      const filePath = path.join(dir, `${name}.json`);
+      await writeFile(filePath, document.text, 'utf8');
+      paths[name] = filePath;
+    }
+    return paths;
+  }
+
+  it('verifies the fixture corpus and rejects malformed, expired, and rollback vectors offline', async () => {
+    const fixtures = JSON.parse(
+      readFileSync(
+        new URL('../../../security/tuf-interop-vectors/fixtures.json', import.meta.url),
+        'utf8',
+      ),
+    ) as InteropCliFixtures;
+    const files = await writeFixtureFiles(fixtures);
+    const repo = fixtures.root_rotation;
+    const now = fixtures.now;
+    const expected = fixtures.expected;
+    const logs: string[] = [];
+
+    await expect(
+      runVerifyTufRootCommand(
+        { root: files['root1']!, sha256: repo.root1.sha256, now },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['root1']!);
+    await expect(
+      runVerifyTufRootCommand(
+        {
+          root: files['root2']!,
+          sha256: repo.root2.sha256,
+          'previous-root': files['root1']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['root_rotation']!);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root1']!,
+          'root-sha256': repo.root1.sha256,
+          mirrors: files['mirrors1']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['mirrors1']!);
+    await expect(
+      runVerifyTufMirrorsCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          mirrors: files['mirrors2']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['mirrors2']!);
+    await expect(
+      runVerifyTufSnapshotCommand(
+        {
+          root: files['root1']!,
+          'root-sha256': repo.root1.sha256,
+          snapshot: files['snapshot1']!,
+          targets: files['targets1']!,
+          'delegated-role': `skill-targets=${files['delegated1']!}`,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['snapshot1']!);
+    await expect(
+      runVerifyTufSnapshotCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          snapshot: files['snapshot2']!,
+          targets: files['targets2']!,
+          'delegated-role': `skill-targets=${files['delegated2']!}`,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['snapshot2']!);
+    await expect(
+      runVerifyTufTimestampCommand(
+        {
+          root: files['root1']!,
+          'root-sha256': repo.root1.sha256,
+          timestamp: files['timestamp1']!,
+          snapshot: files['snapshot1']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['timestamp1']!);
+    await expect(
+      runVerifyTufTimestampCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          timestamp: files['timestamp2']!,
+          snapshot: files['snapshot2']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['timestamp2']!);
+    await expect(
+      runVerifyTufTargetsCommand(
+        {
+          root: files['root1']!,
+          'root-sha256': repo.root1.sha256,
+          targets: files['targets1']!,
+          snapshot: files['snapshot1']!,
+          timestamp: files['timestamp1']!,
+          'delegated-role': `skill-targets=${files['delegated1']!}`,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['targets1']!);
+    await expect(
+      runVerifyTufTargetsCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          targets: files['targets2']!,
+          snapshot: files['snapshot2']!,
+          timestamp: files['timestamp2']!,
+          'delegated-role': `skill-targets=${files['delegated2']!}`,
+          'previous-targets': files['targets1']!,
+          'previous-snapshot': files['snapshot1']!,
+          'previous-timestamp': files['timestamp1']!,
+          'previous-delegated-role': `skill-targets=${files['delegated1']!}`,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).resolves.toMatchObject(expected['targets2']!);
+
+    await expect(
+      runVerifyTufRootCommand(
+        {
+          root: files['root1']!,
+          sha256: repo.root1.sha256,
+          'previous-root': files['root1']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_VERSION_ROLLBACK/);
+    await expect(
+      runVerifyTufTargetsCommand(
+        {
+          root: files['root1']!,
+          'root-sha256': repo.root1.sha256,
+          targets: files['targets_invalid_json']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_DOCUMENT_JSON_INVALID/);
+    await expect(
+      runVerifyTufTimestampCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          timestamp: files['expired_timestamp']!,
+          snapshot: files['snapshot2']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_METADATA_EXPIRED/);
+    await expect(
+      runVerifyTufTimestampCommand(
+        {
+          root: files['root2']!,
+          'root-sha256': repo.root2.sha256,
+          timestamp: files['tampered_timestamp']!,
+          snapshot: files['snapshot2']!,
+          now,
+        },
+        { log: (line) => logs.push(line) },
+      ),
+    ).rejects.toThrow(/TUF_THRESHOLD_NOT_MET/);
   });
 });

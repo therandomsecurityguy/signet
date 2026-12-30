@@ -19,7 +19,12 @@ still be bound to the new root). Delegated targets require the paired
 snapshot/timestamp roles. The optional `mirrors` role is independent of the
 snapshot/timestamp pairing: root rotation or role removal invalidates accepted
 mirrors metadata (`mirrors_valid: false`) while historical versions remain
-readable, and reissuing binds it to the current root.
+readable, and reissuing binds it to the current root. A bounded local staged
+updater (check/stage/apply/status/discard with immutable generations, exclusive
+locking, durable apply journals, and re-authenticated high-water checks) and an
+external `python-tuf` interoperability fixture corpus are implemented below;
+they remain a bounded profile, not full Python/Go TUF updater compatibility
+(see `tuf-staged-updater-design.md`).
 
 ## What is implemented now
 
@@ -978,15 +983,18 @@ readable, and reissuing binds it to the current root.
 This profile does **not** claim full `python-tuf` / `go-tuf` updater
 compatibility. In particular, it does not provide:
 
-- a complete root-rotation/install/update client protocol beyond the bounded
-  refresh + verified target-batch update orchestration and install-state merge,
-  or an online timestamp
-  signer/scheduler (bounded single-resource mirror fetch, bounded verified root
-  update chains, bounded client refresh with root rotation + reissued/auto-
-  fetched mirrors + metadata sync + state creation, bounded client update
-  orchestration with verified target fetch + install-state merge, bounded
-  verified metadata bundle sync, bounded verified single-target and multi-target content fetch,
-  bounded local client state persistence, and bounded target install inventory
+- a complete TUF updater protocol interoperable with external
+  `python-tuf`/`go-tuf` updaters beyond the bounded local staged updater
+  (`tuf staged check|stage|apply|status|discard`, immutable generation layout,
+  lock/journal recovery, high-water checks, and fixture corpus) and the
+  bounded refresh + verified target-batch orchestration, or an online timestamp
+  signer/scheduler/external key custody (bounded single-resource mirror fetch,
+  bounded verified root update chains, bounded client refresh with root
+  rotation + reissued/auto-fetched mirrors + metadata sync + state creation,
+  bounded client update orchestration with verified target fetch +
+  install-state merge, bounded verified metadata bundle sync, bounded verified
+  single-target and multi-target content fetch, bounded local client state
+  persistence, bounded staged generations, and bounded target install inventory
   with verification, explicit-target pruning, explicit unrecorded regular-file
   pruning, explicit unrecorded entry pruning (regular files, symlinks, empty
   directories, and opt-in explicit non-empty directories/special files,
@@ -1001,11 +1009,13 @@ compatibility. In particular, it does not provide:
   keyless release signing remain classical; see `docs/supply-chain-model.md`);
 - automatic replacement of `PUBLIC_KEY`, publication verification, certification
   gates, read gates, transparency/witness trust, or trust ranking;
-- a full staged/authenticated update protocol (bounded local client refresh
-  across root rotation is implemented via `refreshTufClient`/
-  `refresh_tuf_client` and CLI `tuf refresh`, and bounded refresh + target
-  update orchestration via `updateTufClient`/`update_tuf_client` and CLI
-  `tuf update`). Authenticated owner-scoped
+- a complete external-updater-compatible staged/authenticated protocol: the
+  bounded local staged updater is implemented below (`checkTufStagedUpdate`/
+  `createTufStagedUpdate`/`verifyTufStagedUpdate` and CLI `tuf staged ...`),
+  while full `python-tuf`/`go-tuf` interoperability, two-phase local/remote
+  commit, automatic old-generation deletion/retention, distributed lock
+  fencing, external signer/key custody, and online timestamp scheduling remain
+  follow-up work. Authenticated owner-scoped
   remote client-state custody is implemented through the API, SDK methods, and
   operator CLI (`tuf client-state get|put|clear`, `--remote-state` on
   sync/fetch/refresh/update) described above (revisioned CAS-backed storage; not a
@@ -2473,6 +2483,127 @@ checked by the registry core, TypeScript SDK, operator CLI, and Python SDK
 verifier suites. Consistent-snapshot target layout filenames use the real TUF
 hash-prefixed basename form (`<parent-dirs>/<sha256>.<basename>`).
 
+## Staged updater, immutable generations, and interoperability fixtures
+
+The bounded local staged updater is additive to the one-shot commands and is
+documented in full in `docs/tuf-staged-updater-design.md`. It stores immutable
+generations under `<output-dir>/.tuf-generations/`:
+
+- `active.json` — canonical pointer `{format: "signet-tuf-active-generation-v1",
+  generation_id, manifest_sha256}` to the active immutable generation directory
+  `<output-dir>/.tuf-generations/<generation_id>/`.
+- each generation directory contains canonical `generation.json` (content-
+  addressed SHA-256 is the generation ID), final `root.json`, final
+  `mirrors.json`, verified `metadata/<layout-name>` documents, verified
+  `targets/<target-path>` files for every install-state target (preserved targets
+  are copied from the active generation so each generation is self-contained),
+  canonical deterministic `client-state.json`, and canonical deterministic
+  `install-state.json`. Generation manifest fields bind repository ID, root
+  digest/version, `consistent_snapshot`, `require_pqc`, `previous_generation_id`,
+  `previous_root_sha256`, `root_updated`, metadata versions (root/targets/
+  snapshot/timestamp/sorted delegated roles), metadata role entries, target
+  entries, client/install-state digests, and a sorted bounded file list
+  (path/digest/length/kind).
+- `pending/` — at most one complete verified staged generation awaiting apply;
+  `.stage-incomplete/` — private temporary staging directory removed on failure
+  or next recovery; `apply-transaction.json` — durable apply journal
+  (`prepared`/`committed`) used to roll back or roll forward interrupted applies;
+  `updater.lock` — exclusive local lock (`version`, `pid`, `hostname`,
+  `started_at`, `token`) with same-host dead-PID and cross-host stale-time
+  detection.
+
+Phases and CLI commands:
+
+- `registry-operator tuf staged check --root <file> --root-sha256 <hex>
+  --mirrors <file> --output-dir <dir> --target-path <path> [...] [--updated-mirrors
+  <file>] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>]
+  [--repository-id <id>] [--now ...] [--allow-classical]` — read-only plan
+  (`checkTufStagedUpdate`/`check_tuf_staged_update`): later runs load and
+  re-authenticate the active generation's client state against the pinned root,
+  refresh/verify metadata without downloads or writes, apply high-water rules,
+  and report `install`/`update`/`unchanged` target actions and preserved
+  install-state targets. Raw `--state`/`--previous-*` flags are rejected.
+- `registry-operator tuf staged stage ...` — holds the lock, recovers any
+  interrupted apply/stage state, verifies the active generation, runs bounded
+  refresh + verified target fetch + install-state merge, builds and re-verifies
+  the generation bundle (`createTufStagedUpdate`/`create_tuf_staged_update`),
+  and atomically promotes the complete staging directory to `pending/`. Live
+  generations and `active.json` are unchanged. A pending update blocks further
+  staging with `TUF_STAGED_UPDATE_PENDING` until applied or discarded.
+- `registry-operator tuf staged apply --output-dir <dir> [--remote-state
+  --api-token <token> --repository-id <id>] [--now ...] [--allow-classical]` —
+  holds the lock, recovers apply/staging artifacts, verifies the pending
+  generation offline under the caller's PQC policy, enforces active-generation
+  concurrency/high-water checks, writes `apply-transaction.json` (`prepared`),
+  renames `pending/` to `<generation_id>/`, atomically replaces `active.json`,
+  marks the journal `committed`, and removes it. Exact replay of the active
+  generation returns `already_applied` and removes the duplicate pending dir.
+  `--remote-state` reads the remote custody revision before local apply and
+  publishes the staged client state after local commit; failures set
+  `local_commit_complete: true` and report `remote_state_write_error` (not a
+  two-phase commit).
+- `registry-operator tuf staged status --output-dir <dir> [--now ...]
+  [--allow-classical]` — read-only (`inspectTufGenerationStatus`): reports active
+  and pending summaries, `pending_matches_active`, `apply_transaction`,
+  `recovery_needed`, `incomplete_staging`, and lock presence/invalidity; never
+  locks or mutates, and corrupt/invalid active/pending generations report
+  `valid: false` with a reason.
+- `registry-operator tuf staged discard --output-dir <dir>` — holds the lock,
+  recovers journals/staging temp, and removes only `pending/`.
+
+Both SDKs expose the staged helpers (`checkTufStagedUpdate`/
+`createTufStagedUpdate`/`verifyTufStagedUpdate`/`parseTufGenerationManifest`/
+`validateTufStagedUpdateHighWater` and `check_tuf_staged_update`/
+`create_tuf_staged_update`/`verify_tuf_staged_update`/
+`parse_tuf_generation_manifest`/`validate_tuf_staged_update_high_water`). Input
+validation and verification fail closed with `TUF_STAGED_UPDATE_INVALID`,
+`TUF_STAGED_UPDATE_ID_MISMATCH`, `TUF_STAGED_UPDATE_PQC_MISMATCH`,
+`TUF_GENERATION_CORRUPT`, `TUF_GENERATION_CONFLICT`,
+`TUF_APPLY_TRANSACTION_INVALID`, `TUF_STAGED_UPDATE_PENDING`,
+`TUF_STAGED_UPDATE_NONE`, `TUF_STAGED_UPDATE_STALE`, `TUF_STAGED_UPDATE_APPLY_FAILED`,
+`TUF_UPDATER_LOCKED`, or propagated TUF verification reasons. Bounds: manifest
+1 MiB, 512 files, 16 MiB per file, 256 MiB total, 256 install-state targets, 129
+metadata entries, directory walk depth 20 / 2048 entries. Pure SDK
+verification rejects non-canonical/schema-invalid manifests, missing/mismatched
+file entries, path-unsafe manifest paths, digest/length mismatches,
+metadata-file/state text mismatches, and target/install-state mismatches; the
+CLI generation directory reader additionally rejects symlinks/non-regular
+files, unexpected directories/files, and missing files.
+
+High-water checks (`validateTufStagedUpdateHighWater`) reject repository changes,
+root version regression or same-version root byte changes, consistent-snapshot
+downgrade, metadata version skips/regressions, conflicting same-version replay,
+delegated role removal without a targets advance, and snapshot/timestamp
+roles appearing without root rotation; exact byte-identical same-version replay
+is allowed. Staged target verification binds every install-state target to
+verified metadata resolution (digest/length/role/non-future version) when
+resolvable; apply also requires unresolved preserved targets to match the active
+generation exactly. Apply additionally requires the pending manifest's
+`previous_generation_id` and `previous_root_sha256` to match the active
+generation, matching `require_pqc` policy, verified root rotation from the
+active root when `root_updated` is set, and high-water validation against the
+active client state.
+
+Crash recovery: `apply-transaction.json` prepared recovery restores the previous
+active pointer (or removes it), moves an already-renamed generation directory
+back to `pending/`, and removes the journal; committed recovery verifies the
+active pointer/generation and removes the journal. Journal paths/fields are
+strictly validated before any rename/unlink. Interrupted staging temp cleanup is
+reported as `incomplete_staging_removed`; `status` reports pending recovery
+read-only. Old generation directories are retained (no automatic deletion).
+
+Interoperability fixture corpus: `security/tuf-interop-vectors/fixtures.json` is
+generated by `security/tuf-interop-vectors/generate.py` using pinned
+`python-tuf 7.0.1` and `securesystemslib 1.6.0` metadata/signer tooling (a small
+Signet profile adapter adds the required `signet` fields and mirrors
+role/metadata before signing with the same external signer). It covers root
+rotation, consistent snapshot, delegated roles with `**`/`*` globs, multi-segment
+target paths, mirrors, expiry, malformed/tampered documents, mismatches, and
+rollback vectors with full expected verdict tuples; registry core/API parser +
+threshold tests, both SDKs, and the CLI offline verifier tests consume the same
+corpus, and the TypeScript SDK also runs the staged updater against the fixture
+repository. See `security/tuf-interop-vectors/README.md`.
+
 ## Verification boundaries
 
 When `verify/{targetPath}` is used, Signet requires all of the following:
@@ -2563,10 +2694,11 @@ over a TUF target entry.
   success, and
   `tuf sync-metadata`/`tuf fetch-target`/`tuf fetch-targets`/`tuf refresh`/`tuf update`
   write `--state` files only on success).
-- Interoperability testing against a complete TUF updater remains follow-up
-  work; server-side snapshot/timestamp roles, consistent snapshot layout
-  endpoints (including version-prefixed timestamp copies), root-authorized
-  mirrors metadata, bounded delegated targets,
+- Interoperability testing against a complete external TUF updater remains
+  follow-up work (the checked-in `python-tuf` fixture corpus and bounded staged
+  updater are implemented); server-side snapshot/timestamp roles, consistent
+  snapshot layout endpoints (including version-prefixed timestamp copies),
+  root-authorized mirrors metadata, bounded delegated targets,
   standalone offline snapshot/timestamp verification, offline chain/delegation
   verification (including optional previous-delegated version progression),
   offline mirrors metadata verification and candidate selection (including
@@ -2583,9 +2715,11 @@ over a TUF target entry.
   pruning (regular files, symlinks, empty directories, and opt-in explicit
   non-empty directories/special files including non-target-grammar names), and
   consistent-snapshot downgrade checks, journaled crash-recoverable local
-  multi-file writes and recorded-target prune transactions, and authenticated
-  owner-scoped client state custody are implemented. A complete install/update
-  client protocol beyond the bounded refresh + target-batch update
-  orchestration, online timestamp scheduling, automatic/unattended pruning or
-  deletion, and crash-recoverable journaling for unrecorded-file/entry pruning
-  remain follow-up work.
+  multi-file writes and recorded-target prune transactions, bounded staged
+  updater immutable generations with lock/journal recovery and high-water
+  checks, and authenticated owner-scoped client state custody are implemented.
+  A complete install/update client protocol interoperable with external
+  `python-tuf`/`go-tuf` updaters beyond this bounded staged updater, online
+  timestamp scheduling/external key custody, automatic/unattended pruning or
+  deletion, automatic old-generation retention/deletion, and crash-recoverable
+  journaling for unrecorded-file/entry pruning remain follow-up work.
