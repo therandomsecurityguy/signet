@@ -1542,3 +1542,150 @@ describe('TUF target and expiry validation', () => {
     }
   });
 });
+
+
+describe('external python-tuf interoperability fixture corpus (core parser/verifier)', () => {
+  const fixtures = JSON.parse(
+    readFileSync(
+      new URL('../../../../security/tuf-interop-vectors/fixtures.json', import.meta.url),
+      'utf8',
+    ),
+  ) as {
+    repository_id: string;
+    root_rotation: Record<string, { text: string; sha256: string }>;
+    malformed: Record<string, { text: string }>;
+    expected: Record<string, unknown>;
+  };
+  const repo = fixtures.root_rotation as Record<string, { text: string; sha256: string }>;
+
+  it('parses and threshold-verifies externally generated roles, delegated metadata, and nested target paths', () => {
+    const repositoryId = fixtures.repository_id;
+    const root1 = parseTufMetadataBytes(
+      Buffer.from(repo.root1!.text, 'utf8'),
+      repositoryId,
+      'root',
+    );
+    const root2 = parseTufMetadataBytes(
+      Buffer.from(repo.root2!.text, 'utf8'),
+      repositoryId,
+      'root',
+    );
+    for (const [parsed, roleKey] of [
+      [root1, 'root'],
+      [root2, 'root'],
+    ] as const) {
+      expect(parsed.signed.version).toBe(roleKey === 'root' && parsed === root1 ? 1 : 2);
+      expect(parsed.signed.consistent_snapshot).toBe(true);
+      expect(parsed.signed.roles.mirrors?.threshold).toBe(1);
+      expect(
+        verifyTufThreshold(
+          parsed.envelope,
+          parsed.signed,
+          parsed.signed.roles.root,
+          'root',
+          parsed.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+    }
+    expect(root1.signed.signet.repository_id).toBe(repositoryId);
+    expect((fixtures.expected['root_rotation'] as { checks: Record<string, boolean> }).checks.not_expired).toBe(true);
+
+    for (const version of ['1', '2'] as const) {
+      const root = version === '1' ? root1 : root2;
+      const targets = parseTufMetadataBytes(
+        Buffer.from(repo[`targets${version}`]!.text, 'utf8'),
+        repositoryId,
+        'targets',
+      );
+      const snapshot = parseTufMetadataBytes(
+        Buffer.from(repo[`snapshot${version}`]!.text, 'utf8'),
+        repositoryId,
+        'snapshot',
+      );
+      const timestamp = parseTufMetadataBytes(
+        Buffer.from(repo[`timestamp${version}`]!.text, 'utf8'),
+        repositoryId,
+        'timestamp',
+      );
+      const mirrors = parseTufMetadataBytes(
+        Buffer.from(repo[`mirrors${version}`]!.text, 'utf8'),
+        repositoryId,
+        'mirrors',
+      );
+      expect(
+        verifyTufThreshold(
+          targets.envelope,
+          targets.signed,
+          root.signed.roles.targets,
+          'targets',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          snapshot.envelope,
+          snapshot.signed,
+          root.signed.roles.snapshot!,
+          'snapshot',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          timestamp.envelope,
+          timestamp.signed,
+          root.signed.roles.timestamp!,
+          'timestamp',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(
+        verifyTufThreshold(
+          mirrors.envelope,
+          mirrors.signed,
+          root.signed.roles.mirrors!,
+          'mirrors',
+          root.signed.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+      expect(Object.keys(targets.signed.targets)).toContain('plain/top.json');
+      expect(snapshot.signed.meta['skill-targets.json']).toBeDefined();
+      const delegated = parseTufMetadataBytes(
+        Buffer.from(repo[`delegated${version}`]!.text, 'utf8'),
+        repositoryId,
+        'targets',
+      );
+      const delegation = targets.signed.delegations!;
+      expect(Object.keys(delegated.signed.targets).sort()).toEqual([
+        'delegated/file.json',
+        'nested/dir/skill-publication.json',
+      ]);
+      expect(delegated.signed.signet.role_name).toBe('skill-targets');
+      const roleDefinition = delegation.roles.find((role) => role.name === 'skill-targets')!;
+      expect(
+        verifyTufThreshold(
+          delegated.envelope,
+          delegated.signed,
+          roleDefinition,
+          'targets',
+          delegation.keys,
+          { requirePqc: false },
+        ).verified,
+      ).toBe(true);
+    }
+    expectCode(
+      () =>
+        parseTufMetadataBytes(
+          Buffer.from(fixtures.malformed['targets_invalid_json']!.text, 'utf8'),
+          repositoryId,
+          'targets',
+        ),
+      'TUF_DOCUMENT_JSON_INVALID',
+    );
+  });
+});

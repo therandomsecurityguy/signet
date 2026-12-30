@@ -166,8 +166,11 @@ For the readiness battery and safe-to-use read surfaces, see
   digest-pinned bootstrap, automatic terminal revocation of removed target
   publications, durable pending revocations, and read-only/offline
   verification plus bounded refresh/update/fetch/install-state tooling
-  (including nested target install, verification, scan, and pruning). See
-  [`docs/tuf-metadata.md`](docs/tuf-metadata.md).
+  (including nested target install, verification, scan, and pruning), a
+  bounded local staged updater with immutable generations/lock/journal
+  recovery, and a checked-in `python-tuf` interoperability fixture corpus. See
+  [`docs/tuf-metadata.md`](docs/tuf-metadata.md) and
+  [`docs/tuf-staged-updater-design.md`](docs/tuf-staged-updater-design.md).
 
 ### Discovery, operations, and interfaces
 

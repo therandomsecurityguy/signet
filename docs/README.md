@@ -30,7 +30,7 @@ These docs are the human-readable overview layer for **Signet**.
 - beta v1 scope and readiness: `beta-v1-readiness.md`
 - supply-chain security model (publish → resolve → execute → operate, PQC posture): `supply-chain-model.md`
 - signed webhook revocation delivery (subscriptions, HMAC verification, durable retries/replay): `webhook-delivery.md`
-- opt-in TUF-style root/targets metadata (threshold roles, optional snapshot/timestamp chain and mirrors role, consistent-snapshot layout, bounded delegations, pinned bootstrap, immutable versions): `tuf-metadata.md`
+- opt-in TUF-style root/targets metadata (threshold roles, optional snapshot/timestamp chain and mirrors role, consistent-snapshot layout, bounded delegations, pinned bootstrap, immutable versions, bounded staged updater with immutable generations and python-tuf interop fixtures): `tuf-metadata.md`, `tuf-staged-updater-design.md`
 - cross-backend persistent validation packs (time-aware/reclamation, TUF metadata/client-state, governance/certification, and transparency/witness): `backend-validation-pack.md`
 - PQC-native signatures decision record: `pqc-native-design.md`
 - verification conformance corpus: `../security/verification-vectors/README.md`

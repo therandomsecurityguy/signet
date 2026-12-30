@@ -159,7 +159,7 @@ type CliCommand =
     }
   | {
       group: 'tuf';
-      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear';
+      action: 'status' | 'metadata' | 'target-content' | 'verify-target' | 'verify-installed-targets' | 'scan-installed-targets' | 'prune-installed-targets' | 'prune-unrecorded-targets' | 'prune-unrecorded-entries' | 'fetch' | 'update-root' | 'refresh' | 'update' | 'sync-metadata' | 'fetch-target' | 'fetch-targets' | 'client-state-get' | 'client-state-put' | 'client-state-clear' | 'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard';
       args: Record<string, string | boolean | string[] | undefined>;
     };
 
@@ -307,6 +307,27 @@ export function parseArgs(argv: string[]): CliCommand {
       throw new Error(`Unknown command: time-aware ${maybeAction} ${subAction}`);
     }
     return { group: 'time-aware', action: resolved, args: parseOptions(rest.slice(1)) };
+  }
+  // `tuf staged <check|stage|apply|status|discard>` is a nested subcommand group.
+  if (group === 'tuf' && maybeAction === 'staged') {
+    const subAction = rest[0];
+    const nested: Record<
+      string,
+      'staged-check' | 'staged-stage' | 'staged-apply' | 'staged-status' | 'staged-discard'
+    > = {
+      check: 'staged-check',
+      stage: 'staged-stage',
+      apply: 'staged-apply',
+      status: 'staged-status',
+      discard: 'staged-discard',
+    };
+    const resolved = subAction !== undefined ? nested[subAction] : undefined;
+    if (!resolved) {
+      throw new Error(
+        `Usage: registry-operator tuf staged check|stage|apply|status|discard [--options]${subAction ? ` (unknown action ${subAction})` : ''}`,
+      );
+    }
+    return { group: 'tuf', action: resolved, args: parseOptions(rest.slice(1)) };
   }
   // `tuf client-state <get|put|clear>` is a nested subcommand group.
   if (group === 'tuf' && maybeAction === 'client-state') {

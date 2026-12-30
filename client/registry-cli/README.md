@@ -136,6 +136,34 @@ Its first job is local-first bootstrap:
   metadata documents, verified target files, optional `--state`, and optional
   `--install-state` in one journaled multi-file commit with collision checks and byte-stripped
   summary; failures preserve existing outputs)
+- `registry-operator tuf staged check|stage|apply|status|discard ...`
+  — bounded local staged updater over immutable generations under
+  `<output-dir>/.tuf-generations/` (canonical content-addressed
+  `generation.json`, verified root/mirrors/metadata/targets/client-state/
+  install-state files, `active.json` pointer, one `pending/` staged update,
+  exclusive `updater.lock` with stale recovery, and durable
+  `apply-transaction.json` rollback/roll-forward journal). `check` (root,
+  root-sha256, mirrors, output-dir, target-path(s), optional updated-mirrors/
+  max-updates/max-bytes/timeout-ms/repository-id/now/allow-classical) is
+  read-only and reports `install`/`update`/`unchanged` target actions after
+  re-authenticating active state against the pinned root; `stage` runs bounded
+  refresh + verified target fetch + install-state merge, builds/verifies the
+  generation bundle, and atomically promotes it to `pending/` without touching
+  live generations; `apply` (output-dir, optional `--remote-state --api-token
+  --repository-id`, `--now`, `--allow-classical`) verifies pending under the
+  caller PQC policy, enforces active-generation staleness/high-water checks,
+  commits via journaled rename + atomic active pointer replacement, and removes
+  the journal (exact active replay returns `already_applied`); `status` is
+  read-only (active/pending summaries, `apply_transaction`, `recovery_needed`,
+  `incomplete_staging`, lock state); `discard` removes only `pending/`.
+  `--remote-state` reads remote custody revision before local apply and
+  publishes staged client state after local commit; remote failure sets
+  `local_commit_complete: true` and reports `remote_state_write_error` (not a
+  two-phase commit). Raw `--state`/`--previous-*` flags are rejected. Bounds:
+  1 MiB manifest, 512 files, 16 MiB/file, 256 MiB total, 256 install targets,
+  129 metadata entries, walk depth 20 / 2048 entries; corrupt/symlinked/extra
+  generation files fail closed with `TUF_GENERATION_CORRUPT`/TUF staged error
+  codes.
 - `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--remote-state --api-token <token>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
   snapshot, targets, and snapshot-bound delegated metadata under one shared
@@ -1606,6 +1634,58 @@ the JSON summary includes `state_file`, and write failures exit non-zero with
 structured `write_error` logging without committing new outputs.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
+
+### Staged updater and immutable generations
+
+The local staged updater is additive to the one-shot `tuf update` flow (legacy
+flat outputs remain the default). Generations are immutable directories under
+`<output-dir>/.tuf-generations/<generation_id>/`, identified by the SHA-256 of
+canonical `generation.json`; `active.json` points at the active generation and
+preserved target bytes are copied into each new generation so it is
+self-contained. Old generations are retained (no automatic deletion).
+
+```bash
+# Read-only plan (re-authenticates active state against the pinned root)
+registry-operator tuf staged check \
+  --root root.json --root-sha256 <hex> --mirrors mirrors.json \
+  --output-dir installed --target-path nested/dir/skill-demo.json \
+  --now 2030-01-01T00:00:00Z
+
+# Stage verified metadata + targets into pending/ (no live changes)
+registry-operator tuf staged stage \
+  --root root.json --root-sha256 <hex> --mirrors mirrors.json \
+  --output-dir installed --target-path nested/dir/skill-demo.json \
+  --now 2030-01-01T00:00:00Z
+
+# Inspect active/pending/journal/lock state without mutating anything
+registry-operator tuf staged status --output-dir installed --now 2030-01-01T00:00:00Z
+
+# Apply pending atomically through the journal, optionally publishing client state
+registry-operator tuf staged apply --output-dir installed \
+  --remote-state --repository-id signet --api-token "$TOKEN"
+
+# Remove an unwanted pending stage without touching the active generation
+registry-operator tuf staged discard --output-dir installed
+```
+
+Staging is blocked while a pending update exists (`TUF_STAGED_UPDATE_PENDING`);
+use `apply` or `discard`. Concurrent mutating commands fail with
+`TUF_UPDATER_LOCKED` (same-host dead PID or cross-host stale-time locks can be
+recovered; release only removes the matching random lock token). `apply`
+recovers a `prepared` apply journal by restoring the previous active pointer and
+moving an already-renamed generation directory back to `pending/`, or finishes a
+`committed` journal (`rolled_back`/`rolled_forward`); incomplete staging temp
+directories are reported by `status` and removed by the next mutating command
+(`incomplete_staging_removed`). `check`/`stage` verify the active state against
+the pinned root and enforce byte-identical same-version replay or exact `+1`
+metadata progression (root/targets/snapshot/timestamp/delegated; no
+consistent-snapshot downgrade, no delegated removal without targets advance);
+`apply` additionally requires matching `previous_generation_id`/
+`previous_root_sha256`, matching PQC policy, and non-regressing versions. The
+checked-in `python-tuf 7.0.1`/`securesystemslib 1.6.0` interoperability corpus
+under `security/tuf-interop-vectors/` is exercised by the CLI offline
+verification tests. See `docs/tuf-staged-updater-design.md` for the full state
+machine and limits.
 
 ### Install / use as a CLI
 

@@ -377,23 +377,35 @@ equivalents, plus optional `--state <file>` on `tuf sync-metadata`/
 `fetch-target`/`fetch-targets`; caller-managed local state, structural
 validation only, atomic write only on success), offline client-state
 re-authentication against a pinned root (SDK `verifyTufClientState`/
-`verify_tuf_client_state`, CLI `verify tuf-client-state`), and authenticated
+`verify_tuf_client_state`, CLI `verify tuf-client-state`), authenticated
 owner-scoped client-state custody (`GET|PUT|DELETE /v1/tuf-client-state/{repositoryId}`
 plus SDK `getTufClientState`/`putTufClientState`/`deleteTufClientState` and
 Python equivalents, CLI `tuf client-state get|put|clear` and `--remote-state`
 on sync/fetch/refresh/update; revisioned CAS-backed pointer storage, 1 MiB canonical /
 2 MiB raw-body cap, clear tombstones, optimistic concurrency; not a
 cryptographic authenticator, and snapshot bytes live in the shared
-public-by-digest CAS so custody is not a secret store). TUF
-repository-metadata writes remain API-only. Raw
-reads re-hash exact bytes locally and fail closed without a matching
-`Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
-are unchanged. A complete install/update client protocol beyond bounded
-refresh + target-batch update orchestration, online timestamp scheduling,
-automatic/unattended pruning or deletion, journaled crash recovery for
-unrecorded-file/entry pruning, and full updater interoperability remain
-follow-up work.
-See `docs/tuf-metadata.md`.
+public-by-digest CAS so custody is not a secret store), and a bounded local
+staged updater (SDK `checkTufStagedUpdate`/`createTufStagedUpdate`/
+`verifyTufStagedUpdate`/`parseTufGenerationManifest`/
+`validateTufStagedUpdateHighWater` and Python equivalents; CLI `tuf staged
+check|stage|apply|status|discard`; immutable content-addressed generations under
+`.tuf-generations/`, exclusive local lock with stale recovery, prepared/
+committed apply journal rollback/roll-forward, pending protection/discard,
+re-authenticated high-water checks, preserved-target self-contained copies, and
+non-atomic remote custody publication after local commit) with a checked-in
+external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
+corpus (`security/tuf-interop-vectors/`) covering root rotation, consistent
+snapshot, delegated roles/globs, nested target paths, mirrors, expiry,
+malformed/mismatch/rollback verdict tuples across core/API, SDK, staged updater,
+and CLI tests. TUF repository-metadata writes remain API-only. Raw reads re-hash
+exact bytes locally and fail closed without a matching `Content-Digest`.
+Existing `PUBLIC_KEY` and publication verification semantics are unchanged. A
+complete external-updater-compatible install/update protocol beyond this
+bounded staged updater, online timestamp scheduling/external key custody,
+automatic old-generation deletion, automatic/unattended pruning or deletion,
+journaled crash recovery for unrecorded-file/entry pruning, and full updater
+interoperability remain follow-up work.
+See `docs/tuf-metadata.md` and `docs/tuf-staged-updater-design.md`.
 
 ## Opt-in automatic recertification jobs (delivered)
 

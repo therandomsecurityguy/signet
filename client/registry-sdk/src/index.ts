@@ -34,6 +34,8 @@ export {
   pruneTufInstallState,
   refreshTufClient,
   updateTufClient,
+  checkTufStagedUpdate,
+  validateTufStagedUpdateHighWater,
   selectTufMirrorCandidates,
   serializeTufClientState,
   serializeTufInstallState,
@@ -46,7 +48,33 @@ export {
   verifyTufTargetsMetadata,
   verifyTufTimestampMetadata,
 } from './tuf-verify.js';
+export {
+  TUF_STAGED_GENERATION_FORMAT,
+  TUF_STAGED_GENERATION_MAX_FILES,
+  TUF_STAGED_GENERATION_MAX_FILE_BYTES,
+  TUF_STAGED_GENERATION_MAX_MANIFEST_BYTES,
+  TUF_STAGED_GENERATION_MAX_TOTAL_BYTES,
+  createTufStagedUpdate,
+  parseTufGenerationManifest,
+  verifyTufStagedUpdate,
+} from './tuf-staged.js';
 export type {
+  TufCreateStagedUpdateInput,
+  TufGenerationManifest,
+  TufGenerationManifestFileEntry,
+  TufGenerationManifestFileKind,
+  TufGenerationManifestMetadataEntry,
+  TufGenerationManifestTargetEntry,
+  TufStagedUpdateResult,
+  TufStagedUpdateVerification,
+  TufStagedUpdateVerificationInput,
+} from './tuf-staged.js';
+export type {
+  TufStagedHighWaterVerification,
+  TufStagedUpdateCheckInput,
+  TufStagedUpdatePlan,
+  TufStagedUpdatePlanTarget,
+  TufStagedUpdateVersions,
   TufClientState,
   TufClientStateEntry,
   TufClientStateVerification,
