@@ -62,6 +62,7 @@ import {
   parsePolicyPackageEnvelope,
   type ParsedPolicyPackageEnvelope,
 } from './policy-package-envelope.js';
+import { TurtlePolicyError } from './shacl-turtle-policy.js';
 import {
   isRecertificationRenewalWindowKey,
   parseRecertificationRenewalRule,
@@ -614,8 +615,10 @@ export class DefaultRegistryService implements RegistryService {
                 : {}),
             };
     } catch (err) {
+      const errorCode =
+        err instanceof TurtlePolicyError && err.code ? err.code : 'POLICY_PACKAGE_INVALID';
       throw new RegistryCoreError(
-        'POLICY_PACKAGE_INVALID',
+        errorCode,
         err instanceof Error ? err.message : 'Policy package shapes are invalid.',
       );
     }

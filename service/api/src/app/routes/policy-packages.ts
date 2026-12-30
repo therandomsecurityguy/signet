@@ -219,6 +219,7 @@ function toPolicyPackageApiError(err: unknown): ApiError {
   if (err instanceof RegistryCoreError) {
     switch (err.code) {
       case 'POLICY_PACKAGE_INVALID':
+      case 'SHACL_JS_UNSUPPORTED':
         return new ApiError(err.code, 400, err.message);
       case 'POLICY_PACKAGE_CONFLICT':
         return new ApiError(err.code, 409, err.message);

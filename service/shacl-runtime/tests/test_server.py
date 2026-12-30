@@ -140,6 +140,114 @@ PROPERTY_PATH_EXPRESSION_OK_DATA = """
 <urn:item:child> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
 """
 
+SHNEX_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:> .
+
+ex:isTwo a sh:SPARQLFunction ;
+    sh:parameter [ sh:path <urn:example:fn#arg> ] ;
+    sh:returnType xsd:boolean ;
+    sh:select "SELECT ?result WHERE { BIND($arg = 2 AS ?result) }" .
+
+<urn:shape:shnex> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] ;
+        shnex:then [ shnex:pathValues <urn:sg:property:approved> ] ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "description and approval required"
+    ] ;
+    sh:expression [
+        ex:isTwo ( [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ) ;
+        sh:message "two tags required"
+    ] ;
+    sh:expression [
+        shnex:if [
+            shnex:exists [
+                shnex:remove [ shnex:pathValues <urn:sg:property:blocked> ] ;
+                shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ]
+            ]
+        ] ;
+        shnex:then "true"^^xsd:boolean ;
+        shnex:else "false"^^xsd:boolean ;
+        sh:message "available tag required"
+    ] ;
+    sh:expression [
+        ex:isTwo ( [ shnex:count [ shnex:distinct [ shnex:pathValues <urn:sg:property:tag> ] ] ] ) ;
+        sh:message "distinct tags required"
+    ] ;
+    sh:expression [
+        shnex:exists [
+            shnex:pathValues <urn:sg:property:state> ;
+            shnex:focusNode <urn:item:a>
+        ] ;
+        sh:message "item state required"
+    ] ;
+    sh:rule [
+        a sh:TripleRule ;
+        sh:subject sh:this ;
+        sh:predicate <urn:sg:property:derived_count> ;
+        sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ]
+    ] ;
+    sh:property [
+        sh:path <urn:sg:property:derived_count> ;
+        sh:hasValue "2"^^xsd:integer ;
+        sh:message "derived count two"
+    ] .
+"""
+
+SHNEX_OK_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:description> "has" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "a" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "b" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:blocked> "b" .
+<urn:item:a> <urn:sg:property:state> "ready" .
+"""
+
+SHNEX_FAIL_DATA = """
+<urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:tag> "b" .
+<urn:sg:skill-version:demo@v1> <urn:sg:property:blocked> "b" .
+"""
+
+SHNEX_IF_FALSE_BRANCH_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:shape:shnex-if-false> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:missing> ] ] ;
+        shnex:then "false"^^xsd:boolean ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "false branch must win"
+    ] .
+"""
+
+SHNEX_LAZY_SHAPES = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:shape:shnex-lazy> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression [
+        shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:absent> ] ] ;
+        shnex:then [
+            shnex:pathValues <urn:sg:property:state> ;
+            shnex:focusNode [ sh:union ( <urn:item:a> <urn:item:b> ) ]
+        ] ;
+        shnex:else "true"^^xsd:boolean ;
+        sh:message "lazy branch"
+    ] .
+"""
+
 PROPERTY_PATH_EXPRESSION_FAIL_DATA = """
 <urn:sg:skill-version:demo@v1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <urn:sg:entity-type:SKILL_VERSION> .
 <urn:sg:skill-version:demo@v1> <urn:sg:property:approved> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
@@ -454,6 +562,65 @@ def test_expression_union_depth_boundary(service):
         "Expression evaluation generated constraint did not return true."
     ]
 
+
+
+def test_shnex_node_expression_operators_and_triple_rule(service):
+    status, ok = validate(service[0], SHNEX_OK_DATA, SHNEX_SHAPES)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, failed = validate(service[0], SHNEX_FAIL_DATA, SHNEX_SHAPES)
+    assert status == 200
+    assert failed["conforms"] is False
+    messages = sorted(row["message"] for row in failed["results"])
+    assert messages == sorted(
+        [
+            "available tag required",
+            "description and approval required",
+            "distinct tags required",
+            "item state required",
+            "two tags required",
+            "derived count two",
+        ]
+    )
+    expression_rows = [
+        row
+        for row in failed["results"]
+        if row["sourceConstraintComponent"]
+        == "http://www.w3.org/ns/shacl#ExpressionConstraintComponent"
+    ]
+    assert len(expression_rows) == 5
+
+
+def test_shnex_if_false_branch_and_lazy_evaluation(service):
+    status, ok = validate(service[0], SHNEX_FAIL_DATA, SHNEX_IF_FALSE_BRANCH_SHAPES)
+    assert status == 200
+    assert ok["conforms"] is True
+    assert ok["results"] == []
+
+    status, lazy = validate(service[0], SHNEX_FAIL_DATA, SHNEX_LAZY_SHAPES)
+    assert status == 200
+    assert lazy["conforms"] is True
+    assert lazy["results"] == []
+
+
+def test_malformed_shnex_expressions_fail_closed(service):
+    for expression in [
+        "[ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ; shnex:count <urn:sg:property:b> ]",
+        "[ shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ]",
+        "[ shnex:remove [ shnex:pathValues <urn:sg:property:a> ] ]",
+    ]:
+        shapes = f"""
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:shape:bad-shnex> a sh:NodeShape ;
+    sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+    sh:expression {expression} .
+"""
+        status, body = validate(service[0], EXPRESSION_OK_DATA, shapes)
+        assert status == 422
+        assert body["error"]["code"] == "VALIDATION_FAILURE"
 
 def test_deterministic_results(service):
     _, first = validate(service[0], TODO_DATA, AF_SHAPES)

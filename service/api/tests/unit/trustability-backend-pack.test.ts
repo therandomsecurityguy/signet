@@ -74,6 +74,7 @@ describe('trustability/advisory backend validation pack', () => {
     expect(summary.feedback_report_count).toBe(4);
     expect(summary.feedback_distinct_reporters).toBe(4);
     expect(summary.recertification_state).toBe('due');
+    expect(summary.af_policy_version).toBe('pack-trust-af-policy-memory/v1');
     expect(summary.governance_log_tree_size).toBeGreaterThan(0);
   });
 

@@ -26,6 +26,17 @@ import { RE2JS } from 're2js';
 import { SG_PREDICATE_PREFIX, SG_PROPERTY_PREFIX } from './sg-vocabulary.js';
 
 const SHACL_NS = 'http://www.w3.org/ns/shacl#';
+const SHNEX_NS = 'http://www.w3.org/ns/shacl-node-expr#';
+const SHNEX_EXISTS = `${SHNEX_NS}exists`;
+const SHNEX_IF = `${SHNEX_NS}if`;
+const SHNEX_THEN = `${SHNEX_NS}then`;
+const SHNEX_ELSE = `${SHNEX_NS}else`;
+const SHNEX_DISTINCT = `${SHNEX_NS}distinct`;
+const SHNEX_REMOVE = `${SHNEX_NS}remove`;
+const SHNEX_NODES = `${SHNEX_NS}nodes`;
+const SHNEX_COUNT = `${SHNEX_NS}count`;
+const SHNEX_PATH_VALUES = `${SHNEX_NS}pathValues`;
+const SHNEX_FOCUS_NODE = `${SHNEX_NS}focusNode`;
 
 const TARGET_CLASS = `${SHACL_NS}targetClass`;
 const TARGET_NODE = `${SHACL_NS}targetNode`;
@@ -99,12 +110,38 @@ const ANY_URI = 'http://www.w3.org/2001/XMLSchema#anyURI';
  * constraint components, and the bounded `sh:expression` node-expression
  * subset are executed by the SHACL-AF runtime sidecar (registration accepts
  * them; validation fails closed when no runtime is configured). JS-based
- * features stay refused: silent non-execution would read as "conforms",
- * never acceptable for a governance gate.
+ * features stay permanently refused for governance policy packages: silent
+ * non-execution would read as "conforms", never acceptable for a governance
+ * gate, and arbitrary JavaScript is not a safe deterministic management-plane
+ * evaluator. The structured refusal code is `SHACL_JS_UNSUPPORTED` (see
+ * docs/shacl-node-expression-compatibility.md).
  */
-const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string }> = [
-  { predicate: `${SHACL_NS}js`, label: 'sh:js (JavaScript-based constraints)' },
+const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string; code?: string }> = [
+  { predicate: `${SHACL_NS}js`, label: 'sh:js (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
+  { predicate: `${SHACL_NS}jsFunctionName`, label: 'sh:jsFunctionName (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
+  { predicate: `${SHACL_NS}jsLibrary`, label: 'sh:jsLibrary (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
+  { predicate: `${SHACL_NS}jsLibraryURL`, label: 'sh:jsLibraryURL (JavaScript-based constraints)', code: 'SHACL_JS_UNSUPPORTED' },
+  { predicate: `${SHACL_NS}nodeByExpression`, label: 'sh:nodeByExpression (SHACL 1.2 expression constraint, not implemented)' },
 ];
+const SHACL_JS_TYPE_IRIS = new Set([
+  `${SHACL_NS}JSConstraint`,
+  `${SHACL_NS}JSRule`,
+  `${SHACL_NS}JSFunction`,
+  `${SHACL_NS}JSExecutable`,
+  `${SHACL_NS}JSValidator`,
+]);
+const SUPPORTED_SHNEX_PREDICATES = new Set([
+  SHNEX_EXISTS,
+  SHNEX_IF,
+  SHNEX_THEN,
+  SHNEX_ELSE,
+  SHNEX_DISTINCT,
+  SHNEX_REMOVE,
+  SHNEX_NODES,
+  SHNEX_COUNT,
+  SHNEX_PATH_VALUES,
+  SHNEX_FOCUS_NODE,
+]);
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
 const MAX_NODE_EXPRESSION_UNION_DEPTH = 8;
@@ -388,6 +425,7 @@ function validateNodeExpressionPath(
   context: string,
   budget: { visits: number },
   depth: number,
+  label = 'sh:path',
 ): void {
   budget.visits += 1;
   if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
@@ -397,7 +435,7 @@ function validateNodeExpressionPath(
   }
   if (depth > MAX_NODE_EXPRESSION_PATH_DEPTH) {
     throw new TurtlePolicyError(
-      `${context} sh:path node-expression path nesting exceeds the depth-${MAX_NODE_EXPRESSION_PATH_DEPTH} evaluation limit.`,
+      `${context} ${label} node-expression path nesting exceeds the depth-${MAX_NODE_EXPRESSION_PATH_DEPTH} evaluation limit.`,
     );
   }
   if (path.termType === 'NamedNode') {
@@ -406,16 +444,16 @@ function validateNodeExpressionPath(
       !path.value.startsWith(SG_PREDICATE_PREFIX)
     ) {
       throw new TurtlePolicyError(
-        `${context} sh:path node-expression path IRIs must use ${SG_PROPERTY_PREFIX} or ${SG_PREDICATE_PREFIX} (got ${path.value}).`,
+        `${context} ${label} node-expression path IRIs must use ${SG_PROPERTY_PREFIX} or ${SG_PREDICATE_PREFIX} (got ${path.value}).`,
       );
     }
     return;
   }
   if (path.termType === 'Literal') {
-    throw new TurtlePolicyError(`${context} sh:path node-expression paths must not be literals.`);
+    throw new TurtlePolicyError(`${context} ${label} node-expression paths must not be literals.`);
   }
   if (path.termType !== 'BlankNode') {
-    throw new TurtlePolicyError(`${context} sh:path node-expression path is not a supported RDF term.`);
+    throw new TurtlePolicyError(`${context} ${label} node-expression path is not a supported RDF term.`);
   }
   const pathQuads = store.getQuads(path, null, null, null);
   const hasListHead = pathQuads.some(
@@ -428,35 +466,35 @@ function validateNodeExpressionPath(
       )
     ) {
       throw new TurtlePolicyError(
-        `${context} sh:path sequence list node must declare only rdf:first/rdf:rest.`,
+        `${context} ${label} sequence list node must declare only rdf:first/rdf:rest.`,
       );
     }
     const items = readNodeExpressionList(
       store,
       path,
       context,
-      'sh:path sequence list',
+      `${label} sequence list`,
       MAX_NODE_EXPRESSION_LIST_ITEMS,
     );
     if (items.length < 2) {
       throw new TurtlePolicyError(
-        `${context} sh:path sequence list must contain between 2 and ${MAX_NODE_EXPRESSION_LIST_ITEMS} paths.`,
+        `${context} ${label} sequence list must contain between 2 and ${MAX_NODE_EXPRESSION_LIST_ITEMS} paths.`,
       );
     }
     for (const item of items) {
-      validateNodeExpressionPath(store, item, context, budget, depth + 1);
+      validateNodeExpressionPath(store, item, context, budget, depth + 1, label);
     }
     return;
   }
   if (pathQuads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} sh:path node-expression path must declare one supported property path: an sg IRI, sequence list, sh:inversePath, sh:alternativePath, sh:zeroOrMorePath, sh:oneOrMorePath, or sh:zeroOrOnePath.`,
+      `${context} ${label} node-expression path must declare one supported property path: an sg IRI, sequence list, sh:inversePath, sh:alternativePath, sh:zeroOrMorePath, sh:oneOrMorePath, or sh:zeroOrOnePath.`,
     );
   }
   const operatorQuad = pathQuads[0]!;
   if (!NODE_EXPRESSION_PATH_OPERATORS.has(operatorQuad.predicate.value)) {
     throw new TurtlePolicyError(
-      `${context} sh:path node-expression path uses unsupported predicate ${operatorQuad.predicate.value}.`,
+      `${context} ${label} node-expression path uses unsupported predicate ${operatorQuad.predicate.value}.`,
     );
   }
   if (operatorQuad.predicate.value === ALTERNATIVE_PATH) {
@@ -473,11 +511,145 @@ function validateNodeExpressionPath(
       );
     }
     for (const item of items) {
-      validateNodeExpressionPath(store, item, context, budget, depth + 1);
+      validateNodeExpressionPath(store, item, context, budget, depth + 1, label);
     }
     return;
   }
-  validateNodeExpressionPath(store, operatorQuad.object, context, budget, depth + 1);
+  validateNodeExpressionPath(store, operatorQuad.object, context, budget, depth + 1, label);
+}
+
+function validateShnexNodeExpression(
+  store: Store,
+  quads: Array<{ predicate: Term; object: Term }>,
+  functionIris: ReadonlySet<string>,
+  context: string,
+  budget: { visits: number },
+  depth: number,
+  expressionPathSubjects: Set<string>,
+  expressionNodes: Set<string>,
+): void {
+  const predicateValues = (predicate: string) =>
+    quads.filter((quad) => quad.predicate.value === predicate).map((quad) => quad.object);
+  for (const quad of quads) {
+    if (!quad.predicate.value.startsWith(SHNEX_NS)) {
+      throw new TurtlePolicyError(
+        `${context} shnex node expression cannot combine shnex:* with other expression predicates (got ${quad.predicate.value}).`,
+      );
+    }
+    if (!SUPPORTED_SHNEX_PREDICATES.has(quad.predicate.value)) {
+      throw new TurtlePolicyError(
+        `${context} shnex node expression uses unsupported operator ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')}; supported shnex operators are exists, if/then/else, distinct, remove/nodes, count, and pathValues/focusNode.`,
+      );
+    }
+  }
+  const keys = new Set(quads.map((quad) => quad.predicate.value));
+  const requireExactKeys = (expected: string[], label: string) => {
+    if (
+      keys.size !== expected.length ||
+      quads.length !== expected.length ||
+      expected.some((key) => !keys.has(key))
+    ) {
+      throw new TurtlePolicyError(
+        `${context} ${label} node expression must declare exactly ${expected.map((key) => key.replace(SHNEX_NS, 'shnex:')).join(', ')} and no other expression predicates.`,
+      );
+    }
+  };
+  const validateOperand = (node: Term, nextDepth: number) =>
+    validateNodeExpression(
+      store,
+      node,
+      functionIris,
+      context,
+      budget,
+      nextDepth,
+      expressionPathSubjects,
+      expressionNodes,
+    );
+
+  for (const unary of [SHNEX_EXISTS, SHNEX_DISTINCT, SHNEX_COUNT]) {
+    if (!keys.has(unary)) continue;
+    const label = unary.replace(SHNEX_NS, 'shnex:');
+    requireExactKeys([unary], label);
+    validateOperand(predicateValues(unary)[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_REMOVE)) {
+    requireExactKeys([SHNEX_REMOVE, SHNEX_NODES], 'shnex:remove');
+    validateOperand(predicateValues(SHNEX_REMOVE)[0]!, depth + 1);
+    validateOperand(predicateValues(SHNEX_NODES)[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_IF)) {
+    const thenValues = predicateValues(SHNEX_THEN);
+    const elseValues = predicateValues(SHNEX_ELSE);
+    if (thenValues.length > 1 || elseValues.length > 1) {
+      throw new TurtlePolicyError(
+        `${context} shnex:if node expression must declare at most one shnex:then and at most one shnex:else.`,
+      );
+    }
+    if (thenValues.length === 0 && elseValues.length === 0) {
+      throw new TurtlePolicyError(
+        `${context} shnex:if node expression requires at least one of shnex:then or shnex:else.`,
+      );
+    }
+    const allowed = new Set([SHNEX_IF, SHNEX_THEN, SHNEX_ELSE]);
+    for (const key of keys) {
+      if (!allowed.has(key)) {
+        throw new TurtlePolicyError(
+          `${context} shnex:if node expression may declare only shnex:if, shnex:then, and shnex:else (got ${key.replace(SHNEX_NS, 'shnex:')}).`,
+        );
+      }
+    }
+    if (
+      predicateValues(SHNEX_IF).length !== 1 ||
+      quads.length !== 1 + thenValues.length + elseValues.length
+    ) {
+      throw new TurtlePolicyError(
+        `${context} shnex:if node expression must declare exactly one shnex:if, at most one shnex:then and shnex:else, and no other expression predicates.`,
+      );
+    }
+    validateOperand(predicateValues(SHNEX_IF)[0]!, depth + 1);
+    if (thenValues.length === 1) validateOperand(thenValues[0]!, depth + 1);
+    if (elseValues.length === 1) validateOperand(elseValues[0]!, depth + 1);
+    return;
+  }
+  if (keys.has(SHNEX_PATH_VALUES)) {
+    const focusValues = predicateValues(SHNEX_FOCUS_NODE);
+    if (focusValues.length > 1) {
+      throw new TurtlePolicyError(
+        `${context} shnex:pathValues node expression must declare at most one shnex:focusNode.`,
+      );
+    }
+    const allowed = new Set([SHNEX_PATH_VALUES, SHNEX_FOCUS_NODE]);
+    for (const key of keys) {
+      if (!allowed.has(key)) {
+        throw new TurtlePolicyError(
+          `${context} shnex:pathValues node expression may declare only shnex:pathValues and shnex:focusNode (got ${key.replace(SHNEX_NS, 'shnex:')}).`,
+        );
+      }
+    }
+    if (
+      predicateValues(SHNEX_PATH_VALUES).length !== 1 ||
+      quads.length !== 1 + focusValues.length
+    ) {
+      throw new TurtlePolicyError(
+        `${context} shnex:pathValues node expression must declare exactly one shnex:pathValues, at most one shnex:focusNode, and no other expression predicates.`,
+      );
+    }
+    validateNodeExpressionPath(
+      store,
+      predicateValues(SHNEX_PATH_VALUES)[0]!,
+      context,
+      budget,
+      0,
+      'shnex:pathValues',
+    );
+    if (focusValues.length === 1) validateOperand(focusValues[0]!, depth + 1);
+    return;
+  }
+  throw new TurtlePolicyError(
+    `${context} shnex node expression must use one supported form: shnex:exists, shnex:if/then/else, shnex:distinct, shnex:remove/nodes, shnex:count, or shnex:pathValues/focusNode.`,
+  );
 }
 
 function validateNodeExpression(
@@ -488,6 +660,7 @@ function validateNodeExpression(
   budget: { visits: number },
   depth: number,
   expressionPathSubjects: Set<string>,
+  expressionNodes: Set<string>,
 ): void {
   budget.visits += 1;
   if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
@@ -504,6 +677,7 @@ function validateNodeExpression(
   if (expression.termType !== 'BlankNode') {
     throw new TurtlePolicyError(`${context} node expression is not a supported RDF term.`);
   }
+  expressionNodes.add(expression.value);
 
   const allQuads = store.getQuads(expression, null, null, null);
   const messages = allQuads.filter((quad) => quad.predicate.value === MESSAGE);
@@ -527,6 +701,20 @@ function validateNodeExpression(
   const byPredicate = (predicate: string) =>
     quads.filter((quad) => quad.predicate.value === predicate);
 
+  if (quads.some((quad) => quad.predicate.value.startsWith(SHNEX_NS))) {
+    validateShnexNodeExpression(
+      store,
+      quads,
+      functionIris,
+      context,
+      budget,
+      depth,
+      expressionPathSubjects,
+      expressionNodes,
+    );
+    return;
+  }
+
   const filterShapes = byPredicate(FILTER_SHAPE);
   const nodesExpressions = byPredicate(NODES);
   if (filterShapes.length > 0 || nodesExpressions.length > 0) {
@@ -549,6 +737,7 @@ function validateNodeExpression(
       budget,
       depth + 1,
       expressionPathSubjects,
+      expressionNodes,
     );
     return;
   }
@@ -591,6 +780,7 @@ function validateNodeExpression(
         budget,
         depth + 1,
         expressionPathSubjects,
+        expressionNodes,
       );
     }
     return;
@@ -609,7 +799,7 @@ function validateNodeExpression(
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, or a declared sh:SPARQLFunction call.`,
+      `${context} node expression must use one supported form: a constant, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, a declared sh:SPARQLFunction call, or a supported shnex operator (exists, if/then/else, distinct, remove/nodes, count, pathValues/focusNode).`,
     );
   }
   const fnQuad = quads[0]!;
@@ -639,6 +829,7 @@ function validateNodeExpression(
       budget,
       depth + 1,
       expressionPathSubjects,
+      expressionNodes,
     );
   }
 }
@@ -651,6 +842,7 @@ function validateNodeExpressions(store: Store): Set<string> {
   );
   const budget = { visits: 0 };
   const expressionPathSubjects = new Set<string>();
+  const expressionNodes = new Set<string>();
   for (const expressionQuad of store.getQuads(null, EXPRESSION, null, null)) {
     validateNodeExpression(
       store,
@@ -660,6 +852,7 @@ function validateNodeExpressions(store: Store): Set<string> {
       budget,
       0,
       expressionPathSubjects,
+      expressionNodes,
     );
   }
   for (const ruleQuad of store.getQuads(null, RULE, null, null)) {
@@ -679,6 +872,15 @@ function validateNodeExpressions(store: Store): Set<string> {
         budget,
         0,
         expressionPathSubjects,
+        expressionNodes,
+      );
+    }
+  }
+  for (const quad of store.getQuads(null, null, null, null)) {
+    if (!quad.predicate.value.startsWith(SHNEX_NS)) continue;
+    if (!expressionNodes.has(quad.subject.value)) {
+      throw new TurtlePolicyError(
+        `SHACL 1.2 node expression predicate ${quad.predicate.value.replace(SHNEX_NS, 'shnex:')} must appear inside a supported sh:expression or sh:TripleRule node expression.`,
       );
     }
   }
@@ -722,9 +924,12 @@ function validateConstraintComponents(store: Store): void {
 }
 
 export class TurtlePolicyError extends Error {
-  constructor(message: string) {
+  readonly code: string | undefined;
+
+  constructor(message: string, code?: string) {
     super(message);
     this.name = 'TurtlePolicyError';
+    this.code = code;
   }
 }
 
@@ -744,11 +949,21 @@ export function parseTurtlePolicyShapes(turtle: string): ParsedTurtlePolicy {
   }
 
   // Features that nothing executes: rejected explicitly rather than letting
-  // a policy read as "conforms" unexecuted.
+  // a policy read as "conforms" unexecuted. JavaScript features are a
+  // permanent governance-policy non-feature with a structured refusal code.
+  for (const typeQuad of store.getQuads(null, RDF_TYPE_PREDICATE, null, null)) {
+    if (SHACL_JS_TYPE_IRIS.has(typeQuad.object.value)) {
+      throw new TurtlePolicyError(
+        `Policy shapes must not use SHACL JavaScript type ${typeQuad.object.value.replace(SHACL_NS, 'sh:')}: no configured engine executes JavaScript in governance policies and it would be silently ignored (a governance gate must never pass unexecuted) [SHACL_JS_UNSUPPORTED].`,
+        'SHACL_JS_UNSUPPORTED',
+      );
+    }
+  }
   for (const feature of UNEXECUTED_FEATURES) {
     if (store.getQuads(null, feature.predicate, null, null).length > 0) {
       throw new TurtlePolicyError(
-        `Policy shapes must not use ${feature.label}: no configured engine executes it and it would be silently ignored (a governance gate must never pass unexecuted).`,
+        `Policy shapes must not use ${feature.label}: no configured engine executes it and it would be silently ignored (a governance gate must never pass unexecuted)${feature.code ? ` [${feature.code}]` : ''}.`,
+        feature.code,
       );
     }
   }

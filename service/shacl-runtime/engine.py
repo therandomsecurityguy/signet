@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 import pyshacl
+from pyshacl.errors import ReportableRuntimeError
 from rdflib import Graph, URIRef
 from rdflib.namespace import SH
 
@@ -117,12 +118,15 @@ def validate_payload(data_nquads: str, shapes_turtle: str) -> tuple[bool, list[d
     except Exception as err:  # noqa: BLE001 - surfaced as a structured 400
         raise PayloadError("DATA_PARSE_ERROR", f"Data N-Quads failed to parse: {err}") from err
 
-    conforms, report, _ = pyshacl.validate(
-        data_graph=data_graph,
-        shacl_graph=shapes_graph,
-        # EXPLICIT: without advanced=True pyshacl skips rules and functions.
-        advanced=True,
-    )
+    try:
+        conforms, report, _ = pyshacl.validate(
+            data_graph=data_graph,
+            shacl_graph=shapes_graph,
+            # EXPLICIT: without advanced=True pyshacl skips rules and functions.
+            advanced=True,
+        )
+    except ReportableRuntimeError as err:
+        raise ValidationFailureError(str(err)) from err
     if type(report).__name__ == "ValidationFailure":
         raise ValidationFailureError(str(report))
     return bool(conforms), _extract_results(report)
