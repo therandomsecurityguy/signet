@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open, opendir, readFile, readlink, realpath, rename, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { cfAccessHeaders, type Env } from './config/env.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
@@ -23,6 +23,7 @@ import {
   fetchTufVerifiedRootUpdate,
   fetchTufVerifiedTarget,
   fetchTufVerifiedTargets,
+  isValidTufTargetPath,
   parseTufClientState,
   parseTufInstallState,
   pruneTufInstallState,
@@ -78,6 +79,8 @@ export type RunTufOptions = {
 
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const TARGET_PATH_MAX_SEGMENTS = 16;
+const TARGET_PATH_MAX_LENGTH = 512;
 const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   'CON',
   'PRN',
@@ -97,6 +100,7 @@ const TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES = 1024 * 1024;
 const TUF_MIRROR_FETCH_MAX_TIMEOUT_MS = 60_000;
 const TUF_INSTALL_DIRECTORY_MAX_ENTRIES = 4096;
 const TUF_INSTALL_DIRECTORY_DEFAULT_MAX_ENTRIES = 1024;
+const TUF_INSTALL_RECURSIVE_SCAN_MAX_DEPTH = 16;
 const REMOTE_STATE_ACTIONS: readonly TufAction[] = [
   'sync-metadata',
   'fetch-target',
@@ -467,6 +471,11 @@ async function canonicalTufPathForCollision(filePath: string): Promise<string> {
     suffix.unshift(basename(current));
     current = parent;
   }
+}
+
+function tufCanonicalPathsHavePrefixCollision(left: string, right: string): boolean {
+  if (left === right) return false;
+  return left.startsWith(`${right}${sep}`) || right.startsWith(`${left}${sep}`);
 }
 
 function previousDelegatedRoleFilePaths(args: TufCliArgs): string[] {
@@ -962,15 +971,50 @@ async function writeTufMetadataBundle(
   await writeTufFilesAtomically(files);
 }
 
+async function ensureTufOutputDirectory(outputDir: string): Promise<void> {
+  let stats;
+  try {
+    stats = await lstat(outputDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    await mkdir(outputDir, { recursive: true });
+    return;
+  }
+  if (stats.isSymbolicLink() || !stats.isDirectory()) {
+    throw new Error(
+      `Refusing TUF output directory that is not a real directory: ${outputDir}`,
+    );
+  }
+}
+
+function containedTufTargetOutputPath(outputDir: string, targetPath: string): string {
+  if (!isValidTufTargetPath(targetPath)) {
+    throw new Error(`Refusing unsafe TUF target path ${JSON.stringify(targetPath)}.`);
+  }
+  const root = resolve(outputDir);
+  const candidate = resolve(root, ...targetPath.split('/'));
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  if (candidate === root || !candidate.startsWith(prefix)) {
+    throw new Error(`Refusing TUF target path outside output directory: ${targetPath}`);
+  }
+  return candidate;
+}
+
 async function writeTufTargetBundle(
   outputDir: string,
   targets: TufVerifiedTargetEntry[],
   extraFiles: Array<{ path: string; bytes: Uint8Array }> = [],
 ): Promise<void> {
-  const files: Array<{ path: string; bytes: Uint8Array }> = [];
+  await ensureTufOutputDirectory(outputDir);
+  const files: Array<{
+    path: string;
+    bytes: Uint8Array;
+    create_parent_dirs?: boolean;
+    parent_root?: string;
+  }> = [];
   const seenTargets = new Set<string>();
   for (const target of targets) {
-    if (target.target_path !== basename(target.target_path)) {
+    if (!isValidTufTargetPath(target.target_path)) {
       throw new Error(
         `Refusing to write unsafe TUF target path ${JSON.stringify(target.target_path)}.`,
       );
@@ -985,11 +1029,142 @@ async function writeTufTargetBundle(
     if (!target.valid || target.document === undefined) {
       throw new Error(`Verified target ${target.target_path} is missing document bytes.`);
     }
-    files.push({ path: join(outputDir, target.target_path), bytes: target.document.bytes });
+    files.push({
+      path: containedTufTargetOutputPath(outputDir, target.target_path),
+      bytes: target.document.bytes,
+      create_parent_dirs: true,
+      parent_root: outputDir,
+    });
   }
-  await mkdir(outputDir, { recursive: true });
   files.push(...extraFiles);
   await writeTufFilesAtomically(files);
+}
+
+type TufInstalledTargetPathResolution =
+  | { ok: true; path: string }
+  | {
+      ok: false;
+      status: 'missing' | 'invalid';
+      reason: string;
+      message: string;
+    };
+
+async function resolveTufInstalledTargetPath(
+  outputDir: string,
+  targetPath: string,
+): Promise<TufInstalledTargetPathResolution> {
+  if (!isValidTufTargetPath(targetPath)) {
+    return {
+      ok: false,
+      status: 'invalid',
+      reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+      message: 'Installed target path is not a safe canonical relative path.',
+    };
+  }
+  const root = resolve(outputDir);
+  let rootStats;
+  try {
+    rootStats = await lstat(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return {
+        ok: false,
+        status: 'missing',
+        reason: 'TUF_INSTALLED_TARGET_MISSING',
+        message: 'Installed target file bytes were not provided.',
+      };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      status: 'invalid',
+      reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+      message: `Unable to inspect TUF output directory: ${detail}.`,
+    };
+  }
+  if (rootStats.isSymbolicLink() || !rootStats.isDirectory()) {
+    return {
+      ok: false,
+      status: 'invalid',
+      reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+      message: 'TUF output directory is not a real directory.',
+    };
+  }
+  const segments = targetPath.split('/');
+  let current = root;
+  for (const segment of segments.slice(0, -1)) {
+    current = join(current, segment);
+    let stats;
+    try {
+      stats = await lstat(current);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        return {
+          ok: false,
+          status: 'missing',
+          reason: 'TUF_INSTALLED_TARGET_MISSING',
+          message: 'Installed target file bytes were not provided.',
+        };
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+        message: `Unable to inspect installed target parent directory: ${detail}.`,
+      };
+    }
+    if (stats.isSymbolicLink() || !stats.isDirectory()) {
+      return {
+        ok: false,
+        status: 'invalid',
+        reason: 'TUF_INSTALLED_TARGET_UNREADABLE',
+        message:
+          'Installed target path traverses a symbolic link or non-directory component.',
+      };
+    }
+  }
+  return { ok: true, path: join(root, ...segments) };
+}
+
+async function inspectTufInstalledTargetAtOutput(
+  outputDir: string,
+  targetPath: string,
+  expected: TufInstallStateTarget,
+  maxBytes: number,
+  readBuffer: Buffer,
+  openFlags: number,
+): Promise<TufInstalledTargetFileInspection> {
+  const resolved = await resolveTufInstalledTargetPath(outputDir, targetPath);
+  if (!resolved.ok) {
+    return {
+      verdict: {
+        target_path: targetPath,
+        expected_sha256: expected.sha256,
+        expected_length: expected.length,
+        targets_role: expected.targets_role,
+        targets_version: expected.targets_version,
+        root_sha256: expected.root_sha256,
+        root_version: expected.root_version,
+        valid: false,
+        status: resolved.status,
+        reason: resolved.reason,
+        message: resolved.message,
+      },
+    };
+  }
+  const inspected = await inspectTufInstalledTargetFile(
+    resolved.path,
+    targetPath,
+    expected,
+    maxBytes,
+    readBuffer,
+    openFlags,
+  );
+  return inspected.verdict.valid
+    ? { ...inspected, resolved_path: resolved.path }
+    : inspected;
 }
 
 function assertSafeSyncOutputFilename(filename: string): void {
@@ -1016,15 +1191,26 @@ async function readTufFetchInputFile(filePath: string, flag: string): Promise<Ui
 }
 
 function validateTargetPathValue(targetPath: string, usage: string): string {
-  const stem = targetPath.split('.')[0]!.toUpperCase();
-  if (
-    !TARGET_PATH_PATTERN.test(targetPath) ||
-    targetPath.includes('..') ||
-    targetPath.endsWith('.') ||
-    WINDOWS_RESERVED_TARGET_NAMES.has(stem)
-  ) {
+  const segments = targetPath.split('/');
+  const valid =
+    targetPath.length > 0 &&
+    targetPath.length <= TARGET_PATH_MAX_LENGTH &&
+    !targetPath.includes('\\') &&
+    !targetPath.includes('\0') &&
+    segments.length >= 1 &&
+    segments.length <= TARGET_PATH_MAX_SEGMENTS &&
+    segments.every((segment) => {
+      const stem = segment.split('.')[0]!.toUpperCase();
+      return (
+        TARGET_PATH_PATTERN.test(segment) &&
+        !segment.includes('..') &&
+        !segment.endsWith('.') &&
+        !WINDOWS_RESERVED_TARGET_NAMES.has(stem)
+      );
+    });
+  if (!valid) {
     throw new Error(
-      `Usage: ${usage} (--target-path must be one safe single-segment relative path)`,
+      `Usage: ${usage} (--target-path must be 1-16 safe relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes; total at most 512)`,
     );
   }
   return targetPath;
@@ -1059,6 +1245,18 @@ function requireTargetPaths(args: TufCliArgs, usage: string): string[] {
     }
     seen.add(collisionKey);
     paths.push(targetPath);
+  }
+  for (const path of paths) {
+    const segments = path.toLowerCase().split('/');
+    let prefix = '';
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      prefix = prefix === '' ? segments[index]! : `${prefix}/${segments[index]!}`;
+      if (seen.has(prefix)) {
+        throw new Error(
+          `Usage: ${usage} (--target-path file/directory prefix collision: ${prefix})`,
+        );
+      }
+    }
   }
   return paths;
 }
@@ -1160,6 +1358,7 @@ type TufInstalledTargetVerdict = TufInstallStateVerificationResult['targets'][nu
 
 type TufInstalledTargetFileInspection = {
   verdict: TufInstalledTargetVerdict;
+  resolved_path?: string;
 };
 
 async function inspectTufInstalledTargetFile(
@@ -1470,6 +1669,119 @@ async function verifyTufPruneEntryBackup(
   );
 }
 
+async function scanTufDirectoryEntriesRecursive(
+  outputDir: string,
+  state: TufInstallState,
+  maxEntries: number,
+  maxDepth = TUF_INSTALL_RECURSIVE_SCAN_MAX_DEPTH,
+): Promise<TufDirectoryEntry[]> {
+  try {
+    const outputDirStats = await lstat(outputDir);
+    if (outputDirStats.isSymbolicLink() || !outputDirStats.isDirectory()) {
+      throw new Error('path is not a directory');
+    }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to access TUF output directory ${outputDir}: ${detail}`, {
+      cause: error,
+    });
+  }
+  const recordedAncestorDirectories = new Set<string>();
+  const recordedAncestorDirectoriesLower = new Set<string>();
+  for (const targetPath of Object.keys(state.targets)) {
+    const segments = targetPath.split('/');
+    let prefix = '';
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      prefix = prefix === '' ? segments[index]! : `${prefix}/${segments[index]!}`;
+      recordedAncestorDirectories.add(prefix);
+      recordedAncestorDirectoriesLower.add(prefix.toLowerCase());
+    }
+  }
+  const entries: TufDirectoryEntry[] = [];
+  const walk = async (directoryPath: string, prefix: string, depth: number): Promise<void> => {
+    if (depth > maxDepth) {
+      throw new Error(`TUF output directory exceeds recursive scan depth (${maxDepth})`);
+    }
+    let directory;
+    try {
+      directory = await opendir(directoryPath);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Unable to scan TUF output directory ${directoryPath}: ${detail}`, {
+        cause: error,
+      });
+    }
+    try {
+      for await (const entry of directory) {
+        if (entries.length >= maxEntries) {
+          throw new Error(
+            `TUF output directory contains more than --max-entries (${maxEntries}) entries`,
+          );
+        }
+        const relativeName = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+        const kind: TufDirectoryEntryKind = entry.isFile()
+          ? 'file'
+          : entry.isDirectory()
+            ? 'directory'
+            : entry.isSymbolicLink()
+              ? 'symlink'
+              : 'other';
+        entries.push({ name: relativeName, kind });
+        if (
+          kind === 'directory' &&
+          (recordedAncestorDirectories.has(relativeName) ||
+            recordedAncestorDirectoriesLower.has(relativeName.toLowerCase()))
+        ) {
+          await walk(join(directoryPath, entry.name), relativeName, depth + 1);
+        }
+      }
+    } finally {
+      await directory.close().catch(() => {
+        // Closing the read-only directory handle is best-effort after scanning.
+      });
+    }
+  };
+  await walk(resolve(outputDir), '', 0);
+  return entries;
+}
+
+async function cleanupTufEmptyParentDirectories(
+  outputDir: string,
+  filePaths: string[],
+): Promise<{ removed: string[]; errors: string[] }> {
+  const root = resolve(outputDir);
+  const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  const candidates = new Set<string>();
+  for (const filePath of filePaths) {
+    let current = dirname(resolve(filePath));
+    while (current.startsWith(prefix)) {
+      candidates.add(current);
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+  }
+  const removed: string[] = [];
+  const errors: string[] = [];
+  const sorted = [...candidates].sort((left, right) => {
+    const depth = left.split(sep).length - right.split(sep).length;
+    return depth !== 0 ? -depth : right.localeCompare(left);
+  });
+  for (const directory of sorted) {
+    try {
+      await rmdir(directory);
+      removed.push(directory);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTEMPTY' || code === 'EEXIST') continue;
+      errors.push(
+        `Unable to remove empty TUF target directory ${directory}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return { removed, errors };
+}
+
 function classifyTufDirectoryEntries(
   entries: TufDirectoryEntry[],
   state: TufInstallState,
@@ -1478,28 +1790,52 @@ function classifyTufDirectoryEntries(
   unrecordedIndexes: Set<number>;
 } {
   const asciiLower = (value: string): string | undefined =>
-    /^[A-Za-z0-9._-]+$/.test(value)
+    /^[A-Za-z0-9._/-]+$/.test(value)
       ? value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
       : undefined;
   const caseCandidates = new Map<string, number[]>();
+  const directoryCaseCandidates = new Map<string, number[]>();
   for (const [index, entry] of entries.entries()) {
     const lower = asciiLower(entry.name);
     if (lower === undefined) continue;
     const existing = caseCandidates.get(lower);
     if (existing !== undefined) existing.push(index);
     else caseCandidates.set(lower, [index]);
+    if (entry.kind === 'directory') {
+      const existingDir = directoryCaseCandidates.get(lower);
+      if (existingDir !== undefined) existingDir.push(index);
+      else directoryCaseCandidates.set(lower, [index]);
+    }
   }
   const recordedEntryIndexes = new Set<number>();
   for (const targetPath of Object.keys(state.targets)) {
     const exactIndex = entries.findIndex((entry) => entry.name === targetPath);
     if (exactIndex !== -1) {
       recordedEntryIndexes.add(exactIndex);
-      continue;
+    } else {
+      const lower = asciiLower(targetPath);
+      const candidates = lower !== undefined ? caseCandidates.get(lower) : undefined;
+      if (candidates !== undefined && candidates.length === 1) {
+        recordedEntryIndexes.add(candidates[0]!);
+      }
     }
-    const lower = asciiLower(targetPath);
-    const candidates = lower !== undefined ? caseCandidates.get(lower) : undefined;
-    if (candidates !== undefined && candidates.length === 1) {
-      recordedEntryIndexes.add(candidates[0]!);
+    const segments = targetPath.split('/');
+    let prefix = '';
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      prefix = prefix === '' ? segments[index]! : `${prefix}/${segments[index]!}`;
+      const exactAncestor = entries.findIndex(
+        (entry) => entry.kind === 'directory' && entry.name === prefix,
+      );
+      if (exactAncestor !== -1) {
+        recordedEntryIndexes.add(exactAncestor);
+        continue;
+      }
+      const lowerAncestor = asciiLower(prefix);
+      const ancestorCandidates =
+        lowerAncestor !== undefined ? directoryCaseCandidates.get(lowerAncestor) : undefined;
+      if (ancestorCandidates !== undefined && ancestorCandidates.length === 1) {
+        recordedEntryIndexes.add(ancestorCandidates[0]!);
+      }
     }
   }
   const unrecordedIndexes = new Set<number>();
@@ -1585,8 +1921,8 @@ export async function runTufCommand(
     const readBuffer = Buffer.allocUnsafe(maxBytes + 1);
     const verdicts: TufInstallStateVerificationResult['targets'] = [];
     for (const targetPath of Object.keys(state.targets).sort()) {
-      const inspected = await inspectTufInstalledTargetFile(
-        join(outputDir, targetPath),
+      const inspected = await inspectTufInstalledTargetAtOutput(
+        outputDir,
         targetPath,
         state.targets[targetPath]!,
         maxBytes,
@@ -1643,7 +1979,7 @@ export async function runTufCommand(
         `Unable to read TUF install state file ${installStatePath}: file does not exist`,
       );
     }
-    const entries = await scanTufDirectoryEntries(outputDir, maxEntries);
+    const entries = await scanTufDirectoryEntriesRecursive(outputDir, state, maxEntries);
     const { unrecordedEntries } = classifyTufDirectoryEntries(entries, state);
 
     const openFlags =
@@ -1654,8 +1990,8 @@ export async function runTufCommand(
     const targetPathList = Object.keys(state.targets).sort();
     const verdicts: TufInstallStateVerificationResult['targets'] = [];
     for (const targetPath of targetPathList) {
-      const inspected = await inspectTufInstalledTargetFile(
-        join(outputDir, targetPath),
+      const inspected = await inspectTufInstalledTargetAtOutput(
+        outputDir,
         targetPath,
         state.targets[targetPath]!,
         maxBytes,
@@ -1732,7 +2068,7 @@ export async function runTufCommand(
         );
       }
     }
-    const entries = await scanTufDirectoryEntries(outputDir, maxEntries);
+    const entries = await scanTufDirectoryEntriesRecursive(outputDir, state, maxEntries);
     const { unrecordedIndexes } = classifyTufDirectoryEntries(entries, state);
 
     type TufUnrecordedTargetVerdict = {
@@ -1774,7 +2110,19 @@ export async function runTufCommand(
         continue;
       }
       const entry = entries[index]!;
-      const filePath = join(outputDir, targetPath);
+      const resolvedTargetPath = await resolveTufInstalledTargetPath(outputDir, targetPath);
+      if (!resolvedTargetPath.ok) {
+        verdicts.push({
+          target_path: targetPath,
+          valid: false,
+          status: resolvedTargetPath.status === 'missing' ? 'missing' : 'unreadable',
+          reason: resolvedTargetPath.reason,
+          message: resolvedTargetPath.message,
+          kind: entry.kind,
+        });
+        continue;
+      }
+      const filePath = resolvedTargetPath.path;
       let stats;
       try {
         stats = await lstat(filePath);
@@ -1869,7 +2217,16 @@ export async function runTufCommand(
     }> = [];
     try {
       for (const item of filesToDelete) {
-        const backupPath = join(outputDir, `.tuf-prune-unrecorded-${randomUUID()}.bak`);
+        const resolvedNow = await resolveTufInstalledTargetPath(outputDir, item.targetPath);
+        if (!resolvedNow.ok || resolvedNow.path !== item.filePath) {
+          throw new Error(
+            `Unrecorded target ${item.targetPath} parent path changed before prune.`,
+          );
+        }
+        const backupPath = join(
+          dirname(item.filePath),
+          `.tuf-prune-unrecorded-${randomUUID()}.bak`,
+        );
         await rename(item.filePath, backupPath);
         moved.push({
           targetPath: item.targetPath,
@@ -2372,7 +2729,7 @@ export async function runTufCommand(
     const canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
     for (const targetPath of Object.keys(state.targets).sort()) {
       const canonicalTarget = await canonicalTufPathForCollision(
-        join(outputDir, targetPath),
+        containedTufTargetOutputPath(outputDir, targetPath),
       );
       if (canonicalTarget === canonicalInstallState) {
         throw new Error(
@@ -2397,9 +2754,8 @@ export async function runTufCommand(
     for (const removed of pruneResult.removed) {
       const targetPath = removed.target_path;
       const expected = state.targets[targetPath]!;
-      const filePath = join(outputDir, targetPath);
-      const inspected = await inspectTufInstalledTargetFile(
-        filePath,
+      const inspected = await inspectTufInstalledTargetAtOutput(
+        outputDir,
         targetPath,
         expected,
         maxBytes,
@@ -2407,8 +2763,8 @@ export async function runTufCommand(
         openFlags,
       );
       verdicts.push(inspected.verdict);
-      if (inspected.verdict.valid) {
-        verifiedFiles.push({ targetPath, filePath });
+      if (inspected.verdict.valid && inspected.resolved_path !== undefined) {
+        verifiedFiles.push({ targetPath, filePath: inspected.resolved_path });
       } else if (inspected.verdict.status === 'missing') {
         missingTargetPaths.push(targetPath);
       }
@@ -2485,6 +2841,12 @@ export async function runTufCommand(
       const stateBackup = transaction.journal.state.backup;
       const stateTarget = transaction.journal.state.target;
       for (const item of transaction.journal.moves) {
+        const resolvedNow = await resolveTufInstalledTargetPath(outputDir, item.target_path);
+        if (!resolvedNow.ok || resolvedNow.path !== item.file_path) {
+          throw new Error(
+            `Installed target ${item.target_path} parent path changed before prune.`,
+          );
+        }
         await rename(item.file_path, item.backup_path);
         moved.push({
           targetPath: item.target_path,
@@ -2607,6 +2969,11 @@ export async function runTufCommand(
         );
       }
     }
+    const emptiedDirectories = await cleanupTufEmptyParentDirectories(
+      outputDir,
+      verifiedFiles.map((entry) => entry.filePath),
+    );
+    cleanupErrors.push(...emptiedDirectories.errors);
     summary['state_updated'] = true;
     summary['removed_target_paths'] = selectedTargetPaths;
     summary['deleted_target_paths'] = verifiedFiles
@@ -2918,29 +3285,67 @@ export async function runTufCommand(
     if (new Set(plannedOutputs).size !== plannedOutputs.length) {
       throw new Error(`Usage: ${usage} (target output paths must be unique)`);
     }
+    for (let left = 0; left < plannedOutputs.length; left += 1) {
+      for (let right = left + 1; right < plannedOutputs.length; right += 1) {
+        if (
+          tufCanonicalPathsHavePrefixCollision(
+            plannedOutputs[left]!,
+            plannedOutputs[right]!,
+          )
+        ) {
+          throw new Error(
+            `Usage: ${usage} (target output paths must not have file/directory prefix conflicts)`,
+          );
+        }
+      }
+    }
     for (const [flag, inputPath] of protectedInputs) {
       const canonicalInput = await canonicalTufPathForCollision(inputPath);
       if (plannedOutputs.includes(canonicalInput)) {
         throw new Error(`Usage: ${usage} (output paths must not overwrite --${flag})`);
+      }
+      if (
+        plannedOutputs.some((output) =>
+          tufCanonicalPathsHavePrefixCollision(output, canonicalInput),
+        )
+      ) {
+        throw new Error(`Usage: ${usage} (output paths must not collide with --${flag})`);
       }
     }
     let canonicalState: string | undefined;
     if (statePath !== undefined) {
       canonicalState = await canonicalTufPathForCollision(statePath);
       for (const [flag, inputPath] of protectedInputs) {
-        if (canonicalState === (await canonicalTufPathForCollision(inputPath))) {
+        const canonicalInput = await canonicalTufPathForCollision(inputPath);
+        if (canonicalState === canonicalInput) {
           throw new Error(`Usage: ${usage} (--state must not overwrite --${flag})`);
+        }
+        if (tufCanonicalPathsHavePrefixCollision(canonicalState, canonicalInput)) {
+          throw new Error(`Usage: ${usage} (--state must not collide with --${flag})`);
         }
       }
       if (plannedOutputs.includes(canonicalState)) {
         throw new Error(`Usage: ${usage} (--state must not resolve to a target output path)`);
       }
+      if (
+        plannedOutputs.some((output) =>
+          tufCanonicalPathsHavePrefixCollision(output, canonicalState!),
+        )
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--state must not have file/directory prefix conflicts with target output paths)`,
+        );
+      }
     }
     if (installStatePath !== undefined) {
       const canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
       for (const [flag, inputPath] of protectedInputs) {
-        if (canonicalInstallState === (await canonicalTufPathForCollision(inputPath))) {
+        const canonicalInput = await canonicalTufPathForCollision(inputPath);
+        if (canonicalInstallState === canonicalInput) {
           throw new Error(`Usage: ${usage} (--install-state must not overwrite --${flag})`);
+        }
+        if (tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalInput)) {
+          throw new Error(`Usage: ${usage} (--install-state must not collide with --${flag})`);
         }
       }
       if (plannedOutputs.includes(canonicalInstallState)) {
@@ -2948,8 +3353,25 @@ export async function runTufCommand(
           `Usage: ${usage} (--install-state must not resolve to a target output path)`,
         );
       }
+      if (
+        plannedOutputs.some((output) =>
+          tufCanonicalPathsHavePrefixCollision(output, canonicalInstallState),
+        )
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not have file/directory prefix conflicts with target output paths)`,
+        );
+      }
       if (canonicalState !== undefined && canonicalInstallState === canonicalState) {
         throw new Error(`Usage: ${usage} (--install-state must not resolve to --state path)`);
+      }
+      if (
+        canonicalState !== undefined &&
+        tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalState)
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not have file/directory prefix conflicts with --state)`,
+        );
       }
     }
     const repositoryId = readOptionalRepositoryId(args, usage);
@@ -3123,6 +3545,11 @@ export async function runTufCommand(
     if (canonicalMirrorsOutput === canonicalRootOutput) {
       throw new Error(`Usage: ${usage} (--mirrors-output must not resolve to --root-output path)`);
     }
+    if (tufCanonicalPathsHavePrefixCollision(canonicalRootOutput, canonicalMirrorsOutput)) {
+      throw new Error(
+        `Usage: ${usage} (--mirrors-output must not have file/directory prefix conflicts with --root-output)`,
+      );
+    }
     for (const [flag, inputPath] of protectedInputs) {
       const canonicalInput = await canonicalTufPathForCollision(inputPath);
       if (canonicalRootOutput === canonicalInput) {
@@ -3131,13 +3558,23 @@ export async function runTufCommand(
       if (canonicalMirrorsOutput === canonicalInput) {
         throw new Error(`Usage: ${usage} (--mirrors-output must not overwrite --${flag})`);
       }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalRootOutput, canonicalInput)) {
+        throw new Error(`Usage: ${usage} (--root-output must not collide with --${flag})`);
+      }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalMirrorsOutput, canonicalInput)) {
+        throw new Error(`Usage: ${usage} (--mirrors-output must not collide with --${flag})`);
+      }
     }
     let canonicalState: string | undefined;
     if (statePath !== undefined) {
       canonicalState = await canonicalTufPathForCollision(statePath);
       for (const [flag, inputPath] of protectedInputs) {
-        if (canonicalState === (await canonicalTufPathForCollision(inputPath))) {
+        const canonicalInput = await canonicalTufPathForCollision(inputPath);
+        if (canonicalState === canonicalInput) {
           throw new Error(`Usage: ${usage} (--state must not overwrite --${flag})`);
+        }
+        if (tufCanonicalPathsHavePrefixCollision(canonicalState, canonicalInput)) {
+          throw new Error(`Usage: ${usage} (--state must not collide with --${flag})`);
         }
       }
       if (canonicalState === canonicalRootOutput) {
@@ -3146,13 +3583,23 @@ export async function runTufCommand(
       if (canonicalState === canonicalMirrorsOutput) {
         throw new Error(`Usage: ${usage} (--state must not resolve to --mirrors-output path)`);
       }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalState, canonicalRootOutput)) {
+        throw new Error(`Usage: ${usage} (--state must not collide with --root-output)`);
+      }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalState, canonicalMirrorsOutput)) {
+        throw new Error(`Usage: ${usage} (--state must not collide with --mirrors-output)`);
+      }
     }
     let canonicalInstallState: string | undefined;
     if (installStatePath !== undefined) {
       canonicalInstallState = await canonicalTufPathForCollision(installStatePath);
       for (const [flag, inputPath] of protectedInputs) {
-        if (canonicalInstallState === (await canonicalTufPathForCollision(inputPath))) {
+        const canonicalInput = await canonicalTufPathForCollision(inputPath);
+        if (canonicalInstallState === canonicalInput) {
           throw new Error(`Usage: ${usage} (--install-state must not overwrite --${flag})`);
+        }
+        if (tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalInput)) {
+          throw new Error(`Usage: ${usage} (--install-state must not collide with --${flag})`);
         }
       }
       if (canonicalInstallState === canonicalRootOutput) {
@@ -3163,8 +3610,22 @@ export async function runTufCommand(
           `Usage: ${usage} (--install-state must not resolve to --mirrors-output path)`,
         );
       }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalRootOutput)) {
+        throw new Error(`Usage: ${usage} (--install-state must not collide with --root-output)`);
+      }
+      if (tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalMirrorsOutput)) {
+        throw new Error(`Usage: ${usage} (--install-state must not collide with --mirrors-output)`);
+      }
       if (canonicalState !== undefined && canonicalInstallState === canonicalState) {
         throw new Error(`Usage: ${usage} (--install-state must not resolve to --state path)`);
+      }
+      if (
+        canonicalState !== undefined &&
+        tufCanonicalPathsHavePrefixCollision(canonicalInstallState, canonicalState)
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--install-state must not have file/directory prefix conflicts with --state)`,
+        );
       }
     }
     const canonicalTargets = await Promise.all(
@@ -3175,10 +3636,28 @@ export async function runTufCommand(
     if (new Set(canonicalTargets).size !== canonicalTargets.length) {
       throw new Error(`Usage: ${usage} (target output paths must be unique)`);
     }
+    for (let left = 0; left < canonicalTargets.length; left += 1) {
+      for (let right = left + 1; right < canonicalTargets.length; right += 1) {
+        if (
+          tufCanonicalPathsHavePrefixCollision(
+            canonicalTargets[left]!,
+            canonicalTargets[right]!,
+          )
+        ) {
+          throw new Error(
+            `Usage: ${usage} (target output paths must not have file/directory prefix conflicts)`,
+          );
+        }
+      }
+    }
     for (const target of canonicalTargets) {
       for (const [flag, inputPath] of protectedInputs) {
-        if (target === (await canonicalTufPathForCollision(inputPath))) {
+        const canonicalInput = await canonicalTufPathForCollision(inputPath);
+        if (target === canonicalInput) {
           throw new Error(`Usage: ${usage} (target output paths must not overwrite --${flag})`);
+        }
+        if (tufCanonicalPathsHavePrefixCollision(target, canonicalInput)) {
+          throw new Error(`Usage: ${usage} (target output paths must not collide with --${flag})`);
         }
       }
       if (target === canonicalRootOutput || target === canonicalMirrorsOutput) {
@@ -3186,12 +3665,34 @@ export async function runTufCommand(
           `Usage: ${usage} (target output paths must not overwrite --root-output/--mirrors-output)`,
         );
       }
+      if (
+        tufCanonicalPathsHavePrefixCollision(target, canonicalRootOutput) ||
+        tufCanonicalPathsHavePrefixCollision(target, canonicalMirrorsOutput)
+      ) {
+        throw new Error(
+          `Usage: ${usage} (target output paths must not collide with --root-output/--mirrors-output)`,
+        );
+      }
       if (canonicalState !== undefined && target === canonicalState) {
         throw new Error(`Usage: ${usage} (target output paths must not overwrite --state)`);
+      }
+      if (
+        canonicalState !== undefined &&
+        tufCanonicalPathsHavePrefixCollision(target, canonicalState)
+      ) {
+        throw new Error(`Usage: ${usage} (target output paths must not collide with --state)`);
       }
       if (canonicalInstallState !== undefined && target === canonicalInstallState) {
         throw new Error(
           `Usage: ${usage} (target output paths must not overwrite --install-state)`,
+        );
+      }
+      if (
+        canonicalInstallState !== undefined &&
+        tufCanonicalPathsHavePrefixCollision(target, canonicalInstallState)
+      ) {
+        throw new Error(
+          `Usage: ${usage} (target output paths must not collide with --install-state)`,
         );
       }
     }

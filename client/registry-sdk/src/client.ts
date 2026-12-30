@@ -1387,8 +1387,9 @@ export class RegistryClient {
   }
 
   /**
-   * Fetch exact signed target bytes for one safe single-segment target path
-   * and re-hash them locally. `digest_verified` requires a matching
+   * Fetch exact signed target bytes for one canonical relative target path
+   * (1-16 safe segments, total at most 512 ASCII characters) and re-hash them
+   * locally. `digest_verified` requires a matching
    * `Content-Digest` header for the local SHA-256.
    */
   async fetchTufTargetContent(

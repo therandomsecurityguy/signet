@@ -67,9 +67,14 @@ _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _CANONICAL_HEX_SIGNATURE = re.compile(r"^(?:[0-9a-f]{2}){1,4627}$")
 _CANONICAL_HEX_DIGEST = re.compile(r"^(?:[0-9a-f]{2}){32,128}$")
 _REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
-_TARGET_PATH_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+_TUF_TARGET_PATH_MAX_SEGMENTS = 16
+_TUF_TARGET_PATH_MAX_LENGTH = 512
+_TUF_TARGET_PATH_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
+_TUF_MIRROR_SELECTION_MAX_PATH_LENGTH = 600
+_TUF_MIRROR_CONTENT_PATTERN_MAX_LENGTH = 600
+_TUF_MIRROR_CONTENT_PATTERN_MAX_SEGMENTS = 16
 _DELEGATED_ROLE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
-_DELEGATION_PATH_PATTERN = re.compile(r"^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$")
+_DELEGATION_PATH_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$")
 _DELEGATION_PATH_HASH_PREFIX = re.compile(r"^[0-9a-f]{1,64}$")
 _TOP_LEVEL_ROLES = ("root", "targets", "snapshot", "timestamp", "mirrors")
 _PUBLICATION_URN_PATTERN = re.compile(r"^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$")
@@ -1603,20 +1608,46 @@ def _parse_root_signed(value: dict[str, Any], expected_repository_id: str) -> tu
     return value, keys
 
 
+def _is_valid_target_path(path: Any) -> bool:
+    if (
+        not isinstance(path, str)
+        or len(path) == 0
+        or len(path) > _TUF_TARGET_PATH_MAX_LENGTH
+        or "\\" in path
+        or "\0" in path
+    ):
+        return False
+    segments = path.split("/")
+    if len(segments) < 1 or len(segments) > _TUF_TARGET_PATH_MAX_SEGMENTS:
+        return False
+    for segment in segments:
+        if (
+            _TUF_TARGET_PATH_SEGMENT_PATTERN.fullmatch(segment) is None
+            or ".." in segment
+            or segment.endswith(".")
+        ):
+            return False
+        stem = segment.split(".")[0].upper()
+        if stem in _WINDOWS_RESERVED_TARGET_NAMES:
+            return False
+    return True
+
+
 def _assert_target_path(path: Any) -> None:
     if not isinstance(path, str):
         _fail("TUF_TARGET_PATH_INVALID", "TUF target path must be a string.")
-    stem = path.split(".")[0].upper()
-    if (
-        _TARGET_PATH_PATTERN.fullmatch(path) is None
-        or ".." in path
-        or path.endswith(".")
-        or stem in _WINDOWS_RESERVED_TARGET_NAMES
-    ):
+    if not _is_valid_target_path(path):
         _fail(
             "TUF_TARGET_PATH_INVALID",
-            "Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.",
+            'Target paths must be 1-16 unambiguous relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total length at most 512, no "..", no trailing ".", no Windows reserved device stem).',
         )
+
+
+def _tuf_consistent_target_filename(target_sha256: str, target_path: str) -> str:
+    slash = target_path.rfind("/")
+    if slash == -1:
+        return f"{target_sha256}.{target_path}"
+    return f"{target_path[: slash + 1]}{target_sha256}.{target_path[slash + 1:]}"
 
 
 def _parse_hashes(value: Any, code: str, subject: str) -> dict[str, Any]:
@@ -1816,17 +1847,39 @@ def _parse_delegated_role_name(value: Any, code: str) -> str:
     return value
 
 
-def _assert_delegation_path_pattern(pattern: Any, role_name: str) -> None:
+def _is_valid_delegation_path_pattern(pattern: Any) -> bool:
     if (
         not isinstance(pattern, str)
-        or _DELEGATION_PATH_PATTERN.fullmatch(pattern) is None
-        or ".." in pattern
-        or pattern.startswith(".")
-        or pattern.endswith(".")
+        or len(pattern) == 0
+        or len(pattern) > _TUF_TARGET_PATH_MAX_LENGTH
+        or "\\" in pattern
+        or "\0" in pattern
+        or pattern.startswith("/")
+        or pattern.endswith("/")
     ):
+        return False
+    segments = pattern.split("/")
+    if len(segments) < 1 or len(segments) > _TUF_TARGET_PATH_MAX_SEGMENTS:
+        return False
+    for segment in segments:
+        if segment == "**":
+            continue
+        if (
+            _DELEGATION_PATH_SEGMENT_PATTERN.fullmatch(segment) is None
+            or ".." in segment
+            or segment.startswith(".")
+            or segment.endswith(".")
+            or "**" in segment
+        ):
+            return False
+    return True
+
+
+def _assert_delegation_path_pattern(pattern: Any, role_name: str) -> None:
+    if not _is_valid_delegation_path_pattern(pattern):
         _fail(
             "TUF_DELEGATION_PATH_INVALID",
-            f"TUF delegation role {role_name} paths must be bounded single-segment patterns using only ASCII letters, digits, dots, underscores, dashes, * and ?.",
+            f"TUF delegation role {role_name} paths must be 1-16 bounded relative path segments (total length at most 512) using ASCII letters, digits, dots, underscores, dashes, * and ?; ** is allowed only as a whole segment and matches zero or more whole segments.",
         )
 
 
@@ -2011,14 +2064,14 @@ def _parse_mirror_content_patterns(value: Any, label: str) -> list[str]:
         if (
             not isinstance(pattern, str)
             or len(pattern) == 0
-            or len(pattern) > 200
+            or len(pattern) > _TUF_MIRROR_CONTENT_PATTERN_MAX_LENGTH
             or pattern.startswith("/")
             or pattern.endswith("/")
             or "\\" in pattern
         ):
             _fail(code, f"{label} patterns must be bounded relative path patterns.")
         segments = pattern.split("/")
-        if any(
+        if len(segments) > _TUF_MIRROR_CONTENT_PATTERN_MAX_SEGMENTS or any(
             len(segment) == 0
             or segment in (".", "..")
             or re.fullmatch(r"[A-Za-z0-9*?._-]+", segment) is None
@@ -3249,7 +3302,7 @@ def _validate_mirror_selection_path(value: Any) -> str:
     if (
         not isinstance(value, str)
         or len(value) == 0
-        or len(value) > 512
+        or len(value) > _TUF_MIRROR_SELECTION_MAX_PATH_LENGTH
         or value.startswith("/")
         or value.endswith("/")
         or "\\" in value
@@ -3304,6 +3357,60 @@ def _mirror_pattern_matches(pattern: str, path: str) -> bool:
     while pattern_index < len(pattern) and pattern[pattern_index] == "*":
         pattern_index += 1
     return pattern_index == len(pattern)
+
+
+def _tuf_segment_pattern_matches(pattern: str, value: str) -> bool:
+    pattern_index = 0
+    value_index = 0
+    star_index = -1
+    star_value_index = 0
+    while value_index < len(value):
+        pattern_character = pattern[pattern_index] if pattern_index < len(pattern) else None
+        if (
+            pattern_character is not None
+            and (pattern_character == "?" or pattern_character == value[value_index])
+        ):
+            pattern_index += 1
+            value_index += 1
+        elif pattern_character == "*":
+            star_index = pattern_index
+            pattern_index += 1
+            star_value_index = value_index
+        elif star_index != -1:
+            pattern_index = star_index + 1
+            value_index = star_value_index + 1
+            star_value_index += 1
+        else:
+            return False
+    while pattern_index < len(pattern) and pattern[pattern_index] == "*":
+        pattern_index += 1
+    return pattern_index == len(pattern)
+
+
+def _tuf_delegation_path_matches(pattern: str, target_path: str) -> bool:
+    pattern_segments = pattern.split("/")
+    target_segments = target_path.split("/")
+    matches = [
+        [False] * (len(target_segments) + 1)
+        for _ in range(len(pattern_segments) + 1)
+    ]
+    matches[len(pattern_segments)][len(target_segments)] = True
+    for pattern_index in range(len(pattern_segments) - 1, -1, -1):
+        for target_index in range(len(target_segments), -1, -1):
+            pattern_segment = pattern_segments[pattern_index]
+            if pattern_segment == "**":
+                matches[pattern_index][target_index] = matches[pattern_index + 1][target_index] or (
+                    target_index < len(target_segments)
+                    and matches[pattern_index][target_index + 1]
+                )
+            elif target_index < len(target_segments):
+                matches[pattern_index][target_index] = (
+                    _tuf_segment_pattern_matches(
+                        pattern_segment, target_segments[target_index]
+                    )
+                    and matches[pattern_index + 1][target_index + 1]
+                )
+    return matches[0][0]
 
 
 def _join_mirror_url(urlbase: str, prefix: str, path: str) -> str:
@@ -4722,7 +4829,7 @@ def fetch_tuf_verified_metadata(
 def _tuf_delegation_role_matches_path(role_def: Mapping[str, Any], target_path: str) -> bool:
     paths = role_def.get("paths")
     if paths is not None:
-        return any(_mirror_pattern_matches(pattern, target_path) for pattern in paths)
+        return any(_tuf_delegation_path_matches(pattern, target_path) for pattern in paths)
     prefixes = role_def.get("path_hash_prefixes")
     if prefixes is not None:
         digest = _sha256_hex(target_path)
@@ -4907,7 +5014,7 @@ def fetch_tuf_verified_target(
     target_sha256 = target_record["hashes"]["sha256"]
     target_length = int(float(target_record["length"]))
     target_filename = (
-        f"{target_sha256}.{target_path}"
+        _tuf_consistent_target_filename(target_sha256, target_path)
         if metadata.consistent_snapshot
         else target_path
     )
@@ -5041,6 +5148,18 @@ def _validate_tuf_target_batch_paths(
         seen.add(entry)
         seen_case_insensitive.add(collision_key)
         paths.append(entry)
+    lower_paths = {path.lower() for path in paths}
+    for path in paths:
+        segments = path.lower().split("/")
+        prefix = ""
+        for index in range(len(segments) - 1):
+            prefix = segments[index] if prefix == "" else f"{prefix}/{segments[index]}"
+            if prefix in lower_paths:
+                return (
+                    None,
+                    "TUF_TARGET_PATHS_INVALID",
+                    "target_paths must not contain file/directory prefix conflicts case-insensitively.",
+                )
     return paths, None, None
 
 
@@ -5126,7 +5245,7 @@ def _fetch_tuf_verified_targets_from_metadata(
             {
                 "target_path": target_path,
                 "target_filename": (
-                    f"{target_sha256}.{target_path}"
+                    _tuf_consistent_target_filename(target_sha256, target_path)
                     if metadata.consistent_snapshot
                     else target_path
                 ),
@@ -5293,8 +5412,10 @@ def fetch_tuf_verified_targets(
 ) -> TufVerifiedTargetsResult:
     """Sync verified metadata and fetch up to 32 verified target resources.
 
-    Validates and resolves all requested single-segment ``target_paths`` first
-    (no target downloads occur when any path is invalid or missing), then
+    Validates and resolves all requested canonical ``target_paths`` first
+    (1-16 safe relative segments, total at most 512 ASCII characters; no
+    target downloads occur when any path is invalid, contains case-insensitive
+    exact/prefix collisions, or is missing), then
     downloads each target through verified mirrors with signed length/SHA-256
     checks under one shared timeout budget across metadata sync and all target
     downloads. ``max_bytes`` applies per metadata document and per target.
@@ -6060,6 +6181,16 @@ def _validate_install_state_value(value: Any) -> TufInstallState:
         )
     if any(not isinstance(key, str) for key in raw_targets):
         _invalid_install_state("TUF install state.targets keys must be strings.")
+    lower_target_paths = {target_path.lower() for target_path in raw_targets}
+    for target_path in raw_targets:
+        segments = target_path.lower().split("/")
+        prefix = ""
+        for index in range(len(segments) - 1):
+            prefix = segments[index] if prefix == "" else f"{prefix}/{segments[index]}"
+            if prefix in lower_target_paths:
+                _invalid_install_state(
+                    "TUF install state target paths must not contain file/directory prefix conflicts case-insensitively."
+                )
     seen_paths: set[str] = set()
     targets: dict[str, TufInstallStateTarget] = {}
     for target_path in sorted(raw_targets):
@@ -6263,7 +6394,9 @@ def create_tuf_install_state(
             )
         document_bytes = bytes(document.bytes)
         expected_path = (
-            f"{target_sha256}.{target_path}" if consistent_snapshot else target_path
+            _tuf_consistent_target_filename(target_sha256, target_path)
+            if consistent_snapshot
+            else target_path
         )
         if (
             document.path != expected_path

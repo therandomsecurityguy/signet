@@ -26,6 +26,7 @@ import {
   TUF_TARGET_EXPIRES,
   TUF_TIMESTAMP_EXPIRES,
   createMirrorsDocument,
+  createPublicationTarget,
   createRootDocument,
   createSnapshotDocument,
   createTargetsDocument,
@@ -64,6 +65,8 @@ export type TufBackendPackSummary = {
   mirrors_sha256: string;
   client_state_sha256: string;
   client_state_revision: number;
+  nested_target_path: string;
+  nested_target_sha256: string;
 };
 
 /**
@@ -122,10 +125,34 @@ export async function runTufBackendPack(
     consistent_snapshot: true,
     signers: [rootKey, newRootKey],
   });
+  const nestedTargetPath = 'nested/dir/skill-publication.json';
+  const nestedTargetPublicationUrn = 'urn:sg:skill-version:skill:pack-tuf-nested@v1';
+  const nestedTargetBytes = Buffer.from(
+    JSON.stringify({ publication_urn: nestedTargetPublicationUrn, nested: true }),
+    'utf8',
+  );
+  const nestedTargetSha256 = sha256Hex(nestedTargetBytes);
+  const nestedTarget = createPublicationTarget({
+    repository_id: repositoryId,
+    publication_urn: nestedTargetPublicationUrn,
+    publication_version: 1,
+    envelope_sha256: nestedTargetSha256,
+    envelope_length: nestedTargetBytes.byteLength,
+    artifact_sha256: [],
+  });
+  const nestedTargetCas = await (options.write_gate
+    ? wrapArtifactStoreWithWriteGate(options.cas, options.write_gate)
+    : options.cas).put({
+    bytes: nestedTargetBytes,
+    media_type: 'application/json',
+    original_path: 'pack-tuf/nested-publication-envelope.json',
+  });
+  assert.equal(nestedTargetCas.sha256, nestedTargetSha256);
   const targetsV2 = createTargetsDocument({
     root: rootV2,
     version: 2,
     targets_keys: [targetsKey],
+    targets: { [nestedTargetPath]: nestedTarget },
   });
   const mirrorsV2 = createMirrorsDocument({
     root: rootV2,
@@ -153,12 +180,22 @@ export async function runTufBackendPack(
       ? wrapArtifactStoreWithWriteGate(options.cas, options.write_gate)
       : options.cas,
   });
+  const fakeRegistry = {
+    async getSkillPublicationEnvelope() {
+      return {
+        entity_type: 'SKILL_VERSION',
+        publication_urn: nestedTargetPublicationUrn,
+        publication_envelope_sha256: nestedTargetSha256,
+        artifacts: [],
+      };
+    },
+  } as unknown as RegistryService;
   const buildTuf = (graph: GraphStore) => {
     const stores = buildStores(graph);
     return new TufMetadataService({
       graph: stores.graph,
       cas: stores.cas,
-      registry: {} as RegistryService,
+      registry: fakeRegistry,
       config: {
         enabled: true,
         require_pqc: false,
@@ -291,6 +328,7 @@ export async function runTufBackendPack(
   const targetsV2Accepted = await tuf.submitTargets(submitInput('targets-v2', targetsV2.text));
   assert.equal(targetsV2Accepted.created, true);
   assert.equal(targetsV2Accepted.details.version, 2);
+
   const mirrorsV2Accepted = await tuf.submitMirrors(submitInput('mirrors-v2', mirrorsV2.text));
   assert.equal(mirrorsV2Accepted.created, true);
   assert.equal(mirrorsV2Accepted.details.version, 2);
@@ -300,6 +338,17 @@ export async function runTufBackendPack(
   const timestampV2Accepted = await tuf.submitTimestamp(submitInput('timestamp-v2', timestampV2.text));
   assert.equal(timestampV2Accepted.created, true);
   assert.equal(timestampV2Accepted.details.version, 2);
+  // Nested target paths use the real TUF hash-prefixed basename layout and
+  // remain readable through the repository layout route.
+  const nestedLayoutFilename = `nested/dir/${nestedTargetSha256}.skill-publication.json`;
+  const nestedTargetRead = await tuf.getRepositoryTargetBytes({
+    repository_id: repositoryId,
+    filename: nestedLayoutFilename,
+  });
+  assert.equal(nestedTargetRead.filename, nestedLayoutFilename);
+  assert.equal(nestedTargetRead.target_sha256, nestedTargetSha256);
+  assert.deepEqual(Buffer.from(nestedTargetRead.text, 'utf8'), nestedTargetBytes);
+
 
   const statusV2 = await tuf.getStatus(repositoryId);
   assert.equal(statusV2.consistent_snapshot, true);
@@ -429,6 +478,14 @@ export async function runTufBackendPack(
     assert.equal(persistedStatus.timestamp?.version, 2);
     assert.equal(persistedStatus.mirrors?.version, 2);
 
+    const reopenedNestedTarget = await reopenedTuf.getRepositoryTargetBytes({
+      repository_id: repositoryId,
+      filename: nestedLayoutFilename,
+    });
+    assert.equal(reopenedNestedTarget.filename, nestedLayoutFilename);
+    assert.equal(reopenedNestedTarget.target_sha256, nestedTargetSha256);
+    assert.deepEqual(Buffer.from(reopenedNestedTarget.text, 'utf8'), nestedTargetBytes);
+
     assert.equal(
       (await reopenedTuf.getMetadata({ repository_id: repositoryId, role: 'root' })).text,
       rootV2.text,
@@ -497,5 +554,7 @@ export async function runTufBackendPack(
     mirrors_sha256: mirrorsV2.document_sha256,
     client_state_sha256: updatedClientStateSha,
     client_state_revision: 4,
+    nested_target_path: nestedTargetPath,
+    nested_target_sha256: nestedTargetSha256,
   };
 }

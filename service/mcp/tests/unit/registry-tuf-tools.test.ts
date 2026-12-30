@@ -150,7 +150,7 @@ describe('TUF tool input/output schemas', () => {
         role_name: 'skill-targets',
       }).success,
     ).toBe(true);
-    for (const target_path of ['skill.md', 'a', 'A1._-', 'artifact-name_1.tar.gz', 'a'.repeat(200)]) {
+    for (const target_path of ['skill.md', 'a', 'A1._-', 'artifact-name_1.tar.gz', 'a'.repeat(200), 'nested/dir/skill.md', Array.from({ length: 16 }, () => 'a').join('/')]) {
       expect(
         RegistryVerifyTufTargetInputSchema.safeParse({ repository_id: 'signet', target_path }).success,
         target_path,
@@ -199,7 +199,9 @@ describe('TUF tool input/output schemas', () => {
       '',
       '.hidden',
       '-leading',
-      'nested/path',
+      'nested//path',
+      'nested/../escape',
+      'nested/CON',
       '..',
       'a..b',
       'file.',
@@ -1187,7 +1189,7 @@ describe('ExecuteToolUseCase TUF dispatch', () => {
       },
       {
         tool_name: 'registry.verify_tuf_target',
-        raw_input: { repository_id: 'signet', target_path: 'a/b' },
+        raw_input: { repository_id: 'signet', target_path: 'a//b' },
       },
       {
         tool_name: 'registry.verify_tuf_target',

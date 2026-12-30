@@ -6,6 +6,7 @@ import {
   sign as signBytes,
   type KeyObject,
 } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -26,7 +27,11 @@ import {
   runVerifyTufSnapshotCommand as runVerifyTufSnapshotCommandRaw,
   runVerifyTufTargetsCommand as runVerifyTufTargetsCommandRaw,
   runVerifyTufTimestampCommand as runVerifyTufTimestampCommandRaw,
+  isValidTufDelegationPathPattern,
+  isValidTufTargetPath,
   selectTufMirrorCandidates as selectTufMirrorCandidatesRaw,
+  tufConsistentTargetFilename,
+  tufDelegationPathMatches,
   verifyTufMirrorsMetadata as verifyTufMirrorsMetadataRaw,
   verifyTufRootMetadata as verifyTufRootMetadataRaw,
   verifyTufTargetsMetadata as verifyTufTargetsMetadataRaw,
@@ -5217,7 +5222,10 @@ describe('TUF fetch-target CLI command', () => {
     return paths;
   }
 
-  function createTargetCliRepository(targetPath = 'skill-publication.json') {
+  function createTargetCliRepository(
+    targetPath = 'skill-publication.json',
+    mirrorTargetsContent: string[] = ['*.json'],
+  ) {
     const rootKey = generateKey('ed25519');
     const targetsKey = generateKey('ecdsa');
     const snapshotKey = generateKey('ed25519');
@@ -5263,7 +5271,7 @@ describe('TUF fetch-target CLI command', () => {
           metapath: 'meta/',
           targetspath: 'targets/',
           metacontent: ['*.json'],
-          targetscontent: ['*.json'],
+          targetscontent: mirrorTargetsContent,
         }),
       ],
     });
@@ -5276,7 +5284,7 @@ describe('TUF fetch-target CLI command', () => {
       targetPath,
       targetContent,
       targetSha,
-      targetFilename: `${targetSha}.${targetPath}`,
+      targetFilename: tufConsistentTargetFilename(targetSha, targetPath),
       root,
       targets,
       snapshot,
@@ -6120,7 +6128,7 @@ describe('TUF fetch-targets CLI command', () => {
     const usageCases: Array<[Record<string, string | string[] | undefined>, RegExp]> = [
       [{ ...baseArgs, 'target-path': undefined }, /missing required --target-path/],
       [{ ...baseArgs, 'output-dir': undefined }, /missing required --output-dir/],
-      [{ ...baseArgs, 'target-path': ['../escape.json'] }, /--target-path must be one safe single-segment/],
+      [{ ...baseArgs, 'target-path': ['../escape.json'] }, /--target-path must be 1-16 safe relative segments/],
       [{ ...baseArgs, 'target-path': [repo.alphaPath, repo.alphaPath] }, /duplicate --target-path/],
       [
         { ...baseArgs, 'target-path': ['Alpha.json', 'alpha.json'] },
@@ -6158,6 +6166,26 @@ describe('TUF fetch-targets CLI command', () => {
       [
         { ...baseArgs, state: path.join(outputDir, repo.alphaPath) },
         /--state must not resolve to a target output path/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': ['nested/file.json'],
+          state: path.join(outputDir, 'nested'),
+        },
+        /--state must not have file\/directory prefix conflicts with target output paths/,
+      ],
+      [
+        {
+          ...baseArgs,
+          'target-path': ['nested/file.json'],
+          'install-state': path.join(outputDir, 'nested'),
+        },
+        /--install-state must not have file\/directory prefix conflicts with target output paths/,
+      ],
+      [
+        { ...baseArgs, 'target-path': ['nested', 'nested/file.json'] },
+        /--target-path file\/directory prefix collision/,
       ],
       [
         { ...baseArgs, state: files['root.json']! },
@@ -7351,6 +7379,231 @@ describe('TUF installed target CLI commands', () => {
     expect(installed).toMatchObject({ valid: true });
     return { repo, outDir, outputDir, installStatePath };
   }
+
+  it('installs nested targets, verifies, scans relative paths, prunes unrecorded, and cleans empty dirs', async () => {
+    const targetPath = 'nested/dir/skill-publication.json';
+    const content = '{"frozen":"nested-target"}';
+    const bytes = Buffer.from(content, 'utf8');
+    const sha = sha256Hex(bytes);
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: {
+        [targetPath]: {
+          ...makeTarget(),
+          length: bytes.byteLength,
+          hashes: { sha256: sha },
+        },
+      },
+    });
+    const snapshot = createSnapshotDocument({ root, targets, snapshotKeys: [snapshotKey] });
+    const timestamp = createTimestampDocument({ root, snapshot, timestampKeys: [timestampKey] });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [
+        makeMirrorEntry({
+          urlbase: 'https://mirror.example.test',
+          metapath: 'meta/',
+          targetspath: 'targets/',
+          metacontent: ['*.json'],
+          targetscontent: ['nested/dir/*.json'],
+        }),
+      ],
+    });
+    const filenames = tufConsistentTargetFilename(sha, targetPath);
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': targets.text,
+      [`https://mirror.example.test/targets/${filenames}`]: content,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(body, { status: 200 });
+    };
+    const filesDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-nested-files-'));
+    tempDirs.push(filesDir);
+    const rootPath = path.join(filesDir, 'root.json');
+    const mirrorsPath = path.join(filesDir, 'mirrors.json');
+    await writeFile(rootPath, root.text, 'utf8');
+    await writeFile(mirrorsPath, mirrors.text, 'utf8');
+    const outRoot = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-nested-out-'));
+    tempDirs.push(outRoot);
+    const outputDir = path.join(outRoot, 'installed');
+    const installStatePath = path.join(outRoot, 'install-state.json');
+    const installed = await runTufCommand(
+      verifyEnv,
+      'fetch-targets',
+      {
+        root: rootPath,
+        'root-sha256': root.document_sha256,
+        mirrors: mirrorsPath,
+        'target-path': [targetPath],
+        'output-dir': outputDir,
+        'install-state': installStatePath,
+        now: NOW,
+      },
+      { fetchFn, log: () => {} },
+    );
+    expect(installed).toMatchObject({ valid: true, target_paths: [targetPath] });
+    expect(await readFile(path.join(outputDir, 'nested', 'dir', 'skill-publication.json'), 'utf8')).toBe(content);
+    expect(JSON.parse(await readFile(installStatePath, 'utf8')).targets).toHaveProperty(targetPath);
+
+    const verified = await runTufCommand(
+      verifyEnv,
+      'verify-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir },
+      { log: () => {} },
+    );
+    expect(verified).toMatchObject({ valid: true, reason: 'verified', verified: 1 });
+
+    const scan = await runTufCommand(
+      verifyEnv,
+      'scan-installed-targets',
+      { 'install-state': installStatePath, 'output-dir': outputDir },
+      { log: () => {} },
+    );
+    expect(scan).toMatchObject({
+      valid: true,
+      reason: 'reconciled',
+      unrecorded_count: 0,
+      unrecorded_entries: [],
+      target_paths: [targetPath],
+    });
+
+    const extraPath = 'nested/dir/extra.txt';
+    await writeFile(path.join(outputDir, 'nested', 'dir', 'extra.txt'), 'extra', 'utf8');
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'scan-installed-targets',
+        { 'install-state': installStatePath, 'output-dir': outputDir },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/TUF_INSTALLED_TARGET_UNRECORDED/);
+    const prunedExtraLogs: string[] = [];
+    const prunedExtra = await runTufCommand(
+      verifyEnv,
+      'prune-unrecorded-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': [extraPath],
+      },
+      { log: (line) => prunedExtraLogs.push(line) },
+    );
+    expect(prunedExtra).toMatchObject({ valid: true, deleted_target_paths: [extraPath] });
+    expect(JSON.parse(prunedExtraLogs[0]!)).toEqual(prunedExtra);
+    expect(await lstat(path.join(outputDir, 'nested', 'dir', 'extra.txt')).catch(() => undefined)).toBeUndefined();
+
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': [targetPath],
+      },
+      { log: () => {} },
+    );
+    expect(pruned).toMatchObject({ valid: true, removed_target_paths: [targetPath] });
+    expect((await lstat(outputDir)).isDirectory()).toBe(true);
+    expect(await lstat(path.join(outputDir, 'nested')).catch(() => undefined)).toBeUndefined();
+    expect(await readdir(outputDir)).toEqual([]);
+  });
+
+  it('rejects symlinked parent directories when installing nested targets', async () => {
+    const targetPath = 'nested/dir/skill-publication.json';
+    const content = '{"frozen":"symlink"}';
+    const bytes = Buffer.from(content, 'utf8');
+    const sha = sha256Hex(bytes);
+    const rootKey = generateKey('ed25519');
+    const targetsKey = generateKey('ecdsa');
+    const snapshotKey = generateKey('ed25519');
+    const timestampKey = generateKey('ecdsa');
+    const mirrorsKey = generateKey('ed25519');
+    const root = createRootDocument({
+      consistent_snapshot: true,
+      rootKeys: [rootKey],
+      targetsKeys: [targetsKey],
+      snapshotKeys: [snapshotKey],
+      timestampKeys: [timestampKey],
+      mirrorsKeys: [mirrorsKey],
+    });
+    const targets = createTargetsDocument({
+      root,
+      targetsKeys: [targetsKey],
+      targets: { [targetPath]: { ...makeTarget(), length: bytes.byteLength, hashes: { sha256: sha } } },
+    });
+    const snapshot = createSnapshotDocument({ root, targets, snapshotKeys: [snapshotKey] });
+    const timestamp = createTimestampDocument({ root, snapshot, timestampKeys: [timestampKey] });
+    const mirrors = createMirrorsDocument({
+      root,
+      mirrorsKeys: [mirrorsKey],
+      mirrors: [makeMirrorEntry({
+        urlbase: 'https://mirror.example.test',
+        metapath: 'meta/', targetspath: 'targets/',
+        metacontent: ['*.json'], targetscontent: ['nested/dir/*.json'],
+      })],
+    });
+    const filename = tufConsistentTargetFilename(sha, targetPath);
+    const routes: Record<string, string> = {
+      'https://mirror.example.test/meta/timestamp.json': timestamp.text,
+      'https://mirror.example.test/meta/1.snapshot.json': snapshot.text,
+      'https://mirror.example.test/meta/1.targets.json': targets.text,
+      [`https://mirror.example.test/targets/${filename}`]: content,
+    };
+    const fetchFn: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const body = routes[url];
+      return body === undefined ? new Response('missing', { status: 404 }) : new Response(body, { status: 200 });
+    };
+    const filesDir = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-symlink-files-'));
+    tempDirs.push(filesDir);
+    const rootPath = path.join(filesDir, 'root.json');
+    const mirrorsPath = path.join(filesDir, 'mirrors.json');
+    await writeFile(rootPath, root.text, 'utf8');
+    await writeFile(mirrorsPath, mirrors.text, 'utf8');
+    const outRoot = await mkdtemp(path.join(os.tmpdir(), 'signet-tuf-cli-symlink-out-'));
+    tempDirs.push(outRoot);
+    const outputDir = path.join(outRoot, 'installed');
+    const outsideDir = path.join(outRoot, 'outside');
+    await mkdir(outputDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+    await symlink(outsideDir, path.join(outputDir, 'nested'));
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'fetch-targets',
+        {
+          root: rootPath,
+          'root-sha256': root.document_sha256,
+          mirrors: mirrorsPath,
+          'target-path': [targetPath],
+          'output-dir': outputDir,
+          now: NOW,
+        },
+        { fetchFn, log: () => {} },
+      ),
+    ).rejects.toThrow(/non-directory or symbolic-link parent/);
+    expect(await readdir(outsideDir)).toEqual([]);
+  });
 
   it('verifies installed files and reports digest, length, and missing failures read-only', async () => {
     const { repo, outputDir, installStatePath } = await installFixture();
@@ -11102,7 +11355,7 @@ describe('TUF update CLI command', () => {
         },
         { fetchFn: badFetch, log: () => {} },
       ),
-    ).rejects.toThrow(/one safe single-segment relative path/);
+    ).rejects.toThrow(/1-16 safe relative segments/);
     await expect(
       runTufCommand(
         cliEnv,
@@ -11326,4 +11579,44 @@ describe('TUF update CLI command', () => {
     });
   });
 
+});
+
+describe('TUF path and glob parity vectors', () => {
+  it('matches the shared TUF path and glob vectors and consistent filename layout', () => {
+    const vectors = JSON.parse(
+      readFileSync(
+        new URL('../../../security/tuf-path-vectors/vectors.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      valid_target_paths: string[];
+      invalid_target_paths: string[];
+      valid_delegation_patterns: string[];
+      invalid_delegation_patterns: string[];
+      glob_matches: Array<{ pattern: string; path: string; match: boolean }>;
+    };
+    for (const path of vectors.valid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(true);
+    }
+    for (const path of vectors.invalid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(false);
+    }
+    for (const pattern of vectors.valid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(true);
+    }
+    for (const pattern of vectors.invalid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(false);
+    }
+    for (const sample of vectors.glob_matches) {
+      expect(
+        tufDelegationPathMatches(sample.pattern, sample.path),
+        `${sample.pattern} ${sample.path}`,
+      ).toBe(sample.match);
+    }
+    const sha = 'ab'.repeat(32);
+    expect(tufConsistentTargetFilename(sha, 'file.json')).toBe(`${sha}.file.json`);
+    expect(tufConsistentTargetFilename(sha, 'nested/dir/file.json')).toBe(
+      `nested/dir/${sha}.file.json`,
+    );
+  });
 });

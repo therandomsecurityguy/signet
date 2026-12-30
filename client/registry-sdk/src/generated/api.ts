@@ -10399,6 +10399,7 @@ export interface paths {
                 header?: never;
                 path: {
                     repositoryId: string;
+                    /** @description Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use. */
                     targetPath: string;
                 };
                 cookie?: never;
@@ -10521,6 +10522,7 @@ export interface paths {
                 header?: never;
                 path: {
                     repositoryId: string;
+                    /** @description Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use. */
                     targetPath: string;
                 };
                 cookie?: never;
@@ -10535,6 +10537,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             repository_id: string;
+                            /** @description Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use. */
                             target_path: string;
                             valid: boolean;
                             reason: string;
@@ -10780,6 +10783,7 @@ export interface paths {
                 header?: never;
                 path: {
                     repositoryId: string;
+                    /** @description Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use. */
                     filename: string;
                 };
                 cookie?: never;

@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+from pathlib import Path
 import socket
 import threading
 import time
@@ -15,6 +16,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448, mldsa, padding, rsa
 
+import signet_registry.tuf_verify as tuf_verify_module
 from signet_registry import (
     TufClientState,
     TufClientStateEntry,
@@ -2828,7 +2830,7 @@ class TestSelectTufMirrorCandidates:
             "a\\b",
             "/".join("a" for _ in range(17)),
             "a" * 301,
-            "a" * 513,
+            f"{'a' * 300}/{'b' * 300}/c",
         ]:
             result = self.select(repo, "metadata", path)
             assert result.valid is False, path
@@ -2840,6 +2842,11 @@ class TestSelectTufMirrorCandidates:
         max_result = self.select(repo, "metadata", max_path)
         assert max_result.valid is False
         assert max_result.reason == "TUF_MIRROR_NOT_FOUND"
+        extended_path = f"{'a' * 300}/{'b' * 213}"
+        assert len(extended_path) == 514
+        extended_result = self.select(repo, "metadata", extended_path)
+        assert extended_result.valid is False
+        assert extended_result.reason == "TUF_MIRROR_NOT_FOUND"
 
         backtracking = create_mirrors_document(
             root=repo["root"],
@@ -6323,6 +6330,7 @@ class TestFetchTufVerifiedTarget:
         target_path: str = "skill-publication.json",
         target_content: str = '{"frozen":"publication-envelope"}',
         path_hash_prefixes: list[str] | None = None,
+        mirror_targets_content: list[str] | None = None,
     ) -> dict[str, Any]:
         target_bytes = target_content.encode("utf-8")
         target_sha = hashlib.sha256(target_bytes).hexdigest()
@@ -6401,12 +6409,14 @@ class TestFetchTufVerifiedTarget:
                     metapath="meta/",
                     targetspath="targets/",
                     metacontent=["*.json"],
-                    targetscontent=["*.json"],
+                    targetscontent=mirror_targets_content or ["*.json"],
                 )
             ],
         )
         target_filename = (
-            f"{target_sha}.{target_path}" if consistent_snapshot else target_path
+            tuf_verify_module._tuf_consistent_target_filename(target_sha, target_path)
+            if consistent_snapshot
+            else target_path
         )
         return {
             "consistent_snapshot": consistent_snapshot,
@@ -6460,6 +6470,51 @@ class TestFetchTufVerifiedTarget:
             repo["target_bytes"],
             0.0,
         )
+
+    def test_fetches_nested_target_paths_and_validates_nested_install_state(self):
+        routes: dict[str, tuple[Any, ...]] = {}
+        target_path = "nested/dir/skill-publication.json"
+        with local_mirror_server(routes) as (base_url, hits):
+            repo = self.create_target_repository(
+                base_url,
+                target_path=target_path,
+                mirror_targets_content=["nested/dir/*.json"],
+            )
+            self.set_target_routes(routes, repo)
+            result = fetch_tuf_verified_target(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_path=target_path,
+                now=NOW,
+            )
+            assert result.valid is True
+            assert result.target_path == target_path
+            expected_filename = (
+                f"nested/dir/{repo['target_sha']}.skill-publication.json"
+            )
+            assert result.document is not None
+            assert result.document.path == expected_filename
+            assert hits[-1] == f"/m/targets/{expected_filename}"
+            batch = fetch_tuf_verified_targets(
+                root=repo["root"]["text"],
+                mirrors=repo["mirrors"]["text"],
+                expected_root_sha256=repo["root"]["document_sha256"],
+                target_paths=[target_path],
+                now=NOW,
+            )
+            assert batch.valid is True
+            install_state = create_tuf_install_state(batch)
+            assert list(install_state.targets) == [target_path]
+            verified = verify_tuf_install_state(
+                install_state,
+                {target_path: repo["target_bytes"]},
+            )
+            assert verified.valid is True
+            assert verified.reason == "verified"
+            pruned = prune_tuf_install_state(install_state, [target_path])
+            assert pruned.remaining_target_paths == ()
+            assert pruned.removed[0].target_path == target_path
 
     def test_fetches_verified_top_level_delegated_and_legacy_targets(self):
         routes: dict[str, tuple[Any, ...]] = {}
@@ -8221,4 +8276,34 @@ def test_pqc_required_by_default_and_explicit_opt_out():
             now=NOW,
         ).valid
         is True
+    )
+
+def test_tuf_path_and_glob_parity_vectors():
+    vectors_path = (
+        Path(__file__).resolve().parents[3]
+        / "security"
+        / "tuf-path-vectors"
+        / "vectors.json"
+    )
+    vectors = json.loads(vectors_path.read_text())
+    for path in vectors["valid_target_paths"]:
+        assert tuf_verify_module._is_valid_target_path(path), path
+    for path in vectors["invalid_target_paths"]:
+        assert not tuf_verify_module._is_valid_target_path(path), path
+    for pattern in vectors["valid_delegation_patterns"]:
+        assert tuf_verify_module._is_valid_delegation_path_pattern(pattern), pattern
+    for pattern in vectors["invalid_delegation_patterns"]:
+        assert not tuf_verify_module._is_valid_delegation_path_pattern(pattern), pattern
+    for sample in vectors["glob_matches"]:
+        assert (
+            tuf_verify_module._tuf_delegation_path_matches(
+                sample["pattern"], sample["path"]
+            )
+            is sample["match"]
+        ), sample
+    sha = "ab" * 32
+    assert tuf_verify_module._tuf_consistent_target_filename(sha, "file.json") == f"{sha}.file.json"
+    assert (
+        tuf_verify_module._tuf_consistent_target_filename(sha, "nested/dir/file.json")
+        == f"nested/dir/{sha}.file.json"
     )

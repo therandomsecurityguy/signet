@@ -287,7 +287,11 @@ What you get:
   `TufMirrorCandidate` entries (`mirror_index`, `urlbase`, `path_prefix`, `url`,
   `matched_pattern`, optional `custom`) for a safe relative metadata/target
   path with `*`/`?` pattern matching and `urlbase` + `metapath`/`targetspath`
-  URL construction. Invalid requests fail `TUF_MIRROR_SELECTION_INVALID`; no
+  URL construction. Patterns match the repository-layout path (including
+  `<parent-dirs>/<sha256>.<basename>` consistent-snapshot targets); selection
+  paths allow 1-16 segments up to 300 characters each and total length at most
+  600 characters, and mirror content patterns are capped at 600 characters and
+  16 segments. Invalid requests fail `TUF_MIRROR_SELECTION_INVALID`; no
   match fails `TUF_MIRROR_NOT_FOUND`; no network requests or downloads occur.
 - Bounded single-resource mirror fetch — `fetch_tuf_mirror_resource(...)` runs
   selection first, then fetches the selected metadata/target path in mirror
@@ -325,11 +329,13 @@ What you get:
   target installation/inventory); the verified result can be persisted locally
   with `create_tuf_client_state`.
 - Bounded verified target fetch — `fetch_tuf_verified_target(...)` runs
-  verified metadata sync, resolves a safe single-segment `target_path` through
-  top-level or pre-order delegated targets (paths/hash prefixes, terminating
-  semantics, cycle/depth bounds), and downloads hash-prefixed consistent or
-  plain legacy target filenames through verified mirrors using signed
-  length/SHA-256 checks under a shared metadata-sync + target timeout.
+  verified metadata sync, resolves a canonical relative `target_path` (1-16
+  safe segments, total at most 512 ASCII characters) through top-level or
+  pre-order delegated targets (segment-aware `*`/`?`/`**` path globs or hash
+  prefixes, terminating semantics, cycle/depth bounds), and downloads the
+  hash-prefixed basename `<parent-dirs>/<sha256>.<basename>` consistent or plain
+  legacy target filenames through verified mirrors using signed length/SHA-256
+  checks under a shared metadata-sync + target timeout.
   Returns `TufVerifiedTargetResult` with `targets_role`, `targets_version`,
   `target_sha256`, `length`, verified `document` (`TufSyncedMetadataDocument`),
   `metadata`, and aggregate `attempts`. Invalid paths fail
@@ -345,8 +351,10 @@ What you get:
   multi-target batch and `create_tuf_install_state` for bounded target install
   inventory.
 - Bounded verified multi-target fetch — `fetch_tuf_verified_targets(...)`
-  validates 1..32 unique safe single-segment `target_paths` before any network
-  request, resolves all paths through top-level or pre-order delegated targets
+  validates 1..32 unique canonical `target_paths` before any network request
+  (1-16 safe relative segments, total at most 512 ASCII characters;
+  case-insensitive exact and file/directory prefix collisions rejected),
+  resolves all paths through top-level or pre-order delegated targets
   before downloading any target, and runs one verified metadata sync plus
   sequential verified target downloads with signed length/SHA-256 checks under
   one shared timeout budget across metadata sync and all target downloads
@@ -379,8 +387,8 @@ What you get:
   previous_state=None)`, `serialize_tuf_install_state(state)`, and
   `parse_tuf_install_state(document)` persist and merge bounded install
   inventory from a successful `TufVerifiedTargetsResult` as `TufInstallState`
-  (`state_version=1`, `repository_id`, and sorted `targets` mapping safe
-  single-segment target path -> `TufInstallStateTarget` with `sha256`, `length`,
+  (`state_version=1`, `repository_id`, and sorted `targets` mapping canonical
+  multi-segment target path -> `TufInstallStateTarget` with `sha256`, `length`,
   `targets_role`, `targets_version`, `root_sha256`, and `root_version` from the
   verified batch that installed/updated the entry). `create_tuf_install_state`
   requires 1..32 successfully verified batch entries, checks each document
@@ -389,7 +397,8 @@ What you get:
   requested paths replace their entries with the new context, and
   case-insensitive path conflicts are rejected. Parsing/serializing validates
   strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
-  case-insensitively unique safe target paths, 64-hex digests, at most 256
+  case-insensitively unique canonical target paths without file/directory
+  prefix conflicts, 64-hex digests, at most 256
   accumulated entries, and a 1 MiB document size cap (with bounded JSON
   depth/node/string limits); serialization produces deterministic sorted key
   order (TS JavaScript integer-index-like keys follow JS object ordering, so
@@ -423,8 +432,8 @@ What you get:
   metadata/signatures/root trust or touch files.
 - Bounded in-memory install-state pruning — `prune_tuf_install_state(state,
   target_paths)` validates state structurally (invalid state raises
-  `TufInstallStateError`) and requires 1..32 unique safe single-segment target
-  paths (case-insensitive duplicate rejection) that are all recorded in state
+  `TufInstallStateError`) and requires 1..32 unique canonical target paths
+  (case-insensitive duplicate/prefix rejection) that are all recorded in state
   (invalid selection raises `TufInstallPruneError`, `code =
   "TUF_INSTALL_PRUNE_INVALID"`). It returns `TufInstallStatePruneResult`
   (`state`, sorted `removed` tuple of `TufInstallStateRemovedTarget` with
@@ -520,8 +529,8 @@ What you get:
   max_root_updates=None, max_bytes=None, timeout_ms=None,
   require_pqc=True)` composes refresh across root rotation with verified target
   resolution/download and bounded install-state creation/merge under one shared
-  timeout budget. It validates 1..32 unique safe target paths and optional
-  previous install state (case-insensitive path conflicts, 256-entry bound, and
+  timeout budget. It validates 1..32 unique canonical target paths and optional
+  previous install state (case-insensitive exact/prefix path conflicts, 256-entry bound, and
   repository mismatch against `repository_id`/`previous_state`) before network, reuses
   the refreshed verified metadata bundle without a second metadata sync,
   downloads target content using the final verified root/mirrors context and

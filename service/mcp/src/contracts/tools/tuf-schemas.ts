@@ -25,15 +25,33 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
 
+const TUF_TARGET_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 export const TufTargetPathSchema = z
   .string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/)
   .refine(
-    (path) =>
-      !path.includes('..') &&
-      !path.endsWith('.') &&
-      !WINDOWS_RESERVED_TARGET_NAMES.has(path.split('.')[0]!.toUpperCase()),
-    { message: 'Target path must be one unambiguous relative segment.' },
+    (path) => {
+      if (
+        path.length === 0 ||
+        path.length > 512 ||
+        path.includes('\\') ||
+        path.includes('\0')
+      ) {
+        return false;
+      }
+      const segments = path.split('/');
+      if (segments.length < 1 || segments.length > 16) return false;
+      return segments.every(
+        (segment) =>
+          TUF_TARGET_PATH_SEGMENT_PATTERN.test(segment) &&
+          !segment.includes('..') &&
+          !segment.endsWith('.') &&
+          !WINDOWS_RESERVED_TARGET_NAMES.has(segment.split('.')[0]!.toUpperCase()),
+      );
+    },
+    {
+      message:
+        'Target path must be 1-16 unambiguous relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total length at most 512, no "..", no trailing ".", no Windows reserved device stem).',
+    },
   );
 
 export const TufMetadataDetailsSchema = z.object({

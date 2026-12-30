@@ -59,6 +59,8 @@ The TUF scenario covers:
    `snapshot_valid`, `timestamp_valid`, `mirrors_valid`) and consistent-snapshot
    layout reads (`1.root.json`, `1.targets.json`, `1.snapshot.json`,
    `1.timestamp.json`, `1.mirrors.json`, and unversioned `timestamp.json`)
+   including a nested multi-segment target path served through the
+   hash-prefixed basename layout (`nested/dir/<sha256>.skill-publication.json`)
 3. owner-scoped client-state custody revision 1 with canonical CAS snapshot
    digests for the initial root/targets/snapshot/timestamp state
 4. dual-threshold root rotation (old and new root signatures) to version 2 and

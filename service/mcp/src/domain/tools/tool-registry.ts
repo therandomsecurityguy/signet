@@ -1148,7 +1148,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTufTargetContent,
         version: '1.0.0',
         description:
-          'Read-only digest-verified TUF target content for one safe single-segment target path in a bootstrapped repository: repository_id, target_path, signed target_sha256, byte length, and parsed JSON document. Requires the same enabled TUF configuration and full snapshot/timestamp chain when configured; disabled or unbootstrapped repositories fail explicitly, missing targets return TUF_TARGET_NOT_FOUND, invalid documents return TUF_DOCUMENT_INVALID; no writes or key custody.',
+          'Read-only digest-verified TUF target content for one canonical relative target path (1-16 safe segments, each up to 200 ASCII letters/digits/dots/underscores/dashes, total at most 512) in a bootstrapped repository: repository_id, target_path, signed target_sha256, byte length, and parsed JSON document. Requires the same enabled TUF configuration and full snapshot/timestamp chain when configured; disabled or unbootstrapped repositories fail explicitly, missing targets return TUF_TARGET_NOT_FOUND, invalid documents return TUF_DOCUMENT_INVALID; no writes or key custody.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTufTargetContentInputSchema,
         outputSchema: RegistryGetTufTargetContentOutputSchema,
@@ -1157,7 +1157,7 @@ export class ToolRegistry {
         name: ToolName.RegistryVerifyTufTarget,
         version: '1.0.0',
         description:
-          'Read-only opt-in TUF target verification verdict for a single safe target path (signed metadata, publication binding, and artifact digests). Returns valid/reason unchanged, including TUF_* failure reasons; disabled or unbootstrapped repositories fail explicitly; no writes.',
+          'Read-only opt-in TUF target verification verdict for one canonical relative target path (1-16 safe segments, each up to 200 ASCII letters/digits/dots/underscores/dashes, total at most 512) (signed metadata, publication binding, and artifact digests). Returns valid/reason unchanged, including TUF_* failure reasons; disabled or unbootstrapped repositories fail explicitly; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryVerifyTufTargetInputSchema,
         outputSchema: RegistryVerifyTufTargetOutputSchema,

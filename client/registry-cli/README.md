@@ -150,12 +150,14 @@ Its first job is local-first bootstrap:
   success, and optionally loads/writes caller-managed local client state)
 - `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--remote-state --api-token <token>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified multi-target fetch and journaled atomic directory installation
-  (1..32 unique safe target paths, case-insensitively unique on disk; metadata
-  synced once; all paths resolved before downloads; target fetch attempts share
-  one timeout budget, excluding per-target mirror selection/verification crypto
-  overhead outside fetch calls; logical `<target-path>` files staged with
-  optional client state and bounded install inventory (`--install-state`), and
-  committed only if every target verifies)
+  (1..32 unique canonical multi-segment target paths, case-insensitively unique
+  with file/directory prefix collisions rejected; metadata synced once; all
+  paths resolved before downloads; target fetch attempts share one timeout
+  budget, excluding per-target mirror selection/verification crypto overhead
+  outside fetch calls; logical `<target-path>` files staged with optional client
+  state and bounded install inventory (`--install-state`), nested paths creating
+  journaled parent directories below `--output-dir` after rejecting symlink/
+  non-directory parents, and committed only if every target verifies)
 - `registry-operator tuf verify-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>]`
   — local read-only verification of installed target files against recorded
   install-state lengths/SHA-256 (regular-file check, missing/length/digest/
@@ -164,16 +166,20 @@ Its first job is local-first bootstrap:
   deletion/pruning)
 - `registry-operator tuf scan-installed-targets --install-state <file> --output-dir <dir> [--max-bytes <n>] [--max-entries <n>]`
   — local read-only installed-directory reconciliation: verifies recorded
-  targets with the same bounded inspection, streams non-recursive directory
-  entries under a cap (default 1024, max 4096), reports sorted unrecorded
-  entries by kind (`file`/`directory`/`symlink`/`other`), exits non-zero when
-  any recorded target fails/missing or unrecorded entries exist; no network,
-  API token, writes, deletion/pruning, metadata re-auth, or unrecorded content
-  reads
+  targets with the same contained nested-path bounded inspection, walks
+  relative directory entries under a cap (default 1024, max 4096) descending
+  only into recorded container directories (depth limit 16), reports sorted
+  unrecorded relative entries by kind (`file`/`directory`/`symlink`/`other`)
+  without reading content and without descending into unrecorded directories,
+  exits non-zero when any recorded target fails/missing or unrecorded entries
+  exist; no network, API token, writes, deletion/pruning, metadata re-auth, or
+  unrecorded content reads
 - `registry-operator tuf prune-unrecorded-targets --install-state <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--max-entries <n>] [--dry-run]`
-  — local explicit deletion of named unrecorded regular files: validates state,
-  scans top-level entries under the entry cap using the scan matching rule,
-  deletes only exact selected unrecorded regular files (recorded/missing/
+  — local explicit deletion of named unrecorded regular files: validates state
+  and canonical target paths, scans under the entry cap using the bounded
+  recursive scan matching rule, revalidates real-directory parent components
+  before moves, deletes only exact selected unrecorded regular files including
+  nested targets inside recorded container directories (recorded/missing/
   directory/symlink/unreadable selections abort all changes), supports
   `--dry-run`, leaves install state and other entries untouched, verifies
   backup identity and rolls back best-effort on pre-deletion failure; no
@@ -903,9 +909,10 @@ registry-operator transparency log-timeline --log-id signet-governance-dev
 token required; Cloudflare Access service-token headers are applied when
 configured via env or `--cf-access-client-id`/`--cf-access-client-secret`).
 Repository IDs, roles, versions, delegated role names (requires
-`--role targets`), and safe single-segment target paths are validated locally
-before any request. Every command prints JSON to stdout and never writes TUF
-metadata.
+`--role targets`), and canonical target paths (1-16 safe relative segments,
+total at most 512 ASCII characters; nested path parameters are URL-encoded as
+one segment) are validated locally before any request. Every command prints
+JSON to stdout and never writes TUF metadata.
 
 ```bash
 registry-operator tuf status --repository-id signet
@@ -1007,30 +1014,38 @@ strips raw document bytes and inline state, reporting `root_output`,
 `registry-operator tuf update` composes bounded refresh across root rotation
 with a verified target batch and optional install-state merge under one shared
 timeout budget. It reuses the verified metadata produced by refresh (no second
-metadata sync), requires 1..32 `--target-path` flags, validates optional
-`--install-state` before network (existing inventory is merged preserving
-unrequested targets), rejects output/state/install-state/target collisions
-with inputs and each other, and writes final root, final verified mirrors,
-metadata documents, verified logical target files, optional `--state`, and
-optional merged `--install-state` in one journaled multi-file commit (staged
-temps, rollback on failure, automatic recovery on the next invocation for the
-same output paths). Failures log a byte-stripped summary and exit non-zero without
+metadata sync), requires 1..32 canonical `--target-path` flags, validates
+optional `--install-state` before network (existing inventory is merged
+preserving unrequested targets), rejects output/state/install-state/target
+collisions (case-insensitively across full paths, including file/directory
+prefix conflicts and existing-path/symlink aliases) with inputs and each other,
+creates/journal missing parent directories below `--output-dir` for nested
+target outputs after rejecting symlink/non-directory parents, and writes final
+root, final verified mirrors, metadata documents, verified logical target
+files, optional `--state`, and optional merged `--install-state` in one
+journaled multi-file commit (staged temps, rollback on failure, automatic
+recovery on the next invocation for the same output paths). Failures log a byte-stripped summary and exit non-zero without
 writing outputs; `--remote-state --api-token <token>` stores client state via
 authenticated custody after local commit (remote failures remain non-atomic
 with local outputs, matching `tuf refresh`).
 `registry-operator tuf fetch-targets` verifies metadata once, resolves 1..32
-unique safe target paths before downloading any target, then downloads each
-target under one shared timeout budget (bounds fetch attempts; per-target mirror
-selection/verification crypto overhead outside fetch calls is not separately
-metered) and stages logical `<target-path>` files (plus optional `--state`
-metadata cache and `--install-state` inventory) into `--output-dir`/paths,
-committing only when every target verifies in one journaled multi-file
-transaction (write-ahead journal, rollback on failure, automatic recovery on
-the next invocation for the same output paths). Failures log a byte-stripped summary and exit non-zero without writing
+unique canonical target paths (1-16 safe relative segments, total at most 512
+ASCII characters; case-insensitive exact and file/directory prefix collisions
+rejected) before downloading any target, then downloads each target under one
+shared timeout budget (bounds fetch attempts; per-target mirror selection/
+verification crypto overhead outside fetch calls is not separately metered) and
+stages logical `<target-path>` files (plus optional `--state` metadata cache and
+`--install-state` inventory) into `--output-dir`/paths, creating/journaling
+missing nested parent directories below `--output-dir` after rejecting symlink/
+non-directory parents (removed on rollback), and committing only when every
+target verifies in one journaled multi-file transaction (write-ahead journal,
+rollback on failure, automatic recovery on the next invocation for the same
+output paths). Failures log a byte-stripped summary and exit non-zero without writing
 target files; output/state/install-state paths colliding (case-insensitively
-or via existing-path/symlink aliases) with any input file (`--root`,
-`--mirrors`, `--previous-*` files), target outputs, or each other are rejected
-before network. With `--install-state <file>`, an existing inventory is
+across full paths, including file/directory prefix conflicts, or via
+existing-path/symlink aliases) with any input file (`--root`, `--mirrors`,
+`--previous-*` files), target outputs, or each other are rejected before
+network. With `--install-state <file>`, an existing inventory is
 loaded/validated before network (missing starts empty), merged with the
 verified batch preserving unrequested entries, and committed in the same
 journaled transaction with targets and optional `--state`; summary fields `install_state_file` and sorted
@@ -1220,8 +1235,11 @@ byte-identical replay (`TUF_VERSION_CONFLICT` for different same-version bytes;
 `TUF_VERSION_ROLLBACK` for skipped or rollback versions). Optional
 `--select-kind metadata|target --select-path <path>` (both required together)
 returns ordered mirror candidates with constructed URLs and matched patterns
-(patterns match the requested repository-layout path, including hash-prefixed
-consistent-snapshot target filenames; segments allow up to 300 characters),
+(patterns match the requested repository-layout path, including
+hash-prefixed basename consistent-snapshot target layout; selection paths
+allow 1-16 segments up to 300 characters each and total length at most 600
+characters; mirror content patterns are capped at 600 characters and 16
+segments),
 failing with `TUF_MIRROR_SELECTION_INVALID` or `TUF_MIRROR_NOT_FOUND` when
 invalid/no mirror matches; no fetch occurs. `verify tuf-client-state` requires
 `--root`, `--root-sha256`, and `--state`; it parses/validates the persisted
@@ -1314,8 +1332,8 @@ older-generation files already in `--output-dir` are not deleted. On sync
 failure it logs the structured result and exits non-zero without writing
 metadata files.
 `tuf fetch-targets` requires `--root`, `--root-sha256`, `--mirrors`, one or
-more `--target-path <path>` (1..32 unique safe single-segment paths), and
-`--output-dir <dir>`. It syncs/verifies metadata once, resolves all paths before
+more `--target-path <path>` (1..32 unique canonical multi-segment paths),
+and `--output-dir <dir>`. It syncs/verifies metadata once, resolves all paths before
 downloading any target, and downloads targets sequentially with signed
 length/SHA-256 checks under one shared `--timeout-ms` fetch-attempt budget
 (`--max-bytes` applies per document and target; mirror selection/verification
@@ -1376,7 +1394,7 @@ never modified or pruned. The default cap matches the default fetch cap; pass a
 matching/larger `--max-bytes` when verifying installs fetched with a larger
 `tuf fetch-targets --max-bytes`. `tuf prune-installed-targets` requires
 `--install-state <file>`, an existing directory `--output-dir`, and one or more
-`--target-path <path>` (1..32 unique recorded safe single-segment paths), with
+`--target-path <path>` (1..32 unique recorded canonical paths), with
 optional `--max-bytes` (1..16777216, default 1048576) and `--dry-run`. It is
 local-only (no network or API/MCP token): it validates state/selection and
 rejects `--install-state` resolving to any recorded target file path before
@@ -1421,15 +1439,17 @@ re-authenticated. `tuf scan-installed-targets` requires `--install-state
 <file>` and an existing directory `--output-dir <dir>`, with optional
 `--max-bytes` (1..16777216, default 1048576) and `--max-entries` (1..4096,
 default 1024). It is local and read-only (no network/API token/writes): it
-validates state and output directory, streams non-recursive directory entries
-with `opendir` under the entry cap (failing before target inspection if
-exceeded), verifies recorded targets with the same bounded sequential
+validates state and output directory, walks relative directory entries with
+`opendir` under the entry cap (failing before target inspection if exceeded),
+descending only into recorded container directories up to depth 16, verifies
+recorded targets with the same contained nested-path bounded sequential
 inspection, and classifies non-recorded entries without following symlinks as
 `file`/`directory`/`symlink`/`other` (entry-type fallback `other`;
-`unrecorded_entries` sorted by name). Entry matching is exact-first with a
+`unrecorded_entries` sorted by relative path; unrecorded directories are
+reported once without descending). Entry matching is exact-first with a
 single ASCII-only case-insensitive fallback only when the exact-cased recorded
-path is absent, so case-variant duplicates and non-ASCII/Unicode fold variants
-are reported unrecorded. Summary fields include
+relative path is absent, so case-variant duplicates and non-ASCII/Unicode fold
+variants are reported unrecorded. Summary fields include
 `valid`, `reason` (`reconciled` only when every recorded target verifies and
 no unrecorded entries exist; otherwise the first target failure code or
 `TUF_INSTALLED_TARGET_UNRECORDED`), `message?`, `repository_id`,
@@ -1441,16 +1461,19 @@ no unrecorded entries exist; otherwise the first target failure code or
 unrecorded entry content is never opened/read and nothing is modified,
 deleted, or pruned. `tuf prune-unrecorded-targets` requires `--install-state
 <file>`, an existing directory `--output-dir <dir>`, and one or more
-`--target-path <path>` (1..32 unique safe single-target-path names matching
-exact directory entry names), with optional `--max-entries` (1..4096, default
-1024) and `--dry-run`. It is local-only (no network/API token; state is never
-modified): validates state/selection, rejects `--install-state` resolving to a
-selected target file path, scans top-level entries under the cap with the scan
-matching rule, and requires each selected name to be an exact unrecorded
-regular file; recorded (`TUF_UNRECORDED_TARGET_RECORDED`), missing
-(`TUF_UNRECORDED_TARGET_MISSING`), non-regular (`TUF_UNRECORDED_TARGET_NOT_REGULAR`
-for directories/symlinks/other), or unreadable (`TUF_UNRECORDED_TARGET_UNREADABLE`)
-selections abort the whole operation with a summary and no changes. Unrecorded
+`--target-path <path>` (1..32 unique canonical target paths matching exact
+entries from the bounded recursive scan, including nested targets inside
+recorded container directories), with optional `--max-entries` (1..4096,
+default 1024) and `--dry-run`. It is local-only (no network/API token; state is
+never modified): validates state/selection, rejects `--install-state` resolving
+to a selected target file path, scans under the cap with the bounded recursive
+scan matching rule, revalidates real-directory parent components (rejecting
+symlink/non-directory parents) before inspection and moves, and requires each
+selected path to be an exact unrecorded regular file; recorded
+(`TUF_UNRECORDED_TARGET_RECORDED`), missing (`TUF_UNRECORDED_TARGET_MISSING`),
+non-regular (`TUF_UNRECORDED_TARGET_NOT_REGULAR` for directories/symlinks/
+other), or unreadable (`TUF_UNRECORDED_TARGET_UNREADABLE`) selections abort the
+whole operation with a summary and no changes. Unrecorded
 content is never read/hashed. `--dry-run` logs planned output only; apply
 renames validated files to temporary backups, verifies same regular-file
 identity, then deletes backups, rolling back best-effort on pre-deletion
@@ -1463,9 +1486,9 @@ code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
 `output_dir`, `max_entries`, `target_paths`, `present_target_paths`,
 `deleted_target_paths`, `checked`/`verified`/`failed`/`missing`, and per-target
 verdicts (`unrecorded`/`missing`/`recorded`/`not_regular`/`unreadable`). It
-never deletes directories, symlinks, recorded targets, other unrecorded
-entries, or non-target-grammar names, and provides no automatic pruning,
-metadata re-auth, or crash-atomic transaction. `tuf prune-unrecorded-entries`
+never deletes directories, symlinks, recorded targets, or other unrecorded
+entries, and provides no automatic pruning, metadata re-auth, or crash-atomic
+transaction. `tuf prune-unrecorded-entries`
 requires `--install-state <file>`, an existing directory `--output-dir <dir>`,
 and one or more `--entry <name>` (1..32 unique exact top-level entry names;
 1..255 UTF-8 bytes, not `.`/`..`, no `/`, `\`, or ASCII control characters,

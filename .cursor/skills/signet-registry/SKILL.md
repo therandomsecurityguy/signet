@@ -186,9 +186,11 @@ Verify the publication before relying on the artifact.
   delegated role names);
   `registry.get_tuf_target_content` returns digest-verified target content
   (repository_id, target_path, signed target_sha256, byte length, parsed JSON
-  document; obeying path scopes/terminating delegation rules; missing targets
-  return `TUF_TARGET_NOT_FOUND`); `registry.verify_tuf_target` returns the
-  opt-in target verification verdict for one safe target path (including
+  document; canonical relative target paths of 1–16 safe segments/total at most
+  512 ASCII characters; obeying path scopes/terminating delegation rules;
+  missing targets return `TUF_TARGET_NOT_FOUND`); `registry.verify_tuf_target` returns the
+  opt-in target verification verdict for one canonical relative target path
+  (1–16 safe segments, total at most 512 ASCII characters; including
   `targets_role`; requiring the full snapshot/timestamp chain when the root
   declares those roles). Disabled or unbootstrapped TUF repositories fail
   explicitly; TUF writes (bootstrap/root/targets/delegated/snapshot/timestamp)

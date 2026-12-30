@@ -725,6 +725,29 @@ describe('runTufCommand', () => {
     expect(calls[0]?.headers.get('authorization')).toBeNull();
   });
 
+  it('reads nested target content with one canonical URL-encoded path segment', async () => {
+    const targetPath = 'nested/dir/skill-demo-v1.json';
+    const targetText = '{"publication_urn":"urn:sg:skill-version:skill:demo@v1"}';
+    const { calls, fetchFn } = makeFetch({
+      'https://api.example.test/v1/tuf/repositories/signet/target-content/nested%2Fdir%2Fskill-demo-v1.json': {
+        kind: 'raw',
+        text: targetText,
+        contentDigest: digestHeader(targetText),
+      },
+    });
+    const result = await runTufCommand(
+      cfEnv,
+      'target-content',
+      { 'repository-id': 'signet', 'target-path': targetPath },
+      { fetchFn, log: () => {} },
+    );
+    expect(result).toEqual(JSON.parse(targetText));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      'https://api.example.test/v1/tuf/repositories/signet/target-content/nested%2Fdir%2Fskill-demo-v1.json',
+    );
+  });
+
   it('fails closed on metadata/target digest mismatch, missing digest, or invalid JSON', async () => {
     const metadataText = '{"signed":{"_type":"root","version":1},"signatures":[]}';
     const targetText = '{"publication_urn":"urn:sg:skill-version:skill:demo@v1"}';
@@ -922,28 +945,22 @@ describe('runTufCommand', () => {
       message: /Usage: registry-operator tuf target-content.*missing required --target-path/,
     },
     {
-      name: 'target-content nested path',
-      action: 'target-content',
-      args: { 'repository-id': 'signet', 'target-path': 'nested/file.json' },
-      message: /Usage: registry-operator tuf target-content.*safe single-segment/,
-    },
-    {
       name: 'target-content parent traversal',
       action: 'target-content',
       args: { 'repository-id': 'signet', 'target-path': '..' },
-      message: /Usage: registry-operator tuf target-content.*safe single-segment/,
+      message: /Usage: registry-operator tuf target-content.*1-16 safe relative segments/,
     },
     {
       name: 'target-content reserved windows name',
       action: 'target-content',
       args: { 'repository-id': 'signet', 'target-path': 'COM1.json' },
-      message: /Usage: registry-operator tuf target-content.*safe single-segment/,
+      message: /Usage: registry-operator tuf target-content.*1-16 safe relative segments/,
     },
     {
       name: 'target-content trailing dot',
       action: 'target-content',
       args: { 'repository-id': 'signet', 'target-path': 'file.' },
-      message: /Usage: registry-operator tuf target-content.*safe single-segment/,
+      message: /Usage: registry-operator tuf target-content.*1-16 safe relative segments/,
     },
     {
       name: 'verify-target missing target path',

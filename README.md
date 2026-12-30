@@ -161,10 +161,12 @@ For the readiness battery and safe-to-use read surfaces, see
 - Signed webhook delivery of governance events with durable retries/replay.
 - Opt-in TUF-style root/targets metadata (`signet-root-targets-v1`):
   threshold roles with PQC-required thresholds by default, snapshot/timestamp
-  chains, mirrors, consistent-snapshot layout, bounded delegations,
+  chains, mirrors, consistent-snapshot layout, canonical multi-segment target
+  paths, bounded delegations with segment-aware `*`/`?`/`**` globs,
   digest-pinned bootstrap, automatic terminal revocation of removed target
   publications, durable pending revocations, and read-only/offline
-  verification plus bounded refresh/update/fetch/install-state tooling. See
+  verification plus bounded refresh/update/fetch/install-state tooling
+  (including nested target install, verification, scan, and pruning). See
   [`docs/tuf-metadata.md`](docs/tuf-metadata.md).
 
 ### Discovery, operations, and interfaces

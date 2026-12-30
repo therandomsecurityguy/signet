@@ -53,7 +53,7 @@ Today the project also provides:
 - bounded workspace expiry sweeps (`POST /v1/time-aware/workspaces/expire-due`, `time-aware:write`, audited, limit 1..200 default 50): deterministic expiry/URN ordering transitions due active workspaces to terminal `expired` with append-only history and skip/conflict reporting; opt-in Helm `workspaceExpiry` CronJob and Cloudflare `WORKSPACE_EXPIRY_ENABLED`/`WORKSPACE_EXPIRY_LIMIT` scheduled lanes
 - opt-in TS/Python SDK and CLI client write commands over the API-only time-aware authoring, ref move, workspace transition/draft/expiry sweep, and GC job create/execute/replan/reclamation-approval/reclaim routes (CLI `--file <json> --api-token <token>`); MCP and the webapp remain read-only
 - cross-backend persistent time-aware/reclamation validation pack (`service/api/tests/support/time-aware-backend-pack.ts`): exercises protected/candidate blobs, policy quorum approvals, immutable histories, guarded deletion, reopen persistence, and write-gate composition against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
-- cross-backend persistent TUF metadata/client-state validation pack (`service/api/tests/support/tuf-backend-pack.ts`): exercises consistent-snapshot bootstrap, all five top-level roles, immutable metadata versions/layout reads, dual-threshold root rotation with role reissue, owner-scoped client-state custody revisions/tombstone, CAS snapshots, reopen persistence, and write-gate composition against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
+- cross-backend persistent TUF metadata/client-state validation pack (`service/api/tests/support/tuf-backend-pack.ts`): exercises consistent-snapshot bootstrap, all five top-level roles, immutable metadata versions/layout reads (including nested multi-segment target paths with hash-prefixed basenames), dual-threshold root rotation with role reissue, owner-scoped client-state custody revisions/tombstone, CAS snapshots, reopen persistence, and write-gate composition against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent governance/certification validation pack (`service/api/tests/support/governance-backend-pack.ts`): exercises trusted key, ontology lineage, policy gates, skill validation/publish/sign/certify, publication verification/provenance, ontology-current declaration, automatic ontology-impact revalidation execution, governance log replay, and reopen persistence against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent transparency/witness validation pack (`service/api/tests/support/transparency-backend-pack.ts`): exercises trusted checkpoint/witness keys, quorum log/witness setup, signed-note cosignature + attestation checkpoint growth with consistency proofs, gossip/coverage, conflicting observation disagreement evidence, API-only witness and transparency-log revocation with immediate current-trust reverification, timeline events, and reopen persistence against in-memory, JSON-file, D1/SQLite, and live SPARQL backends (see `docs/backend-validation-pack.md`)
 - cross-backend persistent trustability/advisory validation pack (`service/api/tests/support/trustability-backend-pack.ts`): exercises ontology lineage/current declarations/drift/impact, policy-package dry-run simulation with zero side effects, de-facto vocabulary candidates/analysis plus idempotent bounded runtime observation aggregation/privacy-bucketed analysis merge, signed threat-intel advisories, aggregate usage signals, consumer reliability feedback/privacy/posture, recertification queue enrichment, fail-soft attention inbox aggregation/filtering, deterministic policy-controlled automatic recertification job creation/drain renewal, governance-log state, and reopen persistence against in-memory, JSON-file, D1/SQLite, live SPARQL, and write-gate composition
@@ -258,12 +258,14 @@ and targets documents plus optional paired snapshot/timestamp roles and an
 optional root-authorized `mirrors` role with root-bound signed mirrors metadata
 (bounded mirror entries, `mirrors_valid` posture, root rotation invalidation),
 optional consistent-snapshot repository filenames (version-prefixed metadata
-including timestamp copies and `mirrors.json`, and hash-prefixed targets;
-downgrade refused), bounded
-delegated targets metadata
-(delegation keys/thresholds, path or path-hash-prefix scopes, nested roles,
-pre-order resolution, terminating semantics, and exact snapshot role-set
-bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
+including timestamp copies and `mirrors.json`, and hash-prefixed target
+basenames in canonical parent directories; downgrade refused), canonical
+multi-segment target paths (`tuf-path-v2`: 1..16 safe relative segments, total
+at most 512 ASCII characters, shared vectors in
+`security/tuf-path-vectors/vectors.json`), bounded delegated targets metadata
+(delegation keys/thresholds, segment-aware `*`/`?` and whole-segment `**` path
+globs or path-hash-prefix scopes, nested roles, pre-order resolution,
+terminating semantics, and exact snapshot role-set bindings), out-of-band digest-pinned bootstrap, monotonic immutable versions,
 dual-threshold root rotation, expiry/root-binding checks, full
 root→targets→snapshot→timestamp chain enforcement for target reads/verification
 when those roles are configured, automatic terminal revocation of target
@@ -322,10 +324,13 @@ client update orchestration (`updateTufClient`/`update_tuf_client`,
 refreshed metadata + install-state merge under one shared timeout, atomic CLI
 outputs and byte-stripped summary), bounded multi-target verified fetch and atomic
 directory installation (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets`,
-`registry-operator tuf fetch-targets`; 1..32 unique targets, one metadata
-sync, shared fetch-attempt timeout budget with per-target mirror selection
-crypto overhead outside fetch calls not metered, atomic logical-path files plus
-optional state), bounded target install inventory (SDK
+`registry-operator tuf fetch-targets`; 1..32 unique canonical multi-segment
+target paths with case-insensitive exact/prefix collision rejection, one
+metadata sync, shared fetch-attempt timeout budget with per-target mirror
+selection crypto overhead outside fetch calls not metered, atomic logical-path
+files plus optional state, nested paths creating journaled parent directories
+below `--output-dir` after rejecting symlink/non-directory parents), bounded
+target install inventory (SDK
 `createTufInstallState`/`parseTufInstallState`/`serializeTufInstallState` and
 Python equivalents, plus optional `--install-state <file>` on
 `tuf fetch-targets`; deterministic sorted bounded target map with per-entry
@@ -333,25 +338,29 @@ root/target verification context, structural validation only, merge preserving
 unrequested entries, atomic co-commit with targets/state), bounded read-only
 installed-target verification (`verifyTufInstallState`/
 `verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
-regular-file and `--max-bytes` checks, length/SHA-256 verification, no
-writes/deletion/pruning), bounded explicit-target installed-target pruning
-(`pruneTufInstallState`/`prune_tuf_install_state` pure in-memory state-entry
-removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
-selected recorded files, allows missing state-only removal, aborts all changes
-on any existing file failure, stages/re-verifies file backups and commits
-rewritten state through a durable write-ahead prune transaction journal with
-rollback/roll-forward crash recovery on the next invocation; no unrecorded
-scanning or deletion or metadata re-auth), and bounded
+regular-file/contained-nested-path and `--max-bytes` checks, length/SHA-256
+verification, no writes/deletion/pruning), bounded explicit-target
+installed-target pruning (`pruneTufInstallState`/`prune_tuf_install_state` pure
+in-memory state-entry removal; `registry-operator tuf
+prune-installed-targets [--dry-run]` verifies selected recorded files, allows
+missing state-only removal, aborts all changes on any existing file failure,
+stages/re-verifies file backups and commits rewritten state through a durable
+write-ahead prune transaction journal with rollback/roll-forward crash recovery
+on the next invocation, then removes empty parent directories of pruned nested
+targets; no unrecorded scanning or deletion or metadata re-auth), and bounded
 read-only installed-directory reconciliation scanning (`registry-operator tuf
-scan-installed-targets`; entry-capped non-recursive top-level scan, recorded
-targets verified with the same bounded inspection, sorted unrecorded
-`file`/`directory`/`symlink`/`other` entries reported without reading content,
-zero writes/deletions/network, report-only), bounded explicit unrecorded
-regular-file pruning (`registry-operator tuf prune-unrecorded-targets
-[--dry-run]`; exact selected scan-classified unrecorded regular files only,
-recorded/missing/not-regular/unreadable selections abort all changes, state
-never modified, content never read, backup identity verification with
-best-effort rollback, no automatic/wildcard/recursive/symlink deletion),
+scan-installed-targets`; entry-capped bounded recursive walk into
+recorded/container directories with depth limit 16, recorded targets verified
+with the same bounded contained-path inspection, sorted unrecorded relative
+`file`/`directory`/`symlink`/`other` entries reported without reading content
+and unrecorded directories never descended, zero writes/deletions/network,
+report-only), bounded explicit unrecorded regular-file pruning
+(`registry-operator tuf prune-unrecorded-targets [--dry-run]`; exact selected
+bounded-recursive-scan-classified unrecorded regular files including nested
+targets, with real-directory parent revalidation, recorded/missing/
+not-regular/unreadable selections abort all changes, state never modified,
+content never read, backup identity verification with best-effort rollback, no
+automatic/wildcard/recursive/symlink deletion),
 bounded explicit unrecorded entry pruning (`registry-operator tuf
 prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
 [--dry-run]`; exact named unrecorded regular files, symlinks, and empty

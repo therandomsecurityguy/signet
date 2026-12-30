@@ -472,12 +472,14 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   `role: "targets"` with optional `role_name`; disabled/unbootstrapped fail
   explicitly
 - `registry.get_tuf_target_content` — read-only digest-verified TUF target
-  content for one safe single-segment `target_path`: repository_id,
+  content for one canonical relative `target_path` (1–16 safe segments, total
+  at most 512 ASCII characters): repository_id,
   target_path, signed `target_sha256`, byte `length`, and parsed JSON document
   (resolves delegated roles); missing targets return `TUF_TARGET_NOT_FOUND`;
   disabled/unbootstrapped repositories fail explicitly; no writes
 - `registry.verify_tuf_target` — read-only opt-in TUF target verification
-  verdict for one safe single-segment target path (signed metadata, delegated
+  verdict for one canonical relative target path (1–16 safe segments, total at
+  most 512 ASCII characters; signed metadata, delegated
   resolution with `targets_role`, publication binding, artifact digests);
   returns `valid`/`reason` unchanged, including
   `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped

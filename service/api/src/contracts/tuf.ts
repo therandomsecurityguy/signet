@@ -7,13 +7,32 @@ const WINDOWS_RESERVED_TARGET_NAMES = new Set([
   ...Array.from({ length: 10 }, (_, index) => `COM${index + 1}`),
   ...Array.from({ length: 10 }, (_, index) => `LPT${index + 1}`),
 ]);
+const TARGET_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+function isValidTargetPath(path: string): boolean {
+  if (
+    path.length === 0 ||
+    path.length > 512 ||
+    path.includes('\\') ||
+    path.includes('\0')
+  ) {
+    return false;
+  }
+  const segments = path.split('/');
+  if (segments.length < 1 || segments.length > 16) return false;
+  return segments.every(
+    (segment) =>
+      TARGET_PATH_SEGMENT_PATTERN.test(segment) &&
+      !segment.includes('..') &&
+      !segment.endsWith('.') &&
+      !WINDOWS_RESERVED_TARGET_NAMES.has(segment.split('.')[0]!.toUpperCase()),
+  );
+}
 const TargetPathSchema = z.string()
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/)
-  .refine((path) => (
-    !path.includes('..') &&
-    !path.endsWith('.') &&
-    !WINDOWS_RESERVED_TARGET_NAMES.has(path.split('.')[0]!.toUpperCase())
-  ), { message: 'Target path must be one unambiguous relative segment.' });
+  .refine(isValidTargetPath, {
+    message:
+      'Target path must be 1-16 unambiguous relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total length at most 512, no "..", no trailing ".", no Windows reserved device stem).',
+  })
+  .describe('Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use.');
 const VersionSchema = z.coerce.number().int().positive().max(2_147_483_647);
 const DelegatedRoleNameSchema = z.string()
   .regex(/^[a-z][a-z0-9_-]{0,63}$/)
@@ -27,6 +46,25 @@ const LayoutFilenameSchema = z.string()
     (filename) => !filename.includes('..') && !filename.endsWith('.'),
     { message: 'Layout filename must be one safe path segment.' },
   );
+const TargetLayoutFilenameSchema = z.string()
+  .max(600)
+  .refine(
+    (filename) =>
+      !filename.includes('\\') &&
+      !filename.includes('\0') &&
+      !filename.startsWith('/') &&
+      !filename.endsWith('/') &&
+      filename.split('/').length >= 1 &&
+      filename.split('/').length <= 16 &&
+      filename.split('/').every(
+        (segment) =>
+          /^[A-Za-z0-9][A-Za-z0-9._-]{0,299}$/.test(segment) &&
+          !segment.includes('..') &&
+          !segment.endsWith('.'),
+      ),
+    { message: 'Target layout path must be a canonical relative path.' },
+  )
+  .describe('Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use.');
 
 const TufAcceptedMetadataDetailsSchema = z.object({
   repository_id: RepositoryIdSchema,
@@ -103,7 +141,7 @@ export const TufVerifyTargetParamsSchema = TufRepositoryParamsSchema.extend({ ta
 export const TufDelegatedRoleParamsSchema = TufRepositoryParamsSchema.extend({ roleName: DelegatedRoleNameSchema });
 export const TufDelegatedVersionParamsSchema = TufDelegatedRoleParamsSchema.extend({ version: VersionSchema });
 export const TufRepositoryMetadataParamsSchema = TufRepositoryParamsSchema.extend({ filename: LayoutFilenameSchema });
-export const TufRepositoryTargetParamsSchema = TufRepositoryParamsSchema.extend({ filename: LayoutFilenameSchema });
+export const TufRepositoryTargetParamsSchema = TufRepositoryParamsSchema.extend({ filename: TargetLayoutFilenameSchema });
 
 export type TufMetadataAccepted = z.infer<typeof TufMetadataAcceptedSchema>;
 export type TufTargetsMetadataAccepted = z.infer<typeof TufTargetsMetadataAcceptedSchema>;

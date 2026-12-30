@@ -1,0 +1,231 @@
+{
+  "valid_target_paths": [
+    "a",
+    "skill-publication.json",
+    "CONSOLE.txt",
+    "dir/file.txt",
+    "dir/sub/file-name_1.json",
+    "dir.with.dots/file",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "invalid_target_paths": [
+    "",
+    "../escape",
+    "/absolute",
+    "dir/",
+    "dir//file",
+    "dir/sub/../file",
+    "dir\\file",
+    ".hidden",
+    "dir/.hidden",
+    "a..b",
+    "dir/a..b",
+    "name.",
+    "dir/name.",
+    "CON",
+    "aux.txt",
+    "dir/CON",
+    "dir/aux.txt",
+    "has space",
+    "dir/has space",
+    "has\u0000nul",
+    "%2e%2e",
+    "dir/%2e%2e",
+    "cafe\u0301.json",
+    "dir/a:b",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "valid_delegation_patterns": [
+    "skill-*.json",
+    "*",
+    "*.*",
+    "skill-?.json",
+    "*.md",
+    "**",
+    "**/*.json",
+    "dir/**/file-?.txt",
+    "a/*/c/**",
+    "one/two/three",
+    "**/**",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "invalid_delegation_patterns": [
+    "",
+    "dir/../file",
+    "../escape",
+    "/leading",
+    "trailing/",
+    "dir//file",
+    ".hidden",
+    "dir/.hidden",
+    "a..b",
+    "dir/a..b",
+    "name.",
+    "dir/name.",
+    "a**b",
+    "**a",
+    "a**",
+    "***",
+    "**.md",
+    "dir/**.md",
+    "dir/a**/file",
+    "has space",
+    "dir\\file",
+    "bad[",
+    "*\\x",
+    "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ],
+  "glob_matches": [
+    {
+      "pattern": "skill-?.json",
+      "path": "skill-a.json",
+      "match": true
+    },
+    {
+      "pattern": "skill-?.json",
+      "path": "skill-ab.json",
+      "match": false
+    },
+    {
+      "pattern": "*",
+      "path": "skill-publication.json",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "path": "dir/file.txt",
+      "match": false
+    },
+    {
+      "pattern": "*/*",
+      "path": "dir/file.txt",
+      "match": true
+    },
+    {
+      "pattern": "*/*",
+      "path": "dir/sub/file.txt",
+      "match": false
+    },
+    {
+      "pattern": "**",
+      "path": "skill-publication.json",
+      "match": true
+    },
+    {
+      "pattern": "**",
+      "path": "dir/file.txt",
+      "match": true
+    },
+    {
+      "pattern": "**/*.json",
+      "path": "file.json",
+      "match": true
+    },
+    {
+      "pattern": "**/*.json",
+      "path": "dir/file.json",
+      "match": true
+    },
+    {
+      "pattern": "**/*.json",
+      "path": "dir/sub/file.json",
+      "match": true
+    },
+    {
+      "pattern": "**/*.json",
+      "path": "dir/file.txt",
+      "match": false
+    },
+    {
+      "pattern": "dir/**/file.txt",
+      "path": "dir/file.txt",
+      "match": true
+    },
+    {
+      "pattern": "dir/**/file.txt",
+      "path": "dir/a/file.txt",
+      "match": true
+    },
+    {
+      "pattern": "dir/**/file.txt",
+      "path": "dir/a/b/file.txt",
+      "match": true
+    },
+    {
+      "pattern": "dir/**/file.txt",
+      "path": "dir/a/file.txt.bak",
+      "match": false
+    },
+    {
+      "pattern": "dir/**",
+      "path": "dir/a/b",
+      "match": true
+    },
+    {
+      "pattern": "dir/**",
+      "path": "dirx/a",
+      "match": false
+    },
+    {
+      "pattern": "a/**/c/**/e",
+      "path": "a/c/e",
+      "match": true
+    },
+    {
+      "pattern": "a/**/c/**/e",
+      "path": "a/b/c/d/e",
+      "match": true
+    },
+    {
+      "pattern": "a/**/c/**/e",
+      "path": "a/b/d/e",
+      "match": false
+    },
+    {
+      "pattern": "a/*/c",
+      "path": "a/b/c",
+      "match": true
+    },
+    {
+      "pattern": "a/*/c",
+      "path": "a/b/d/c",
+      "match": false
+    },
+    {
+      "pattern": "a*b",
+      "path": "a/b",
+      "match": false
+    },
+    {
+      "pattern": "a?b",
+      "path": "a/b",
+      "match": false
+    },
+    {
+      "pattern": "a?b",
+      "path": "axb",
+      "match": true
+    },
+    {
+      "pattern": "**/a/**",
+      "path": "a",
+      "match": true
+    },
+    {
+      "pattern": "**/a/**",
+      "path": "x/a/y",
+      "match": true
+    },
+    {
+      "pattern": "**/a/**",
+      "path": "x/y",
+      "match": false
+    }
+  ]
+}

@@ -3178,6 +3178,101 @@ describe('TUF root/targets HTTP integration', () => {
     );
   });
 
+  it('supports nested target paths via encoded routes and hash-prefixed basename layout', async () => {
+    const fixture = createTufRepositoryWithSnapshotRoles(TUF_REPOSITORY_ID, { consistent_snapshot: true });
+    const { app, deps } = await buildTufApp({ root: fixture.root });
+    const tufWriter = await createScopedKey(deps, 'tuf-nested-path-writer', ['tuf:write']);
+    const skillWriter = await createScopedKey(deps, 'tuf-nested-path-skill-writer', ['skills:write', 'public-keys:write']);
+    await bootstrap(app, TUF_REPOSITORY_ID, fixture.root, tufWriter.token);
+    const publication = await publishSkill(app, 'tuf-nested-path-publication', skillWriter.token);
+    const target = createPublicationTarget({
+      repository_id: TUF_REPOSITORY_ID,
+      publication_urn: publication.envelope.publication_urn,
+      publication_version: 1,
+      envelope_sha256: publication.envelope.publication_envelope_sha256!,
+      envelope_length: publication.frozenBytes.byteLength,
+      artifact_sha256: publication.artifactDigests,
+    });
+    const nestedPath = 'nested/dir/skill-publication.json';
+    const roleKey = createTufKey();
+    const topTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [fixture.targetsKey],
+      targets: {},
+      delegations: {
+        keys: { [roleKey.keyid]: roleKey.key },
+        roles: [{
+          name: 'nested-path-role',
+          keyids: [roleKey.keyid],
+          threshold: 1,
+          terminating: false,
+          paths: ['nested/**/*.json'],
+        }],
+      },
+    });
+    const delegatedTargets = createTargetsDocument({
+      root: fixture.root,
+      targets_keys: [roleKey],
+      targets: { [nestedPath]: target },
+      role_name: 'nested-path-role',
+    });
+    const snapshot = createSnapshotDocument({
+      root: fixture.root,
+      targets: topTargets,
+      snapshot_keys: [fixture.snapshotKey],
+      delegated: { 'nested-path-role': delegatedTargets },
+    });
+    const timestamp = createTimestampDocument({ root: fixture.root, snapshot, timestamp_keys: [fixture.timestampKey] });
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'targets', tufWriter.token, topTargets.text), 201, 'submit nested-path top targets');
+    await expectStatus(await postDelegatedTuf(app, 'nested-path-role', tufWriter.token, delegatedTargets.text), 201, 'submit nested-path delegated targets');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'snapshot', tufWriter.token, snapshot.text), 201, 'submit nested-path snapshot');
+    await expectStatus(await postTuf(app, TUF_REPOSITORY_ID, 'timestamp', tufWriter.token, timestamp.text), 201, 'submit nested-path timestamp');
+
+    const encodedPath = encodeURIComponent(nestedPath);
+    const content = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${encodedPath}`);
+    await expectStatus(content, 200, 'read nested target content via encoded path');
+    expect(Buffer.from(await content.arrayBuffer())).toEqual(publication.frozenBytes);
+
+    const verification = await app.request(`/v1/tuf/repositories/${TUF_REPOSITORY_ID}/verify/${encodedPath}`);
+    await expectStatus(verification, 200, 'verify nested target via encoded path');
+    expect(await verification.json()).toMatchObject({
+      valid: true,
+      reason: 'verified',
+      target_path: nestedPath,
+      targets_role: 'nested-path-role',
+      targets_version: 1,
+      publication_urn: publication.envelope.publication_urn,
+    });
+
+    const digest = publication.envelope.publication_envelope_sha256!;
+    const layoutFilename = `nested/dir/${digest}.skill-publication.json`;
+    const layout = await app.request(
+      `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${encodeURIComponent(layoutFilename)}`,
+    );
+    await expectStatus(layout, 200, 'read nested consistent-snapshot target layout');
+    expect(layout.headers.get('x-signet-tuf-filename')).toBe(layoutFilename);
+    expect(layout.headers.get('content-digest')).toBe(contentDigest(publication.frozenBytes.toString('utf8')));
+    expect(Buffer.from(await layout.arrayBuffer())).toEqual(publication.frozenBytes);
+
+    // Whole-path hash prefixes and traversal encodings are rejected fail-closed.
+    for (const bad of [
+      `${digest}.${nestedPath}`,
+      `nested/../escape.json`,
+      'nested/%2e%2e/escape.json',
+    ]) {
+      const response = await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/repository/targets/${encodeURIComponent(bad)}`,
+      );
+      expect([400, 404]).toContain(response.status);
+    }
+    for (const badTarget of ['nested/../escape.json', 'nested/%2e%2e/escape.json', 'nested%2F..%2Fescape.json']) {
+      const response = await app.request(
+        `/v1/tuf/repositories/${TUF_REPOSITORY_ID}/target-content/${encodeURIComponent(badTarget)}`,
+      );
+      expect(response.status).toBe(400);
+    }
+  });
+
   it('serves unversioned repository layout filenames for legacy roots', async () => {
     const fixture = createTufRepository();
     const { app, deps } = await buildTufApp({ root: fixture.root });

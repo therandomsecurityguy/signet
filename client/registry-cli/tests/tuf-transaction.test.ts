@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -37,6 +37,115 @@ async function exists(filePath: string): Promise<boolean> {
 }
 
 describe('TUF local file transaction recovery', () => {
+
+  it('creates nested parent directories, journals them, and removes them on failure', async () => {
+    const dir = await makeTempDir('nested-write');
+    const nestedTarget = path.join(dir, 'installed', 'nested', 'dir', 'file.json');
+    await writeTufFilesAtomically([
+      {
+        path: nestedTarget,
+        bytes: Buffer.from('nested-bytes', 'utf8'),
+        create_parent_dirs: true,
+        parent_root: path.join(dir, 'installed'),
+      },
+    ]);
+    expect(await readFile(nestedTarget, 'utf8')).toBe('nested-bytes');
+    const installedRoot = path.join(dir, 'installed');
+    const journalFiles = (await readdir(installedRoot)).filter((name) => name.startsWith('.signet-tuf-txn-'));
+    expect(journalFiles).toEqual([]);
+
+    const blockedRoot = path.join(dir, 'blocked-root');
+    await mkdir(blockedRoot, { recursive: true });
+    await writeFile(path.join(blockedRoot, 'blocked'), 'not-a-directory', 'utf8');
+    await expect(
+      writeTufFilesAtomically([
+        {
+          path: path.join(blockedRoot, 'newdir', 'first.json'),
+          bytes: Buffer.from('first', 'utf8'),
+          create_parent_dirs: true,
+          parent_root: blockedRoot,
+        },
+        {
+          path: path.join(blockedRoot, 'blocked', 'second.json'),
+          bytes: Buffer.from('second', 'utf8'),
+          create_parent_dirs: true,
+          parent_root: blockedRoot,
+        },
+      ]),
+    ).rejects.toThrow(/non-directory or symbolic-link parent/);
+    expect(await exists(path.join(blockedRoot, 'newdir'))).toBe(false);
+
+    const recoveryRoot = path.join(dir, 'recovery');
+    const createdDirs = [
+      path.join(recoveryRoot, 'nested'),
+      path.join(recoveryRoot, 'nested', 'deep'),
+    ];
+    await mkdir(createdDirs[1]!, { recursive: true });
+    const target = path.join(createdDirs[1]!, 'file.json');
+    const temp = `${target}.tmp`;
+    await writeFile(temp, 'partial', 'utf8');
+    const journalPath = path.join(dir, 'nested-rollback-journal.json');
+    await writeFile(
+      journalPath,
+      JSON.stringify({
+        version: 1,
+        kind: 'file_replace',
+        transaction_id: 'txn-nested-rollback',
+        status: 'prepared',
+        entries: [{ target, temp, backup: `${target}.bak`, had_existing: false }],
+        created_dirs: createdDirs,
+      }),
+      'utf8',
+    );
+    await expect(recoverTufFileTransaction(journalPath)).resolves.toEqual({ status: 'rolled_back' });
+    expect(await exists(target)).toBe(false);
+    expect(await exists(createdDirs[0]!)).toBe(false);
+    expect(await exists(journalPath)).toBe(false);
+  });
+
+  it('rejects tampered created_dirs outside the transaction target tree without removing directories', async () => {
+    const dir = await makeTempDir('nested-tamper');
+    const outputRoot = path.join(dir, 'output');
+    const target = path.join(outputRoot, 'nested', 'file.json');
+    await mkdir(path.dirname(target), { recursive: true });
+    const temp = `${target}.tmp`;
+    await writeFile(temp, 'partial', 'utf8');
+    const outside = path.join(dir, 'outside-empty');
+    await mkdir(outside);
+    const journalPath = path.join(dir, 'tampered-journal.json');
+    await writeFile(
+      journalPath,
+      JSON.stringify({
+        version: 1,
+        kind: 'file_replace',
+        transaction_id: 'txn-tampered-dirs',
+        status: 'prepared',
+        entries: [{ target, temp, backup: `${target}.bak`, had_existing: false }],
+        created_dirs: [outside],
+      }),
+      'utf8',
+    );
+    await expect(recoverTufFileTransaction(journalPath)).rejects.toThrow(/created_dirs/);
+    expect(await exists(outside)).toBe(true);
+    expect(await exists(journalPath)).toBe(true);
+    expect(await exists(temp)).toBe(true);
+
+    await writeFile(
+      journalPath,
+      JSON.stringify({
+        version: 1,
+        kind: 'file_replace',
+        transaction_id: 'txn-tampered-dirs-target',
+        status: 'prepared',
+        entries: [{ target, temp, backup: `${target}.bak`, had_existing: false }],
+        created_dirs: [target],
+      }),
+      'utf8',
+    );
+    await expect(recoverTufFileTransaction(journalPath)).rejects.toThrow(/created_dirs/);
+    expect(await exists(target)).toBe(false);
+  });
+
   it('rolls back a partially committed file replacement using the prepared journal', async () => {
     const dir = await makeTempDir('file-rollback');
     const first = path.join(dir, 'first.json');

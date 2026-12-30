@@ -24,13 +24,17 @@ import {
   canonicalTufSignedBytes,
   isTufMetadataExpired,
   isValidTufDelegatedRoleName,
+  isValidTufDelegationPathPattern,
+  isValidTufTargetPath,
   parseTufExpiry,
   parseTufMetadataBytes,
   parseTufMetadataDocument,
+  tufConsistentTargetFilename,
   tufDelegationMatchesPath,
   tufDelegationPathMatches,
   tufSignedSha256,
 } from '../../../registry/application/services/tuf-metadata-format.js';
+import { readFileSync } from 'node:fs';
 import {
   computeTufKeyId,
   parseTufKeyMaterial,
@@ -1308,7 +1312,7 @@ describe('TUF consistent snapshots and delegated targets', () => {
     (emptyPaths.delegations.roles[0] as Record<string, unknown>)['paths'] = [];
     expectCode(() => parseTargets(emptyPaths.fixture), 'TUF_DELEGATION_SCOPE_INVALID');
 
-    for (const pattern of ['dir/file', 'a..b', '.hidden', 'bad[', 'name.', 'a'.repeat(201), '*\\x']) {
+    for (const pattern of ['a**b', '**a', 'a**', '***', 'dir//file', '/leading', 'trailing/', 'a..b', '.hidden', 'bad[', 'name.', 'a'.repeat(201), '*\\x']) {
       const badPattern = baseDelegation();
       (badPattern.delegations.roles[0] as Record<string, unknown>)['paths'] = [pattern];
       expectCode(() => parseTargets(badPattern.fixture), 'TUF_DELEGATION_PATH_INVALID');
@@ -1408,9 +1412,73 @@ describe('TUF consistent snapshots and delegated targets', () => {
 });
 
 describe('TUF target and expiry validation', () => {
+  it('matches the shared TUF path and glob vectors and hash-prefixed basename layout', () => {
+    const vectors = JSON.parse(
+      readFileSync(
+        new URL('../../../../security/tuf-path-vectors/vectors.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      valid_target_paths: string[];
+      invalid_target_paths: string[];
+      valid_delegation_patterns: string[];
+      invalid_delegation_patterns: string[];
+      glob_matches: Array<{ pattern: string; path: string; match: boolean }>;
+    };
+    for (const path of vectors.valid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(true);
+    }
+    for (const path of vectors.invalid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(false);
+    }
+    for (const pattern of vectors.valid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(true);
+    }
+    for (const pattern of vectors.invalid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(false);
+    }
+    for (const sample of vectors.glob_matches) {
+      expect(tufDelegationPathMatches(sample.pattern, sample.path), `${sample.pattern} ${sample.path}`).toBe(sample.match);
+    }
+    const sha = 'ab'.repeat(32);
+    expect(tufConsistentTargetFilename(sha, 'file.txt')).toBe(`${sha}.file.txt`);
+    expect(tufConsistentTargetFilename(sha, 'dir/sub/file.txt')).toBe(`dir/sub/${sha}.file.txt`);
+  });
+
+  it('accepts canonical nested target paths and delegation globs', () => {
+    const fixture = makeFixture();
+    const target = fixture.targetsSigned.targets['fixture.skill.json']!;
+    fixture.targetsSigned.targets = { 'dir/sub/skill.json': target };
+    fixture.targetsSigned['delegations'] = {
+      keys: {},
+      roles: [{
+        name: 'nested-role',
+        keyids: [],
+        threshold: 1,
+        terminating: false,
+        paths: ['dir/**/*.json', '**/skill-?.json'],
+      }],
+    } as never;
+    // Empty delegation keys are invalid; build a real one-role fixture instead.
+    const key = generateKey('ed25519');
+    const keyid = computeTufKeyId(key.key);
+    fixture.targetsSigned['delegations'] = {
+      keys: { [keyid]: key.key },
+      roles: [{
+        name: 'nested-role',
+        keyids: [keyid],
+        threshold: 1,
+        terminating: false,
+        paths: ['dir/**/*.json', '**/skill-?.json'],
+      }],
+    } as never;
+    expect(parseTargets(fixture).signed.targets['dir/sub/skill.json']).toBeDefined();
+  });
+
   it.each([
-    '../escape', '/absolute', 'dir/file', 'dir\\file', '.hidden', 'a..b', 'name.',
-    'CON', 'aux.txt', 'has space', 'has\0nul', '%2e%2e', 'a'.repeat(201),
+    '../escape', '/absolute', 'dir//file', 'dir/', 'dir\\file', '.hidden', 'a..b', 'name.',
+    'CON', 'aux.txt', 'dir/CON', 'has space', 'has\0nul', '%2e%2e', 'a'.repeat(201),
+    'a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q',
   ])('rejects unsafe or ambiguous target path %j', (path) => {
     const fixture = makeFixture();
     const target = fixture.targetsSigned.targets['fixture.skill.json']!;

@@ -139,9 +139,13 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 const CANONICAL_HEX_SIGNATURE = /^(?:[0-9a-f]{2}){1,4627}$/;
 const CANONICAL_HEX_DIGEST = /^(?:[0-9a-f]{2}){32,128}$/;
 const REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
-const TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+export const TUF_TARGET_PATH_MAX_SEGMENTS = 16;
+export const TUF_TARGET_PATH_MAX_LENGTH = 512;
+export const TUF_MIRROR_CONTENT_PATTERN_MAX_LENGTH = 600;
+export const TUF_MIRROR_CONTENT_PATTERN_MAX_SEGMENTS = 16;
+const TUF_TARGET_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 export const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
-const TUF_DELEGATION_PATH_PATTERN = /^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$/;
+const TUF_DELEGATION_PATH_SEGMENT_PATTERN = /^[A-Za-z0-9*?][A-Za-z0-9._*?-]{0,199}$/;
 const TUF_DELEGATION_PATH_HASH_PREFIX = /^[0-9a-f]{1,64}$/;
 const PUBLICATION_URN_PATTERN = /^urn:sg:(skill|agent)-version:(.+)@v([1-9][0-9]*)$/;
 const EXPIRY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
@@ -755,7 +759,7 @@ function parseMirrorContentPatterns(value: unknown, label: string): string[] {
     if (
       typeof pattern !== 'string' ||
       pattern.length === 0 ||
-      pattern.length > 200 ||
+      pattern.length > TUF_MIRROR_CONTENT_PATTERN_MAX_LENGTH ||
       pattern.startsWith('/') ||
       pattern.endsWith('/') ||
       pattern.includes('\\')
@@ -767,6 +771,7 @@ function parseMirrorContentPatterns(value: unknown, label: string): string[] {
     }
     const segments = pattern.split('/');
     if (
+      segments.length > TUF_MIRROR_CONTENT_PATTERN_MAX_SEGMENTS ||
       segments.some(
         (segment) =>
           segment.length === 0 ||
@@ -1049,20 +1054,49 @@ function assertTargetPath(path: string): void {
   assertTufTargetPath(path);
 }
 
-/** Validate one bounded Signet target path (safe single relative segment). */
-export function assertTufTargetPath(path: string): void {
-  const stem = path.split('.')[0]!.toUpperCase();
+/** Validate one canonical Signet target path (bounded relative path, 1..16 safe segments). */
+export function isValidTufTargetPath(path: unknown): path is string {
   if (
-    !TARGET_PATH_PATTERN.test(path) ||
-    path.includes('..') ||
-    path.endsWith('.') ||
-    WINDOWS_RESERVED_TARGET_NAMES.has(stem)
+    typeof path !== 'string' ||
+    path.length === 0 ||
+    path.length > TUF_TARGET_PATH_MAX_LENGTH ||
+    path.includes('\\') ||
+    path.includes('\0')
   ) {
+    return false;
+  }
+  const segments = path.split('/');
+  if (segments.length < 1 || segments.length > TUF_TARGET_PATH_MAX_SEGMENTS) {
+    return false;
+  }
+  for (const segment of segments) {
+    if (
+      !TUF_TARGET_PATH_SEGMENT_PATTERN.test(segment) ||
+      segment.includes('..') ||
+      segment.endsWith('.')
+    ) {
+      return false;
+    }
+    const stem = segment.split('.')[0]!.toUpperCase();
+    if (WINDOWS_RESERVED_TARGET_NAMES.has(stem)) return false;
+  }
+  return true;
+}
+
+export function assertTufTargetPath(path: string): void {
+  if (!isValidTufTargetPath(path)) {
     throw new RegistryCoreError(
       TUF_METADATA_ERROR_CODES.TARGET_PATH_INVALID,
-      'Target paths must be one unambiguous relative segment of 1-200 ASCII letters, digits, dots, underscores, or dashes.',
+      'Target paths must be 1-16 unambiguous relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total length at most 512, no "..", no trailing ".", no Windows reserved device stem).',
     );
   }
+}
+
+/** Real TUF consistent-snapshot target filename: hash-prefixed basename, retaining parent path segments. */
+export function tufConsistentTargetFilename(sha256: string, targetPath: string): string {
+  const slash = targetPath.lastIndexOf('/');
+  if (slash === -1) return `${sha256}.${targetPath}`;
+  return `${targetPath.slice(0, slash + 1)}${sha256}.${targetPath.slice(slash + 1)}`;
 }
 
 export function isValidTufDelegatedRoleName(value: unknown): value is string {
@@ -1089,48 +1123,99 @@ function parseDelegatedRoleName(value: unknown, code: string): string {
   return value;
 }
 
-function assertDelegationPathPattern(pattern: unknown, roleName: string): void {
+export function isValidTufDelegationPathPattern(pattern: unknown): pattern is string {
   if (
     typeof pattern !== 'string' ||
-    !TUF_DELEGATION_PATH_PATTERN.test(pattern) ||
-    pattern.includes('..') ||
-    pattern.startsWith('.') ||
-    pattern.endsWith('.')
+    pattern.length === 0 ||
+    pattern.length > TUF_TARGET_PATH_MAX_LENGTH ||
+    pattern.includes('\\') ||
+    pattern.includes('\0') ||
+    pattern.startsWith('/') ||
+    pattern.endsWith('/')
   ) {
+    return false;
+  }
+  const segments = pattern.split('/');
+  if (segments.length < 1 || segments.length > TUF_TARGET_PATH_MAX_SEGMENTS) return false;
+  for (const segment of segments) {
+    if (segment === '**') continue;
+    if (
+      !TUF_DELEGATION_PATH_SEGMENT_PATTERN.test(segment) ||
+      segment.includes('..') ||
+      segment.startsWith('.') ||
+      segment.endsWith('.') ||
+      segment.includes('**')
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function assertDelegationPathPattern(pattern: unknown, roleName: string): void {
+  if (!isValidTufDelegationPathPattern(pattern)) {
     throw new RegistryCoreError(
       TUF_METADATA_ERROR_CODES.DELEGATION_PATH_INVALID,
-      `TUF delegation role ${roleName} paths must be bounded single-segment patterns using only ASCII letters, digits, dots, underscores, dashes, * and ?.`,
+      `TUF delegation role ${roleName} paths must be 1-16 bounded relative path segments (total length at most 512) using ASCII letters, digits, dots, underscores, dashes, * and ?; ** is allowed only as a whole segment and matches zero or more whole segments.`,
     );
   }
 }
 
-/** Match one bounded delegation path pattern (`*` any run, `?` one character). */
-export function tufDelegationPathMatches(pattern: string, targetPath: string): boolean {
+function tufSegmentPatternMatches(pattern: string, value: string): boolean {
   let patternIndex = 0;
-  let targetIndex = 0;
+  let valueIndex = 0;
   let starIndex = -1;
-  let starTargetIndex = 0;
-  while (targetIndex < targetPath.length) {
+  let starValueIndex = 0;
+  while (valueIndex < value.length) {
     if (
       patternIndex < pattern.length &&
-      (pattern[patternIndex] === '?' || pattern[patternIndex] === targetPath[targetIndex])
+      (pattern[patternIndex] === '?' || pattern[patternIndex] === value[valueIndex])
     ) {
       patternIndex += 1;
-      targetIndex += 1;
+      valueIndex += 1;
     } else if (patternIndex < pattern.length && pattern[patternIndex] === '*') {
       starIndex = patternIndex;
       patternIndex += 1;
-      starTargetIndex = targetIndex;
+      starValueIndex = valueIndex;
     } else if (starIndex !== -1) {
       patternIndex = starIndex + 1;
-      targetIndex = starTargetIndex + 1;
-      starTargetIndex += 1;
+      valueIndex = starValueIndex + 1;
+      starValueIndex += 1;
     } else {
       return false;
     }
   }
   while (patternIndex < pattern.length && pattern[patternIndex] === '*') patternIndex += 1;
   return patternIndex === pattern.length;
+}
+
+/**
+ * Match one bounded delegation path pattern segment-aware: `*`/`?` stay within
+ * one segment, and a whole `**` segment matches zero or more whole segments.
+ */
+export function tufDelegationPathMatches(pattern: string, targetPath: string): boolean {
+  const patternSegments = pattern.split('/');
+  const targetSegments = targetPath.split('/');
+  const matches: boolean[][] = Array.from({ length: patternSegments.length + 1 }, () =>
+    Array.from({ length: targetSegments.length + 1 }, () => false),
+  );
+  matches[patternSegments.length]![targetSegments.length] = true;
+  for (let patternIndex = patternSegments.length - 1; patternIndex >= 0; patternIndex -= 1) {
+    for (let targetIndex = targetSegments.length; targetIndex >= 0; targetIndex -= 1) {
+      const patternSegment = patternSegments[patternIndex]!;
+      if (patternSegment === '**') {
+        matches[patternIndex]![targetIndex] =
+          matches[patternIndex + 1]![targetIndex] === true ||
+          (targetIndex < targetSegments.length &&
+            matches[patternIndex]![targetIndex + 1] === true);
+      } else if (targetIndex < targetSegments.length) {
+        matches[patternIndex]![targetIndex] =
+          tufSegmentPatternMatches(patternSegment, targetSegments[targetIndex]!) &&
+          matches[patternIndex + 1]![targetIndex + 1] === true;
+      }
+    }
+  }
+  return matches[0]![0] === true;
 }
 
 export function tufDelegationMatchesPath(role: TufDelegationRole, targetPath: string): boolean {
