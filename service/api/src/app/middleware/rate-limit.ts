@@ -84,7 +84,7 @@ export function buildRateLimitMiddleware(
     const failureKey = `authfail:${ip}`;
     const failures = await store.peek(failureKey);
     if (failures.count >= failureLimit && Date.now() <= failures.resetAt) {
-      c.res.headers.set(
+      c.header(
         'Retry-After',
         String(Math.max(1, Math.ceil((failures.resetAt - Date.now()) / 1000))),
       );
@@ -103,7 +103,7 @@ export function buildRateLimitMiddleware(
     let key: string;
 
     if (auth) {
-      const token = auth.startsWith('Bearer ') ? auth.slice(7) : auth;
+      const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : auth.trim();
       key = `auth:${hashCredential(token)}`;
     } else {
       const client = c.req.header('X-Agent-Client');
@@ -118,12 +118,12 @@ export function buildRateLimitMiddleware(
     const remaining = Math.max(0, limit - count);
     const reset = Math.ceil(resetAt / 1000);
 
-    c.res.headers.set('X-RateLimit-Limit', String(limit));
-    c.res.headers.set('X-RateLimit-Remaining', String(remaining));
-    c.res.headers.set('X-RateLimit-Reset', String(reset));
+    c.header('X-RateLimit-Limit', String(limit));
+    c.header('X-RateLimit-Remaining', String(remaining));
+    c.header('X-RateLimit-Reset', String(reset));
 
     if (count > limit) {
-      c.res.headers.set('Retry-After', String(Math.ceil((resetAt - Date.now()) / 1000)));
+      c.header('Retry-After', String(Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))));
       return c.json(
         {
           error: {
