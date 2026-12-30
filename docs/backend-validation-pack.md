@@ -2,8 +2,8 @@
 
 This document describes the reusable persistent-backend validation packs:
 time-aware GC reclamation, TUF metadata/client-state persistence,
-registry governance/certification persistence, and transparency/witness
-persistence.
+registry governance/certification persistence, transparency/witness
+persistence, and trustability/advisory persistence.
 
 ## Locations
 
@@ -11,6 +11,7 @@ persistence.
 - `service/api/tests/support/tuf-backend-pack.ts`
 - `service/api/tests/support/governance-backend-pack.ts`
 - `service/api/tests/support/transparency-backend-pack.ts`
+- `service/api/tests/support/trustability-backend-pack.ts`
 
 Each pack is a test-support module (not production runtime code) that runs a
 deterministic scenario against any canonical `GraphStore` + CAS `ArtifactStore`
@@ -134,12 +135,46 @@ The transparency scenario covers:
    current-trust verification verdict, observation provenance/split-view
    summary, disagreements, coverage totals, and timeline
 
+## Trustability/advisory pack
+
+The trustability scenario covers:
+
+1. trusted publisher/advisory keys, ontology v1→v2 lineage, and a policy
+   package binding validation, signature, trusted-publisher, and exact
+   ontology-version gates
+2. skill validation/publish/detached-signature/certification with an expired
+   certification window (making the row recertification-due), plus a rejected
+   unbound-claim validation recording a de facto vocabulary candidate and
+   corpus analysis totals
+3. policy-package dry-run simulation of a valid and malformed publication
+   target with zero lifecycle/artifact/task/governance-log side effects
+4. aggregate usage signals (two loads, one artifact fetch, one verify, one
+   verify failure) with counts/timestamps only and no identities
+5. consumer reliability feedback: idempotent replay, three distinct adverse
+   reporters triggering `review_recommended`, sub-threshold environment
+   suppression (staging hidden), and persisted counts/outcomes
+6. signed threat-intel advisory ingestion in `report` mode matching the
+   publication artifact digest and awaiting human action
+7. operator-current ontology declaration of v2, automatic planned
+   ontology-impact revalidation job creation, current-target drift report,
+   and certified-impact assessment (`drift_detected`)
+8. recertification queue enrichment with usage loads, adverse feedback
+   posture, and distinct adverse reporter count
+9. fail-soft attention inbox aggregation over the persisted state (no
+   unavailable categories; recertification reliability/due and advisory
+   action-required items present) with category/severity filtering
+10. optional reopen: a fresh service over a reopened adapter must read the
+    same ontology-current/drift state, de facto terms and analysis, usage
+    signals, usage feedback summary, advisory/matches, recertification queue
+    enrichment, attention items, and governance-log state/root
+
 ## Backends exercised
 
 - **In-memory baseline** — `service/api/tests/unit/time-aware-backend-pack.test.ts`,
   `service/api/tests/unit/tuf-backend-pack.test.ts`,
-  `service/api/tests/unit/governance-backend-pack.test.ts`, and
-  `service/api/tests/unit/transparency-backend-pack.test.ts`
+  `service/api/tests/unit/governance-backend-pack.test.ts`,
+  `service/api/tests/unit/transparency-backend-pack.test.ts`, and
+  `service/api/tests/unit/trustability-backend-pack.test.ts`
 - **JSON-file graph + reopen** — same test files; state files are reopened
   through fresh `JsonFileGraphStore` instances
 - **D1 graph lane via file-backed SQLite + reopen** — same test files; the
@@ -152,7 +187,7 @@ The transparency scenario covers:
   lease is held externally); the Cloudflare API Worker test exercises the same
   lease path over the real D1 binding (`wrangler.api.toml` enables it)
 - **Live SPARQL** — `service/api/tests/e2e/api-sparql-live.test.ts` (the
-  `service/api e2e (live SPARQL against Fuseki)` CI job) runs all four packs
+  `service/api e2e (live SPARQL against Fuseki)` CI job) runs all five packs
   directly over `SparqlGraphStore` against Fuseki and clears the dataset before
   and after each run
 
@@ -161,7 +196,7 @@ The transparency scenario covers:
 ```bash
 # always-on in-memory, JSON-file, D1/SQLite, and write-gate pack tests
 cd service/api
-npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts tests/unit/governance-backend-pack.test.ts tests/unit/transparency-backend-pack.test.ts
+npm test -- tests/unit/time-aware-backend-pack.test.ts tests/unit/tuf-backend-pack.test.ts tests/unit/governance-backend-pack.test.ts tests/unit/transparency-backend-pack.test.ts tests/unit/trustability-backend-pack.test.ts
 
 # live SPARQL packs (requires a reachable Fuseki dataset)
 ENABLE_LIVE_SPARQL_E2E=1 \

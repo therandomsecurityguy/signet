@@ -16,6 +16,7 @@ import { SparqlGraphStore } from '../../../registry/domain/signet/db/graph/freef
 import { runGovernanceBackendPack } from '../support/governance-backend-pack.js';
 import { runTimeAwareBackendPack } from '../support/time-aware-backend-pack.js';
 import { runTransparencyBackendPack } from '../support/transparency-backend-pack.js';
+import { runTrustabilityBackendPack } from '../support/trustability-backend-pack.js';
 import { runTufBackendPack } from '../support/tuf-backend-pack.js';
 
 const enabled = process.env['ENABLE_LIVE_SPARQL_E2E'] === '1';
@@ -379,6 +380,38 @@ describe('API live SPARQL e2e', () => {
       expect(summary.log_id).toBe('pack-transparency-sparql-live');
       expect(summary.verification_status_before).toBe('verified');
       expect(summary.verification_status_after_revocation).toBe('consistency_failure');
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+      await clearAll(updateUrl, username, password);
+    }
+  }, 60_000);
+
+  maybeIt('passes the shared trustability/advisory validation pack against a real SPARQL endpoint', async () => {
+    if (!queryUrl || !updateUrl || !username || !password) {
+      throw new Error(
+        'REGISTRY_SPARQL_QUERY_URL, REGISTRY_SPARQL_UPDATE_URL, REGISTRY_SPARQL_USERNAME, and REGISTRY_SPARQL_PASSWORD are required.',
+      );
+    }
+    await clearAll(updateUrl, username, password);
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'api-live-sparql-trustability-pack-'));
+    try {
+      const graph = new SparqlGraphStore({
+        query_url: queryUrl,
+        update_url: updateUrl,
+        username,
+        password,
+      });
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const summary = await runTrustabilityBackendPack({
+        label: 'sparql-live',
+        graph,
+        cas,
+      });
+      expect(summary.skill_version_urn).toBe(
+        'urn:sg:skill-version:skill:pack-trust-sparql-live@v1',
+      );
+      expect(summary.feedback_posture).toBe('review_recommended');
+      expect(summary.recertification_state).toBe('due');
     } finally {
       await rm(tmp, { recursive: true, force: true });
       await clearAll(updateUrl, username, password);
