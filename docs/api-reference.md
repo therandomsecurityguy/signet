@@ -1220,9 +1220,16 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   2–64 paths, or `sh:inversePath` / `sh:alternativePath` (2–64 paths) /
   `sh:zeroOrMorePath` / `sh:oneOrMorePath` / `sh:zeroOrOnePath`, nested up to
   depth 8), `sh:union` / `sh:intersection` RDF lists of supported
-  expressions, `sh:filterShape` / `sh:nodes` filter-shape expressions, and
-  calls to `sh:SPARQLFunction`s declared in the same document (argument lists
-  of supported expressions). Every leaf path IRI must remain under
+  expressions, `sh:filterShape` / `sh:nodes` filter-shape expressions, calls
+  to `sh:SPARQLFunction`s declared in the same document (argument lists of
+  supported expressions), and a bounded subset of SHACL 1.2 node-expression
+  operators under the `shnex:` namespace
+  (`http://www.w3.org/ns/shacl-node-expr#`): `shnex:exists`,
+  `shnex:if` with optional `shnex:then`/`shnex:else` (lazy branch evaluation;
+  only the sole literal `true` selects `shnex:then`), `shnex:distinct`,
+  `shnex:remove` + `shnex:nodes`, `shnex:count`, and `shnex:pathValues` with
+  optional `shnex:focusNode` (reusing the bounded property-path grammar).
+  Every leaf path IRI must remain under
   `urn:sg:property:`/`urn:sg:predicate:`. Filter shapes must be explicitly
   typed `sh:NodeShape`s and must not declare targets, `sh:rule`, or
   `sh:pattern` (patterns are not evaluated inside filter shapes); their
@@ -1233,11 +1240,16 @@ optional SHACL-AF runtime sidecar (`service/shacl-runtime`; configure
   depth 8 to match pyshacl's limit and the runtime filter-depth bound),
   union/intersection lists at 64 items, function argument lists at 1–32
   items, and the total node-expression graph (including filter-shape graphs
-  and property paths) is capped at 1024 validation visits per document. Other
-  node-expression operators, unsupported property-path predicates, path
-  literals, undeclared function references, zero-argument function calls, and
-  extra expression predicates are refused at registration. Non-expression
-  shape constraints still require simple `sh:path` IRIs.
+  and property paths) is capped at 1024 validation visits per document.
+  Unsupported SHACL 1.2 operators (list/var/concat/orderBy/limit/offset/
+  flatMap/findFirst/matchAll/min/max/sum/filterShape/instancesOf/
+  nodesMatching/conformsToShape and custom node-expression functions),
+  `sh:nodeByExpression`, `shnex:` predicates outside a supported expression,
+  unsupported property-path predicates, path literals, undeclared function
+  references, zero-argument function calls, and extra/mixed expression
+  predicates are refused at registration. Non-expression shape constraints
+  still require simple `sh:path` IRIs. The full matrix and evaluation bounds
+  are recorded in `docs/shacl-node-expression-compatibility.md`.
 
 Shapes documents using these constructs (including `sh:expression`) are
 detected per document and routed to the runtime (pyshacl, `advanced=True`)
@@ -1280,12 +1292,15 @@ Registration rejects: property-shape `sh:sparql` (the engine evaluates
 those outside the W3C prebinding model — put the constraint on the node
 shape and traverse in the query), regex-backed SPARQL `REGEX()`/`REPLACE()`
 (backtracking regex; the RE2-backed `sh:pattern` remains the regex path), and
-`sh:js` (not executed — a policy is never accepted with features that would
-be silently ignored). SHACL-AF constructs are structurally validated at
-registration, including typed `sh:SPARQLFunction` SPARQL blocks (unsafe
-`SERVICE`/`REGEX()`/`REPLACE()` queries are refused; `sh:SPARQLFunction` must
-declare exactly one `sh:select` or `sh:ask`); unsupported node-expression
-forms are refused rather than guessed.
+`sh:js` and JavaScript-associated SHACL predicates/types with the structured
+error code `SHACL_JS_UNSUPPORTED` (HTTP 400 — a policy is never accepted with
+features that would be silently ignored; `sh:js` is a permanent
+governance-policy non-feature, see
+`docs/shacl-node-expression-compatibility.md`). SHACL-AF constructs are
+structurally validated at registration, including typed `sh:SPARQLFunction`
+SPARQL blocks (unsafe `SERVICE`/`REGEX()`/`REPLACE()` queries are refused;
+`sh:SPARQLFunction` must declare exactly one `sh:select` or `sh:ask`);
+unsupported node-expression forms are refused rather than guessed.
 Validation report policy layers record the engine that ran them
 (`rdf-validate-shacl@…`, `shacl-engine@…+sparql`, or
 `pyshacl@…+shacl-runtime`).

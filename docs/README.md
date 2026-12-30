@@ -19,6 +19,7 @@ These docs are the human-readable overview layer for **Signet**.
 - WORM artifact storage (S3 Object Lock): `runbooks/worm-artifacts.md`
 - API reference: `api-reference.md`
 - SHACL-AF execution boundary (in-process vs sidecar): `shacl-af-in-process-design.md`
+- SHACL node-expression compatibility matrix and `sh:js` decision: `shacl-node-expression-compatibility.md`
 - MCP onboarding: `mcp-onboarding.md`
 - MCP data access (golden path): `mcp-data-access.md`
 - process skills (the content pipeline): `process-skills.md`

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto';
 
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
+import { RegistryCoreError } from '../../../registry/application/errors/registry-core-error.js';
 import { AttentionInboxService } from '../../../registry/application/services/attention-inbox.js';
 import { canonicalJsonString } from '../../../registry/application/services/canonical-json.js';
 import { normalizeClaimTerm } from '../../../registry/application/services/semantic-compiler.js';
@@ -38,6 +39,7 @@ export type TrustabilityBackendPackSummary = {
   ontology_version: string;
   current_ontology_version: string;
   policy_version: string;
+  af_policy_version: string;
   key_ref: string;
   advisory_id: string;
   advisory_urn: string;
@@ -74,6 +76,7 @@ export async function runTrustabilityBackendPack(
   const ontologyVersion = `pack-trust-ontology-${suffix}/v1`;
   const currentOntologyVersion = `pack-trust-ontology-${suffix}/v2`;
   const policyVersion = `pack-trust-policy-${suffix}/v1`;
+  const afPolicyVersion = `pack-trust-af-policy-${suffix}/v1`;
   const keyRef = `kms://pack-trust/${suffix}`;
   const advisoryKeyRef = `kms://pack-trust-advisory/${suffix}`;
   const advisoryId = `pack-advisory-${suffix}`;
@@ -163,6 +166,38 @@ export async function runTrustabilityBackendPack(
     },
   });
   assert.equal(policy.value.gates?.required_ontology_version, ontologyVersion);
+
+  const afPolicy = await service.createPolicyPackage({
+    policy_version: afPolicyVersion,
+    author,
+    description: 'Trustability backend pack SHACL 1.2 node-expression policy',
+    shapes_format: 'shacl-turtle',
+    shapes: `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:pack:af-shape> a sh:NodeShape ;
+  sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] ;
+  sh:expression [ shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] ; shnex:then "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ; shnex:else "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] .
+`,
+  });
+  assert.equal(afPolicy.value.shapes_format, 'shacl-turtle');
+  assert.ok(afPolicy.value.gates);
+  assert.match(afPolicy.value.sha256, /^[0-9a-f]{64}$/);
+  let jsPolicyRejected = false;
+  try {
+    await service.createPolicyPackage({
+      policy_version: `pack-trust-js-policy-${suffix}/v1`,
+      author,
+      shapes_format: 'shacl-turtle',
+      shapes: `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:pack:js-shape> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:js [ <urn:p> "x" ] .
+`,
+    });
+  } catch (err) {
+    jsPolicyRejected = err instanceof RegistryCoreError && err.code === 'SHACL_JS_UNSUPPORTED';
+  }
+  assert.equal(jsPolicyRejected, true);
 
   await service.createSkill({
     skill_key: skillKey,
@@ -791,6 +826,11 @@ export async function runTrustabilityBackendPack(
     const reopenedLog = await reopened.getGovernanceLogState();
     assert.equal(reopenedLog.tree_size, governanceLog.tree_size);
     assert.equal(reopenedLog.root_hash, governanceLog.root_hash);
+    const reopenedAfPolicy = await reopened.getPolicyPackage({ policy_version: afPolicyVersion });
+    assert.ok(reopenedAfPolicy);
+    assert.equal(reopenedAfPolicy.shapes_format, 'shacl-turtle');
+    assert.equal(reopenedAfPolicy.sha256, afPolicy.value.sha256);
+    assert.ok(String(reopenedAfPolicy.shapes).includes('shnex:exists'));
     await verifyAutoRecertifyDrain(reopened);
   } else {
     await verifyAutoRecertifyDrain(service);
@@ -803,6 +843,7 @@ export async function runTrustabilityBackendPack(
     ontology_version: ontologyVersion,
     current_ontology_version: currentOntologyVersion,
     policy_version: policyVersion,
+    af_policy_version: afPolicyVersion,
     key_ref: keyRef,
     advisory_id: advisoryId,
     advisory_urn: ingestedAdvisory.advisory.advisory_urn,

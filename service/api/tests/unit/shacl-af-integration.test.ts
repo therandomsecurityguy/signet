@@ -379,13 +379,203 @@ ex:isLong a sh:SPARQLFunction ;
     expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
   });
 
-  it('rejects sh:js and unsupported node-expression forms at registration', () => {
-    expect(() =>
-      parseTurtlePolicyShapes(`@prefix sh: <http://www.w3.org/ns/shacl#> .
+  it('accepts the bounded SHACL 1.2 shnex node-expression subset', () => {
+    const policy = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix ex: <urn:example:> .
+ex:isTwo a sh:SPARQLFunction ;
+  sh:parameter [ sh:path <urn:example:fn#arg> ] ;
+  sh:returnType xsd:boolean ;
+  sh:select "SELECT ?result WHERE { BIND($arg = 2 AS ?result) }" .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] ;
+  sh:expression [ shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:description> ] ] ; shnex:then [ shnex:pathValues <urn:sg:property:approved> ] ; shnex:else "false"^^xsd:boolean ; sh:message "approval required" ] ;
+  sh:expression [ shnex:distinct [ shnex:pathValues <urn:sg:property:tag> ] ] ;
+  sh:expression [ shnex:remove [ shnex:pathValues <urn:sg:property:blocked> ] ; shnex:nodes [ shnex:pathValues <urn:sg:property:tag> ] ] ;
+  sh:expression [ ex:isTwo ( [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ) ] ;
+  sh:expression [ shnex:pathValues [ sh:inversePath <urn:sg:property:parent> ] ; shnex:focusNode sh:this ] ;
+  sh:expression [ shnex:pathValues ( <urn:sg:property:a> <urn:sg:property:b> ) ] ;
+  sh:rule [ a sh:TripleRule ; sh:subject sh:this ; sh:predicate <urn:sg:property:derived_count> ; sh:object [ shnex:count [ shnex:pathValues <urn:sg:property:tag> ] ] ] .
+`;
+    expect(parseTurtlePolicyShapes(policy)).toEqual({ shape_count: 1 });
+  });
+
+  it('rejects malformed or unsupported shnex node expressions and misuse', () => {
+    const cases: Array<[string, RegExp]> = [
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ; sh:path <urn:sg:property:b> ] .
+`,
+        /cannot combine shnex:\* with other expression predicates/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:if [ shnex:exists [ shnex:pathValues <urn:sg:property:a> ] ] ] .
+`,
+        /requires at least one of shnex:then or shnex:else/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:if sh:this ; shnex:then "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ; shnex:then "false"^^<http://www.w3.org/2001/XMLSchema#boolean> ] .
+`,
+        /at most one shnex:then and at most one shnex:else/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:exists <urn:sg:property:a> ; shnex:exists <urn:sg:property:b> ] .
+`,
+        /exactly shnex:exists and no other expression predicates/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:remove [ shnex:pathValues <urn:sg:property:a> ] ] .
+`,
+        /exactly shnex:remove, shnex:nodes/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:distinct [ shnex:pathValues <urn:sg:property:a> ] ; shnex:count <urn:sg:property:b> ] .
+`,
+        /exactly shnex:distinct and no other expression predicates/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:pathValues <urn:example:foreign> ] .
+`,
+        /shnex:pathValues node-expression path IRIs must use/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:pathValues <urn:sg:property:a> ; shnex:focusNode [ shnex:if sh:this ] ] .
+`,
+        /requires at least one of shnex:then or shnex:else/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:limit [ shnex:pathValues <urn:sg:property:a> ] ] .
+`,
+        /unsupported operator shnex:limit/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  shnex:count <urn:sg:property:a> .
+`,
+        /must appear inside a supported sh:expression or sh:TripleRule/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:nodeByExpression sh:this .
+`,
+        /must not use sh:nodeByExpression/,
+      ],
+      [
+        `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression [ shnex:if sh:this ; shnex:then "true"^^<http://www.w3.org/2001/XMLSchema#boolean> ; shnex:pathValues <urn:sg:property:a> ] .
+`,
+        /may declare only shnex:if, shnex:then, and shnex:else/,
+      ],
+    ];
+    for (const [turtle, pattern] of cases) {
+      expect(() => parseTurtlePolicyShapes(turtle), turtle.slice(0, 40)).toThrow(pattern);
+    }
+
+    const shnexChain = (depth: number, leaf: string): string => {
+      let expression = leaf;
+      for (let index = 0; index < depth; index += 1) {
+        expression = `[ shnex:exists ${expression} ]`;
+      }
+      return expression;
+    };
+    const depthPolicy = (expression: string) => `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:expression ${expression} .
+`;
+    expect(parseTurtlePolicyShapes(depthPolicy(shnexChain(16, '[ shnex:pathValues <urn:sg:property:approved> ]'))))
+      .toEqual({ shape_count: 1 });
+    expect(() => parseTurtlePolicyShapes(depthPolicy(shnexChain(17, '[ shnex:pathValues <urn:sg:property:approved> ]'))))
+      .toThrow(/node-expression nesting exceeds the 16-level limit/);
+
+    let sharedDag = `@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix shnex: <http://www.w3.org/ns/shacl-node-expr#> .
+_:n0 shnex:exists [ shnex:pathValues <urn:sg:property:approved> ] .
+`;
+    for (let level = 1; level <= 6; level += 1) {
+      const items = Array.from({ length: 8 }, () => `_:n${level - 1}`).join(' ');
+      sharedDag += `_:n${level} sh:union ( ${items} ) .
+`;
+    }
+    sharedDag += `<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ; sh:expression _:n6 .
+`;
+    expect(() => parseTurtlePolicyShapes(sharedDag)).toThrow(/node-expression graph exceeds the 1024-node validation budget/);
+  });
+
+  it('returns structured SHACL_JS_UNSUPPORTED for sh:js policy registration', async () => {
+    const { app, token } = await buildTestApp();
+    const response = await app.request('/v1/policy-packages', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({
+        policy_version: 'js-policy/v1',
+        author: 'pablo',
+        shapes_format: 'shacl-turtle',
+        shapes: `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:js [ <urn:p> "x" ] .
-`),
-    ).toThrow(TurtlePolicyError);
+`,
+      }),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe('SHACL_JS_UNSUPPORTED');
+    expect(body.error.message).toContain('SHACL_JS_UNSUPPORTED');
+  });
+
+  it('rejects sh:js and unsupported node-expression forms at registration', () => {
+    for (const jsTurtle of [
+      `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:js [ <urn:p> "x" ] .
+`,
+      `@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
+  sh:property [ sh:path <urn:sg:property:description> ; sh:jsLibrary [ sh:jsLibraryURL "https://example.invalid/lib.js" ] ] .
+`,
+    ]) {
+      let caught: unknown;
+      try {
+        parseTurtlePolicyShapes(jsTurtle);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(TurtlePolicyError);
+      expect((caught as TurtlePolicyError).code).toBe('SHACL_JS_UNSUPPORTED');
+      expect((caught as Error).message).toContain('SHACL_JS_UNSUPPORTED');
+    }
 
     const cases: Array<[string, RegExp]> = [
       [
@@ -565,7 +755,7 @@ _:n0 sh:path <urn:sg:property:approved> .
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:rule [ a sh:JSRule ] .`,
-        /sh:TripleRule or sh:SPARQLRule/,
+        /SHACL_JS_UNSUPPORTED/,
       ],
       [
         `@prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -585,7 +775,7 @@ _:n0 sh:path <urn:sg:property:approved> .
 <urn:s> a sh:NodeShape ; sh:targetClass <urn:sg:entity-type:SKILL_VERSION> ;
   sh:property [ sh:path <urn:sg:property:description> ; <urn:example:af#param> "x" ] .
 ex:C a sh:ConstraintComponent ; sh:parameter [ sh:path <urn:example:af#param> ] ; sh:propertyValidator ex:v .
-ex:v a sh:JSRule ; sh:select "SELECT $this WHERE { FILTER(false) }" .`,
+ex:v a ex:OtherValidator ; sh:select "SELECT $this WHERE { FILTER(false) }" .`,
         /must be a sh:SPARQLSelectValidator or sh:SPARQLAskValidator/,
       ],
       [

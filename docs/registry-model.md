@@ -280,7 +280,7 @@ Implemented now already includes:
 - advisory LLM validation (heuristic default + HTTP seam) with scorecard evidence artifacts, and a human review workflow with policy-driven gating and a pending-review queue
 
 The remaining gaps are things like:
-- `sh:js` and other unsupported node-expression operators (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar, including the bounded `sh:expression` node-expression subset: `sh:this`/constants, simple sg `sh:path`, `sh:union`/`sh:intersection`, `sh:filterShape`/`sh:nodes`, and calls to declared `sh:SPARQLFunction`s)
+- unsupported SHACL 1.2 node-expression operators beyond the delivered bounded `sh:expression` subset (legacy `sh:this`/constants, sg `sh:path` property paths, `sh:union`/`sh:intersection`, `sh:filterShape`/`sh:nodes`, `sh:SPARQLFunction` calls, plus bounded `shnex:` `exists`, `if`/`then`/`else`, `distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`) and `sh:nodeByExpression` (refused at registration; SHACL-SPARQL and SHACL-AF are implemented — hybrid `shacl-engine` adapter plus the pyshacl runtime sidecar); `sh:js` is a permanent governance-policy non-feature with structured refusal `SHACL_JS_UNSUPPORTED` (compatibility matrix in `docs/shacl-node-expression-compatibility.md`)
 - scheduled gossip to a broader external monitor network beyond configured peers (the peer checkpoint dialer is implemented — see below)
 - larger realistic sample-graph fixtures and additional persistent-backend validation packs beyond the time-aware/reclamation, TUF metadata/client-state, governance/certification, and transparency/witness packs
 

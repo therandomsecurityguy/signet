@@ -1,0 +1,109 @@
+# SHACL Node Expression Compatibility and `sh:js` Decision
+
+This document records the compatibility matrix, registration bounds, runtime
+semantics, and `sh:js` decision for node expressions in authored Turtle policy
+packages (`shapes_format: "shacl-turtle"`).
+
+References:
+
+- SHACL Advanced Features 1.0, Node Expressions:
+  <https://www.w3.org/TR/shacl-af/#node-expressions>
+- SHACL 1.2 Node Expressions (Working Draft, 16 November 2026):
+  <https://www.w3.org/TR/2026/WD-shacl12-node-expr-20261116/>
+
+The SHACL 1.2 library uses the `shnex:` namespace
+(`http://www.w3.org/ns/shacl-node-expr#`). Signet supports a bounded subset of
+both the legacy SHACL-AF node-expression forms and the SHACL 1.2 library.
+Unsupported forms are refused at registration; nothing accepted by
+registration is silently ignored during validation.
+
+## Compatibility matrix
+
+| Form | Namespace | Status | Notes |
+|---|---|---|---|
+| IRI / literal constant | RDF terms | Supported | Constants are returned as single-node lists. |
+| Focus node | `sh:this` | Supported | Returns the current focus node. |
+| Property-path values | `sh:path` (legacy) | Supported | sg-only leaf IRIs; sequence lists (2–64), `sh:inversePath`, `sh:alternativePath` (2–64), `sh:zeroOrMorePath`, `sh:oneOrMorePath`, `sh:zeroOrOnePath`; path nesting depth 8. |
+| Property-path values | `shnex:pathValues` | Supported | Same bounded property-path grammar as legacy `sh:path`; optional `shnex:focusNode` expression must produce zero or one node. |
+| Union | `sh:union` | Supported | Non-empty list of 1–64 supported expressions; evaluation depth 8. |
+| Intersection | `sh:intersection` | Supported | Non-empty list of 1–64 supported expressions; evaluation depth 8. |
+| Filter shape | `sh:filterShape` + `sh:nodes` | Supported | Legacy SHACL-AF form; filter must be an explicitly typed `sh:NodeShape` with no targets, rules, or `sh:pattern`; nested filter depth 8. |
+| SPARQL function call | declared `sh:SPARQLFunction` | Supported | 1–32 supported expression arguments; zero-argument calls refused. |
+| Exists | `shnex:exists` | Supported | One expression; returns `(true)` when its output has at least one node, otherwise `(false)`. |
+| Conditional | `shnex:if` + `shnex:then` / `shnex:else` | Supported | Exactly one `shnex:if`; optional branches (at least one required); lazy evaluation of only the selected branch; only the sole literal `true` selects `shnex:then`. |
+| Distinct | `shnex:distinct` | Supported | One expression; removes duplicate RDF terms using exact term identity (lexical form, datatype, language). |
+| Remove | `shnex:remove` + `shnex:nodes` | Supported | Exactly one of each; removes matching RDF terms from the input preserving input order where the input is ordered. |
+| Count | `shnex:count` | Supported | One expression; returns one `xsd:integer` literal equal to the output node count (0 when empty). |
+| Empty / list expression | `shnex:EmptyExpression`, RDF list | Not supported | Refused at registration. |
+| Var expression | `shnex:var` | Not supported | Refused at registration. |
+| Concat | `shnex:concat` | Not supported | Refused at registration. |
+| Ordering/slicing | `shnex:orderBy`, `shnex:limit`, `shnex:offset` | Not supported | Refused at registration because pyshacl path/set results have no portable evaluation order across engines. |
+| Advanced sequence | `shnex:flatMap`, `shnex:findFirst`, `shnex:matchAll` | Not supported | Refused at registration (unbounded traversal/sequence surface). |
+| Aggregates | `shnex:min`, `shnex:max`, `shnex:sum` | Not supported | Refused at registration. |
+| SHACL 1.2 filter shape | `shnex:filterShape` + `shnex:nodes` | Not supported | Use the supported legacy `sh:filterShape` + `sh:nodes` form. |
+| Reflection/misc. | `shnex:instancesOf`, `shnex:nodesMatching`, `shnex:conformsToShape` | Not supported | Refused at registration. |
+| Custom SHACL 1.2 functions | `shnex:` custom node-expression functions | Not supported | Use declared `sh:SPARQLFunction`s. |
+| Expression constraint | `sh:nodeByExpression` | Not supported | Refused at registration; use `sh:expression` + `sh:TripleRule`. |
+| JavaScript | `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`, JS types | Permanently refused | Structured error `SHACL_JS_UNSUPPORTED`; see below. |
+
+Any `shnex:` predicate used outside a supported `sh:expression` or
+`sh:TripleRule` node expression is refused at registration.
+
+## Bounds and fail-closed behavior
+
+Registration (`service/registry/application/services/shacl-turtle-policy.ts`)
+enforces:
+
+- one supported expression form per blank node, with exact arity and no mixed
+  or extra expression predicates;
+- optional expression-node `sh:message` is at most one string literal;
+- total node-expression graph (including filter shapes and property paths) at
+  most 1024 validation visits per document;
+- expression nesting depth 16, with `sh:union` / `sh:intersection` /
+  `sh:filterShape` refused beyond evaluation depth 8;
+- union/intersection lists 1–64 items, function argument lists 1–32 items;
+- every leaf path IRI remains under `urn:sg:property:` or
+  `urn:sg:predicate:`;
+- no `sh:pattern` inside filter shapes (RE2 owns patterns only at the
+  validated publication layer).
+
+The runtime sidecar (`service/shacl-runtime/expression_compat.py`) enforces
+malformed/unsupported `shnex:` graphs fail closed with
+`ReportableRuntimeError` (mapped to `422 VALIDATION_FAILURE` on the sidecar
+contract), bounds `shnex:` recursion depth to 16, ignores no unknown
+expression predicates, keeps `shnex:if` branch evaluation lazy, and evaluates
+without network or file access. The registry still sends prepared shapes only
+(targeting rewritten to focus nodes and `sh:pattern` stripped).
+
+## `sh:js` decision
+
+`sh:js` is a **permanent governance-policy non-feature**, not a deferred
+backlog item. Arbitrary JavaScript is not a safe, deterministic evaluator for
+a management-plane governance gate, and executing it in the API/core process
+is explicitly forbidden (no in-process arbitrary JS execution).
+
+Registration refuses every JavaScript-associated SHACL feature with the
+structured error code `SHACL_JS_UNSUPPORTED` (HTTP 400 from policy-package
+registration):
+
+- `sh:js`, `sh:jsFunctionName`, `sh:jsLibrary`, `sh:jsLibraryURL`;
+- SHACL JavaScript types such as `sh:JSRule`, `sh:JSConstraint`,
+  `sh:JSFunction`, `sh:JSExecutable`, and `sh:JSValidator`;
+- `sh:JSRule` is never accepted as a rule.
+
+If an opt-in JavaScript capability is ever requested later, it requires a
+separate decision and implementation satisfying all of:
+
+1. a separate deployment profile (never in-process API/TS execution) where a
+   disabled or unavailable runtime fails closed with a validation violation;
+2. an isolated, resource-bounded JS engine in a worker subprocess with no
+   filesystem, network, process, environment, clock, or random access, and
+   hard timeout kills;
+3. no remote JS library fetching (SSRF); pre-registered immutable CAS bundles
+   with exact digests, bounded size, and static allowlist;
+4. static lint/allowlist of JS features and adversarial escape, exhaustion,
+   timeout, and nondeterminism tests;
+5. explicit deployment capability opt-in, recorded JS engine id in reports,
+   and API/MCP/webapp documentation of the bounded scope.
+
+Until then, `sh:js` is refused here and never silently skipped.

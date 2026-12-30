@@ -7,9 +7,10 @@ SHACL-AF rules (`sh:TripleRule`, `sh:SPARQLRule`), SPARQL functions
 bounded node-expression constraints (`sh:expression` and `sh:TripleRule`
 expressions with simple or nested property paths — sequence, inverse,
 alternative, zero-or-more, one-or-more, zero-or-one — `sh:union`/
-`sh:intersection`, `sh:filterShape`/`sh:nodes`, and declared SPARQL
-functions) — the features no in-process JS engine in the registry
-implements.
+`sh:intersection`, `sh:filterShape`/`sh:nodes`, declared SPARQL functions,
+and bounded SHACL 1.2 `shnex:` operators `exists`, lazy `if`/`then`/`else`,
+`distinct`, `remove`/`nodes`, `count`, and `pathValues`/`focusNode`) — the
+features no in-process JS engine in the registry implements.
 
 The registry's `service/registry` selects this runtime **per shapes
 document** (any `sh:rule` / `sh:function` / custom component / `sh:expression`) and sends
@@ -69,16 +70,24 @@ normalizes) and deterministic ordering. Errors are structured:
   be evaded by a `#` inside a string; over-rejection fails closed). The
   registry refuses `SERVICE` at policy registration as well.
 - **No RDF-driven code execution**: pyshacl does not execute `sh:js` or any
-  language-extension hooks; only SPARQL runs.
-- **Filter-shape node-expression compatibility.** pyshacl 0.40.2 parses
+  language-extension hooks; only SPARQL and the bounded expression helper
+  run. The registry refuses `sh:js`/JavaScript SHACL predicates and types
+  with structured `SHACL_JS_UNSUPPORTED`.
+- **Node-expression compatibility.** pyshacl 0.40.2 parses
   `sh:filterShape`/`sh:nodes` node expressions but its evaluation branch is
-  broken (it calls `Shape.validate` with the wrong arguments). The worker
-  patches pyshacl's node-expression evaluation in `expression_compat.py` to
-  thread the active SHACL executor and validate filter candidates with
+  broken (it calls `Shape.validate` with the wrong arguments), and it predates
+  the SHACL 1.2 Node Expressions library. The worker patches pyshacl's
+  node-expression evaluation in `expression_compat.py` to thread the active
+  SHACL executor and validate filter candidates with
   `Shape.validate(executor, data_graph, candidate)`, bounding nested filter
-  shapes to 8 levels and failing closed on malformed or ambiguous
-  expressions. The registry additionally rejects targets, rules, patterns,
-  and untyped shapes inside filter shapes at registration.
+  shapes to 8 levels, and implements the bounded `shnex:` subset (`exists`,
+  lazy `if`/`then`/`else`, `distinct`, `remove`/`nodes`, `count`,
+  `pathValues`/`focusNode`) with depth 16 and exact-term matching. Malformed,
+  mixed, or unsupported expressions fail closed with `ReportableRuntimeError`
+  (`422 VALIDATION_FAILURE`). The registry additionally rejects targets,
+  rules, patterns, and untyped shapes inside filter shapes at registration and
+  validates the supported expression graph before any policy is stored; see
+  `docs/shacl-node-expression-compatibility.md` for the full matrix.
 - **Resource isolation is process-level.** Every validation runs in a worker
   subprocess (forkserver-preloaded, `engine`/`worker` imported once) under
   rlimits: memory cap (best-effort per platform), CPU backstop, bounded FDs,

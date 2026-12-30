@@ -51,6 +51,7 @@ import { ontologyConceptIri } from './ontology-projection.js';
 export const SHACL_VALIDATOR_ID = 'shacl-v1';
 
 const SHACL_NS = 'http://www.w3.org/ns/shacl#';
+const SHNEX_NS = 'http://www.w3.org/ns/shacl-node-expr#';
 
 /**
  * Thrown when authored shapes use SHACL-AF constructs and no runtime engine
@@ -99,7 +100,11 @@ export function turtleShapesRequireShaclRuntime(shapesTurtle: string): boolean {
   }
 
   for (const quad of store.getQuads(null, null, null, null)) {
-    if (AF_PREDICATES.has(quad.predicate.value) || parameterPredicates.has(quad.predicate.value)) {
+    if (
+      AF_PREDICATES.has(quad.predicate.value) ||
+      parameterPredicates.has(quad.predicate.value) ||
+      quad.predicate.value.startsWith(SHNEX_NS)
+    ) {
       return true;
     }
   }
