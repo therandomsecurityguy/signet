@@ -901,22 +901,49 @@ Ontology packages come in two authoring formats:
 
 - **Legacy JSON documents** (omit `ontology_format`): `{ kind:
   "registry_shape" | "skill_area", concepts: [{ id, label?, parents? }],
-  disjoint: [[a, b]] }` — the kind lives inside the document.
+  disjoint: [[a, b]] }` — the kind lives inside the document. Profile v2
+  legacy documents may additionally set `reasoning_profile:
+  "signet-owl-profile-v2"` with `equivalences: [{ class_id, expression }]`
+  and `subclass_expressions: [{ class_id, expression }]`.
 - **Authored OWL Turtle** (`ontology_format: "owl-turtle"`, `ontology` is
-  a Turtle string, `ontology_kind` required): a totally-projected subset —
-  `owl:Class` concepts, `rdfs:subClassOf` between declared classes,
-  `owl:disjointWith` (symmetric, normalized), `rdfs:label`, an optional
-  `urn:sg:property:concept-id` override, and an `owl:Ontology` header.
+  a Turtle string, `ontology_kind` required, optional `reasoning_profile`):
+  - `signet-owl-profile-v1` is the default and historical subset —
+    `owl:Class` concepts, `rdfs:subClassOf` between declared classes,
+    `owl:disjointWith` (symmetric, normalized), `rdfs:label`, an optional
+    `urn:sg:property:concept-id` override, and an `owl:Ontology` header;
+    historical rejections are unchanged.
+  - `signet-owl-profile-v2` adds named-class `owl:equivalentClass`,
+    `owl:AllDisjointClasses` (lowered to pairwise disjointness), and flat
+    `owl:unionOf`/`owl:intersectionOf`/`owl:complementOf` class expressions
+    over declared classes in the object position of `rdfs:subClassOf`/
+    `owl:equivalentClass`. Both profiles refuse everything outside their
+    supported subset with stable codes (`docs/owl-profiles.md` refusal
+    matrix: `owl:imports`, property axioms/restrictions, `owl:oneOf`,
+    `owl:disjointUnionOf`, individual axioms, `skos:*`, external/blank-node
+    classes, nested expressions, expression subjects, arbitrary blank-node
+    axioms); registration fails closed with `ONTOLOGY_PACKAGE_INVALID` when
+    any declared class is unsatisfiable under the bounded normalized
+    closure. `reasoning_profile` is rejected on legacy JSON registration
+    (`VALIDATION_ERROR`, 400); use the document-level field there.
   Concept ids default to class-IRI local names; ambiguous ids are refused.
-  Registration rejects everything outside the subset (`owl:equivalentClass`,
-  unions/intersections/complements/restrictions, `owl:imports`,
-  `owl:AllDisjointClasses`, `skos:*`, external or blank-node superclasses)
-  — a normative ontology is never silently narrowed.
 
-Details include `ontology_format`, `canonical_rdf_sha256` (RDFC-1.0 digest
-over the format-independent semantic projection — equivalent JSON and OWL
-documents digest identically) and `canonical_rdf_artifact_urn` (fetch via
-`GET /v1/artifacts/{sha256}`).
+Details include `ontology_format`, `reasoning_profile`,
+`normalized_axiom_counts` (`concepts`, `subclass_relationships`,
+`disjoint_pairs`, `equivalences`, `subclass_expressions`), `imports` (always
+`[]` in the bounded profiles), `canonical_rdf_sha256` (RDFC-1.0 digest over
+the format-independent semantic projection — equivalent JSON and OWL
+documents and both profiles for the same plain hierarchy digest identically;
+v2 expressions/lists use deterministic `urn:sg:class-expression:`/
+`urn:sg:rdf-list:` skolem IRIs) and `canonical_rdf_artifact_urn` (fetch via
+`GET /v1/artifacts/{sha256}`). Profile v2 validation-report ontology layers
+add `ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
+`ontology_normalized_model_sha256`. Profile v2 drift comparisons add
+`reasoning_profile_changed` and optional `added_equivalences`/
+`removed_equivalences`/`added_subclass_expressions`/
+`removed_subclass_expressions` change categories/counts; legacy v1 drift
+responses keep their exact historical shape. Full profile semantics, limits,
+refusal codes, and writer/promotion behavior are documented in
+`docs/owl-profiles.md`.
 
 The read-only policy and ontology package reads (`GET /v1/policy-packages`,
 `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and

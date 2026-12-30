@@ -1389,6 +1389,15 @@ export type OntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: 'legacy-json-v1' | 'owl-turtle';
+  reasoning_profile: 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
+  normalized_axiom_counts: {
+    concepts: number;
+    subclass_relationships: number;
+    disjoint_pairs: number;
+    equivalences: number;
+    subclass_expressions: number;
+  };
+  imports: string[];
   canonical_rdf_sha256: string;
   canonical_rdf_artifact_urn: string;
   created_by: string;
@@ -1399,6 +1408,7 @@ export type OntologyPackageDetails = {
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 export type OntologyFormat = 'legacy-json-v1' | 'owl-turtle';
+export type OntologyReasoningProfile = 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
@@ -1446,6 +1456,22 @@ export type OntologyDriftPackage = {
   canonical_rdf_sha256: string;
 };
 
+export type OntologyDriftClassExpression =
+  | { type: 'class'; id: string }
+  | { type: 'union'; members: string[] }
+  | { type: 'intersection'; members: string[] }
+  | { type: 'complement'; id: string };
+
+export type OntologyDriftEquivalence = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
+export type OntologyDriftSubclassExpression = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
 export type OntologyDriftChanges = {
   added_concepts: string[];
   removed_concepts: string[];
@@ -1464,6 +1490,10 @@ export type OntologyDriftChanges = {
   }>;
   added_disjoint_pairs: Array<[string, string]>;
   removed_disjoint_pairs: Array<[string, string]>;
+  added_equivalences?: OntologyDriftEquivalence[];
+  removed_equivalences?: OntologyDriftEquivalence[];
+  added_subclass_expressions?: OntologyDriftSubclassExpression[];
+  removed_subclass_expressions?: OntologyDriftSubclassExpression[];
 };
 
 export type OntologyDriftChangeCounts = {
@@ -1474,6 +1504,10 @@ export type OntologyDriftChangeCounts = {
   removed_parent_relationships: number;
   added_disjoint_pairs: number;
   removed_disjoint_pairs: number;
+  added_equivalences?: number;
+  removed_equivalences?: number;
+  added_subclass_expressions?: number;
+  removed_subclass_expressions?: number;
 };
 
 export type OntologyDriftReport = {
@@ -1486,6 +1520,7 @@ export type OntologyDriftReport = {
   target_source: 'explicit' | 'current' | null;
   current_declaration_sha256: string | null;
   authoring_format_changed: boolean | null;
+  reasoning_profile_changed?: boolean;
   semantic_digest_changed: boolean | null;
   drift_detected: boolean | null;
   changes: OntologyDriftChanges | null;

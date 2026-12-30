@@ -2091,6 +2091,18 @@ export type RegistryPolicyPackageDetails = {
 
 export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
 
+export type OntologyReasoningProfile =
+  | 'signet-owl-profile-v1'
+  | 'signet-owl-profile-v2';
+
+export type OntologyNormalizedAxiomCounts = {
+  concepts: number;
+  subclass_relationships: number;
+  disjoint_pairs: number;
+  equivalences: number;
+  subclass_expressions: number;
+};
+
 export type CreateOntologyPackageInput = {
   ontology_version: string;
   supersedes_ontology_version?: string;
@@ -2101,6 +2113,8 @@ export type CreateOntologyPackageInput = {
   ontology_format?: 'owl-turtle';
   /** Required with the OWL format (the registry kind is envelope metadata there). */
   ontology_kind?: 'registry_shape' | 'skill_area';
+  /** Authored OWL profile version (only accepted with ontology_format "owl-turtle"; default v1). */
+  reasoning_profile?: OntologyReasoningProfile;
   description?: string;
 };
 
@@ -2112,6 +2126,10 @@ export type RegistryOntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: OntologyPackageFormat;
+  reasoning_profile: OntologyReasoningProfile;
+  normalized_axiom_counts: OntologyNormalizedAxiomCounts;
+  /** Local import references; profile v2 has no imports (always empty). */
+  imports: string[];
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */
   canonical_rdf_sha256: string;
   canonical_rdf_artifact_urn: string;
@@ -2180,6 +2198,22 @@ export type OntologyDriftPackage = {
   canonical_rdf_sha256: string;
 };
 
+export type OntologyDriftClassExpression =
+  | { type: 'class'; id: string }
+  | { type: 'union'; members: string[] }
+  | { type: 'intersection'; members: string[] }
+  | { type: 'complement'; id: string };
+
+export type OntologyDriftEquivalence = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
+export type OntologyDriftSubclassExpression = {
+  class_id: string;
+  expression: OntologyDriftClassExpression;
+};
+
 export type OntologyDriftChanges = {
   added_concepts: string[];
   removed_concepts: string[];
@@ -2198,6 +2232,11 @@ export type OntologyDriftChanges = {
   }>;
   added_disjoint_pairs: Array<[string, string]>;
   removed_disjoint_pairs: Array<[string, string]>;
+  /** Present for profile v2 comparisons only. */
+  added_equivalences?: OntologyDriftEquivalence[];
+  removed_equivalences?: OntologyDriftEquivalence[];
+  added_subclass_expressions?: OntologyDriftSubclassExpression[];
+  removed_subclass_expressions?: OntologyDriftSubclassExpression[];
 };
 
 export type OntologyDriftChangeCounts = {
@@ -2208,6 +2247,10 @@ export type OntologyDriftChangeCounts = {
   removed_parent_relationships: number;
   added_disjoint_pairs: number;
   removed_disjoint_pairs: number;
+  added_equivalences?: number;
+  removed_equivalences?: number;
+  added_subclass_expressions?: number;
+  removed_subclass_expressions?: number;
 };
 
 export type RegistryOntologyDriftReport = {
@@ -2220,6 +2263,8 @@ export type RegistryOntologyDriftReport = {
   target_source: 'explicit' | 'current' | null;
   current_declaration_sha256: string | null;
   authoring_format_changed: boolean | null;
+  /** Present when either compared document uses profile v2. */
+  reasoning_profile_changed?: boolean;
   semantic_digest_changed: boolean | null;
   drift_detected: boolean | null;
   changes: OntologyDriftChanges | null;

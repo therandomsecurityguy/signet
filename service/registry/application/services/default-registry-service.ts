@@ -88,8 +88,22 @@ import {
   loadPublishedValidationEvidence,
   readPublishedValidationReportIdentity,
 } from './published-validation-evidence.js';
-import { parseOwlOntologyTurtle } from './owl-ontology.js';
+import {
+  ontologyDocumentFromProjected,
+  OwlOntologyError,
+  owlReasoningProfileFromValue,
+  parseOntologyEnvelopeDocument,
+  parseOwlOntologyTurtle,
+} from './owl-ontology.js';
 import { serializeOwlOntologyTurtle } from './owl-ontology-writer.js';
+import {
+  assertOntologySatisfiable,
+  normalizeOntologyDocument,
+  normalizedModelSha256,
+  OntologyNormalizationError,
+  ontologyHasV2Axioms,
+  type NormalizedOntology,
+} from './normalized-ontology.js';
 import {
   canonicalizeValidationReport,
   projectValidationReportToJsonLd,
@@ -99,6 +113,8 @@ import {
   parseOntologyDocument,
   validateCapabilityClaims,
   type OntologyDocument,
+  type OntologyKind,
+  type OntologyReasoningProfile,
 } from './ontology-validator.js';
 import { computeMerkleRoot, generateInclusionProof } from './merkle-log.js';
 import { summarizeGovernanceTransparencyComparison } from './governance-transparency-comparison.js';
@@ -204,6 +220,7 @@ type OntologyPackageLineageEnvelope = {
   ontology_version: string;
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: OntologyPackageFormat;
+  reasoning_profile: OntologyReasoningProfile;
   ontology: unknown;
   supersedes_ontology_version?: string;
 };
@@ -212,6 +229,7 @@ type ResolvedSkillAreaOntology = {
   version: string | null;
   document: OntologyDocument | null;
   format: string | null;
+  reasoning_profile: OntologyReasoningProfile | null;
   sha256: string | null;
   canonical_rdf_sha256: string | null;
   node_urn: string | null;
@@ -889,9 +907,11 @@ export class DefaultRegistryService implements RegistryService {
           'ontology must be a Turtle string when ontology_format is "owl-turtle".',
         );
       }
+      let profile: OntologyReasoningProfile;
       try {
-        const projected = parseOwlOntologyTurtle(input.ontology);
-        document = { kind: input.ontology_kind, concepts: projected.concepts, disjoint: projected.disjoint };
+        profile = owlReasoningProfileFromValue(input.reasoning_profile);
+        const projected = parseOwlOntologyTurtle(input.ontology, { reasoning_profile: profile });
+        document = ontologyDocumentFromProjected(projected, input.ontology_kind);
       } catch (err) {
         throw new RegistryCoreError(
           'ONTOLOGY_PACKAGE_INVALID',
@@ -902,6 +922,7 @@ export class DefaultRegistryService implements RegistryService {
         ontology_version: input.ontology_version,
         ontology_format: 'owl-turtle',
         ontology_kind: input.ontology_kind,
+        ...(profile === 'signet-owl-profile-v2' ? { reasoning_profile: profile } : {}),
         ...(input.supersedes_ontology_version
           ? { supersedes_ontology_version: input.supersedes_ontology_version }
           : {}),
@@ -912,6 +933,12 @@ export class DefaultRegistryService implements RegistryService {
         throw new RegistryCoreError(
           'ONTOLOGY_PACKAGE_INVALID',
           'ontology_kind is only accepted with ontology_format "owl-turtle"; legacy JSON documents carry the kind inside the document.',
+        );
+      }
+      if (input.reasoning_profile !== undefined) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          'reasoning_profile is only accepted with ontology_format "owl-turtle"; legacy JSON documents carry reasoning_profile inside the document.',
         );
       }
       try {
@@ -933,6 +960,18 @@ export class DefaultRegistryService implements RegistryService {
     }
     const ontologyFormat: OntologyPackageFormat =
       input.ontology_format === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
+    const reasoningProfile: OntologyReasoningProfile =
+      document.reasoning_profile === 'signet-owl-profile-v2'
+        ? 'signet-owl-profile-v2'
+        : 'signet-owl-profile-v1';
+    try {
+      assertOntologySatisfiable(document);
+    } catch (err) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        err instanceof Error ? err.message : 'Ontology package document is unsatisfiable.',
+      );
+    }
 
     const canonical = await canonicalizeOntologyDocument(document);
     const content = canonicalJsonString(envelope);
@@ -969,6 +1008,7 @@ export class DefaultRegistryService implements RegistryService {
       ontology_version: input.ontology_version,
       ontology_kind: document.kind,
       ontology_format: ontologyFormat,
+      reasoning_profile: reasoningProfile,
       canonical_rdf_sha256: canonical.sha256,
       supersedes_ontology_version: input.supersedes_ontology_version,
     };
@@ -1175,6 +1215,7 @@ export class DefaultRegistryService implements RegistryService {
       ontology_version: string;
       ontology_kind: 'registry_shape' | 'skill_area';
       ontology_format: OntologyPackageFormat;
+      reasoning_profile?: OntologyReasoningProfile;
       canonical_rdf_sha256: string;
       supersedes_ontology_version?: string | undefined;
     },
@@ -1218,6 +1259,8 @@ export class DefaultRegistryService implements RegistryService {
         envelope.ontology_version !== input.ontology_version ||
         envelope.ontology_kind !== input.ontology_kind ||
         envelope.ontology_format !== input.ontology_format ||
+        (input.reasoning_profile !== undefined &&
+          envelope.reasoning_profile !== input.reasoning_profile) ||
         envelope.supersedes_ontology_version !== input.supersedes_ontology_version
       ) {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_CONFLICT', 'Ontology package envelope disagrees with its allocation claim.');
@@ -1326,6 +1369,7 @@ export class DefaultRegistryService implements RegistryService {
     const ontologyFormat: OntologyPackageFormat =
       envelopeFormat === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
     let ontologyKind: 'registry_shape' | 'skill_area';
+    let reasoningProfile: OntologyReasoningProfile;
     if (ontologyFormat === 'owl-turtle') {
       if (parsed['ontology_kind'] !== 'registry_shape' && parsed['ontology_kind'] !== 'skill_area') {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid kind.`);
@@ -1335,13 +1379,16 @@ export class DefaultRegistryService implements RegistryService {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
       }
       try {
-        parseOwlOntologyTurtle(parsed['ontology']);
+        const parsedEnvelope = parseOntologyEnvelopeDocument(parsed, { kind: ontologyKind });
+        reasoningProfile = parsedEnvelope.reasoning_profile;
       } catch {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
       }
     } else {
       try {
-        ontologyKind = parseOntologyDocument(parsed['ontology']).kind;
+        const parsedEnvelope = parseOntologyEnvelopeDocument(parsed);
+        ontologyKind = parsedEnvelope.document.kind;
+        reasoningProfile = parsedEnvelope.reasoning_profile;
       } catch {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has an invalid document.`);
       }
@@ -1376,6 +1423,7 @@ export class DefaultRegistryService implements RegistryService {
       ontology_version: ontologyVersion,
       ontology_kind: ontologyKind,
       ontology_format: ontologyFormat,
+      reasoning_profile: reasoningProfile,
       ontology: parsed['ontology'],
       ...(predecessor !== undefined ? { supersedes_ontology_version: predecessor } : {}),
     };
@@ -1938,13 +1986,23 @@ export class DefaultRegistryService implements RegistryService {
       throw new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', `Ontology package not found: ${ontologyVersion}`);
     }
     const envelope = await this.readOntologyLineageEnvelope(node);
-    const document: OntologyDocument =
-      envelope.ontology_format === 'owl-turtle' && typeof envelope.ontology === 'string'
-        ? (() => {
-            const projected = parseOwlOntologyTurtle(envelope.ontology);
-            return { kind: envelope.ontology_kind, concepts: projected.concepts, disjoint: projected.disjoint };
-          })()
-        : parseOntologyDocument(envelope.ontology);
+    let document: OntologyDocument;
+    try {
+      document = parseOntologyEnvelopeDocument({
+        ontology_format: envelope.ontology_format,
+        ontology_kind: envelope.ontology_kind,
+        reasoning_profile: envelope.reasoning_profile,
+        ontology: envelope.ontology,
+      }).document;
+      assertOntologySatisfiable(document);
+    } catch (err) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `Ontology package ${ontologyVersion} has invalid ontology semantics: ${
+          err instanceof Error ? err.message : 'unknown error'
+        }`,
+      );
+    }
     const canonical = await canonicalizeOntologyDocument(document);
     const recordedCanonical = stringOrUndefined(node.properties['canonical_rdf_sha256']);
     if (recordedCanonical && recordedCanonical !== canonical.sha256) {
@@ -2028,7 +2086,9 @@ export class DefaultRegistryService implements RegistryService {
     let ontology_kind: 'registry_shape' | 'skill_area' = kind === 'registry_shape' ? 'registry_shape' : 'skill_area';
     let ontology_format: OntologyPackageFormat =
       node.properties['ontology_format'] === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
+    let reasoning_profile: OntologyReasoningProfile = 'signet-owl-profile-v1';
     let ontology: unknown = null;
+    let document: OntologyDocument | null = null;
     let lineage: { supersedes_ontology_version?: string; superseded_by_ontology_versions: string[] } = {
       superseded_by_ontology_versions: [],
     };
@@ -2041,7 +2101,18 @@ export class DefaultRegistryService implements RegistryService {
       ontology = envelope.ontology;
       ontology_kind = envelope.ontology_kind;
       ontology_format = envelope.ontology_format;
+      reasoning_profile = envelope.reasoning_profile;
       lineage = await this.readOntologyPackageLineageEvidence(artifactNode, envelope);
+      try {
+        document = parseOntologyEnvelopeDocument({
+          ontology_format: envelope.ontology_format,
+          ontology_kind: envelope.ontology_kind,
+          reasoning_profile: envelope.reasoning_profile,
+          ontology: envelope.ontology,
+        }).document;
+      } catch {
+        document = null;
+      }
     } catch {
       const stored = await this.deps.cas.getBySha256(sha256);
       if (stored) {
@@ -2049,9 +2120,25 @@ export class DefaultRegistryService implements RegistryService {
           const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)) as {
             ontology?: unknown;
             ontology_format?: unknown;
+            ontology_kind?: unknown;
+            reasoning_profile?: unknown;
           };
           if (parsed.ontology_format === 'owl-turtle') ontology_format = 'owl-turtle';
           ontology = parsed.ontology ?? null;
+          try {
+            const parsedEnvelope = parseOntologyEnvelopeDocument(
+              {
+                ontology_format: parsed.ontology_format,
+                ontology_kind: parsed.ontology_kind ?? ontology_kind,
+                reasoning_profile: parsed.reasoning_profile,
+                ontology: parsed.ontology,
+              },
+            );
+            document = parsedEnvelope.document;
+            reasoning_profile = parsedEnvelope.reasoning_profile;
+          } catch {
+            document = null;
+          }
         } catch {
           ontology = null;
         }
@@ -2061,18 +2148,27 @@ export class DefaultRegistryService implements RegistryService {
     // Canonical semantic digest: recorded at registration; computed on read
     // for packages registered before the digest existed.
     let canonicalSha = stringOrUndefined(node.properties['canonical_rdf_sha256']);
-    if (!canonicalSha) {
+    if (!canonicalSha && document) {
       try {
-        const document: OntologyDocument =
-          ontology_format === 'owl-turtle' && typeof ontology === 'string'
-            ? (() => {
-                const projected = parseOwlOntologyTurtle(ontology);
-                return { kind: ontology_kind, concepts: projected.concepts, disjoint: projected.disjoint };
-              })()
-            : parseOntologyDocument(ontology);
         canonicalSha = (await canonicalizeOntologyDocument(document)).sha256;
       } catch {
         canonicalSha = undefined;
+      }
+    }
+    let normalizedAxiomCounts: import('../ports/registry-service.js').OntologyNormalizedAxiomCounts = {
+      concepts: 0,
+      subclass_relationships: 0,
+      disjoint_pairs: 0,
+      equivalences: 0,
+      subclass_expressions: 0,
+    };
+    if (document) {
+      try {
+        const normalized = normalizeOntologyDocument(document);
+        reasoning_profile = normalized.reasoning_profile;
+        normalizedAxiomCounts = normalized.axiom_counts;
+      } catch {
+        normalizedAxiomCounts = { ...normalizedAxiomCounts };
       }
     }
 
@@ -2083,6 +2179,9 @@ export class DefaultRegistryService implements RegistryService {
       ontology_version: ontologyVersion,
       ontology_kind,
       ontology_format,
+      reasoning_profile,
+      normalized_axiom_counts: normalizedAxiomCounts,
+      imports: [],
       canonical_rdf_sha256: canonicalSha ?? '',
       canonical_rdf_artifact_urn: canonicalSha ? artifactUrn(canonicalSha) : '',
       created_by: stringOrUndefined(node.properties['created_by']) ?? '',
@@ -5894,6 +5993,7 @@ export class DefaultRegistryService implements RegistryService {
       version: ontologyVersion ?? null,
       document: null,
       format: null,
+      reasoning_profile: null,
       sha256: null,
       canonical_rdf_sha256: null,
       node_urn: null,
@@ -5935,6 +6035,7 @@ export class DefaultRegistryService implements RegistryService {
         ontology?: unknown;
         ontology_format?: unknown;
         ontology_kind?: unknown;
+        reasoning_profile?: unknown;
       };
       if (options?.strict && envelope.ontology_version !== ontologyVersion) {
         throw new RegistryCoreError(
@@ -5942,22 +6043,19 @@ export class DefaultRegistryService implements RegistryService {
           `Ontology package envelope version does not match registered version ${ontologyVersion}.`,
         );
       }
-      let document: OntologyDocument;
-      let format: string;
-      if (envelope.ontology_format === 'owl-turtle' && typeof envelope.ontology === 'string') {
-        if (options?.strict && envelope.ontology_kind !== 'skill_area') {
-          throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
-        }
-        const projected = parseOwlOntologyTurtle(envelope.ontology);
-        document = {
-          kind: envelope.ontology_kind === 'registry_shape' ? 'registry_shape' : 'skill_area',
-          concepts: projected.concepts,
-          disjoint: projected.disjoint,
-        };
-        format = 'owl-turtle';
-      } else {
-        document = parseOntologyDocument(envelope.ontology);
-        format = 'legacy-json-v1';
+      if (options?.strict && envelope.ontology_kind !== undefined && envelope.ontology_kind !== 'skill_area') {
+        throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
+      }
+      const parsedEnvelope = parseOntologyEnvelopeDocument({
+        ontology_format: envelope.ontology_format,
+        ontology_kind: envelope.ontology_kind ?? 'skill_area',
+        reasoning_profile: envelope.reasoning_profile,
+        ontology: envelope.ontology,
+      });
+      const document = parsedEnvelope.document;
+      const format = parsedEnvelope.format;
+      if (options?.strict) {
+        assertOntologySatisfiable(document);
       }
       if (options?.strict && document.kind !== 'skill_area') {
         throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
@@ -5991,6 +6089,7 @@ export class DefaultRegistryService implements RegistryService {
         version: ontologyVersion,
         document,
         format,
+        reasoning_profile: parsedEnvelope.reasoning_profile,
         sha256: sha ?? null,
         canonical_rdf_sha256: canonicalRdfSha256 ?? null,
         node_urn: node.urn,
@@ -6224,16 +6323,25 @@ export class DefaultRegistryService implements RegistryService {
       : [];
     let ontologyViolations: ValidationViolation[] = [];
     let deFactoCandidates: string[] = [];
+    let normalizedOntology: NormalizedOntology | null = null;
     if (ontology.version && ontology.document) {
+      try {
+        normalizedOntology = normalizeOntologyDocument(ontology.document);
+      } catch {
+        normalizedOntology = null;
+      }
       const result = validateCapabilityClaims({
         focus_urn: input.version_urn,
         claims,
         document: ontology.document,
         ontology_version: ontology.version,
+        ...(normalizedOntology ? { normalized_ontology: normalizedOntology } : {}),
       });
       ontologyViolations = result.violations;
       deFactoCandidates = result.de_facto_candidates;
     }
+    const v2OntologyEvidence =
+      ontology.document !== null && ontologyHasV2Axioms(ontology.document);
     layers.push({
       layer: 'ontology',
       ontology_version: ontology.version,
@@ -6244,6 +6352,15 @@ export class DefaultRegistryService implements RegistryService {
       ...(ontology.format ? { ontology_format: ontology.format } : {}),
       ...(ontology.sha256 ? { ontology_sha256: ontology.sha256 } : {}),
       ...(ontology.canonical_rdf_sha256 ? { ontology_canonical_rdf_sha256: ontology.canonical_rdf_sha256 } : {}),
+      ...(v2OntologyEvidence && ontology.reasoning_profile
+        ? { ontology_reasoning_profile: ontology.reasoning_profile }
+        : {}),
+      ...(v2OntologyEvidence && normalizedOntology
+        ? {
+            ontology_normalized_axiom_counts: normalizedOntology.axiom_counts,
+            ontology_normalized_model_sha256: normalizedModelSha256(normalizedOntology),
+          }
+        : {}),
       capability_claims: claims,
       de_facto_candidates: deFactoCandidates,
       violations: ontologyViolations,
@@ -10687,6 +10804,7 @@ export class DefaultRegistryService implements RegistryService {
         canonical_rdf_sha256: resolved.canonical_rdf_sha256!,
         document: resolved.document!,
         format: resolved.format!,
+        reasoning_profile: resolved.reasoning_profile,
         node_urn: resolved.node_urn!,
       };
       if (input.validationContext) {
@@ -12797,8 +12915,16 @@ export class DefaultRegistryService implements RegistryService {
           try {
             const parsed = JSON.parse(new TextDecoder('utf-8', { fatal: false }).decode(stored.bytes)) as {
               ontology?: unknown;
+              ontology_format?: unknown;
+              ontology_kind?: unknown;
+              reasoning_profile?: unknown;
             };
-            document = parseOntologyDocument(parsed.ontology);
+            document = parseOntologyEnvelopeDocument({
+              ontology_format: parsed.ontology_format,
+              ontology_kind: parsed.ontology_kind ?? 'skill_area',
+              reasoning_profile: parsed.reasoning_profile,
+              ontology: parsed.ontology,
+            }).document;
           } catch {
             document = null;
           }
@@ -13541,12 +13667,16 @@ export class DefaultRegistryService implements RegistryService {
         ontology?: unknown;
         ontology_format?: unknown;
         ontology_kind?: unknown;
+        reasoning_profile?: unknown;
       };
       const description = stringOrUndefined(sourceNode.properties['description']);
-      const sourceFormat: 'legacy-json-v1' | 'owl-turtle' =
-        envelope.ontology_format === 'owl-turtle' && typeof envelope.ontology === 'string'
-          ? 'owl-turtle'
-          : 'legacy-json-v1';
+      const parsedSourceEnvelope = parseOntologyEnvelopeDocument({
+        ontology_format: envelope.ontology_format,
+        ontology_kind: envelope.ontology_kind ?? 'skill_area',
+        reasoning_profile: envelope.reasoning_profile,
+        ontology: envelope.ontology,
+      });
+      const sourceFormat = parsedSourceEnvelope.format;
       const targetFormat = input.target_ontology_format ?? sourceFormat;
       if (targetFormat === 'legacy-json-v1' && sourceFormat === 'owl-turtle') {
         // One-way conversion by design: authored class IRIs cannot be
@@ -13557,18 +13687,13 @@ export class DefaultRegistryService implements RegistryService {
           'Promotion from an authored OWL source into a legacy JSON target is not supported (it would drop the authored class IRIs); promote within OWL instead.',
         );
       }
-      let document: OntologyDocument;
+      const document = parsedSourceEnvelope.document;
       let iriById: Record<string, string> = {};
       if (sourceFormat === 'owl-turtle') {
-        const projected = parseOwlOntologyTurtle(envelope.ontology as string);
-        document = {
-          kind: 'skill_area',
-          concepts: projected.concepts,
-          disjoint: projected.disjoint,
-        };
+        const projected = parseOwlOntologyTurtle(envelope.ontology as string, {
+          reasoning_profile: parsedSourceEnvelope.reasoning_profile,
+        });
         iriById = projected.iri_by_id;
-      } else {
-        document = parseOntologyDocument(envelope.ontology);
       }
       if (document.concepts.some((concept) => concept.id === input.term)) {
         throw new RegistryCoreError('DEFACTO_TERM_PROMOTE_CONFLICT', `Term already exists in ontology: ${input.term}`);
@@ -13597,6 +13722,9 @@ export class DefaultRegistryService implements RegistryService {
           supersedes_ontology_version: input.source_ontology_version,
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
+          ...(document.reasoning_profile === 'signet-owl-profile-v2'
+            ? { reasoning_profile: 'signet-owl-profile-v2' as const }
+            : {}),
           ontology: turtle,
           ...(description ? { description } : {}),
         });
@@ -13606,9 +13734,9 @@ export class DefaultRegistryService implements RegistryService {
           author: input.author,
           supersedes_ontology_version: input.source_ontology_version,
           ontology: {
+            ...document,
             kind: 'skill_area',
             concepts: [...document.concepts, { id: input.term }],
-            disjoint: document.disjoint,
           },
           ...(description ? { description } : {}),
         });

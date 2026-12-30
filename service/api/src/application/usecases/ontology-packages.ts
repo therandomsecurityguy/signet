@@ -15,6 +15,7 @@ export class OntologyPackageUseCase {
       ontology: input.ontology,
       ...(input.ontology_format ? { ontology_format: input.ontology_format } : {}),
       ...(input.ontology_kind ? { ontology_kind: input.ontology_kind } : {}),
+      ...(input.reasoning_profile ? { reasoning_profile: input.reasoning_profile } : {}),
       ...(input.description ? { description: input.description } : {}),
     });
   }

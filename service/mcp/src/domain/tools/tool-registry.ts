@@ -869,7 +869,7 @@ export class ToolRegistry {
         name: ToolName.RegistryListOntologyPackages,
         version: '1.0.0',
         description:
-          'Read-only list of registered ontology packages sorted by ontology_version: artifact URN/digest, ontology_version, supersession lineage (supersedes/superseded_by), ontology_kind (registry_shape or skill_area), ontology_format (legacy-json-v1 or owl-turtle), canonical RDF digest/artifact URN, created_by/created_at, optional description, and ontology document. No writes, gates, currency inference, or recertification.',
+          'Read-only list of registered ontology packages sorted by ontology_version: artifact URN/digest, ontology_version, supersession lineage (supersedes/superseded_by), ontology_kind (registry_shape or skill_area), ontology_format (legacy-json-v1 or owl-turtle), reasoning_profile (signet-owl-profile-v1 or -v2), normalized axiom counts, imports (always empty in the bounded profiles), canonical RDF digest/artifact URN, created_by/created_at, optional description, and ontology document. No writes, gates, currency inference, or recertification.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryListOntologyPackagesInputSchema,
         outputSchema: RegistryListOntologyPackagesOutputSchema,
@@ -878,7 +878,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetOntologyPackage,
         version: '1.0.0',
         description:
-          'Read-only inspection of one registered ontology package by exact ontology_version, including lineage, kind/format, canonical RDF digest/artifact URN, and ontology document. Missing ontology packages return ONTOLOGY_PACKAGE_NOT_FOUND; no writes, gates, currency inference, or recertification.',
+          'Read-only inspection of one registered ontology package by exact ontology_version, including lineage, kind/format, reasoning_profile, normalized axiom counts, imports, canonical RDF digest/artifact URN, and ontology document. Missing ontology packages return ONTOLOGY_PACKAGE_NOT_FOUND; no writes, gates, currency inference, or recertification.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetOntologyPackageInputSchema,
         outputSchema: RegistryGetOntologyPackageOutputSchema,

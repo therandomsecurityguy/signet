@@ -1,6 +1,18 @@
 import { z } from 'zod';
 
 export const OntologyPackageFormatSchema = z.enum(['legacy-json-v1', 'owl-turtle']);
+export const OntologyReasoningProfileSchema = z.enum([
+  'signet-owl-profile-v1',
+  'signet-owl-profile-v2',
+]);
+
+export const OntologyNormalizedAxiomCountsSchema = z.object({
+  concepts: z.number().int().nonnegative(),
+  subclass_relationships: z.number().int().nonnegative(),
+  disjoint_pairs: z.number().int().nonnegative(),
+  equivalences: z.number().int().nonnegative(),
+  subclass_expressions: z.number().int().nonnegative(),
+});
 
 export const OntologyPackageDetailsSchema = z.object({
   artifact_urn: z.string(),
@@ -10,6 +22,9 @@ export const OntologyPackageDetailsSchema = z.object({
   superseded_by_ontology_versions: z.array(z.string()),
   ontology_kind: z.enum(['registry_shape', 'skill_area']),
   ontology_format: OntologyPackageFormatSchema,
+  reasoning_profile: OntologyReasoningProfileSchema,
+  normalized_axiom_counts: OntologyNormalizedAxiomCountsSchema,
+  imports: z.array(z.string()),
   canonical_rdf_sha256: z.string(),
   canonical_rdf_artifact_urn: z.string(),
   created_by: z.string(),

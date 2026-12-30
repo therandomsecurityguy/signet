@@ -122,6 +122,52 @@ export async function runGovernanceBackendPack(
   });
   assert.equal(ontologyV2.value.supersedes_ontology_version, ontologyVersion);
 
+  // Profile v2 class-level axioms persist normalized semantics and metadata.
+  const profileV2Version = `pack-ontology-${suffix}-owl-v2/v1`;
+  const profileV2 = await service.createOntologyPackage({
+    ontology_version: profileV2Version,
+    author,
+    description: 'Governance backend pack profile v2 ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v2',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v2:> .
+ex:ontology a owl:Ontology .
+ex:analysis a owl:Class ; rdfs:label "Analysis" .
+ex:transform a owl:Class .
+ex:report a owl:Class ; rdfs:subClassOf ex:analysis .
+ex:compatible a owl:Class ; owl:equivalentClass ex:report .
+ex:union-role a owl:Class ; owl:equivalentClass [ owl:unionOf ( ex:analysis ex:transform ) ] .
+[] a owl:AllDisjointClasses ; owl:members ( ex:analysis ex:transform ) .
+`,
+  });
+  assert.equal(profileV2.value.reasoning_profile, 'signet-owl-profile-v2');
+  assert.deepEqual(profileV2.value.imports, []);
+  assert.equal(profileV2.value.normalized_axiom_counts.equivalences, 2);
+  assert.equal(profileV2.value.normalized_axiom_counts.concepts, 5);
+  assert.match(profileV2.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  await assert.rejects(
+    () =>
+      service.createOntologyPackage({
+        ontology_version: `pack-ontology-${suffix}-owl-v2-unsat/v1`,
+        author,
+        ontology_format: 'owl-turtle',
+        ontology_kind: 'skill_area',
+        reasoning_profile: 'signet-owl-profile-v2',
+        ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix ex: <urn:example:pack-v2-unsat:> .
+ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
+  owl:equivalentClass [ owl:intersectionOf ( ex:a ex:b ) ] .
+[] a owl:AllDisjointClasses ; owl:members ( ex:a ex:b ) .
+`,
+      }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes('OWL_ONTOLOGY_UNSATISFIABLE'),
+  );
+
   const policy = await service.createPolicyPackage({
     policy_version: policyVersion,
     author,
@@ -340,6 +386,20 @@ export async function runGovernanceBackendPack(
       persistedOntologyV2.canonical_rdf_sha256,
       ontologyV2.value.canonical_rdf_sha256,
     );
+    const persistedProfileV2 = await reopened.getOntologyPackage({
+      ontology_version: profileV2Version,
+    });
+    assert.ok(persistedProfileV2);
+    assert.equal(persistedProfileV2.reasoning_profile, 'signet-owl-profile-v2');
+    assert.equal(
+      persistedProfileV2.canonical_rdf_sha256,
+      profileV2.value.canonical_rdf_sha256,
+    );
+    assert.deepEqual(
+      persistedProfileV2.normalized_axiom_counts,
+      profileV2.value.normalized_axiom_counts,
+    );
+    assert.deepEqual(persistedProfileV2.imports, []);
 
     const persistedPolicy = await reopened.getPolicyPackage({
       policy_version: policyVersion,

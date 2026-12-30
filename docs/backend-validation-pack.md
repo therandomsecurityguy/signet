@@ -83,7 +83,10 @@ The governance scenario covers:
 
 1. trusted Ed25519 public-key registration (`skill-publication` scope)
 2. `skill_area` ontology registration across an immutable supersession lineage
-   (v1 legacy JSON package and v2 successor package with canonical RDF digests)
+   (v1 legacy JSON package and v2 successor package with canonical RDF digests),
+   plus an OWL `signet-owl-profile-v2` package (exposed reasoning profile,
+   normalized axiom counts, canonical digest) and fail-closed rejection of an
+   unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates
 4. skill draft creation with capability claims and bound governance metadata,
@@ -98,7 +101,8 @@ The governance scenario covers:
    with one passing drifted candidate, and persisted job evidence
 7. internal governance Merkle log state and executable replay consistency
 8. optional reopen: a fresh registry service over a reopened adapter must read
-   the same trusted key/posture, ontology packages and lineage, policy gates,
+   the same trusted key/posture, ontology packages (including the profile v2
+   package's reasoning profile/counts) and lineage, policy gates,
    certified skill version and governance artifacts, publication verification,
    provenance export, ontology-current declaration, completed revalidation job,
    digest-verified artifact bytes, and governance log state/replay
