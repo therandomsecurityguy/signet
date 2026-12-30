@@ -108,11 +108,13 @@ The model covers four control points, in the order content moves through them:
   stores the per-intent outcomes as CAS evidence linked
   `sg:hasTransparencyReconciliation` (envelopes are not modified).
 - **External witness gossip transport**: the sidecar's gossip dialer
-  (`TESSERA_GOSSIP_PEERS`, chart `witnessGossip.enabled`) fetches configured
-  peer logs' C2SP tlog-tiles checkpoints and submits them as peer
-  observations. The registry's fail-closed ingestion verifies checkpoint
-  signatures + witness cosignatures before storing anything — the dialer
-  only transports bytes, with tree-size dedup.
+  (`TESSERA_GOSSIP_PEERS` plus optional bounded
+  `TESSERA_GOSSIP_PEER_DIRECTORY_URL` monitor-directory discovery, chart
+  `witnessGossip.enabled`) fetches configured/discovered peer logs' C2SP
+  tlog-tiles checkpoints and submits them as peer observations. The registry's
+  fail-closed ingestion verifies checkpoint signatures + witness cosignatures
+  before storing anything — the dialer only transports bytes, with tree-size
+  dedup and a 64-peer merge bound.
 
 ## Resolve
 
@@ -408,8 +410,10 @@ Honest boundaries:
   cosignatures, quorum, and independence enforcement are implemented).
   Checkpoint gossip TRANSPORT is implemented: the sidecar's gossip dialer
   fetches configured peer logs' tlog-tiles checkpoints and submits them as
-  peer observations (registry verifies fail-closed); a broader scheduled
-  monitor network beyond configured peers remains proposed.
+  peer observations (registry verifies fail-closed), with bounded monitor
+  peer-directory discovery (`TESSERA_GOSSIP_PEER_DIRECTORY_URL`); open
+  peer-to-peer discovery beyond static peers and a peer directory remains
+  proposed.
 - ~~Staged npm publishing~~ **implemented**: the publish workflows stage by
   default (`npm stage publish --access public --provenance`); the OIDC trust
   token is stage-only, and a maintainer's 2FA approval (`npm stage approve`)

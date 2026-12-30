@@ -135,9 +135,20 @@ Implemented since (gossip transport):
   checkpoints and submits them to the registry as peer observations; the
   registry's fail-closed ingestion verifies signatures/cosignatures. Opt-in
   via `TESSERA_GOSSIP_PEERS` / chart `witnessGossip.enabled`.
+- bounded peer-directory discovery feed (`TESSERA_GOSSIP_PEER_DIRECTORY_URL`,
+  optional `TESSERA_GOSSIP_PEER_DIRECTORY_TOKEN`; chart
+  `witnessGossip.peerDirectoryUrl` + optional `peerDirectoryTokenSecretKey`):
+  fetches a JSON `{ "peers": [{ "log_id", "tiles_base_url", "token"? }] }`
+  document (up to 64 entries / 256 KiB / 10s timeout, validated
+  http/https URLs without credentials/query/fragment), dedupes and merges it
+  with static peers (still bounded at 64 total); a configured directory that
+  fails to load fails the CronJob closed, and the directory still only
+  supplies candidate peers whose checkpoints the registry verifies
+  fail-closed.
 
 Not implemented yet:
-- scheduled gossip to a broader external monitor network beyond configured peers
+- open peer-to-peer gossip discovery beyond static peers and a bounded peer
+  directory feed
 - first-class external Tessera witness policy integration
 - split-view forensics beyond the registered checkpoint/observation evidence
   set (per-log deterministic observation provenance and split-view summary are

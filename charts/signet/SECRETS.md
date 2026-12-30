@@ -31,6 +31,7 @@ One Secrets Manager secret per key, under `<secret_prefix>/` (default
 | `shacl-runtime-token` | `shacl-runtime-token` | api, shacl-runtime |
 | `d1-api-token` | `d1-api-token` | api, mcp (D1 lane only) |
 | `witness-gossip-api-key` | `witness-gossip-api-key` | witness-gossip CronJob (only when `witnessGossip.enabled`) |
+| `witness-gossip-directory-token` (optional) | `witness-gossip-directory-token` | witness-gossip CronJob peer-directory feed auth (only when `witnessGossip.peerDirectoryUrl` and `peerDirectoryTokenSecretKey` are set) |
 
 S3 artifact access uses **IRSA**, not static keys: the release ServiceAccount's
 role (from the `signet-data` module) grants the artifact-bucket policy, and the
@@ -48,7 +49,10 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   `api-key-previous-pepper` (only versioned during a pepper rotation window;
   see `docs/runbooks/secret-rotation.md`),
   `witness-gossip-api-key` (a registry API key with transparency write scope;
-  only needed when `witnessGossip.enabled`).
+  only needed when `witnessGossip.enabled`), and optionally
+  `witness-gossip-directory-token` (bearer token for a private peer-directory
+  feed, only when `witnessGossip.peerDirectoryUrl` sets
+  `peerDirectoryTokenSecretKey`).
 
 The `revalidation`, `webhookDelivery`, and `workspaceExpiry` CronJobs are the
 exceptions: they read operator credentials from **separate in-namespace

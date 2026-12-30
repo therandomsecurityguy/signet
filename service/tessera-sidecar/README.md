@@ -29,17 +29,24 @@ External witness gossip transport (implemented):
   'peer'`). The registry verifies checkpoint signatures + witness
   cosignatures fail-closed before storing anything — the dialer only
   transports bytes and never decides trust.
-- Env: `TESSERA_GOSSIP_PEERS` (comma-separated `<logId>=<tilesBaseUrl>[#token]`),
-  `TESSERA_GOSSIP_API_ORIGIN`, `TESSERA_GOSSIP_API_TOKEN` (transparency write
-  scope), `TESSERA_GOSSIP_OBSERVER_ID`. Without peers the job is a no-op
-  success; gossip is opt-in. Chart: `witnessGossip.enabled` +
-  `witnessGossip.peers` (CronJob `witness-gossip-cronjob.yaml`).
+- Env: `TESSERA_GOSSIP_PEERS` (comma-separated `<logId>=<tilesBaseUrl>[#token]`,
+  at most 64 peers), optional `TESSERA_GOSSIP_PEER_DIRECTORY_URL` /
+  `TESSERA_GOSSIP_PEER_DIRECTORY_TOKEN` for a bounded monitor peer-directory
+  feed (`{ "peers": [{ "log_id", "tiles_base_url", "token"? }] }`; max 64
+  entries / 256 KiB / 10s), `TESSERA_GOSSIP_API_ORIGIN`,
+  `TESSERA_GOSSIP_API_TOKEN` (transparency write scope),
+  `TESSERA_GOSSIP_OBSERVER_ID`. Directory peers are validated, deduped, and
+  merged with static peers (64 total cap); a configured directory that fails
+  to load fails the job closed. Without peers the job is a no-op success;
+  gossip is opt-in. Chart: `witnessGossip.enabled` +
+  `witnessGossip.peers` / `peerDirectoryUrl` / optional
+  `peerDirectoryTokenSecretKey` (CronJob `witness-gossip-cronjob.yaml`).
 - Tree-size dedup: a checkpoint not newer than the last observed size is
   skipped (no redundant submissions).
 
 Not implemented yet:
 - witness-policy enforcement (witness roles/cosignature policy are governed by the registry; the sidecar does not enforce them)
-- scheduled gossip to a broader external monitor network beyond configured peers
+- open peer-to-peer gossip discovery beyond static peers and a bounded peer-directory feed
 
 ### Why it exists
 
