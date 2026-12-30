@@ -101,6 +101,8 @@ export type RegistryCoreConfig = {
    * hold the matching gate.
    */
   write_gate?: GraphWriteGate;
+  /** Bounded runtime de facto observation feed limits. */
+  de_facto_observations?: import('./services/de-facto-observations.js').DeFactoObservationLimits;
 };
 
 export function buildRegistryCore(cfg: RegistryCoreConfig) {
@@ -179,6 +181,7 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
     cas,
     llmValidator,
     webhooks: webhookOutbox,
+    ...(cfg.de_facto_observations ? { deFactoObservations: cfg.de_facto_observations } : {}),
     ...(cfg.keyless ? { keyless: cfg.keyless } : {}),
     ...(cfg.shacl_runtime_url
       ? {

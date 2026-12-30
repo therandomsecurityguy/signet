@@ -151,6 +151,27 @@ export function buildApp(deps: AppDependencies) {
       );
       return c.json({ error: { code: 'TUF_CLIENT_STATE_TOO_LARGE', message: 'TUF client state request body exceeds the byte limit.' } }, 413);
     }
+    if (
+      err instanceof HTTPException &&
+      err.status === 413 &&
+      c.req.path === '/v1/de-facto-terms/observations'
+    ) {
+      await auditValidationDenial(
+        c,
+        deps,
+        { request_body_too_large: true },
+        { code: 'DEFACTO_OBSERVATION_TOO_LARGE', reason: 'request_body_too_large' },
+      );
+      return c.json(
+        {
+          error: {
+            code: 'DEFACTO_OBSERVATION_TOO_LARGE',
+            message: 'De facto observation request body exceeds the byte limit.',
+          },
+        },
+        413,
+      );
+    }
     // Preserve Hono's default behavior for every other error.
     if (err instanceof HTTPException) {
       const response = err.getResponse();

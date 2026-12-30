@@ -51,16 +51,20 @@ It is intentionally thin:
   gate execution, or other write controls are exposed
 - an anonymous read-only de facto vocabulary page (`/de-facto-terms`) over
   `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`: sorted term
-  records with optional exact `status` filter (`candidate`/`promoted`/
-  `rejected`) and advisory corpus analysis with optional exact
-  `ontology_version` filter (up to 200 characters). Inputs are trimmed and
-  validated locally; invalid input returns status 400 with joined errors and
-  makes no API calls. Renders status/review/promotion metadata and example
-  publications, plus analysis totals, candidate bound/unbound ontology
-  versions/example version URNs, and per-ontology stats linked to package
-  inspection; read failures render fail-soft per section while retaining any
-  successful section; all values are escaped and no candidate recording,
-  review/promotion, ontology mutation, or write controls are exposed
+  records with origin/runtime counts and optional exact `status` filter
+  (`candidate`/`promoted`/`rejected`) plus advisory corpus analysis with
+  optional exact `ontology_version` filter (up to 200 characters), `origin`
+  (`all`/`draft_validation`/`runtime_observation`), `since`/`until` timestamps
+  (up to 100 characters, parseable, ordered), and `window_days` (1..365).
+  Inputs are trimmed and validated locally; invalid input returns status 400
+  with joined errors and makes no API calls. Renders status/review/promotion
+  metadata and example publications, analysis totals, candidate bound/unbound
+  ontology versions/example version URNs, runtime counts/sources/bucketed
+  principals, per-ontology stats linked to package inspection, and a
+  privacy-bucketed runtime observations panel; read failures render fail-soft
+  per section while retaining any successful section; all values are escaped
+  and no candidate recording, review/promotion, ontology mutation, or write
+  controls are exposed (runtime ingestion remains API-only)
 - an anonymous read-only time-aware navigation page (`/time-aware`) over
   `GET /v1/time-aware/commits`, `/commits/{commitId}`,
   `/commits/{commitId}/diff`, `/commits/{commitId}/ancestry`,
@@ -435,7 +439,7 @@ Current lightweight graph UI:
 - `GET /public-keys` (anonymous read-only trusted public-key record list/detail over `GET /v1/public-keys` and `GET /v1/public-keys/{keyRef}` with linked artifact references; GET query parameters `key_ref` (≤500), `limit` (1–500, default 100), and `offset` (>=0, default 0) validated locally with 400 and no API call on invalid input; no key-management controls)
 - `GET /packages` (anonymous read-only policy and ontology package list/detail over `GET /v1/policy-packages`, `GET /v1/policy-packages/{policyVersion}`, `GET /v1/ontology-packages`, and `GET /v1/ontology-packages/{ontologyVersion}`; GET query parameters `policy_version` and `ontology_version` (each ≤200) validated locally with 400 and no API call on invalid input; renders lifecycle gates, optional GC reclamation approval rule metadata, shapes/ontology documents, digests, and lineage; no package writes, gate execution, or management controls)
 - `GET /attestations` (anonymous read-only skill/agent version attestation list over `GET /v1/skills/{skillKey}/versions/{version}/attestations` and `GET /v1/agents/{agentKey}/versions/{version}/attestations`; GET query parameters `entity_type` (`skill`/`agent`), `entity_key` (1–200 API-charset characters), and positive integer `version` validated locally with 400 and no API call on invalid or partial input; renders predicate/verification/subject/artifact details; no attach/verify/write controls)
-- `GET /de-facto-terms` (anonymous read-only de facto vocabulary terms and advisory corpus analysis over `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`; GET query parameters `status` (`candidate`/`promoted`/`rejected`) and `ontology_version` (≤200) validated locally with 400 and no API call on invalid input; fail-soft per section; no recording, review/promotion, ontology mutation, or write controls)
+- `GET /de-facto-terms` (anonymous read-only de facto vocabulary terms and advisory corpus analysis over `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis`; GET query parameters `status` (`candidate`/`promoted`/`rejected`), `ontology_version` (≤200), `origin` (`all`/`draft_validation`/`runtime_observation`), `since`/`until` (≤100, parseable, ordered), and `window_days` (1..365) validated locally with 400 and no API call on invalid input; renders origin/runtime fields and privacy-bucketed runtime panels; fail-soft per section; no recording, review/promotion, ontology mutation, or write controls)
 - `GET /time-aware` (anonymous read-only time-aware navigation for commits/refs/tags/workspaces over the corresponding `/v1/time-aware/*` GET routes, including the selected ref's version-sorted pointer history panel via `GET /v1/time-aware/refs/{refName}/history`, the selected workspace's lifecycle history panel via `GET /v1/time-aware/workspaces/{workspaceId}/history`, commit ancestry/descendants/merge-base/range panels sharing optional `max_depth` 1..25 / `max_nodes` 1..500 and `other_commit_id`/`base_commit_id`, and the pointer activity timeline; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100; applied to list visibility and forwarded to commit/ref/tag/workspace detail, graph, range, and history reads), `commit_urn`/`base_commit_urn` (≤500), and `commit_id`/`base_commit_id`/`other_commit_id`/`ref_name`/`tag_name`/`workspace_id` (≤500) validated locally with 400 and no API call on invalid input; fail-soft sections; no create/execute/move/transition/draft controls)
 - `GET /retention` (anonymous read-only time-aware retention/GC planning over `GET /v1/time-aware/manifests`, `/manifests/{manifestId}`, `/retention-roots`, `/retention-roots/{rootId}/analysis`, `/retention-roots/{rootId}/gc-plan`, `/gc-jobs`, `/gc-jobs/{jobId}`, `/gc-jobs/{jobId}/executions`, `/gc-jobs/{jobId}/reclamation-preview`, `/gc-jobs/{jobId}/reclamations`, and `/gc-jobs/{jobId}/reclamation-approvals`; GET query parameters `valid_at`/`transaction_as_of` (ISO-like, ≤100) and `root_id`/`manifest_id`/`gc_job_id` (≤500 each) validated locally with 400 and no API call on invalid input; renders exact manifest detail with blobs/including commits, exact GC job detail with linked retention roots, the selected GC job's version-sorted execution history, read-only reclamation preview (including approval posture and latest approval decision), immutable reclamation attempt history, and immutable reclamation approval decision history panels; fail-soft sections; no approval recording/reclaim/create/execute/replan/delete/draft controls)
 - `GET /usage` (anonymous read-only usage signal and reliability feedback inspection over `GET /v1/usage-signals` and `GET /v1/usage-feedback`; GET query parameters `publication_urn` (≤500), `artifact_sha256` (64 hex), and `window_days` (`30`/`90`) validated locally with 400 and no API call on invalid input; at most one target, blank renders guidance without API calls; fail-soft signal/feedback sections; advisory feedback only, no writes)

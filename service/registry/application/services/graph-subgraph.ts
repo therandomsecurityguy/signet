@@ -174,6 +174,8 @@ function isOperatorOnlyGraphEntity(entityType: string): boolean {
     entityType === 'WEBHOOK_SUBSCRIPTION' ||
     entityType === 'WEBHOOK_DELIVERY' ||
     entityType === 'USAGE_FEEDBACK_REPORT' ||
+    entityType === 'DEFACTO_OBSERVATION_TERM' ||
+    entityType === 'DEFACTO_OBSERVATION_STATE' ||
     entityType === 'TUF_CLIENT_STATE'
   );
 }

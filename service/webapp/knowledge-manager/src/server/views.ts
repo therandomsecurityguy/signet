@@ -4455,6 +4455,12 @@ export function renderPackages(input: {
 }
 
 const DE_FACTO_TERM_STATUSES = ['candidate', 'promoted', 'rejected'] as const;
+const DE_FACTO_ANALYSIS_ORIGINS = [
+  '',
+  'all',
+  'draft_validation',
+  'runtime_observation',
+] as const;
 
 const DE_FACTO_TOTAL_ROWS: Array<[keyof DeFactoVocabularyAnalysis['totals'], string]> = [
   ['versions_analyzed', 'versions_analyzed'],
@@ -4465,6 +4471,19 @@ const DE_FACTO_TOTAL_ROWS: Array<[keyof DeFactoVocabularyAnalysis['totals'], str
   ['bound_claims', 'bound_claims'],
   ['unbound_claims', 'unbound_claims'],
 ];
+
+function renderDeFactoSourceCounts(sources: {
+  mcp_search: number;
+  api_search: number;
+  mcp_load: number;
+  custom: number;
+}): string {
+  return `<code>mcp_search=${escapeHtml(String(sources.mcp_search))}</code>, <code>api_search=${escapeHtml(
+    String(sources.api_search),
+  )}</code>, <code>mcp_load=${escapeHtml(String(sources.mcp_load))}</code>, <code>custom=${escapeHtml(
+    String(sources.custom),
+  )}</code>`;
+}
 
 function renderDeFactoStatusBadge(status: DeFactoTermDetails['status']): string {
   const tone = status === 'promoted' ? 'published' : status === 'rejected' ? 'revoked' : 'pending';
@@ -4482,7 +4501,14 @@ export function renderDeFactoTerms(input: {
   terms?: DeFactoTermDetails[];
   analysis?: DeFactoVocabularyAnalysis;
   error?: string;
-  values?: { status?: string; ontologyVersion?: string };
+  values?: {
+    status?: string;
+    ontologyVersion?: string;
+    origin?: string;
+    since?: string;
+    until?: string;
+    windowDays?: string;
+  };
   page?: PageChromeInput;
 }) {
   const values = input.values ?? {};
@@ -4491,14 +4517,25 @@ export function renderDeFactoTerms(input: {
   )
     ? (values.status ?? '')
     : '';
+  const selectedOrigin = (DE_FACTO_ANALYSIS_ORIGINS as readonly string[]).includes(
+    values.origin ?? '',
+  )
+    ? (values.origin ?? '')
+    : '';
   const statusOptions: Array<[string, string]> = [
     ['', 'All statuses'],
     ...DE_FACTO_TERM_STATUSES.map((status): [string, string] => [status, status]),
   ];
+  const originOptions: Array<[string, string]> = [
+    ['', 'All origins'],
+    ['all', 'all'],
+    ['draft_validation', 'draft_validation'],
+    ['runtime_observation', 'runtime_observation'],
+  ];
   const filterForm = `
     <section class="panel">
       <h2>Inspect de facto vocabulary</h2>
-      <p class="hero-sub">Read-only de facto term records and advisory corpus analysis over the anonymous de-facto vocabulary GET routes.</p>
+      <p class="hero-sub">Read-only de facto term records and advisory corpus analysis over the anonymous de-facto vocabulary GET routes, including merged runtime observation summaries.</p>
       <p class="muted">Nothing on this page records candidates, reviews or promotes terms, mutates ontologies, or writes state; no term-review controls are exposed.</p>
       <form method="get" action="/de-facto-terms">
         <label for="de-facto-status">Term status (optional)</label>
@@ -4509,6 +4546,22 @@ export function renderDeFactoTerms(input: {
         <input id="de-facto-ontology-version" name="ontology_version" type="text" maxlength="200" value="${escapeHtml(
           values.ontologyVersion ?? '',
         )}" placeholder="skill-area/v1" />
+        <label for="de-facto-origin">Analysis origin (optional)</label>
+        <select id="de-facto-origin" name="origin">
+          ${renderSelectOptions(originOptions, selectedOrigin)}
+        </select>
+        <label for="de-facto-since">Observed since (optional ISO timestamp, up to 100 characters)</label>
+        <input id="de-facto-since" name="since" type="text" maxlength="100" value="${escapeHtml(
+          values.since ?? '',
+        )}" placeholder="2026-01-01T00:00:00.000Z" />
+        <label for="de-facto-until">Observed until (optional ISO timestamp, up to 100 characters)</label>
+        <input id="de-facto-until" name="until" type="text" maxlength="100" value="${escapeHtml(
+          values.until ?? '',
+        )}" placeholder="2026-12-31T23:59:59.999Z" />
+        <label for="de-facto-window-days">Runtime window days (optional, 1-365)</label>
+        <input id="de-facto-window-days" name="window_days" type="text" maxlength="3" value="${escapeHtml(
+          values.windowDays ?? '',
+        )}" placeholder="90" />
         <button type="submit">Inspect</button>
       </form>
     </section>`;
@@ -4534,7 +4587,9 @@ export function renderDeFactoTerms(input: {
                   [
                     'Term',
                     'Status',
+                    'Origin',
                     'Seen',
+                    'Runtime observations',
                     'First seen',
                     'Last seen',
                     'Reviewed',
@@ -4546,7 +4601,14 @@ export function renderDeFactoTerms(input: {
                       term.term,
                     )}<div class="muted"><code>${escapeHtml(term.urn)}</code></div>`,
                     renderDeFactoStatusBadge(term.status),
+                    escapeHtml(
+                      term.origin ??
+                        ((term.runtime_observation_count ?? 0) > 0
+                          ? 'runtime_observation'
+                          : 'draft_validation'),
+                    ),
                     `<code>${escapeHtml(String(term.seen_count))}</code>`,
+                    `<code>${escapeHtml(String(term.runtime_observation_count ?? 0))}</code>`,
                     escapeHtml(term.first_seen_at),
                     escapeHtml(term.last_seen_at),
                     term.reviewed_by || term.reviewed_at
@@ -4575,10 +4637,40 @@ export function renderDeFactoTerms(input: {
       analysis.candidates.length === 0
         ? '<div class="empty"><p>No candidate terms recorded for this analysis.</p></div>'
         : renderTable(
-            ['Term', 'Occurrences', 'Bound in', 'Unbound in', 'Example version URNs'],
+            [
+              'Term',
+              'Origin',
+              'Occurrences',
+              'Runtime observations',
+              'Runtime sources',
+              'Runtime first observed',
+              'Runtime last observed',
+              'Runtime principals',
+              'Bound in',
+              'Unbound in',
+              'Example version URNs',
+            ],
             analysis.candidates.map((candidate) => [
               `<code>${escapeHtml(candidate.term)}</code> ${copyButton(candidate.term)}`,
+              escapeHtml(
+                candidate.origin ??
+                  ((candidate.runtime_observations ?? 0) > 0
+                    ? 'runtime_observation'
+                    : 'draft_validation'),
+              ),
               `<code>${escapeHtml(String(candidate.occurrences))}</code>`,
+              `<code>${escapeHtml(String(candidate.runtime_observations ?? 0))}</code>`,
+              renderDeFactoSourceCounts(
+                candidate.runtime_sources ?? {
+                  mcp_search: 0,
+                  api_search: 0,
+                  mcp_load: 0,
+                  custom: 0,
+                },
+              ),
+              escapeHtml(candidate.runtime_first_observed_at ?? '—'),
+              escapeHtml(candidate.runtime_last_observed_at ?? '—'),
+              `<code>${escapeHtml(candidate.runtime_distinct_principals ?? '0')}</code>`,
               renderDeFactoCodeList(candidate.bound_in),
               renderDeFactoCodeList(candidate.unbound_in),
               renderDeFactoCodeList(candidate.example_version_urns),
@@ -4614,6 +4706,63 @@ export function renderDeFactoTerms(input: {
     const filterNote = values.ontologyVersion
       ? ` Filtered to ontology version <code>${escapeHtml(values.ontologyVersion)}</code>.`
       : '';
+    const runtime = analysis.runtime_observations;
+    let runtimeSection = '';
+    if (runtime) {
+      const runtimeTotals = `<div class="kv">${kvRow(
+        'total_observations',
+        `<code>${escapeHtml(String(runtime.total_observations))}</code>`,
+      )}${kvRow(
+        'distinct_terms',
+        `<code>${escapeHtml(String(runtime.distinct_terms))}</code>`,
+      )}${kvRow('sources', renderDeFactoSourceCounts(runtime.sources))}${kvRow(
+        'first_observed_at',
+        escapeHtml(runtime.first_observed_at ?? '—'),
+      )}${kvRow(
+        'last_observed_at',
+        escapeHtml(runtime.last_observed_at ?? '—'),
+      )}${kvRow(
+        'distinct_principals',
+        `<code>${escapeHtml(runtime.distinct_principals)}</code>`,
+      )}${kvRow(
+        'window_days',
+        runtime.window_days === null
+          ? '<span class="muted">—</span>'
+          : `<code>${escapeHtml(String(runtime.window_days))}</code>`,
+      )}${kvRow('since', escapeHtml(runtime.since ?? '—'))}${kvRow(
+        'until',
+        escapeHtml(runtime.until ?? '—'),
+      )}</div>`;
+      const runtimeOntologySection =
+        runtime.ontology_versions.length === 0
+          ? '<div class="empty"><p>No runtime ontology-version observations in this window.</p></div>'
+          : renderTable(
+              [
+                'Ontology version',
+                'Observations',
+                'Bound observations',
+                'Unbound observations',
+                'Unclassified observations',
+                'Distinct terms',
+              ],
+              runtime.ontology_versions.map((entry) => [
+                `<a href="/packages?ontology_version=${escapeHtml(
+                  encodeQueryComponent(entry.ontology_version),
+                )}"><code>${escapeHtml(entry.ontology_version)}</code></a>`,
+                `<code>${escapeHtml(String(entry.observations))}</code>`,
+                `<code>${escapeHtml(String(entry.bound_observations))}</code>`,
+                `<code>${escapeHtml(String(entry.unbound_observations))}</code>`,
+                `<code>${escapeHtml(String(entry.unclassified_observations))}</code>`,
+                `<code>${escapeHtml(String(entry.distinct_terms))}</code>`,
+              ]),
+              '',
+              'de-facto-runtime-ontology-table',
+            );
+      runtimeSection = `<h3>Runtime observations (advisory)</h3>
+        <p class="muted">Bounded runtime observation aggregates from the API-only feed; distinct principals are privacy-bucketed and never listed. Observations never mutate ontologies or trigger promotion.</p>
+        ${runtimeTotals}
+        ${runtimeOntologySection}`;
+    }
     analysisSection = `<section class="panel">
       <h2>Advisory corpus analysis</h2>
       <p class="muted">Advisory corpus mining results from read-only capability-claim analysis.${filterNote} Nothing here records candidates, reviews or promotes terms, mutates ontologies, or writes state.</p>
@@ -4623,6 +4772,7 @@ export function renderDeFactoTerms(input: {
       ${candidateSection}
       <h3>Per-ontology analysis</h3>
       ${ontologyAnalysisSection}
+      ${runtimeSection}
     </section>`;
   }
 

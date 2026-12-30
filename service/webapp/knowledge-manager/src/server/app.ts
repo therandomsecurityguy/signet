@@ -786,6 +786,10 @@ codeVerifier,
     const values = {
       status: (c.req.query('status') ?? '').trim(),
       ontologyVersion: (c.req.query('ontology_version') ?? '').trim(),
+      origin: (c.req.query('origin') ?? '').trim(),
+      since: (c.req.query('since') ?? '').trim(),
+      until: (c.req.query('until') ?? '').trim(),
+      windowDays: (c.req.query('window_days') ?? '').trim(),
     };
     const page = buildPageChrome(deps.env, c.req.path, c.req.query(), session);
     const render = (
@@ -820,8 +824,44 @@ codeVerifier,
         validationErrors.push('Status must be candidate, promoted, or rejected.');
       }
     }
+    let originFilter: 'draft_validation' | 'runtime_observation' | 'all' | undefined;
+    if (values.origin) {
+      if (
+        values.origin === 'draft_validation' ||
+        values.origin === 'runtime_observation' ||
+        values.origin === 'all'
+      ) {
+        originFilter = values.origin;
+      } else {
+        validationErrors.push('Origin must be draft_validation, runtime_observation, or all.');
+      }
+    }
     if (values.ontologyVersion.length > 200) {
       validationErrors.push('Ontology version must be at most 200 characters.');
+    }
+    if (values.since.length > 100) {
+      validationErrors.push('Since must be at most 100 characters.');
+    } else if (values.since && !Number.isFinite(Date.parse(values.since))) {
+      validationErrors.push('Since must be a valid timestamp.');
+    }
+    if (values.until.length > 100) {
+      validationErrors.push('Until must be at most 100 characters.');
+    } else if (values.until && !Number.isFinite(Date.parse(values.until))) {
+      validationErrors.push('Until must be a valid timestamp.');
+    }
+    let windowDaysFilter: number | undefined;
+    if (values.windowDays) {
+      const parsed = /^\d+$/.test(values.windowDays) ? Number(values.windowDays) : NaN;
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
+        validationErrors.push('Window days must be an integer between 1 and 365.');
+      } else {
+        windowDaysFilter = parsed;
+      }
+    }
+    const sinceMs = values.since ? Date.parse(values.since) : NaN;
+    const untilMs = values.until ? Date.parse(values.until) : NaN;
+    if (Number.isFinite(sinceMs) && Number.isFinite(untilMs) && sinceMs > untilMs) {
+      validationErrors.push('Since must not be later than until.');
     }
     if (validationErrors.length > 0) {
       return render({ error: validationErrors.join(' ') }, 400);
@@ -843,8 +883,15 @@ codeVerifier,
       readErrors.push(mapped.message);
     }
     try {
+      const analysisOptions = {
+        ...(values.ontologyVersion ? { ontologyVersion: values.ontologyVersion } : {}),
+        ...(originFilter ? { origin: originFilter } : {}),
+        ...(values.since ? { since: values.since } : {}),
+        ...(values.until ? { until: values.until } : {}),
+        ...(windowDaysFilter !== undefined ? { windowDays: windowDaysFilter } : {}),
+      };
       analysis = await deps.registryApi.getDeFactoTermsAnalysis(
-        values.ontologyVersion ? { ontologyVersion: values.ontologyVersion } : undefined,
+        Object.keys(analysisOptions).length > 0 ? analysisOptions : undefined,
       );
     } catch (err) {
       const mapped = mapRegistryApiError(err);

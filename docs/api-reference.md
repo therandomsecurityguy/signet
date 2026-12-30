@@ -938,27 +938,77 @@ writer), or one-way cross-format legacy JSON → authored OWL by passing
 silently dropped).
 | POST | `/v1/compile/skill` | Compile markdown/tool manifest to capability claims |
 | GET | `/v1/de-facto-terms` | List de facto vocabulary terms (optional exact status filter) |
-| GET | `/v1/de-facto-terms/analysis` | Read-only corpus analysis of claims against resolved skill-area ontologies |
+| GET | `/v1/de-facto-terms/analysis` | Read-only corpus analysis of claims and bounded runtime observations against resolved skill-area ontologies |
+| POST | `/v1/de-facto-terms/observations` | Record a bounded, privacy-preserving runtime observation batch (`de-facto:write`) |
 | POST | `/v1/de-facto-terms/{term}/review` | Review a de facto term |
 | GET | `/v1/reviews/pending` | Pending human-review queue |
 
 The read-only de facto vocabulary reads (`GET /v1/de-facto-terms` with optional
 exact `status` filter, and `GET /v1/de-facto-terms/analysis` with optional
-exact `ontology_version` filter) return typed OpenAPI outputs: term URN/term/
-status, first/last-seen timestamps, seen_count, example publication URNs, and
-optional review/promotion metadata; or corpus-mining totals, per-term
-occurrences with bound/unbound ontology versions and example version URNs
-(occurrences desc, then term asc), and per-ontology statistics. They are also
-exposed through MCP `registry.list_de_facto_terms` and
-`registry.get_de_facto_terms_analysis`, the TS/Python SDKs
-(`listDeFactoTerms`/`list_de_facto_terms`,
+exact `ontology_version`, `origin` (`all`/`draft_validation`/
+`runtime_observation`), `since`/`until` timestamps, and `window_days` 1..365
+filters) return typed OpenAPI outputs: term URN/term/status, first/last-seen
+timestamps, seen_count, example publication URNs, optional origin/
+runtime_observation_count, and optional review/promotion metadata; or
+corpus-mining totals, per-term occurrences with bound/unbound ontology versions
+and example version URNs plus additive `origin`, `runtime_observations`,
+`runtime_sources`, `runtime_first_observed_at`/`runtime_last_observed_at`, and
+privacy-bucketed `runtime_distinct_principals`, per-ontology validation
+statistics, and an additive `runtime_observations` window/source/first-last/
+privacy-bucketed principal summary with per-ontology runtime stats plus
+`filters`. Candidates are ordered by combined occurrences plus runtime
+observations desc, then term asc. They are also exposed through MCP
+`registry.list_de_facto_terms` and `registry.get_de_facto_terms_analysis`, the
+TS/Python SDKs (`listDeFactoTerms`/`list_de_facto_terms`,
 `getDeFactoTermsAnalysis`/`get_de_facto_terms_analysis`), anonymous CLI
 `registry-operator de-facto-terms list [--status candidate|promoted|rejected]`
-and `de-facto-terms analysis [--ontology-version <version>]`, and the
-anonymous read-only webapp page `/de-facto-terms` (GET-only; local `status`/
-`ontology_version` validation with 400 and no API call on invalid input;
-fail-soft term/analysis sections). None of these read surfaces records
-candidates, reviews or promotes terms, mutates ontologies, or writes state.
+and `de-facto-terms analysis [--ontology-version <version>] [--origin ...]
+[--since <iso>] [--until <iso>] [--window-days 1..365]`, and the anonymous
+read-only webapp page `/de-facto-terms` (GET-only; local `status`/
+`ontology_version`/`origin`/`since`/`until`/`window_days` validation with 400
+and no API call on invalid input; fail-soft term/analysis sections). None of
+these read surfaces records candidates, reviews or promotes terms, mutates
+ontologies, or writes state.
+
+`POST /v1/de-facto-terms/observations` is the API-only runtime vocabulary
+demand feed (`de-facto:write`, authenticated, audited). It accepts a strict
+JSON object with optional `request_id` (`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
+and `observations` (1..50 entries, body hard-capped at 128 KiB -> `413
+DEFACTO_OBSERVATION_TOO_LARGE`); each entry allows only `term`, `source`
+(`mcp_search`/`api_search`/`mcp_load`/`custom`), optional `ontology_version`,
+optional `ontology_kind` (`skill_area`/`registry_shape`), and optional
+`observed_at` — unknown fields, raw prompts/descriptions/bodies, actor fields,
+tokens, and control characters are rejected with `400
+DEFACTO_OBSERVATION_INVALID`/`VALIDATION_ERROR`. Terms are trimmed and
+normalized to canonical concept-id style (`1..200` ASCII letters/digits/space/
+underscore/hyphen). `observed_at` must parse and be no more than five minutes
+in the future, and is clamped into the server-owned retention window so client
+clocks cannot create future buckets or resurrect expired history. The server
+derives a pseudonymous SHA-256 `actor_ref` from the authenticated principal and
+never stores tokens, emails, display names, or raw input; audit events record
+only counts/metadata. Identical replay of the same actor + `request_id` returns
+`200` with `created: false`; changed content returns `409
+DEFACTO_OBSERVATION_CONFLICT`.
+
+Observations aggregate into bounded per-term daily buckets in operator-only
+`DEFACTO_OBSERVATION_TERM` nodes plus one `DEFACTO_OBSERVATION_STATE` node
+(bounded idempotency ledger of the 256 most recent request keys for 7 days and
+per-day principal counters); both entity types are excluded from public graph
+subgraphs. New observed terms create reviewable `DEFACTO_TERM` candidates with
+`origin: runtime_observation` and are never added to an ontology automatically.
+The feed enforces deployment limits from environment configuration:
+`DE_FACTO_OBSERVATION_RETENTION_DAYS` (default 90, 1..365),
+`DE_FACTO_OBSERVATION_MAX_TERMS` (default 2000, 1..10000),
+`DE_FACTO_OBSERVATION_PRINCIPAL_DAILY_LIMIT` (default 1000, 1..100000), and a
+dedicated per-credential request bucket `DE_FACTO_OBSERVATION_RATE_LIMIT_REQUESTS`
+(default 60 per `RATE_LIMIT_WINDOW_MS`, separate from the general limiter).
+Excess observations are explicitly reported in the receipt's `dropped` count
+and `dropped_reasons` (`term_limit`/`principal_daily_limit`) rather than
+silently growing state. Buckets keep bounded per-day source/ontology-version
+counters and up to 11 pseudonymous principal references per day (overflow is
+bucketed as `11+` on read; exact principal ids are never exposed). The receipt
+is marked `advisory: true` and `affects_ontology: false`; observations never
+change trust ranking, lifecycle, gates, verification, or promotion.
 
 The read-only pending review queue (`GET /v1/reviews/pending`) returns a typed
 OpenAPI output: validated/published versions whose `review_status` is not
@@ -2611,7 +2661,8 @@ The anonymous read-only graph subgraph endpoint is
 `GET /v1/graph/subgraph?root_urn=<urn>&depth=<1..5>` (default depth 3):
 deterministic sorted nodes (`id`, `urn`, `entity_type`, `label`,
 `properties`) and outbound edges (`id`, `from_urn`, `to_urn`, `predicate`,
-`label`) rooted at `root_urn`. Operator-only webhook configuration/delivery, usage-feedback, and
+`label`) rooted at `root_urn`. Operator-only webhook configuration/delivery, usage-feedback,
+runtime de facto observation aggregate/state entities, and
 TUF client-state custody entities (and their relation edges) are excluded from
 the public projection. Missing or operator-only roots return 404
 `GRAPH_ROOT_NOT_FOUND`. The same read-only projection is exposed through MCP
@@ -2686,7 +2737,7 @@ The plaintext token (`agk_<key_id>_<secret>`) is returned once.
 `advisories:write`, `attestations:write`, `public-keys:write`,
 `transparency-logs:write`, `time-aware:write`, `ontologies:write`,
 `policies:write`, `webhooks:write`, `usage-feedback:write`,
-`revalidation:write`. A write requires the scope for
+`revalidation:write`, `de-facto:write`. A write requires the scope for
 its area; the legacy coarse scopes `write`/`lifecycle` (and keys stored
 without any scopes) grant full write access. Reads are not scope-gated by
 default; **webhook subscription and delivery reads are the exception** and

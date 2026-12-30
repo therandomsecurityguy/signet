@@ -154,11 +154,12 @@
                         "policies:write",
                         "webhooks:write",
                         "usage-feedback:write",
-                        "revalidation:write"
+                        "revalidation:write",
+                        "de-facto:write"
                       ]
                     },
                     "minItems": 1,
-                    "maxItems": 16
+                    "maxItems": 17
                   },
                   "ttl_days": {
                     "type": "integer",
@@ -16519,6 +16520,18 @@
                               "type": "string"
                             }
                           },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "draft_validation",
+                              "runtime_observation",
+                              "mixed"
+                            ]
+                          },
+                          "runtime_observation_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
                           "reviewed_by": {
                             "type": "string"
                           },
@@ -16593,11 +16606,54 @@
             "required": false,
             "name": "ontology_version",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft_validation",
+                "runtime_observation",
+                "all"
+              ]
+            },
+            "required": false,
+            "name": "origin",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365
+            },
+            "required": false,
+            "name": "window_days",
+            "in": "query"
           }
         ],
         "responses": {
           "200": {
-            "description": "Read-only corpus analysis of capability claims against resolved skill-area ontologies",
+            "description": "Read-only corpus analysis of capability claims and bounded runtime observations against resolved skill-area ontologies",
             "content": {
               "application/json": {
                 "schema": {
@@ -16674,6 +16730,64 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "origin": {
+                            "type": "string",
+                            "enum": [
+                              "draft_validation",
+                              "runtime_observation",
+                              "mixed"
+                            ]
+                          },
+                          "runtime_observations": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "runtime_sources": {
+                            "type": "object",
+                            "properties": {
+                              "mcp_search": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "api_search": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "mcp_load": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "custom": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "mcp_search",
+                              "api_search",
+                              "mcp_load",
+                              "custom"
+                            ]
+                          },
+                          "runtime_first_observed_at": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "runtime_last_observed_at": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "runtime_distinct_principals": {
+                            "type": "string",
+                            "enum": [
+                              "0",
+                              "1",
+                              "2",
+                              "3-5",
+                              "6-10",
+                              "11+"
+                            ]
                           }
                         },
                         "required": [
@@ -16725,6 +16839,163 @@
                           "unbound_terms"
                         ]
                       }
+                    },
+                    "runtime_observations": {
+                      "type": "object",
+                      "properties": {
+                        "window_days": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 1,
+                          "maximum": 365
+                        },
+                        "since": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "until": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "total_observations": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "distinct_terms": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sources": {
+                          "type": "object",
+                          "properties": {
+                            "mcp_search": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "api_search": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "mcp_load": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "custom": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "mcp_search",
+                            "api_search",
+                            "mcp_load",
+                            "custom"
+                          ]
+                        },
+                        "first_observed_at": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "last_observed_at": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "distinct_principals": {
+                          "type": "string",
+                          "enum": [
+                            "0",
+                            "1",
+                            "2",
+                            "3-5",
+                            "6-10",
+                            "11+"
+                          ]
+                        },
+                        "ontology_versions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "ontology_version": {
+                                "type": "string"
+                              },
+                              "observations": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "bound_observations": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "unbound_observations": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "unclassified_observations": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "distinct_terms": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "ontology_version",
+                              "observations",
+                              "bound_observations",
+                              "unbound_observations",
+                              "unclassified_observations",
+                              "distinct_terms"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "window_days",
+                        "since",
+                        "until",
+                        "total_observations",
+                        "distinct_terms",
+                        "sources",
+                        "first_observed_at",
+                        "last_observed_at",
+                        "distinct_principals",
+                        "ontology_versions"
+                      ]
+                    },
+                    "filters": {
+                      "type": "object",
+                      "properties": {
+                        "origin": {
+                          "type": "string",
+                          "enum": [
+                            "draft_validation",
+                            "runtime_observation",
+                            "all"
+                          ]
+                        },
+                        "since": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "until": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "window_days": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 1,
+                          "maximum": 365
+                        }
+                      },
+                      "required": [
+                        "origin",
+                        "since",
+                        "until",
+                        "window_days"
+                      ]
                     }
                   },
                   "required": [
@@ -16738,6 +17009,462 @@
           },
           "400": {
             "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/de-facto-terms/observations": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request_id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+                  },
+                  "observations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "term": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "mcp_search",
+                            "api_search",
+                            "mcp_load",
+                            "custom"
+                          ]
+                        },
+                        "ontology_version": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "skill_area",
+                            "registry_shape"
+                          ]
+                        },
+                        "observed_at": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "required": [
+                        "term",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 50
+                  }
+                },
+                "required": [
+                  "observations"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical observation batch replay (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "dropped": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "terms_recorded": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "dropped_reasons": {
+                      "type": "object",
+                      "properties": {
+                        "term_limit": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "principal_daily_limit": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "term_limit",
+                        "principal_daily_limit"
+                      ]
+                    },
+                    "received_at": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "advisory": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "affects_ontology": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  },
+                  "required": [
+                    "accepted",
+                    "dropped",
+                    "terms_recorded",
+                    "dropped_reasons",
+                    "received_at",
+                    "created",
+                    "advisory",
+                    "affects_ontology"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Bounded runtime vocabulary observations recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "dropped": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "terms_recorded": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "dropped_reasons": {
+                      "type": "object",
+                      "properties": {
+                        "term_limit": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "principal_daily_limit": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "term_limit",
+                        "principal_daily_limit"
+                      ]
+                    },
+                    "received_at": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "created": {
+                      "type": "boolean"
+                    },
+                    "advisory": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "affects_ontology": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  },
+                  "required": [
+                    "accepted",
+                    "dropped",
+                    "terms_recorded",
+                    "dropped_reasons",
+                    "received_at",
+                    "created",
+                    "advisory",
+                    "affects_ontology"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid observation batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "de-facto:write scope or namespace denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "request_id conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Observation batch exceeds the byte limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Observation rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
             "content": {
               "application/json": {
                 "schema": {
@@ -16864,6 +17591,18 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "draft_validation",
+                        "runtime_observation",
+                        "mixed"
+                      ]
+                    },
+                    "runtime_observation_count": {
+                      "type": "integer",
+                      "minimum": 0
                     },
                     "reviewed_by": {
                       "type": "string"

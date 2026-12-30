@@ -635,6 +635,9 @@ describe('RegistryClient', () => {
       'http://registry.test/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1': {
         body: analysis,
       },
+      'http://registry.test/v1/de-facto-terms/analysis?origin=runtime_observation&window_days=30': {
+        body: analysis,
+      },
     });
     const client = new RegistryClient({ baseUrl: 'http://registry.test', fetch: fetchFn });
     await expect(client.listDeFactoTerms()).resolves.toEqual({ terms: [term] });
@@ -644,6 +647,12 @@ describe('RegistryClient', () => {
     await expect(client.getDeFactoTermsAnalysis()).resolves.toEqual(analysis);
     await expect(
       client.getDeFactoTermsAnalysis({ ontology_version: 'skill-area/v1' }),
+    ).resolves.toEqual(analysis);
+    await expect(
+      client.getDeFactoTermsAnalysis({
+        origin: 'runtime_observation',
+        window_days: 30,
+      }),
     ).resolves.toEqual(analysis);
   });
 

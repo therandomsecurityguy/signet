@@ -174,6 +174,11 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
   const registryCore = buildRegistryCore({
     graph_backend: env.REGISTRY_GRAPH_BACKEND,
     write_gate: reclamationWriteGate,
+    de_facto_observations: {
+      retention_days: env.DE_FACTO_OBSERVATION_RETENTION_DAYS,
+      max_terms: env.DE_FACTO_OBSERVATION_MAX_TERMS,
+      principal_daily_limit: env.DE_FACTO_OBSERVATION_PRINCIPAL_DAILY_LIMIT,
+    },
     ...(d1Client ? { d1_client: d1Client } : {}),
     ...(overrides.artifact_store ? { artifact_store: overrides.artifact_store } : {}),
     ...(env.REGISTRY_GRAPH_STATE_FILE ? { graph_state_file: env.REGISTRY_GRAPH_STATE_FILE } : {}),

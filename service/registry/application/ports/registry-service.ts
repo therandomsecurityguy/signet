@@ -1229,6 +1229,50 @@ export type RegistryCompileSkillResult = {
   };
 };
 
+export type RegistryDeFactoObservationSource =
+  | 'mcp_search'
+  | 'api_search'
+  | 'mcp_load'
+  | 'custom';
+
+export type RegistryDeFactoObservationOrigin =
+  | 'draft_validation'
+  | 'runtime_observation'
+  | 'all';
+
+export type RegistryDeFactoPrincipalBucket =
+  | '0'
+  | '1'
+  | '2'
+  | '3-5'
+  | '6-10'
+  | '11+';
+
+export type RegistryDeFactoSourceCounts = Record<RegistryDeFactoObservationSource, number>;
+
+export type RegistryDeFactoObservationInput = {
+  term: string;
+  source: RegistryDeFactoObservationSource;
+  ontology_version?: string;
+  ontology_kind?: 'skill_area' | 'registry_shape';
+  observed_at?: string;
+};
+
+export type RegistryDeFactoObservationReceipt = {
+  accepted: number;
+  dropped: number;
+  terms_recorded: number;
+  dropped_reasons: {
+    term_limit: number;
+    principal_daily_limit: number;
+  };
+  received_at: string;
+  request_id?: string;
+  created: boolean;
+  advisory: true;
+  affects_ontology: false;
+};
+
 export type RegistryDeFactoTermDetails = {
   urn: string;
   term: string;
@@ -1237,6 +1281,8 @@ export type RegistryDeFactoTermDetails = {
   last_seen_at: string;
   seen_count: number;
   example_publication_urns: string[];
+  origin?: 'draft_validation' | 'runtime_observation' | 'mixed';
+  runtime_observation_count?: number;
   reviewed_by?: string;
   reviewed_at?: string;
   promoted_into_ontology_version?: string;
@@ -1248,6 +1294,34 @@ export type RegistryDeFactoTermCandidateAnalysis = {
   bound_in: string[];
   unbound_in: string[];
   example_version_urns: string[];
+  origin: 'draft_validation' | 'runtime_observation' | 'mixed';
+  runtime_observations: number;
+  runtime_sources: RegistryDeFactoSourceCounts;
+  runtime_first_observed_at: string | null;
+  runtime_last_observed_at: string | null;
+  runtime_distinct_principals: RegistryDeFactoPrincipalBucket;
+};
+
+export type RegistryDeFactoRuntimeOntologyAnalysis = {
+  ontology_version: string;
+  observations: number;
+  bound_observations: number;
+  unbound_observations: number;
+  unclassified_observations: number;
+  distinct_terms: number;
+};
+
+export type RegistryDeFactoRuntimeObservationSummary = {
+  window_days: number | null;
+  since: string | null;
+  until: string | null;
+  total_observations: number;
+  distinct_terms: number;
+  sources: RegistryDeFactoSourceCounts;
+  first_observed_at: string | null;
+  last_observed_at: string | null;
+  distinct_principals: RegistryDeFactoPrincipalBucket;
+  ontology_versions: RegistryDeFactoRuntimeOntologyAnalysis[];
 };
 
 export type RegistryDeFactoOntologyAnalysis = {
@@ -1277,6 +1351,13 @@ export type RegistryDeFactoVocabularyAnalysis = {
   };
   candidates: RegistryDeFactoTermCandidateAnalysis[];
   ontology_versions: RegistryDeFactoOntologyAnalysis[];
+  runtime_observations: RegistryDeFactoRuntimeObservationSummary;
+  filters: {
+    origin: RegistryDeFactoObservationOrigin;
+    since: string | null;
+    until: string | null;
+    window_days: number | null;
+  };
 };
 
 export type RegistryGovernanceTransparencyComparison = {
@@ -2572,7 +2653,19 @@ export interface RegistryService {
     ontology_version?: string;
   }): Promise<RegistryCompileSkillResult>;
   listDeFactoTerms(input?: { status?: 'candidate' | 'promoted' | 'rejected' }): Promise<{ terms: RegistryDeFactoTermDetails[] }>;
-  analyzeDeFactoVocabulary(input?: { ontology_version?: string }): Promise<RegistryDeFactoVocabularyAnalysis>;
+  recordDeFactoObservations(input: {
+    actor_type: string;
+    actor_ref: string;
+    request_id?: string;
+    observations: RegistryDeFactoObservationInput[];
+  }): Promise<RegistryDeFactoObservationReceipt>;
+  analyzeDeFactoVocabulary(input?: {
+    ontology_version?: string;
+    origin?: RegistryDeFactoObservationOrigin;
+    since?: string;
+    until?: string;
+    window_days?: number;
+  }): Promise<RegistryDeFactoVocabularyAnalysis>;
   reviewDeFactoTerm(input: {
     term: string;
     action: 'promote' | 'reject';

@@ -17,6 +17,7 @@ export const REGISTRY_WRITE_SCOPES = [
   'webhooks:write',
   'usage-feedback:write',
   'revalidation:write',
+  'de-facto:write',
 ] as const;
 
 export type RegistryWriteScope = (typeof REGISTRY_WRITE_SCOPES)[number];
@@ -37,6 +38,9 @@ const PATH_SCOPE_PREFIXES: ReadonlyArray<[prefix: string, scope: RegistryWriteSc
   // an unscoped path.
   ['/v1/ontology-packages', 'ontologies:write'],
   ['/v1/ontology-current', 'ontologies:write'],
+  // Runtime vocabulary observations are a bounded advisory feed, distinct
+  // from ontology/de-facto governance writes (review/promote).
+  ['/v1/de-facto-terms/observations', 'de-facto:write'],
   ['/v1/de-facto-terms', 'ontologies:write'],
   // Policy packages gate draft validation and certification, so they are a
   // governance surface with their own scope.

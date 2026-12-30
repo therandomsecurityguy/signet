@@ -123,10 +123,13 @@ For the readiness battery and safe-to-use read surfaces, see
   drift reports, certified-impact queues, per-declared-kind attention scans,
   and exact-evidence published validation-report impact for both kinds.
 - Capability-claim ontology binding, disjoint-combination checks, de facto
-  vocabulary mining with human-reviewed promotion, advisory LLM validation,
-  human review workflow, pending-review queue, tags, freshness signals, and
-  recertification/revalidation jobs (opt-in automatic recertification via
-  job `mode=recertify`).
+  vocabulary mining with human-reviewed promotion, bounded privacy-preserving
+  API-only runtime de facto observation feeds (allowlisted canonical term
+  batches, pseudonymous attribution, idempotent replay, deployment caps, and
+  additive privacy-bucketed analysis merge without automatic ontology
+  mutation), advisory LLM validation, human review workflow, pending-review
+  queue, tags, freshness signals, and recertification/revalidation jobs
+  (opt-in automatic recertification via job `mode=recertify`).
 - Read-only operator attention inbox (`GET /v1/attention`) aggregating trust
   posture, recertification, ontology governance, reviews, advisories, and
   transparency signals.

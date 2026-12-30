@@ -282,8 +282,9 @@ Its first job is local-first bootstrap:
   (`GET /v1/ontology-packages/{ontologyVersion}`)
 - `registry-operator de-facto-terms list [--status candidate|promoted|rejected]`
   — read-only de facto vocabulary terms (`GET /v1/de-facto-terms`)
-- `registry-operator de-facto-terms analysis [--ontology-version <version>]`
-  — read-only advisory corpus analysis (`GET /v1/de-facto-terms/analysis`)
+- `registry-operator de-facto-terms analysis [--ontology-version <version>] [--origin draft_validation|runtime_observation|all] [--since <iso>] [--until <iso>] [--window-days 1..365]`
+  — read-only advisory analysis including bounded runtime observations
+  (`GET /v1/de-facto-terms/analysis`)
 - `registry-operator usage-signals get (--publication-urn <urn> | --artifact-sha256 <hex>)`
   — read-only aggregate deployment-local usage counts/timestamps for exactly
   one target (`GET /v1/usage-signals`; `usage: null` when unrecorded)
@@ -711,9 +712,12 @@ registry-operator ontology-packages get --ontology-version skill-area/v1
 `GET /v1/de-facto-terms` and `GET /v1/de-facto-terms/analysis` endpoints
 (Cloudflare Access headers applied when configured, JSON stdout, no writes).
 `list` accepts an optional exact `--status candidate|promoted|rejected`;
-`analysis` accepts an optional 1-200 character `--ontology-version` filter.
-These reads never record candidates, review or promote terms, mutate
-ontologies, or write state.
+`analysis` accepts optional 1-200 character `--ontology-version`,
+`--origin draft_validation|runtime_observation|all`, parseable
+`--since`/`--until` timestamps (≤100 chars, ordered), and
+`--window-days 1..365` filters. These reads never record candidates, review
+or promote terms, mutate ontologies, or write state (runtime observation
+ingestion is API-only via `POST /v1/de-facto-terms/observations`).
 
 ```bash
 registry-operator de-facto-terms list --status promoted

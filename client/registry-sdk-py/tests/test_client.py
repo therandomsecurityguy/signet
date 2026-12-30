@@ -1096,6 +1096,7 @@ def test_de_facto_terms_reads_and_validation():
         f"{base}/v1/de-facto-terms?status=promoted": terms,
         f"{base}/v1/de-facto-terms/analysis": analysis,
         f"{base}/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1": analysis,
+        f"{base}/v1/de-facto-terms/analysis?origin=runtime_observation&since=2026-01-01T00%3A00%3A00Z&window_days=30": analysis,
     }
     opener = RecordingOpener(routes)
     client = RegistryClient(base, headers={"CF-Access-Client-Id": "cf-id"}, opener=opener)
@@ -1103,11 +1104,20 @@ def test_de_facto_terms_reads_and_validation():
     assert client.list_de_facto_terms(status="promoted") == terms
     assert client.get_de_facto_terms_analysis() == analysis
     assert client.get_de_facto_terms_analysis(ontology_version="skill-area/v1") == analysis
+    assert (
+        client.get_de_facto_terms_analysis(
+            origin="runtime_observation",
+            since="2026-01-01T00:00:00Z",
+            window_days=30,
+        )
+        == analysis
+    )
     assert [request.full_url for request in opener.requests] == [
         f"{base}/v1/de-facto-terms",
         f"{base}/v1/de-facto-terms?status=promoted",
         f"{base}/v1/de-facto-terms/analysis",
         f"{base}/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1",
+        f"{base}/v1/de-facto-terms/analysis?origin=runtime_observation&since=2026-01-01T00%3A00%3A00Z&window_days=30",
     ]
     for request in opener.requests:
         assert request.get_method() == "GET"
@@ -1125,6 +1135,21 @@ def test_de_facto_terms_reads_and_validation():
                 ontology_version=ontology_version  # type: ignore[arg-type]
             )
         assert version_exc.value.status == 400
+    for origin in ("bogus", "", 1, True):
+        with pytest.raises(RegistryClientError) as origin_exc:
+            client.get_de_facto_terms_analysis(origin=origin)  # type: ignore[arg-type]
+        assert origin_exc.value.status == 400
+    for field_name in ("since", "until"):
+        for value in ("", "x" * 101, 1, True):
+            with pytest.raises(RegistryClientError) as time_exc:
+                client.get_de_facto_terms_analysis(**{field_name: value})  # type: ignore[arg-type]
+            assert time_exc.value.status == 400
+    for window_days in (0, 366, 1.5, "30", True):
+        with pytest.raises(RegistryClientError) as window_exc:
+            client.get_de_facto_terms_analysis(
+                window_days=window_days  # type: ignore[arg-type]
+            )
+        assert window_exc.value.status == 400
 
 
 def test_governance_log_proof_validation_and_404():

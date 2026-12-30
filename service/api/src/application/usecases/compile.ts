@@ -1,5 +1,6 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
 import type { CompileSkillInput, ReviewDeFactoTermInput } from '../../contracts/compile.js';
+import type { DeFactoObservationInput } from '../../contracts/de-facto-terms.js';
 import type { RegistryWriteContext } from '../ports/registry-write-context.js';
 
 export class CompileUseCase {
@@ -45,8 +46,38 @@ export class DeFactoTermsUseCase {
     return await this.registry.listDeFactoTerms(input);
   }
 
-  async analyze(input?: { ontology_version?: string }) {
+  async analyze(input?: {
+    ontology_version?: string;
+    origin?: 'draft_validation' | 'runtime_observation' | 'all';
+    since?: string;
+    until?: string;
+    window_days?: number;
+  }) {
     return await this.registry.analyzeDeFactoVocabulary(input);
+  }
+
+  async observe(input: {
+    actor_type: string;
+    actor_ref: string;
+    request_id?: string;
+    observations: DeFactoObservationInput[];
+  }) {
+    return await this.registry.recordDeFactoObservations({
+      actor_type: input.actor_type,
+      actor_ref: input.actor_ref,
+      ...(input.request_id !== undefined ? { request_id: input.request_id } : {}),
+      observations: input.observations.map((observation) => ({
+        term: observation.term,
+        source: observation.source,
+        ...(observation.ontology_version !== undefined
+          ? { ontology_version: observation.ontology_version }
+          : {}),
+        ...(observation.ontology_kind !== undefined
+          ? { ontology_kind: observation.ontology_kind }
+          : {}),
+        ...(observation.observed_at !== undefined ? { observed_at: observation.observed_at } : {}),
+      })),
+    });
   }
 
   async review(input: { term: string } & ReviewDeFactoTermInput) {

@@ -131,18 +131,23 @@ const emptyAnalysis: DeFactoVocabularyAnalysis = {
 };
 
 type StatusFilter = 'candidate' | 'promoted' | 'rejected';
+type AnalysisOptions = {
+  ontologyVersion?: string;
+  origin?: 'draft_validation' | 'runtime_observation' | 'all';
+  since?: string;
+  until?: string;
+  windowDays?: number;
+};
 
 function makeDeFactoTermsApp(
   options: {
     listTerms?: (opts?: { status?: StatusFilter }) => Promise<{ terms: DeFactoTermDetails[] }>;
-    analysis?: (opts?: {
-      ontologyVersion?: string;
-    }) => Promise<DeFactoVocabularyAnalysis>;
+    analysis?: (opts?: AnalysisOptions) => Promise<DeFactoVocabularyAnalysis>;
   } = {},
 ) {
   const calls = {
     lists: [] as Array<{ status?: StatusFilter } | undefined>,
-    analyses: [] as Array<{ ontologyVersion?: string } | undefined>,
+    analyses: [] as Array<AnalysisOptions | undefined>,
   };
   const registryApi = {
     listDeFactoTerms: async (opts?: { status?: StatusFilter }) => {
@@ -150,7 +155,7 @@ function makeDeFactoTermsApp(
       if (options.listTerms) return await options.listTerms(opts);
       return { terms: termFixtures };
     },
-    getDeFactoTermsAnalysis: async (opts?: { ontologyVersion?: string }) => {
+    getDeFactoTermsAnalysis: async (opts?: AnalysisOptions) => {
       calls.analyses.push(opts);
       if (options.analysis) return await options.analysis(opts);
       return analysisFixture;
@@ -200,12 +205,21 @@ describe('HttpRegistryApiClient de facto vocabulary reads', () => {
     await expect(
       client.getDeFactoTermsAnalysis({ ontologyVersion: 'skill-area/v1 beta' }),
     ).resolves.toEqual(analysisFixture);
+    await expect(
+      client.getDeFactoTermsAnalysis({
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        windowDays: 30,
+      }),
+    ).resolves.toEqual(analysisFixture);
 
     expect(seen.map((entry) => entry.url)).toEqual([
       `${apiOrigin}/v1/de-facto-terms`,
       `${apiOrigin}/v1/de-facto-terms?status=candidate`,
       `${apiOrigin}/v1/de-facto-terms/analysis`,
       `${apiOrigin}/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1+beta`,
+      `${apiOrigin}/v1/de-facto-terms/analysis?origin=runtime_observation&since=2026-01-01T00%3A00%3A00.000Z&until=2026-12-31T00%3A00%3A00.000Z&window_days=30`,
     ]);
     for (const entry of seen) {
       expect(entry.method).toBe('GET');
@@ -363,6 +377,86 @@ describe('GET /de-facto-terms', () => {
 
     expect(calls.lists).toEqual([]);
     expect(calls.analyses).toEqual([]);
+  });
+
+  it('forwards and locally validates runtime analysis filters and renders runtime summaries', async () => {
+    const runtimeAnalysis: DeFactoVocabularyAnalysis = {
+      ...analysisFixture,
+      candidates: [
+        {
+          ...analysisFixture.candidates[0]!,
+          origin: 'mixed',
+          runtime_observations: 3,
+          runtime_sources: { mcp_search: 2, api_search: 1, mcp_load: 0, custom: 0 },
+          runtime_first_observed_at: '2026-02-01T00:00:00.000Z',
+          runtime_last_observed_at: '2026-02-10T00:00:00.000Z',
+          runtime_distinct_principals: '3-5',
+        },
+        analysisFixture.candidates[1]!,
+      ],
+      filters: {
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        window_days: 30,
+      },
+      runtime_observations: {
+        window_days: 30,
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        total_observations: 3,
+        distinct_terms: 1,
+        sources: { mcp_search: 2, api_search: 1, mcp_load: 0, custom: 0 },
+        first_observed_at: '2026-02-01T00:00:00.000Z',
+        last_observed_at: '2026-02-10T00:00:00.000Z',
+        distinct_principals: '3-5',
+        ontology_versions: [
+          {
+            ontology_version: 'skill-area/v1',
+            observations: 3,
+            bound_observations: 1,
+            unbound_observations: 2,
+            unclassified_observations: 0,
+            distinct_terms: 1,
+          },
+        ],
+      },
+    };
+    const { app, calls } = makeDeFactoTermsApp({ analysis: async () => runtimeAnalysis });
+
+    const filtered = await app.request(
+      '/de-facto-terms?origin=runtime_observation&since=2026-01-01T00%3A00%3A00.000Z&until=2026-12-31T00%3A00%3A00.000Z&window_days=30',
+    );
+    expect(filtered.status).toBe(200);
+    expect(calls.analyses).toEqual([
+      {
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        windowDays: 30,
+      },
+    ]);
+    const html = await filtered.text();
+    expect(html).toContain('id="de-facto-runtime-ontology-table"');
+    expect(html).toContain('total_observations');
+    expect(html).toContain('mcp_search=2');
+    expect(html).toContain('3-5');
+    expect(html).toContain('runtime_observation');
+
+    for (const [query, message] of [
+      ['origin=bogus', 'Origin must be draft_validation, runtime_observation, or all.'],
+      ['since=not-a-date', 'Since must be a valid timestamp.'],
+      ['until=not-a-date', 'Until must be a valid timestamp.'],
+      ['since=2026-12-31T00%3A00%3A00Z&until=2026-01-01T00%3A00%3A00Z', 'Since must not be later than until.'],
+      ['window_days=0', 'Window days must be an integer between 1 and 365.'],
+      ['window_days=366', 'Window days must be an integer between 1 and 365.'],
+      ['window_days=abc', 'Window days must be an integer between 1 and 365.'],
+    ] as const) {
+      const res = await app.request(`/de-facto-terms?${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain(message);
+    }
+    expect(calls.analyses).toHaveLength(1);
   });
 
   it('renders empty terms and empty analysis states with zero totals', async () => {

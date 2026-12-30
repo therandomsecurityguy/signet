@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto'
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
 import { AttentionInboxService } from '../../../registry/application/services/attention-inbox.js';
 import { canonicalJsonString } from '../../../registry/application/services/canonical-json.js';
+import { normalizeClaimTerm } from '../../../registry/application/services/semantic-compiler.js';
 import { DefaultRegistryService } from '../../../registry/application/services/default-registry-service.js';
 import {
   wrapArtifactStoreWithWriteGate,
@@ -269,6 +270,59 @@ export async function runTrustabilityBackendPack(
   assert.deepEqual(analyzedTerm.unbound_in, [ontologyVersion]);
   assert.deepEqual(analyzedTerm.bound_in, []);
 
+  // Runtime de facto observations aggregate idempotently and merge into the
+  // read-only analysis without mutating ontology packages.
+  const runtimeObserver = createHash('sha256')
+    .update(`pack-runtime-observer-${suffix}`, 'utf8')
+    .digest('hex');
+  const runtimeDeFactoTerm = normalizeClaimTerm(deFactoTerm);
+  const runtimeObservationBody = {
+    actor_type: 'api_key',
+    actor_ref: runtimeObserver,
+    request_id: `pack-obs-${suffix}`,
+    observations: [
+      {
+        term: runtimeDeFactoTerm,
+        source: 'mcp_search' as const,
+        ontology_version: ontologyVersion,
+      },
+      {
+        term: 'telemetry',
+        source: 'api_search' as const,
+        ontology_version: ontologyVersion,
+      },
+    ],
+  };
+  const recordedObservation = await service.recordDeFactoObservations(runtimeObservationBody);
+  assert.equal(recordedObservation.created, true);
+  assert.equal(recordedObservation.accepted, 2);
+  assert.equal(recordedObservation.dropped, 0);
+  const replayedObservation = await service.recordDeFactoObservations(runtimeObservationBody);
+  assert.equal(replayedObservation.created, false);
+  assert.equal(replayedObservation.accepted, 2);
+  const runtimeAnalysis = await service.analyzeDeFactoVocabulary({
+    ontology_version: ontologyVersion,
+    origin: 'runtime_observation',
+    window_days: 30,
+  });
+  assert.equal(runtimeAnalysis.runtime_observations.total_observations, 2);
+  assert.equal(runtimeAnalysis.runtime_observations.distinct_terms, 2);
+  assert.equal(runtimeAnalysis.runtime_observations.distinct_principals, '1');
+  assert.deepEqual(runtimeAnalysis.runtime_observations.sources, {
+    mcp_search: 1,
+    api_search: 1,
+    mcp_load: 0,
+    custom: 0,
+  });
+  const runtimeTerm = runtimeAnalysis.candidates.find(
+    (entry) => entry.term === runtimeDeFactoTerm,
+  );
+  assert.ok(runtimeTerm);
+  assert.equal(runtimeTerm.origin, 'runtime_observation');
+  assert.equal(runtimeTerm.runtime_observations, 1);
+  assert.deepEqual(runtimeTerm.unbound_in, [ontologyVersion]);
+  assert.ok(!JSON.stringify(runtimeAnalysis).includes(runtimeObserver));
+
   // Policy simulation is a dry run with zero lifecycle/artifact/node writes.
   const governanceLogBeforeSimulation = await service.getGovernanceLogState();
   const taskCountBeforeSimulation = (await options.graph.listNodesByType('TASK')).length;
@@ -530,11 +584,30 @@ export async function runTrustabilityBackendPack(
 
     const reopenedTerms = await reopened.listDeFactoTerms({ status: 'candidate' });
     assert.ok(reopenedTerms.terms.some((term) => term.term === deFactoTerm));
+    const reopenedRuntimeCandidate = reopenedTerms.terms.find(
+      (term) => term.term === runtimeDeFactoTerm,
+    );
+    assert.ok(reopenedRuntimeCandidate);
+    assert.equal(reopenedRuntimeCandidate.origin, 'runtime_observation');
+    assert.equal(reopenedRuntimeCandidate.runtime_observation_count, 1);
     const reopenedAnalysis = await reopened.analyzeDeFactoVocabulary({
       ontology_version: ontologyVersion,
     });
     assert.ok(
-      reopenedAnalysis.candidates.some((candidate) => candidate.term === deFactoTerm),
+      reopenedAnalysis.candidates.some(
+        (candidate) => candidate.term === deFactoTerm && candidate.occurrences >= 1,
+      ),
+    );
+    const reopenedTerm = reopenedAnalysis.candidates.find(
+      (candidate) => candidate.term === runtimeDeFactoTerm,
+    );
+    assert.ok(reopenedTerm);
+    assert.equal(reopenedTerm.origin, 'runtime_observation');
+    assert.equal(reopenedTerm.runtime_observations, 1);
+    assert.equal(reopenedAnalysis.runtime_observations.total_observations, 2);
+    assert.equal(reopenedAnalysis.runtime_observations.distinct_principals, '1');
+    assert.ok(
+      reopenedAnalysis.candidates.some((candidate) => candidate.term === 'telemetry'),
     );
 
     const reopenedUsage = await reopened.getUsageSignal({ publication_urn: skillVersionUrn });

@@ -883,7 +883,7 @@ export class ToolRegistry {
         name: ToolName.RegistryListDeFactoTerms,
         version: '1.0.0',
         description:
-          'Read-only list of de facto vocabulary terms sorted by term: URN, term, status (candidate/promoted/rejected), first/last seen timestamps, seen_count, example publication URNs, and optional reviewer/reviewed_at/promoted_into_ontology_version. Optional exact status filter. No writes, candidate recording, or promotion.',
+          'Read-only list of de facto vocabulary terms sorted by term: URN, term, status (candidate/promoted/rejected), first/last seen timestamps, seen_count, example publication URNs, optional origin/runtime_observation_count, and optional reviewer/reviewed_at/promoted_into_ontology_version. Optional exact status filter. No writes, candidate recording, or promotion.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryListDeFactoTermsInputSchema,
         outputSchema: RegistryListDeFactoTermsOutputSchema,
@@ -892,7 +892,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetDeFactoTermsAnalysis,
         version: '1.0.0',
         description:
-          'Read-only advisory corpus mining over skill/agent version snapshots: totals (versions analyzed/with claims/without ontology, claims/distinct/bound/unbound), per-term occurrences with bound_in/unbound_in/example_version_urns ordered occurrences desc then term asc, and per-ontology statistics. Optional exact ontology_version filter. No writes, candidate recording, promotion, or ontology mutation.',
+          'Read-only advisory analysis over skill/agent version snapshots and bounded runtime de facto observation aggregates: totals (versions analyzed/with claims/without ontology, claims/distinct/bound/unbound), per-term occurrences plus runtime totals/sources/bucketed distinct principals with bound_in/unbound_in/example_version_urns, per-ontology validation statistics, and a privacy-bucketed runtime_observations summary. Optional exact ontology_version filter, origin (all/draft_validation/runtime_observation), since/until timestamps, and window_days 1..365. No writes, candidate recording, promotion, or ontology mutation.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetDeFactoTermsAnalysisInputSchema,
         outputSchema: RegistryGetDeFactoTermsAnalysisOutputSchema,

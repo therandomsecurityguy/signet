@@ -1,0 +1,8 @@
+name: DEFACTO_OBSERVATION_STATE
+doc: Operator-only singleton state for runtime de facto observation feeds: bounded idempotency ledger, per-day pseudonymous principal quotas, and aggregate drop counters.
+urn_template: "urn:sg:defacto-observation:state"
+key_fields:
+  - schema
+aspects:
+  - Ownership
+  - Tags

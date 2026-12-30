@@ -1245,6 +1245,24 @@ describe('Tool API routes', () => {
       },
       candidates: [],
       ontology_versions: [],
+      filters: {
+        origin: 'all',
+        since: null,
+        until: null,
+        window_days: null,
+      },
+      runtime_observations: {
+        window_days: null,
+        since: null,
+        until: null,
+        total_observations: 0,
+        distinct_terms: 0,
+        sources: { mcp_search: 0, api_search: 0, mcp_load: 0, custom: 0 },
+        first_observed_at: null,
+        last_observed_at: null,
+        distinct_principals: '0',
+        ontology_versions: [],
+      },
     });
 
     for (const [tool, raw_input] of [

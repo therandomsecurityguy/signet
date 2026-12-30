@@ -37,6 +37,7 @@ describe('scope mapping', () => {
     expect(requiredWriteScopeForPath('/v1/transparency-logs/reconcile')).toBe('transparency-logs:write');
     expect(requiredWriteScopeForPath('/v1/ontology-packages')).toBe('ontologies:write');
     expect(requiredWriteScopeForPath('/v1/de-facto-terms/otel/review')).toBe('ontologies:write');
+    expect(requiredWriteScopeForPath('/v1/de-facto-terms/observations')).toBe('de-facto:write');
     expect(requiredWriteScopeForPath('/v1/policy-packages')).toBe('policies:write');
     expect(requiredWriteScopeForPath('/v1/compile/skill')).toBe('skills:write');
     expect(requiredWriteScopeForPath('/v1/webhook-subscriptions')).toBe('webhooks:write');
