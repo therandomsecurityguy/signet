@@ -600,10 +600,12 @@ What you get:
   rotation posture: key windows, rotation chain links/evidence, and the
   expiring/expired/revoked/superseded-without-successor attention list
   (optional 1..365-day expiry window); no writes or secrets.
-- `get_witness_coverage(include_scoring=...)` — read-only cross-log witness
-  coverage from cryptographic evidence (per-log/total checkpoints witnessed,
-  recency, cross-log totals); optional keyword boolean `include_scoring` adds
-  advisory deterministic trust scoring never read by gates.
+- `get_witness_coverage(include_scoring=...)` — read-only trust-aware cross-log
+  witness coverage from currently-trusted cryptographic evidence
+  (per-log/total checkpoints witnessed, recency, cross-log totals, witness/log
+  trust status; revoked/untrusted entries contribute zero counts); optional
+  keyword boolean `include_scoring` adds advisory deterministic trust scoring
+  never read by gates.
 - `list_policy_packages()` / `get_policy_package(policy_version)` — read-only
   policy packages with normalized gates (`null` when unreadable) and shapes
   (404 `POLICY_PACKAGE_NOT_FOUND` for missing records; no gate execution or

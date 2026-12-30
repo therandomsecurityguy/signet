@@ -27646,12 +27646,27 @@
                           "witness_id": {
                             "type": "string"
                           },
+                          "trust_status": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          },
+                          "revoked_reason": {
+                            "type": "string"
+                          },
                           "logs": {
                             "type": "array",
                             "items": {
                               "type": "object",
                               "properties": {
                                 "log_id": {
+                                  "type": "string"
+                                },
+                                "log_trust_status": {
                                   "type": "string"
                                 },
                                 "checkpoints_witnessed": {

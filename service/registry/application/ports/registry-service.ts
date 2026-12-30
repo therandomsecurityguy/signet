@@ -192,6 +192,7 @@ export type RegistryTransparencyWitnessSummary = {
 
 export type RegistryTransparencyWitnessLogCoverage = {
   log_id: string;
+  log_trust_status?: string;
   checkpoints_witnessed: number;
   last_witnessed_at?: string;
 };
@@ -219,8 +220,12 @@ export type RegistryTransparencyWitnessScoring = {
 
 export type RegistryTransparencyWitnessCoverageEntry = {
   witness_id: string;
+  trust_status?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+  revoked_reason?: string;
   logs: RegistryTransparencyWitnessLogCoverage[];
-  /** Logs where this witness holds evidence for at least one checkpoint. */
+  /** Logs where this witness holds currently-trusted evidence for at least one checkpoint. */
   logs_witnessed: number;
   checkpoints_witnessed: number;
   last_witnessed_at?: string;

@@ -11790,8 +11790,13 @@ export interface paths {
                             };
                             witnesses: {
                                 witness_id: string;
+                                trust_status?: string;
+                                revoked_at?: string;
+                                revoked_by?: string;
+                                revoked_reason?: string;
                                 logs: {
                                     log_id: string;
+                                    log_trust_status?: string;
                                     checkpoints_witnessed: number;
                                     last_witnessed_at?: string;
                                 }[];

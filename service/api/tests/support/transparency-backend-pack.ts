@@ -372,6 +372,22 @@ export async function runTransparencyBackendPack(
   assert.ok(betaCheckAfter);
   assert.equal(betaCheckAfter.verification_status, 'verified');
 
+  const coverageAfterWitnessRevocation = await service.getTransparencyWitnessCoverage();
+  const alphaCoverageAfterRevocation = coverageAfterWitnessRevocation.witnesses.find(
+    (witness) => witness.witness_id === alphaWitnessId,
+  );
+  assert.ok(alphaCoverageAfterRevocation);
+  assert.equal(alphaCoverageAfterRevocation.trust_status, 'revoked');
+  assert.equal(alphaCoverageAfterRevocation.logs_witnessed, 0);
+  assert.equal(alphaCoverageAfterRevocation.checkpoints_witnessed, 0);
+  assert.equal(alphaCoverageAfterRevocation.logs[0]?.log_trust_status, 'trusted');
+  const betaCoverageAfterWitnessRevocation = coverageAfterWitnessRevocation.witnesses.find(
+    (witness) => witness.witness_id === betaWitnessId,
+  );
+  assert.ok(betaCoverageAfterWitnessRevocation);
+  assert.equal(betaCoverageAfterWitnessRevocation.trust_status, 'trusted');
+  assert.equal(betaCoverageAfterWitnessRevocation.checkpoints_witnessed, 2);
+
   await assert.rejects(
     () =>
       service.createTransparencyGossipEvent({
@@ -413,6 +429,15 @@ export async function runTransparencyBackendPack(
   assert.ok(verificationAfterLogRevocation);
   assert.equal(verificationAfterLogRevocation.verification_status, 'log_revoked');
   assert.equal(verificationAfterLogRevocation.witness_quorum_met, false);
+  const coverageAfterLogRevocation = await service.getTransparencyWitnessCoverage();
+  const betaCoverageAfterLogRevocation = coverageAfterLogRevocation.witnesses.find(
+    (witness) => witness.witness_id === betaWitnessId,
+  );
+  assert.ok(betaCoverageAfterLogRevocation);
+  assert.equal(betaCoverageAfterLogRevocation.trust_status, 'trusted');
+  assert.equal(betaCoverageAfterLogRevocation.checkpoints_witnessed, 0);
+  assert.equal(betaCoverageAfterLogRevocation.logs_witnessed, 0);
+  assert.equal(betaCoverageAfterLogRevocation.logs[0]?.log_trust_status, 'revoked');
 
   if (options.reopen) {
     const reopenedGraph = await options.reopen();
@@ -462,6 +487,12 @@ export async function runTransparencyBackendPack(
 
     const reopenedCoverage = await reopened.getTransparencyWitnessCoverage();
     assert.deepEqual(reopenedCoverage.totals, coverageBefore.totals);
+    const reopenedBetaCoverage = reopenedCoverage.witnesses.find(
+      (witness) => witness.witness_id === betaWitnessId,
+    );
+    assert.ok(reopenedBetaCoverage);
+    assert.equal(reopenedBetaCoverage.checkpoints_witnessed, 0);
+    assert.equal(reopenedBetaCoverage.logs[0]?.log_trust_status, 'revoked');
     const reopenedTimeline = await reopened.getTransparencyLogTimeline({ log_id: logId });
     assert.ok(reopenedTimeline);
     assert.ok(

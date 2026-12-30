@@ -208,8 +208,10 @@ It is intentionally thin:
   checks, historical checkpoint chain analysis,
   checkpoint history, disagreements,
   observation/gossip counts), and chronological timeline, plus governance-log
-  comparison verdict/anchors/mismatches and cross-log witness coverage with
-  optional advisory scoring (`include_scoring=true|false` select; scoring
+  comparison verdict/anchors/mismatches and trust-aware cross-log witness
+  coverage (witness trust/revocation status and per-log trust status shown;
+  revoked/untrusted entries contribute zero counts) with optional advisory
+  scoring (`include_scoring=true|false` select; scoring
   components/weights/evidence clearly advisory). Optional `log_id` (up to 500
   characters), log-list `limit` (1–500, default 100) / `offset` (>=0, default
   0), and `include_scoring` (`true`/`false`) are validated locally and invalid

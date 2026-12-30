@@ -6,7 +6,8 @@ export const GetTransparencyWitnessCoverageInputSchema = z.object({
 
 export const TransparencyWitnessLogCoverageSchema = z.object({
   log_id: z.string(),
-  /** Checkpoints on this log the witness holds cryptographic evidence for. */
+  log_trust_status: z.string().optional(),
+  /** Checkpoints on this log the witness holds currently-trusted cryptographic evidence for. */
   checkpoints_witnessed: z.number().int().min(0),
   last_witnessed_at: z.string().optional(),
 });
@@ -37,8 +38,12 @@ export const TransparencyWitnessScoringSchema = z.object({
 
 export const TransparencyWitnessCoverageEntrySchema = z.object({
   witness_id: z.string(),
+  trust_status: z.string().optional(),
+  revoked_at: z.string().optional(),
+  revoked_by: z.string().optional(),
+  revoked_reason: z.string().optional(),
   logs: z.array(TransparencyWitnessLogCoverageSchema),
-  /** Logs where this witness holds evidence for at least one checkpoint. */
+  /** Logs where this witness holds currently-trusted evidence for at least one checkpoint. */
   logs_witnessed: z.number().int().min(0),
   checkpoints_witnessed: z.number().int().min(0),
   last_witnessed_at: z.string().optional(),

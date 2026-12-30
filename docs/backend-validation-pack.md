@@ -108,21 +108,24 @@ The transparency scenario covers:
    proof: checkpoint 1 carries two witness attestations, and checkpoint 2 is a
    signed note with a verified waxing-style cosignature plus one attestation
    (distinct-witness quorum 2 satisfied across both channels)
-4. gossip event with verified provenance, cross-log witness coverage totals,
-   and verified log posture before revocation (`verification_status:
-   "verified"`, `checkpoint_chain.status: "verified"`)
+4. gossip event with verified provenance, trust-aware cross-log witness
+   coverage totals (trusted log/witness status fields), and verified log
+   posture before revocation (`verification_status: "verified"`,
+   `checkpoint_chain.status: "verified"`)
 5. conflicting same-size peer observation producing
    `same_size_different_root` disagreement evidence and
    `verification_status: "consistency_failure"`
 6. API-only witness revocation recording global revocation metadata and
-   immediately reducing current-checkpoint quorum and verification to
-   unsatisfied (`valid_witness_count: 1`, `witness_quorum_met: false`,
-   revoked witness `missing_witness`, trusted witness still verified), with
-   revoked-witness gossip rejected fail-closed
+   immediately reducing current-checkpoint quorum, verification, and
+   trust-aware coverage to unsatisfied/zero (`valid_witness_count: 1`,
+   `witness_quorum_met: false`, revoked witness `missing_witness` with
+   `trust_status: "revoked"` and `checkpoints_witnessed: 0`, trusted witness
+   still verified), with revoked-witness gossip rejected fail-closed
 7. timeline event coverage (`checkpoint`, `observation`,
    `witness_attestation`, `gossip`, `disagreement`)
 8. API-only transparency-log revocation recording idempotent revocation
-   metadata and forcing verification to fail closed with `log_revoked`
+   metadata and forcing verification to fail closed with `log_revoked` and
+   trusted-log coverage counts to zero (`log_trust_status: "revoked"`)
 9. optional reopen: a fresh service over a reopened adapter must read the
    same log, checkpoint/gossip history, witness/log revocation metadata,
    current-trust verification verdict and disagreements, coverage totals,

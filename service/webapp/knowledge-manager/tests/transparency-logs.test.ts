@@ -184,14 +184,17 @@ const witnessCoverageFixture: TransparencyWitnessCoverage = {
   witnesses: [
     {
       witness_id: 'witness-alpha',
+      trust_status: 'trusted',
       logs: [
         {
           log_id: 'sg-main-log',
+          log_trust_status: 'trusted',
           checkpoints_witnessed: 2,
           last_witnessed_at: '2026-12-20T00:00:00.000Z',
         },
         {
           log_id: 'sg-report-log',
+          log_trust_status: 'trusted',
           checkpoints_witnessed: 1,
           last_witnessed_at: '2026-12-19T00:00:00.000Z',
         },
@@ -216,7 +219,8 @@ const witnessCoverageFixture: TransparencyWitnessCoverage = {
     },
     {
       witness_id: 'witness-beta',
-      logs: [{ log_id: 'sg-main-log', checkpoints_witnessed: 1 }],
+      trust_status: 'trusted',
+      logs: [{ log_id: 'sg-main-log', log_trust_status: 'trusted', checkpoints_witnessed: 1 }],
       logs_witnessed: 1,
       checkpoints_witnessed: 1,
     },
@@ -227,6 +231,7 @@ const witnessCoverageWithoutScoring: TransparencyWitnessCoverage = {
   totals: witnessCoverageFixture.totals,
   witnesses: witnessCoverageFixture.witnesses.map((witness) => ({
     witness_id: witness.witness_id,
+    ...(witness.trust_status !== undefined ? { trust_status: witness.trust_status } : {}),
     logs: witness.logs,
     logs_witnessed: witness.logs_witnessed,
     checkpoints_witnessed: witness.checkpoints_witnessed,
@@ -499,6 +504,7 @@ describe('GET /transparency', () => {
     expect(html).toContain('Cross-log witnesses: 1');
     expect(html).toContain('id="transparency-witness-coverage-table"');
     expect(html).toContain('witness-alpha');
+    expect(html).toContain('<th>Trust status</th>');
     expect(html).toContain('<th>Scoring</th>');
     expect(html).not.toContain('score 82.5');
     expect(html).toContain('id="transparency-logs-table"');

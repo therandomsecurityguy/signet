@@ -6,6 +6,7 @@ export const RegistryGetWitnessCoverageInputSchema = z.object({
 
 export const RegistryGetWitnessLogCoverageSchema = z.object({
   log_id: z.string(),
+  log_trust_status: z.string().optional(),
   checkpoints_witnessed: z.number().int().nonnegative(),
   last_witnessed_at: z.string().optional(),
 });
@@ -35,6 +36,10 @@ export const RegistryGetWitnessScoringSchema = z.object({
 
 export const RegistryGetWitnessCoverageEntrySchema = z.object({
   witness_id: z.string(),
+  trust_status: z.string().optional(),
+  revoked_at: z.string().optional(),
+  revoked_by: z.string().optional(),
+  revoked_reason: z.string().optional(),
   logs: z.array(RegistryGetWitnessLogCoverageSchema),
   logs_witnessed: z.number().int().nonnegative(),
   checkpoints_witnessed: z.number().int().nonnegative(),

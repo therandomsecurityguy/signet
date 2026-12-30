@@ -126,7 +126,7 @@ Implemented since (transparency hardening):
 - the C2SP tlog-tiles read API per log (`/tiles/<logId>/checkpoint` + hash tiles + entry bundles), fixture-verified against the real transparency-dev layout from Go and TypeScript tests
 - registry-side reconciliation (`POST /v1/transparency-logs/reconcile`): every recorded append intent is re-fetched, its leaf hash re-derived, its inclusion proof validated against the signed checkpoint, and per-intent outcomes stored as CAS evidence
 - read-time historical `checkpoint_chain` analysis in `GET /v1/transparency-logs/{logId}/verification`: re-parses checkpoint bodies, re-verifies checkpoint signatures, checks same-size root agreement, and loads linked CAS consistency-proof artifacts to cryptographically verify growth transitions between adjacent checkpoints (read-only; `verified`/`empty`/`missing_checkpoint_key`/`checkpoint_invalid`/`consistency_failure`)
-- witness attestations, cosignature verification (fail-closed), quorum with distinct-witness counting, key-independence enforcement, gossip provenance chains, and cross-log coverage reporting
+- witness attestations, cosignature verification (fail-closed), quorum with distinct-witness counting, key-independence enforcement, gossip provenance chains, and trust-aware cross-log coverage reporting (revoked/untrusted logs and witnesses stay visible but contribute zero coverage or scoring evidence; log/witness validity windows validated at creation)
 
 Implemented since (gossip transport):
 - external witness gossip dialer (`service/tessera-sidecar/src/gossip.ts`,

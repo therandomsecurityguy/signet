@@ -580,6 +580,10 @@ observations, or gossip events fails with `TRANSPARENCY_LOG_REVOKED`; and logs
 outside their configured trust window/status report `log_untrusted` and refuse
 trust-state writes with `TRANSPARENCY_LOG_UNTRUSTED`. Log list summaries expose
 optional `revoked_at` / `revoked_by` / `revoked_reason` revocation metadata.
+Log and witness creation validate optional `valid_from` / `valid_to` windows
+(parseable ISO-8601 timestamps, with `valid_from` before `valid_to` when both
+are supplied); malformed or inverted windows fail with `TRANSPARENCY_WINDOW_INVALID`
+(400).
 
 `POST /v1/transparency-logs/{logId}/witnesses/{witnessId}/revoke` with
 `{ author, reason? }` marks the attached witness identity `revoked` and records
@@ -596,15 +600,18 @@ reads remain read-only and no MCP/SDK/CLI write controls are added.
 **Cross-log witness coverage** is read-only observability:
 `GET /v1/transparency-logs/witness/coverage` lists every witness attached
 to any log with per-log and total counts of checkpoints it holds
-cryptographic evidence for (valid attestation or verified cosignature),
-last-witnessed recency, and cross-log witness totals. It performs no
+currently-trusted cryptographic evidence for (valid attestation or verified
+cosignature), last-witnessed recency, and cross-log witness totals. Coverage
+is trust-aware: revoked or out-of-window witnesses and untrusted/revoked or
+out-of-window logs remain listed with `trust_status` / revocation metadata
+and per-log `log_trust_status`, but contribute zero counts. It performs no
 scoring by default and writes nothing. Passing `?include_scoring=true` adds
-per-witness advisory trust scoring: deterministic components (breadth =
-logs witnessed / logs; participation = checkpoints witnessed / checkpoints
-available across attached logs; recency = 1 - age/30d against the newest
-checkpoint in the network, never wall clock), documented weights
-(0.4/0.4/0.2), and the raw evidence — nothing in validation, quorum, or
-gating reads it. The same read-only coverage is exposed through MCP
+per-witness advisory trust scoring from the trusted evidence only:
+deterministic components (breadth = logs witnessed / logs; participation =
+checkpoints witnessed / checkpoints available across attached currently-trusted
+logs; recency = 1 - age/30d against the newest checkpoint on a currently-trusted
+log, never wall clock), documented weights (0.4/0.4/0.2), and the raw evidence
+— nothing in validation, quorum, or gating reads it. The same read-only coverage is exposed through MCP
 `registry.get_witness_coverage` (optional boolean `include_scoring`),
 TS/Python SDK `getWitnessCoverage`/`get_witness_coverage`, anonymous CLI
 `registry-operator transparency coverage [--include-scoring]`, and the
