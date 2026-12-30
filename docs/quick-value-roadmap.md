@@ -338,8 +338,9 @@ writes/deletion/pruning), bounded explicit-target installed-target pruning
 removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
 selected recorded files, allows missing state-only removal, aborts all changes
 on any existing file failure, stages/re-verifies file backups and commits
-rewritten state with best-effort rollback/cleanup; no unrecorded scanning or
-deletion, metadata re-auth, or crash-atomic transaction), and bounded
+rewritten state through a durable write-ahead prune transaction journal with
+rollback/roll-forward crash recovery on the next invocation; no unrecorded
+scanning or deletion or metadata re-auth), and bounded
 read-only installed-directory reconciliation scanning (`registry-operator tuf
 scan-installed-targets`; entry-capped non-recursive top-level scan, recorded
 targets verified with the same bounded inspection, sorted unrecorded
@@ -379,8 +380,9 @@ reads re-hash exact bytes locally and fail closed without a matching
 `Content-Digest`. Existing `PUBLIC_KEY` and publication verification semantics
 are unchanged. A complete install/update client protocol beyond bounded
 refresh + target-batch update orchestration, online timestamp scheduling,
-automatic/unattended pruning or deletion, crash-atomic multi-file prune
-transactions, and full updater interoperability remain follow-up work.
+automatic/unattended pruning or deletion, journaled crash recovery for
+unrecorded-file/entry pruning, and full updater interoperability remain
+follow-up work.
 See `docs/tuf-metadata.md`.
 
 ## Opt-in automatic recertification jobs (delivered)

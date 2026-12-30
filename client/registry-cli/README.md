@@ -128,13 +128,13 @@ Its first job is local-first bootstrap:
   downgrade per step, rejects `--output` overwriting input files, writes
   final verified root to `--output` only on success)
 - `registry-operator tuf refresh --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> [--updated-mirrors <file>] [--state <file>] [--remote-state --api-token <token>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
-  — bounded client refresh across root rotation (root update → reissued/auto-fetched mirrors verification → metadata sync → new client state under one shared fetch-attempt timeout; writes final root to `--root-output`, final verified mirrors metadata to `--mirrors-output`, repository-layout metadata files into `--output-dir`, and optional `--state` atomically with rollback)
+  — bounded client refresh across root rotation (root update → reissued/auto-fetched mirrors verification → metadata sync → new client state under one shared fetch-attempt timeout; writes final root to `--root-output`, final verified mirrors metadata to `--mirrors-output`, repository-layout metadata files into `--output-dir`, and optional `--state` in one journaled multi-file commit with rollback and automatic recovery on the next invocation for the same output paths)
 - `registry-operator tuf update --root <file> --root-sha256 <hex> --mirrors <file> --root-output <file> --mirrors-output <file> --output-dir <dir> --target-path <path> [--target-path <path> ...] [--updated-mirrors <file>] [--state <file>] [--remote-state --api-token <token>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-updates <n>] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded client update orchestration (refresh across root rotation +
   verified target batch reusing refreshed metadata + optional install-state
   merge under one shared timeout; writes final root, final verified mirrors,
   metadata documents, verified target files, optional `--state`, and optional
-  `--install-state` atomically with collision checks and byte-stripped
+  `--install-state` in one journaled multi-file commit with collision checks and byte-stripped
   summary; failures preserve existing outputs)
 - `registry-operator tuf sync-metadata --root <file> --root-sha256 <hex> --mirrors <file> --output-dir <dir> [--state <file>] [--remote-state --api-token <token>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
   — bounded verified metadata bundle sync (fetches/verifies timestamp,
@@ -149,7 +149,7 @@ Its first job is local-first bootstrap:
   target content under a shared timeout budget, writes `--output` only on
   success, and optionally loads/writes caller-managed local client state)
 - `registry-operator tuf fetch-targets --root <file> --root-sha256 <hex> --mirrors <file> --target-path <path> [--target-path <path> ...] --output-dir <dir> [--state <file>] [--remote-state --api-token <token>] [--install-state <file>] [--previous-mirrors <file>] [--previous-targets <file>] [--previous-snapshot <file>] [--previous-timestamp <file>] [--previous-delegated-role <name>=<file> ...] [--max-bytes <n>] [--timeout-ms <n>] [--repository-id <id>] [--now YYYY-MM-DDTHH:MM:SSZ] [--allow-classical]`
-  — bounded verified multi-target fetch and atomic directory installation
+  — bounded verified multi-target fetch and journaled atomic directory installation
   (1..32 unique safe target paths, case-insensitively unique on disk; metadata
   synced once; all paths resolved before downloads; target fetch attempts share
   one timeout budget, excluding per-target mirror selection/verification crypto
@@ -204,9 +204,12 @@ Its first job is local-first bootstrap:
   — local bounded pruning of explicitly selected recorded installed targets:
   verifies selected files (regular-file/no-follow/bounded reads/length/SHA-256,
   missing allowed as state-only removal), aborts all changes on any file
-  failure, stages/commits state and verified file backups with best-effort
-  rollback, supports `--dry-run`; no network/API token, never scans or deletes
-  unrecorded files, no metadata/signature re-auth or crash-atomic transaction
+  failure, stages/commits state and verified file backups with a durable
+  write-ahead prune transaction journal (automatic rollback/roll-forward
+  recovery on the next invocation for the same install state/output directory;
+  dry-run refuses to mutate a pending journal), supports `--dry-run`; no
+  network/API token, never scans or deletes unrecorded files, no
+  metadata/signature re-auth
 - `registry-operator verify lock [--strict]` — the fail-closed `signet.lock`
   doctor: missing/revoked/envelope-drift/artifact-drift/expired pins fail
   (non-zero exit, machine-readable report); deprecated and newer-active
@@ -982,9 +985,11 @@ checked for collisions with inputs and other outputs before writing. On
 success final root (`--root-output`), final verified mirrors metadata
 (`--mirrors-output`, required for the next CLI operation after rotation),
 metadata documents (`--output-dir`), and optional state are committed together
-atomically with best-effort rollback; fetch/verification failures log a
-byte-stripped summary and exit non-zero without writing outputs; write
-failures log `write_error` and exit non-zero without committing files. Summary
+in one journaled multi-file transaction (staged temps, rollback on failure,
+automatic recovery on the next invocation for the same output paths);
+fetch/verification failures log a byte-stripped summary and exit non-zero
+without writing outputs; write failures log `write_error` and exit non-zero
+without committing files. Summary
 strips raw document bytes and inline state, reporting `root_output`,
 `mirrors_output`, `output_dir`, and `state_file` when requested.
 `registry-operator tuf update` composes bounded refresh across root rotation
@@ -995,8 +1000,9 @@ metadata sync), requires 1..32 `--target-path` flags, validates optional
 unrequested targets), rejects output/state/install-state/target collisions
 with inputs and each other, and writes final root, final verified mirrors,
 metadata documents, verified logical target files, optional `--state`, and
-optional merged `--install-state` in one atomic commit with best-effort
-rollback. Failures log a byte-stripped summary and exit non-zero without
+optional merged `--install-state` in one journaled multi-file commit (staged
+temps, rollback on failure, automatic recovery on the next invocation for the
+same output paths). Failures log a byte-stripped summary and exit non-zero without
 writing outputs; `--remote-state --api-token <token>` stores client state via
 authenticated custody after local commit (remote failures remain non-atomic
 with local outputs, matching `tuf refresh`).
@@ -1006,23 +1012,25 @@ target under one shared timeout budget (bounds fetch attempts; per-target mirror
 selection/verification crypto overhead outside fetch calls is not separately
 metered) and stages logical `<target-path>` files (plus optional `--state`
 metadata cache and `--install-state` inventory) into `--output-dir`/paths,
-committing only when every target verifies with best-effort rollback on write
-failure. Failures log a byte-stripped summary and exit non-zero without writing
+committing only when every target verifies in one journaled multi-file
+transaction (write-ahead journal, rollback on failure, automatic recovery on
+the next invocation for the same output paths). Failures log a byte-stripped summary and exit non-zero without writing
 target files; output/state/install-state paths colliding (case-insensitively
 or via existing-path/symlink aliases) with any input file (`--root`,
 `--mirrors`, `--previous-*` files), target outputs, or each other are rejected
 before network. With `--install-state <file>`, an existing inventory is
 loaded/validated before network (missing starts empty), merged with the
-verified batch preserving unrequested entries, and committed atomically with
-targets and optional `--state`; summary fields `install_state_file` and sorted
+verified batch preserving unrequested entries, and committed in the same
+journaled transaction with targets and optional `--state`; summary fields `install_state_file` and sorted
 `install_state_targets` report the inventory, and post-verification merge
 failures (for example repository mismatch) log `write_error` and exit non-zero
 without committing files.
 `registry-operator tuf sync-metadata` verifies the pinned root and runs bounded
 verified metadata bundle sync, staging verified timestamp/snapshot/targets/
 delegated documents to temporary files and renaming them into `--output-dir`
-only after full verification success, with best-effort rollback of files
-written/backed up on write failure (no API/MCP token; one shared fetch timeout
+only after full verification success, in a journaled multi-file transaction
+with rollback and automatic recovery on the next invocation for the same output
+paths (no API/MCP token; one shared fetch timeout
 budget; optional previous-metadata progression inputs or `--state <file>`
 caller-managed local client state; does not delete unrelated/older files; no
 client refresh across root rotation via `tuf refresh`; bounded multi-target
@@ -1270,9 +1278,11 @@ input files or each other are rejected before network; metadata output path
 collisions are rejected before writing. Success writes final root bytes to
 `--root-output`, final verified mirrors metadata to `--mirrors-output`,
 verified metadata documents with repository-layout filenames into
-`--output-dir`, and optional new state to `--state` in one atomic multi-file
-commit with best-effort rollback; failures log a byte-stripped summary and
-exit non-zero without writing outputs (write failures add `write_error`).
+`--output-dir`, and optional new state to `--state` in one journaled
+multi-file commit (staged temps, rollback on failure, automatic recovery on the
+next invocation for the same output paths); failures log a byte-stripped
+summary and exit non-zero without writing outputs (write failures add
+`write_error`).
 Summary reports `root_output`, `mirrors_output`, `output_dir`, and
 `state_file` when requested, with raw bytes/inline state stripped.
 `tuf fetch-target` requires `--root`, `--root-sha256`, `--mirrors`,
@@ -1300,8 +1310,9 @@ length/SHA-256 checks under one shared `--timeout-ms` fetch-attempt budget
 crypto overhead outside fetch calls is not separately metered and is incurred
 per target). On full success it stages logical `<target-path>` files plus
 optional `--state` metadata cache and `--install-state` inventory into
-`--output-dir`/paths and commits them together with best-effort rollback; on
-failure it logs a byte-stripped summary (`targets` entries including partial
+`--output-dir`/paths and commits them together in one journaled multi-file
+transaction (rollback on failure, automatic recovery on the next invocation
+for the same output paths); on failure it logs a byte-stripped summary (`targets` entries including partial
 successes/failing entry, `failed_target_path`/`failed_path`; `write_error` on
 write/state failure) and exits non-zero without writing target files or state.
 Output/state/install-state paths resolving (including case-insensitive/
@@ -1315,7 +1326,7 @@ inventory before network (missing starts empty; invalid UTF-8/schema or
 the verified batch with existing entries (preserving unrequested previously
 recorded targets, replacing requested paths, rejecting repository mismatch and
 case-insensitive conflicts, capped at 256 accumulated entries), and commits it
-atomically with target files and optional `--state`; the summary reports
+in the same journaled transaction with target files and optional `--state`; the summary reports
 `install_state_file` and (only after a successful commit) `install_state_targets`
 (summary ordering is lexicographic; serialized install-state maps follow each
 SDK's deterministic key order, with TS integer-index-like keys using JavaScript
@@ -1364,17 +1375,24 @@ entry; any existing file failure (length/digest mismatch, `too_large`,
 `not_regular`, `unreadable`, `invalid`) aborts the entire operation without
 changing files or state, logging a byte-stripped summary and exiting non-zero.
 `--dry-run` logs the planned summary with no writes/deletions. On apply, the
-command stages new state bytes next to `--install-state`, renames verified
-target files to temporary hidden `.tuf-prune-<uuid>.bak` backups in
-`--output-dir` and re-verifies moved
-backup bytes, commits the state via state backup replace, then best-effort
-removes backups (cleanup failures may leave hidden `.tuf-prune-<uuid>.bak`
-entries); failures before commit roll back moved targets/state
-best-effort (commit/staging failure summaries report `valid: false`, `reason:
-TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, and
-`rollback_complete`; incomplete rollback adds `rollback_errors` and omits
-`remaining_target_paths`; `cleanup_errors` reports post-commit backup cleanup
-failure; no crash-atomic transaction across process termination/power loss).
+command stages new state bytes next to `--install-state`, writes a durable
+write-ahead transaction journal at
+`<install-state>.tuf-prune-transaction.json` recording staged/backup paths,
+renames verified target files to temporary hidden `.tuf-prune-<uuid>.bak`
+backups in `--output-dir` and re-verifies moved backup bytes, commits the state
+via state backup replace, marks the journal committed, then removes backups and
+the journal (cleanup failures may leave hidden `.tuf-prune-<uuid>.bak` entries
+and a committed journal so the next non-dry-run invocation can finish cleanup);
+failures before commit roll back through the journal (commit/staging failure
+summaries report `valid: false`, `reason: TUF_INSTALL_PRUNE_COMMIT_FAILED`,
+`message`/`write_error`, and `rollback_complete`; incomplete rollback adds
+`rollback_errors` and omits `remaining_target_paths`; `cleanup_errors` reports
+post-commit backup cleanup failure). A later invocation for the same install
+state/output directory automatically recovers an interrupted journal
+(prepared → restore original files/state; committed → finish cleanup), and a
+`--dry-run` over a pending journal fails with a recovery message without
+mutating anything; this is crash-recoverable journaled semantics rather than
+an instantaneous filesystem-level atomic swap across arbitrary processes.
 Summary fields: `valid`, `reason`
 (`planned`/`pruned`/`TUF_INSTALL_PRUNE_COMMIT_FAILED`/verification failure
 code), `dry_run`,
@@ -1546,10 +1564,11 @@ get|put|clear` and `--remote-state`:
   cryptographic re-authentication); use `tuf client-state get --output` then
   `verify tuf-client-state` when full re-authentication is required.
 
-Verified outputs and state are staged to temporary files
-and committed together with best-effort rollback of prior files on write/rename
-failure; the JSON summary includes `state_file`, and write failures exit
-non-zero with structured `write_error` logging without committing new outputs.
+Verified outputs and state are staged to temporary files and committed
+together in a journaled multi-file transaction (rollback on write/rename
+failure; automatic recovery on the next invocation for the same output paths);
+the JSON summary includes `state_file`, and write failures exit non-zero with
+structured `write_error` logging without committing new outputs.
 Optional `--repository-id` pins the repository and `--now` supplies a
 deterministic `YYYY-MM-DDTHH:MM:SSZ` clock.
 
