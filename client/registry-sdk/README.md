@@ -292,9 +292,11 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   `path`, with `*`/`?` content-pattern matching and URL construction from
   `urlbase` plus `metapath`/`targetspath`. Patterns match the requested
   repository-layout path (metadata filenames or target filenames, including the
-  `<sha256>.` prefix for consistent-snapshot targets); selection paths allow
-  1-16 segments up to 300 characters each (covering 265-character hash-prefixed
-  target filenames). Invalid requests fail
+  `<parent-dirs>/<sha256>.<basename>` consistent-snapshot target layout);
+  selection paths allow 1-16 segments up to 300 characters each and total
+  length at most 600 characters (covering 265-character hash-prefixed target
+  basenames and nested target paths); mirror content patterns are capped at
+  600 characters and 16 segments. Invalid requests fail
   `TUF_MIRROR_SELECTION_INVALID`; no match fails `TUF_MIRROR_NOT_FOUND`; failed
   metadata verification propagates its reason with empty candidates. No
   network requests or downloads.
@@ -341,13 +343,15 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   installation/inventory); the verified result can be persisted locally with
   `createTufClientState`.
 - `fetchTufVerifiedTarget({ root, mirrors, expectedRootSha256, targetPath, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
-  runs `fetchTufVerifiedMetadata` first, validates the safe single-segment
-  target path (`TUF_TARGET_PATH_INVALID`), resolves it through top-level
-  targets or pre-order delegated targets (path glob/hash-prefix scopes,
-  terminating semantics, cycle/depth bounds; not found fails
-  `TUF_TARGET_NOT_FOUND`), then downloads the hash-prefixed
-  `<sha256>.<targetPath>` filename for consistent snapshots (plain
-  `<targetPath>` for legacy roots) through the bounded mirror fetch path using
+  runs `fetchTufVerifiedMetadata` first, validates the canonical relative
+  target path (1-16 safe segments, total at most 512 ASCII characters;
+  `TUF_TARGET_PATH_INVALID`), resolves it through top-level targets or
+  pre-order delegated targets (segment-aware `*`/`?` and whole-segment `**`
+  path globs, path-hash-prefix scopes, terminating semantics, cycle/depth
+  bounds; not found fails `TUF_TARGET_NOT_FOUND`), then downloads the
+  hash-prefixed basename
+  `<parent-dirs>/<sha256>.<basename>` filename for consistent snapshots
+  (plain `<targetPath>` for legacy roots) through the bounded mirror fetch path using
   signed target length/SHA-256 checks. The shared timeout budget spans metadata
   sync and target download (exhausted before target download fails
   `TUF_TARGET_FETCH_TIMEOUT`); target content larger than `maxBytes` fails
@@ -368,8 +372,10 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   Use `fetchTufVerifiedTargets` for a bounded multi-target batch and
   `createTufInstallState` for bounded target install inventory.
 - `fetchTufVerifiedTargets({ root, mirrors, expectedRootSha256, targetPaths, previousMirrors?, previousTargets?, previousSnapshot?, previousTimestamp?, previousDelegatedRoles?, repositoryId?, now?, maxBytes?, timeoutMs?, fetchFn? })`
-  validates 1..32 unique safe single-segment `targetPaths` before any network
-  request, resolves every path through top-level or pre-order delegated targets
+  validates 1..32 unique canonical `targetPaths` before any network request
+  (1-16 safe relative segments, total at most 512 ASCII characters;
+  case-insensitive exact and file/directory prefix collisions rejected), resolves
+  every path through top-level or pre-order delegated targets
   before downloading any target, and runs one verified metadata sync plus
   sequential verified target downloads with signed length/SHA-256 checks under
   one shared timeout budget across metadata sync and all target downloads
@@ -395,7 +401,7 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
 - `createTufInstallState(result, previousState?)`, `serializeTufInstallState(state)`, and `parseTufInstallState(document)`
   persist and merge bounded target install inventory from a successful
   `TufVerifiedTargetsResult` (`state_version: 1`, `repository_id`, and sorted
-  `targets` keyed by safe single-segment target path with `sha256`, `length`,
+  `targets` keyed by canonical multi-segment target path with `sha256`, `length`,
   `targets_role`, `targets_version`, `root_sha256`, and `root_version` from the
   verified batch that installed/updated the entry). `createTufInstallState`
   requires 1..32 successfully verified batch entries, checks each document
@@ -404,7 +410,8 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
   requested paths replace their entries with the new context, and
   case-insensitive path conflicts are rejected. Parsing/serializing validates
   strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
-  case-insensitively unique safe target paths, 64-hex digests, at most 256
+  case-insensitively unique canonical target paths without file/directory
+  prefix conflicts, 64-hex digests, at most 256
   accumulated entries, and a 1 MiB document size cap; serialization produces
   deterministic key order (JavaScript integer-index-like keys follow JS object
   ordering, so TS/Python bytes may differ in order for such paths while
@@ -437,8 +444,8 @@ Non-boolean values fail with `TUF_OPTION_INVALID`.
 - `pruneTufInstallState(state, targetPaths)` removes explicitly selected
   recorded targets from an install-state inventory in memory. It validates the
   state structurally (invalid state throws `TufVerificationError` with code
-  `TUF_INSTALL_STATE_INVALID`), requires 1..32 unique safe single-segment target
-  paths (case-insensitive duplicate rejection) that are all recorded in state
+  `TUF_INSTALL_STATE_INVALID`), requires 1..32 unique canonical target paths
+  (case-insensitive duplicate and prefix rejection) that are all recorded in state
   (invalid selection throws code `TUF_INSTALL_PRUNE_INVALID`), and returns
   `{ state, removed, remaining_target_paths }` without mutating the input:
   `state` is the new normalized pruned inventory (possibly with empty

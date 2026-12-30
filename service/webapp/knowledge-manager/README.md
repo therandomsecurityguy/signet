@@ -248,8 +248,9 @@ It is intentionally thin:
   lowercase letters, digits, or dashes, starting with a letter), optional
   `role` (`root`/`targets`/`snapshot`/`timestamp`/`mirrors`), optional `version`
   (1–2147483647; requires a role), optional delegated `role_name` (requires
-  role `targets`), and optional safe single-segment `target_path`; invalid
-  input returns status 400 without calling the API. Raw metadata and target
+  role `targets`), and optional canonical `target_path` (1–16 safe relative
+  segments, total at most 512 ASCII characters); invalid input returns status
+  400 without calling the API. Raw metadata and target
   reads verify required `Content-Digest` headers and parse JSON objects
   fail-closed locally; status renders `consistent_snapshot`, `mirrors_valid`
   (with optional `mirrors` details), and `delegated_targets` validity,

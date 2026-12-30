@@ -201,7 +201,10 @@ none of these read surfaces writes, rotates, or revokes keys.
 The opt-in `signet-root-targets-v1` profile supports threshold-signed root and
 targets documents plus optional paired `snapshot` and `timestamp` roles, an
 optional root-authorized `mirrors` role, optional `consistent_snapshot`
-repository filenames, bounded delegated targets roles, out-of-band
+repository filenames (including hash-prefixed target basenames in canonical
+parent directories), canonical multi-segment target paths (`tuf-path-v2`:
+1–16 safe relative segments, total ≤512 ASCII characters), bounded delegated
+targets roles with segment-aware `*`/`?`/`**` path globs, out-of-band
 digest-pinned bootstrap, monotonic versions, expiry/root-binding checks,
 immutable CAS-backed history, and exact frozen publication-envelope target
 binding. When a root declares snapshot/timestamp roles, `snapshot_valid`
@@ -247,10 +250,10 @@ replacement for `PUBLIC_KEY`.
 | GET | `/v1/tuf/repositories/{repositoryId}/timestamp/{version}` | Historical timestamp bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/mirrors` | Latest exact mirrors bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/mirrors/{version}` | Historical mirrors bytes |
-| GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles) |
-| GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles) |
+| GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles); encode a nested canonical target path as one URL path segment (slashes as `%2F`) |
+| GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target verification verdict (resolves delegated roles); encode a nested canonical target path as one URL path segment |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF layout metadata read (`root`/`targets`/`snapshot`/`timestamp`/`mirrors` plus delegated metadata; version-prefixed when `consistent_snapshot` is true, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<sha256>.<targetPath>` when `consistent_snapshot` is true) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF layout target read (`<parent-dirs>/<sha256>.<basename>` when `consistent_snapshot` is true; encode the entire relative layout path as one URL path segment, decoding once and validating against the canonical layout) |
 | GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current TUF client-state custody record |
 | PUT | `/v1/tuf-client-state/{repositoryId}` | Create/replace caller TUF client state (`expected_revision` for live state; optional when recreating after clear; `tuf:write`) |
 | DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision={n}` | Clear caller TUF client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain) |
@@ -275,7 +278,7 @@ raw reads; metadata accepts `root`, `targets`, `snapshot`, `timestamp`, or
 `mirrors` plus optional `--role-name` for delegated targets), and through the
 anonymous
 read-only webapp page `/tuf` (local repository/role/version/delegated-role/
-target-path validation with 400 and no API call on invalid input; local
+canonical target-path validation with 400 and no API call on invalid input; local
 fail-closed `Content-Digest` + JSON validation for raw reads). TUF repository
 metadata writes stay API-only and are never exposed through MCP, SDK, CLI, or
 the webapp.
@@ -423,18 +426,21 @@ rewritten state with best-effort rollback/cleanup; never scans/deletes
 unrecorded files, re-authenticates metadata/signatures/root trust, or provides
 a crash-atomic multi-file transaction). Read-only installed-directory
 reconciliation is available via CLI `tuf scan-installed-targets` (existing
-state + existing output-dir, non-recursive opendir top-level scan under
-`--max-entries` 1..4096 default 1024, recorded targets verified with the same
-bounded inspection, sorted unrecorded `file`/`directory`/`symlink`/`other`
-entries reported without reading content; exits non-zero on drift or
-unrecorded entries; no writes/deletions/network or metadata re-auth).
+state + existing output-dir, bounded recursive walk into recorded/container
+directories with depth limit 16 and `--max-entries` 1..4096 default 1024,
+recorded targets verified with the same bounded contained-path inspection,
+sorted unrecorded relative `file`/`directory`/`symlink`/`other` entries
+reported without reading content and unrecorded directories never descended;
+exits non-zero on drift or unrecorded entries; no writes/deletions/network or
+metadata re-auth).
 Explicit unrecorded regular-file pruning is available via CLI
-`tuf prune-unrecorded-targets [--dry-run]` (validates named exact unrecorded
-regular files with the scan rule and deletes only those files, leaving install
-state and recorded/directory/symlink entries untouched; backup identity
-verification with best-effort rollback; no automatic/wildcard/recursive/symlink
-deletion, content reads, network, metadata re-auth, or crash-atomic
-transaction). Explicit unrecorded entry pruning is available via CLI
+`tuf prune-unrecorded-targets [--dry-run]` (validates exact canonical target
+paths matching bounded-recursive-scan-classified unrecorded regular files
+including nested targets with real-directory parent revalidation and deletes
+only those files, leaving install state and recorded/directory/symlink entries
+untouched; backup identity verification with best-effort rollback; no
+automatic/wildcard/recursive/symlink deletion, content reads, network, metadata
+re-auth, or crash-atomic transaction). Explicit unrecorded entry pruning is available via CLI
 `tuf prune-unrecorded-entries [--allow-non-empty-directory] [--allow-special-file]
 [--dry-run]` (bounded safe single-segment names, including non-target-grammar
 names; validates named exact unrecorded regular files, symlinks, or empty

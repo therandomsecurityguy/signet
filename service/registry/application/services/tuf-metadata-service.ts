@@ -40,6 +40,7 @@ import {
   isValidTufDelegatedRoleName,
   parseTufMetadataBytes,
   parseTufMetadataDocument,
+  tufConsistentTargetFilename,
   tufDelegationMatchesPath,
 } from './tuf-metadata-format.js';
 import { verifyTufThreshold } from './tuf-metadata-verifier.js';
@@ -946,19 +947,35 @@ export class TufMetadataService {
     this.assertEnabled();
     this.assertRepositoryId(input.repository_id);
     const filename = input.filename;
-    assertSafeLayoutSegment(filename);
+    if (
+      typeof filename !== 'string' ||
+      filename.length === 0 ||
+      filename.length > 600 ||
+      filename.includes('\\') ||
+      filename.includes('\0') ||
+      filename.startsWith('/') ||
+      filename.endsWith('/')
+    ) {
+      throw invalidLayoutPath();
+    }
     const consistent = await this.repositoryConsistentSnapshot(input.repository_id);
     if (consistent) {
-      const match = /^([0-9a-f]{64})\.(.+)$/.exec(filename);
+      const slash = filename.lastIndexOf('/');
+      const directoryPrefix = slash === -1 ? '' : filename.slice(0, slash + 1);
+      const basename = slash === -1 ? filename : filename.slice(slash + 1);
+      const match = /^([0-9a-f]{64})\.(.+)$/.exec(basename);
       if (!match) {
         throw new RegistryCoreError(
           'TUF_LAYOUT_PATH_INVALID',
-          'Consistent snapshot target filenames must be <sha256>.<targetPath>.',
+          'Consistent snapshot target filenames must be <sha256>.<basename> with canonical parent directories.',
         );
       }
       const expectedSha256 = match[1]!;
-      const targetPath = match[2]!;
+      const targetPath = `${directoryPrefix}${match[2]!}`;
       assertTufTargetPath(targetPath);
+      if (filename !== tufConsistentTargetFilename(expectedSha256, targetPath)) {
+        throw invalidLayoutPath();
+      }
       const target = await this.getTargetBytes({ repository_id: input.repository_id, target_path: targetPath });
       if (target.target_sha256 !== expectedSha256) {
         throw new RegistryCoreError(
@@ -2544,7 +2561,7 @@ function parseLayoutVersion(value: string): number {
 function invalidLayoutPath(): RegistryCoreError {
   return new RegistryCoreError(
     'TUF_LAYOUT_PATH_INVALID',
-    'TUF repository layout paths must be safe single-segment metadata or target filenames.',
+    'TUF repository layout paths must be canonical relative metadata or target filenames.',
   );
 }
 

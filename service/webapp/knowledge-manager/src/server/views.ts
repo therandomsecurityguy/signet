@@ -4028,8 +4028,8 @@ export function renderTuf(input: {
         <input id="tuf-role-name" name="role_name" type="text" maxlength="64" value="${escapeHtml(
           values.roleName ?? '',
         )}" placeholder="skill-targets" />
-        <label for="tuf-target-path">Target path (optional; safe single-segment relative path)</label>
-        <input id="tuf-target-path" name="target_path" type="text" maxlength="200" value="${escapeHtml(
+        <label for="tuf-target-path">Target path (optional; 1-16 safe relative segments, total up to 512 characters)</label>
+        <input id="tuf-target-path" name="target_path" type="text" maxlength="512" value="${escapeHtml(
           values.targetPath ?? '',
         )}" placeholder="skill-demo" />
         <div class="button-row">

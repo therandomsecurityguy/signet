@@ -87,8 +87,10 @@ readable, and reissuing binds it to the current root.
     `2.skill-targets.json` for delegated roles), while `timestamp.json` remains
     the unversioned latest timestamp entry alongside its version-prefixed
     copies (latest and historical);
-  - target filenames are hash-prefixed (`<sha256>.<targetPath>`), and the
-    prefix must match the resolved signed target digest;
+  - target filenames use the real TUF hash-prefixed basename layout
+    (`<parent-dirs>/<sha256>.<basename>`, identical to
+    `<sha256>.<targetPath>` for single-segment paths), and the digest prefix
+    must match the resolved signed target digest;
   - non-consistent repositories serve the same exact bytes under unversioned
     filenames (`root.json`, `targets.json`, `snapshot.json`, `timestamp.json`,
     `mirrors.json`, `<delegated-role>.json`, and the plain logical target path).
@@ -115,10 +117,12 @@ readable, and reissuing binds it to the current root.
     mismatched role entries fail closed.
   - Target content and verification resolve targets in TUF pre-order: top-level
     targets first, then delegations in declared order. Path scopes support
-    bounded single-segment `*` (any run) and `?` (one character) patterns or
-    `path_hash_prefixes` over SHA-256 of the target path; nested delegations
-    are bounded by depth 8 and 64 roles, cycles are rejected, and a matching
-    `terminating` role stops later delegation search when it yields no target.
+    segment-aware `*` (any run within one segment) and `?` (one character
+    within one segment) globs, plus a whole `**` segment matching zero or more
+    whole segments, or `path_hash_prefixes` over SHA-256 of the exact canonical
+    target path; nested delegations are bounded by depth 8 and 64 roles,
+    cycles are rejected, and a matching `terminating` role stops later
+    delegation search when it yields no target.
     Verification results report `targets_role` and the resolving metadata
     version.
   - Targeted publication evidence remains exact: every top-level or delegated
@@ -420,10 +424,12 @@ readable, and reissuing binds it to the current root.
   final verified root/mirrors context, and use the remaining refresh budget
   (`TUF_CLIENT_UPDATE_TIMEOUT` when exhausted before target content fetch;
   refresh failures propagate their stage reasons and skip target fetches).
-  Inputs validate 1..32 unique safe target paths and optional previous install
+  Inputs validate 1..32 unique canonical target paths (1..16 safe relative
+  segments, total at most 512 ASCII characters) and optional previous install
   state before network (`TUF_TARGET_PATHS_INVALID` or
-  `TUF_TARGET_PATH_INVALID`, with case-insensitive duplicate paths rejected as
-  `TUF_TARGET_PATHS_INVALID`, `TUF_INSTALL_STATE_INVALID` including case-insensitive existing-path
+  `TUF_TARGET_PATH_INVALID`, with case-insensitive duplicate and file/directory
+  prefix conflicts rejected as `TUF_TARGET_PATHS_INVALID`,
+  `TUF_INSTALL_STATE_INVALID` including case-insensitive existing-path/prefix
   conflicts, 256-entry overflow, and repository mismatch against
   `repositoryId`/`previousState`); `TUF_CLIENT_UPDATE_INVALID` reports missing
   refresh context or invalid `timeoutMs`/`timeout_ms`.
@@ -439,9 +445,13 @@ readable, and reissuing binds it to the current root.
   `--target-path` repetitions and accepts optional `--install-state <file>`
   and `--remote-state --api-token <token>`. Before network it validates
   target paths and existing previous client/install state (root/repository
-  context) and rejects output/state/install-state/target collisions with
-  input files or each other; target paths and metadata documents are checked
-  for collision with every other output before writing. On success it writes
+  context) and rejects output/state/install-state/target collisions
+  (case-insensitively across full paths, including file/directory prefix
+  conflicts) with input files or each other; target paths and metadata documents
+  are checked for collision with every other output before writing. Nested
+  target paths create only missing parent directories below `--output-dir`
+  after rejecting symlink/non-directory parents; created parent directories are
+  journaled and removed on rollback. On success it writes
   final root (`--root-output`), final verified mirrors (`--mirrors-output`),
   metadata documents (`--output-dir`), verified logical target files, optional
   `--state`, and optional merged `--install-state` in one journaled multi-file
@@ -575,11 +585,13 @@ readable, and reissuing binds it to the current root.
   with `createTufClientState` or CLI `--state`.
 - Bounded verified target fetch (`fetchTufVerifiedTarget`/
   `fetch_tuf_verified_target` and `registry-operator tuf fetch-target`): runs
-  verified metadata bundle sync, validates one safe single-segment target
-  path, resolves it through top-level targets or pre-order delegated targets
-  (path glob/hash-prefix scopes, terminating semantics, cycle/depth bounds),
-  fetches the hash-prefixed target filename for consistent snapshots (or plain
-  target path for legacy roots) through verified mirrors with signed target
+  verified metadata bundle sync, validates one canonical target path (1-16
+  safe relative segments, total at most 512 ASCII characters), resolves it
+  through top-level targets or pre-order delegated targets (path glob with
+  `*`/`?`/`**` segment semantics, path-hash-prefix scopes, terminating
+  semantics, cycle/depth bounds), fetches the hash-prefixed basename target
+  filename for consistent snapshots (or plain target path for legacy roots)
+  through verified mirrors with signed target
   length/SHA-256 checks under a shared timeout budget across metadata sync and
   target download, and returns verified bytes plus target role/version and
   metadata context. It does not update/rotate the root, install a multi-target
@@ -589,8 +601,10 @@ readable, and reissuing binds it to the current root.
   `--state`.
 - Bounded verified multi-target fetch and atomic directory installation
   (`fetchTufVerifiedTargets`/`fetch_tuf_verified_targets` and
-  `registry-operator tuf fetch-targets`): validates 1..32 unique safe
-  single-segment target paths before any network request, resolves every path
+  `registry-operator tuf fetch-targets`): validates 1..32 unique canonical
+  target paths (1-16 safe relative segments, total at most 512 ASCII
+  characters; case-insensitive exact and file/directory prefix collisions
+  rejected) before any network request, resolves every path
   through top-level targets or pre-order delegated targets before downloading
   any target, and performs one verified metadata bundle sync plus sequential
   verified target downloads with signed length/SHA-256 checks under one shared
@@ -612,11 +626,14 @@ readable, and reissuing binds it to the current root.
   diagnostics); a target download failure returns previously verified entries
   plus the failing entry for diagnostics while top-level `valid` is false. CLI `tuf fetch-targets` writes
   verified target bytes to logical `<target-path>` files under `--output-dir`
-  only when every target succeeds, staging target files and optional
-  `--state` metadata cache in a journaled transaction with rollback/recovery (prior outputs are
-  restored on failure), and rejecting output/state paths that
-  collide (including case-insensitive and existing-path/symlink aliases) with
-  any input file (`--root`, `--mirrors`, `--previous-mirrors`,
+  (nested paths create validated parent directories below `--output-dir`,
+  rejecting symlink/non-directory parents and journaling created directories
+  for rollback) only when every target succeeds, staging target files and
+  optional `--state` metadata cache in a journaled transaction with
+  rollback/recovery (prior outputs are restored on failure), and rejecting
+  output/state paths that collide (including case-insensitive full-path and
+  file/directory prefix conflicts and existing-path/symlink aliases) with any
+  input file (`--root`, `--mirrors`, `--previous-mirrors`,
   `--previous-targets`, `--previous-snapshot`, `--previous-timestamp`,
   `--previous-delegated-role` files) or target outputs. Registry publication
   verification/revocation are not performed; bounded target install inventory
@@ -630,7 +647,8 @@ readable, and reissuing binds it to the current root.
   `TufInstallStateTarget`, `TufInstallStateError`) plus optional
   `--install-state <file>` on `registry-operator tuf fetch-targets`: persists a
   deterministic JSON inventory (`state_version: 1`, `repository_id`, and a
-  `targets` object keyed by safe single-segment target path; each entry records
+  `targets` object keyed by canonical relative target path (1-16 safe
+  segments); each entry records
   `sha256`, `length`, `targets_role`, `targets_version`, `root_sha256`, and
   `root_version` from the verified batch that installed/updated it).
   `createTufInstallState(result)` requires a successful verified multi-target
@@ -640,8 +658,9 @@ readable, and reissuing binds it to the current root.
   requested paths replace their entries with the new verification context, and
   case-insensitive path conflicts are rejected. Parsing/serializing validates
   strict JSON/UTF-8/schema/allowed fields, safe-integer versions/lengths,
-  case-insensitively unique safe single-segment target paths, 64-hex digests,
-  at most 256 accumulated target entries, and a 1 MiB document size cap
+  case-insensitively unique canonical target paths without file/directory
+  prefix conflicts, 64-hex digests, at most 256 accumulated target entries,
+  and a 1 MiB document size cap
   (Python parsing also applies bounded JSON depth/node/string limits);
   serialization orders target paths for deterministic output (JavaScript object
   key ordering places integer-index-like target paths numerically, so TS and
@@ -735,8 +754,8 @@ readable, and reissuing binds it to the current root.
   --output-dir <dir> --target-path <path> [--target-path <path> ...]
   [--max-bytes <n>] [--dry-run]`. The SDK helpers are pure in-memory state
   transformations: they validate state structurally (invalid state throws
-  `TUF_INSTALL_STATE_INVALID`), require 1..32 unique safe single-segment target
-  paths (case-insensitive duplicate rejection) that are all recorded in state
+  `TUF_INSTALL_STATE_INVALID`), require 1..32 unique canonical target paths
+  (case-insensitive duplicate/prefix rejection) that are all recorded in state
   (invalid selection throws `TUF_INSTALL_PRUNE_INVALID`), and return a new
   normalized `state` without mutating the input, sorted `removed` entries
   (`target_path` plus the recorded `sha256`, `length`, `targets_role`,
@@ -830,25 +849,28 @@ readable, and reissuing binds it to the current root.
   `missing` counts (`failed` includes missing), `unrecorded_count`,
   `unrecorded_entries`, and per-target
   `targets` verdicts. It logs the summary and exits non-zero when not valid;
-  it never modifies, deletes, or prunes files or state, does not scan
-  recursively, does not authenticate metadata/signatures/root trust, and does
+  it never modifies, deletes, or prunes files or state, performs a bounded
+  recursive walk only into recorded/container directories (depth limit 16,
+  entry cap `--max-entries`) so nested recorded targets reconcile and
+  unrecorded entries report relative paths, never descends into unrecorded
+  directories, does not authenticate metadata/signatures/root trust, and does
   not delete unrecorded entries (reconciliation is report-only).
 - Bounded explicit unrecorded-target pruning in CLI
   `registry-operator tuf prune-unrecorded-targets --install-state <file>
   --output-dir <dir> --target-path <path> [--target-path <path> ...]
   [--max-entries <n>] [--dry-run]`: local-only (no network or API/MCP token)
   and requires an existing valid install state plus an existing `--output-dir`
-  directory. It selects 1..32 unique safe single-segment target-path names
-  (same grammar/limits as other target-path commands; names must match the
-  exact directory entry name reported by scanning) and never modifies the
-  install state. It validates state/selection, rejects `--install-state`
-  resolving to a selected target file path, then scans direct top-level
-  entries with `opendir` under `--max-entries` (1..4096, default 1024; larger
-  directories fail before target inspection without a summary) and classifies
-  unrecorded entries with the same exact-first/single-ASCII-case-insensitive
-  fallback rule as `tuf scan-installed-targets`. Each selected name must match
-  an exact unrecorded directory entry and be a regular file (`lstat`, no
-  follow); recorded entries (`TUF_UNRECORDED_TARGET_RECORDED`), missing entries
+  directory. It selects 1..32 unique canonical target paths (1-16 safe relative
+  segments; selected paths must match exact entries reported by the bounded
+  recursive scan, including nested unrecorded targets inside recorded container
+  directories, and never modify the install state). It validates
+  state/selection, rejects `--install-state` resolving to a selected target
+  file path, then scans under `--max-entries` (1..4096, default 1024; larger
+  directories fail before target inspection without a summary) with the same
+  recorded-container recursion and exact-first/single-ASCII-case-insensitive
+  classification rule as `tuf scan-installed-targets`. Each selected path must
+  match an exact unrecorded entry and be a regular file (`lstat`, no follow);
+  recorded entries (`TUF_UNRECORDED_TARGET_RECORDED`), missing entries
   (`TUF_UNRECORDED_TARGET_MISSING`), non-regular entries such as
   directories/symlinks (`TUF_UNRECORDED_TARGET_NOT_REGULAR`), or unreadable
   entries (`TUF_UNRECORDED_TARGET_UNREADABLE`) fail the whole operation with a
@@ -970,9 +992,10 @@ compatibility. In particular, it does not provide:
   directories, and opt-in explicit non-empty directories/special files,
   including non-target-grammar names), and read-only reconciliation scanning
   are available; see above);
-- arbitrary TUF multi-segment target paths/hierarchical glob syntax, or
-  delegated role names containing paths/characters outside the bounded
-  single-segment grammar;
+- delegated role names containing paths/characters outside the bounded
+  single-segment grammar, or arbitrary `fnmatch`-style multi-segment
+  `path_hash_prefixes`/glob extensions beyond the documented `*`/`?`/`**`
+  segment grammar;
 - PQC protection beyond publication signatures and opt-in TUF role thresholds
   (Tessera checkpoints/signed notes/witnesses, Rekor/Fulcio, TLS/OIDC, and
   keyless release signing remain classical; see `docs/supply-chain-model.md`);
@@ -1103,7 +1126,7 @@ category without buffering or hashing an invalid/oversized body.
 | GET | `/v1/tuf/repositories/{repositoryId}/target-content/{targetPath}` | Current signed target bytes (resolves delegated roles; requires the full chain when snapshot/timestamp roles are configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/verify/{targetPath}` | Opt-in target/publication/artifact verification verdict (resolves delegated roles; requires the full chain when configured) |
 | GET | `/v1/tuf/repositories/{repositoryId}/repository/metadata/{filename}` | TUF repository-layout metadata read (version-prefixed when consistent snapshots are enabled, including `<version>.timestamp.json` latest and historical copies; `timestamp.json` serves the latest timestamp) |
-| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<sha256>.<targetPath>` when consistent snapshots are enabled, otherwise the logical target path) |
+| GET | `/v1/tuf/repositories/{repositoryId}/repository/targets/{filename}` | TUF repository-layout target read (`<parent-dirs>/<sha256>.<basename>` when consistent snapshots are enabled, otherwise the logical target path). Encode the entire filename/path as one URL path segment (slashes as `%2F`); it is decoded once and validated against the canonical layout. |
 | GET | `/v1/tuf-client-state/{repositoryId}` | Authenticated owner-scoped current client-state custody record (404 when absent/cleared) |
 | PUT | `/v1/tuf-client-state/{repositoryId}` | Create or replace caller's client state (`expected_revision` required for live state; optional when recreating after clear; `tuf:write`) |
 | DELETE | `/v1/tuf-client-state/{repositoryId}?expected_revision=<n>` | Clear caller's client-state pointer at the expected revision (`tuf:write`; CAS snapshots remain immutable) |
@@ -1235,8 +1258,8 @@ over the same registry core:
 |---|---|
 | `registry.get_tuf_status` | Current root/targets/snapshot/timestamp/mirrors/delegated metadata details, `consistent_snapshot`, and validity posture for a repository |
 | `registry.get_tuf_metadata` | Digest-verified details plus the exact JSON document for `root`, `targets`, `snapshot`, `timestamp`, or `mirrors` (latest or explicit version); delegated targets metadata is addressed with `role: "targets"` and optional `role_name` |
-| `registry.get_tuf_target_content` | Digest-verified target content (`repository_id`, `target_path`, signed `target_sha256`, byte `length`, parsed JSON document) for one safe single-segment target path |
-| `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one safe single-segment target path (including `targets_role` for delegated resolution) |
+| `registry.get_tuf_target_content` | Digest-verified target content (`repository_id`, `target_path`, signed `target_sha256`, byte `length`, parsed JSON document) for one canonical target path (1-16 safe relative segments, total at most 512 ASCII characters) |
+| `registry.verify_tuf_target` | Read-only opt-in target verification verdict for one canonical target path (1-16 safe relative segments; including `targets_role` for delegated resolution) |
 
 MCP uses the same `TUF_ENABLED` / `TUF_REQUIRE_PQC` (default true) /
 `TUF_ROOT_BOOTSTRAP` environment configuration for read inspection. When TUF is disabled, calls fail explicitly
@@ -1286,8 +1309,10 @@ registry-operator tuf verify-target --repository-id <id> --target-path <path>
 ```
 
 Commands validate repository IDs, role, version, delegated role name (requires
-`--role targets`), and safe single-segment target paths locally, print JSON to
-stdout, and verify `Content-Digest` for metadata and target-content reads.
+`--role targets`), and canonical target paths (1-16 safe relative segments,
+total at most 512 ASCII characters; URL path parameters are encoded as one
+segment) locally, print JSON to stdout, and verify `Content-Digest` for
+metadata and target-content reads.
 `verify-target` prints the verdict and exits non-zero when `valid` is false. No
 CLI TUF command performs a write.
 
@@ -1299,8 +1324,9 @@ accepted metadata posture (including `consistent_snapshot` and delegated
 target rows), raw metadata documents (role, optional delegated role name, and
 optional version), target content, and target verification verdicts. It
 validates repository IDs, role, version, delegated role name (requires role
-`targets`), and safe single-segment target paths locally (400 with no API call
-on invalid input); raw metadata and target reads verify the required
+`targets`), and canonical target paths (1-16 safe relative segments, total at
+most 512 ASCII characters) locally (400 with no API call on invalid input);
+raw metadata and target reads verify the required
 `Content-Digest` header against a local SHA-256 re-hash and parse JSON objects
 fail-closed (502 on mismatch or invalid JSON). No TUF bootstrap, root rotation,
 or targets/delegated-targets/snapshot/timestamp/mirrors publication controls
@@ -1717,10 +1743,12 @@ cross `/`), matched without regex backtracking, with at most one candidate per
 mirror (the first matching pattern). Patterns are matched against the requested
 repository-layout path: metadata filenames (`timestamp.json`,
 `2.targets.json`, …) or target filenames (legacy `<targetPath>`, or
-`<sha256>.<targetPath>` for consistent snapshots — use patterns such as
-`*.json` or `*` when targeting hash-prefixed consistent-snapshot targets).
-Selection paths allow 1-16 segments with each segment up to 300 characters
-(covering 265-character hash-prefixed target filenames). The CLI prevalidates `--select-kind`/
+`<parent-dirs>/<sha256>.<basename>` for consistent snapshots — use segment
+patterns such as `nested/dir/*.json` or `*.json` for flat targets; `*` never
+crosses `/`). Selection paths allow 1-16 segments with each segment up to 300
+characters and total length at most 600 characters (covering 265-character
+hash-prefixed target basenames and nested target paths); mirror content
+patterns are capped at 64 unique paths, 600 characters, and 16 segments. The CLI prevalidates `--select-kind`/
 `--select-path` pairing and kind syntax as usage errors before reading files,
 then uses the same verify-first selection. Invalid selection requests fail
 `TUF_MIRROR_SELECTION_INVALID`; no matching mirror fails `TUF_MIRROR_NOT_FOUND`;
@@ -1784,13 +1812,15 @@ helpers to advance the pinned root
 and transition state across rotation, and persist verified multi-target install
 inventory with the separate install-state helpers or CLI `--install-state`. Verified target fetch
 (`fetchTufVerifiedTarget`/`fetch_tuf_verified_target`) runs the same metadata
-sync first, validates the safe single-segment target path
-(`TUF_TARGET_PATH_INVALID`), resolves it through top-level targets or pre-order
-delegated targets (path glob/hash-prefix matching, terminating semantics,
+sync first, validates the canonical target path (1-16 safe relative segments,
+total at most 512 ASCII characters; `TUF_TARGET_PATH_INVALID`), resolves it
+through top-level targets or pre-order delegated targets (segment-aware
+`*`/`?`/`**` glob and path-hash-prefix matching, terminating semantics,
 cycle/depth bounds; missing targets fail `TUF_TARGET_NOT_FOUND`, missing
 delegated metadata fails `TUF_DELEGATED_METADATA_NOT_FOUND`), then downloads the
-consistent-snapshot hash-prefixed filename `<sha256>.<targetPath>` (or plain
-`<targetPath>` for legacy roots) through the bounded mirror fetch path using
+consistent-snapshot hash-prefixed basename filename
+`<parent-dirs>/<sha256>.<basename>` (or plain `<targetPath>` for legacy roots)
+through the bounded mirror fetch path using
 the signed target length/SHA-256 as expected checks. The remaining shared
 timeout budget spans metadata sync and the target download (exhausted budget
 fails `TUF_TARGET_FETCH_TIMEOUT`); target content larger than `maxBytes` fails
@@ -2108,8 +2138,12 @@ registry-operator tuf prune-unrecorded-entries \
   `--max-bytes`/`--timeout-ms` (defaults 1 MiB / 10,000 ms; max 16 MiB /
   60,000 ms) and `--repository-id`/`--now`.
 - `tuf fetch-targets` requires `--root`, `--root-sha256`, `--mirrors`, one
-  or more `--target-path <path>` (1..32 unique safe single-segment paths), and
-  `--output-dir <dir>`. It verifies metadata once, resolves all requested paths
+  or more `--target-path <path>` (1..32 unique canonical paths of 1-16 safe
+  relative segments, total at most 512 ASCII characters, no case-insensitive
+  full-path or file/directory prefix collisions), and
+  `--output-dir <dir>`. It creates missing parent directories below
+  `--output-dir` only after rejecting symlink/non-directory parents, journals
+  created directories for rollback, and verifies metadata once, resolves all requested paths
   before downloading any target, and fetches targets sequentially under one
   shared `--timeout-ms` fetch-attempt budget (mirror selection/verification
   crypto overhead outside fetch calls is not separately metered and is incurred
@@ -2130,8 +2164,9 @@ registry-operator tuf prune-unrecorded-entries \
 - `tuf verify-installed-targets` requires `--install-state <file>` and
   `--output-dir <dir>`, with optional `--max-bytes` (1..16777216, default
   1048576). It is local and read-only (no network, API/MCP token, or writes):
-  it loads/validates the install state before inspecting files and verifies
-  each recorded `<output-dir>/<target-path>` file for regular-file type,
+  it loads/validates the install state before inspecting files, checks
+  contained nested paths (rejecting symlink/non-directory parent components),
+  and verifies each recorded `<output-dir>/<target-path>` file for regular-file type,
   `--max-bytes` cap, length, and SHA-256, reporting `verified`, `missing`,
   `length_mismatch`, `digest_mismatch`, `too_large`, or invalid/not-regular
   per-target verdicts with `checked`/`verified`/`failed`/`missing` counts and
@@ -2141,7 +2176,7 @@ registry-operator tuf prune-unrecorded-entries \
   trust.
 - `tuf prune-installed-targets` requires `--install-state <file>`,
   `--output-dir <dir>` (an existing directory), and one or more `--target-path
-  <path>` (1..32 unique recorded safe single-segment paths), with optional
+  <path>` (1..32 unique recorded canonical paths), with optional
   `--max-bytes` (1..16777216, default 1048576) and `--dry-run`. It is local
   (no network or API/MCP token), validates state/selection/output directory
   and rejects `--install-state` resolving to any recorded target file path,
@@ -2151,7 +2186,9 @@ registry-operator tuf prune-unrecorded-entries \
   operation with no file/state changes. `--dry-run` logs the planned summary
   without writes/deletions; apply stages the new state, renames verified files
   to temporary backups in `--output-dir` and re-verifies backup bytes, commits
-  the state via backup replace, then best-effort removes backups, rolling back
+  the state via backup replace, then best-effort removes backups and empty
+  parent directories created for nested targets (never removing `--output-dir`
+  or non-empty directories), rolling back
   prior moves/state best-effort on pre-commit failure (`valid: false` with
   `reason: TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, and
   `rollback_complete`; incomplete rollback adds `rollback_errors` and omits
@@ -2165,48 +2202,55 @@ registry-operator tuf prune-unrecorded-entries \
   `remaining_target_paths`, `checked`/`verified`/`failed`/`missing` counts
   (`failed` excludes missing), and per-target `targets` verdicts. It writes a
   durable prune transaction journal for crash rollback/roll-forward recovery on
-  the next invocation; it does not scan/delete unrecorded files or
-  re-authenticate metadata/signatures/root trust.
+  the next invocation; after success it removes empty parent directories of
+  pruned nested targets (never `--output-dir` or non-empty directories). It
+  does not scan/delete unrecorded files or re-authenticate
+  metadata/signatures/root trust.
 - `tuf scan-installed-targets` requires `--install-state <file>` and an
   existing directory `--output-dir <dir>`, with optional `--max-bytes`
   (1..16777216, default 1048576) and `--max-entries` (1..4096, default 1024).
   It is local and read-only (no network, API/MCP token, writes, or
-  deletions): validates state/output-dir, streams non-recursive directory
-  entries under the entry cap, classifies unrecorded entries as
+  deletions): validates state/output-dir, walks relative directory entries
+  under the entry cap, descending only into recorded container directories
+  (depth limit 16), classifies unrecorded entries as
   `file`/`directory`/`symlink`/`other` without following symlinks, verifies
-  recorded targets with the same bounded inspection, logs the summary, and
-  exits non-zero when any recorded target fails/missing or unrecorded entries
-  exist (`reason: reconciled` only when clean). Unrecorded entries are never
-  opened/read/deleted; entry matching is exact-first with a single ASCII-only
-  case-insensitive fallback only when the exact-cased recorded path is absent;
-  `target_paths` lists all recorded state target paths sorted; it does not
-  re-authenticate metadata/signatures/root trust.
+  recorded targets with the same bounded contained-path inspection, logs the
+  summary, and exits non-zero when any recorded target fails/missing or
+  unrecorded entries exist (`reason: reconciled` only when clean). Unrecorded
+  entries are never opened/read/deleted; entry matching is exact-first with a
+  single ASCII-only case-insensitive fallback only when the exact-cased
+  recorded relative path is absent; `target_paths` lists all recorded state
+  target paths sorted; nested recorded targets are reconciled via the bounded
+  recursive walk into recorded container directories (depth limit 16), while
+  unrecorded directories are reported once at their relative path without
+  descending. It does not re-authenticate metadata/signatures/root trust.
 - `tuf prune-unrecorded-targets` requires `--install-state <file>`, existing
   directory `--output-dir <dir>`, and one or more `--target-path <path>` (1..32
-  unique safe single-segment target-path names matching exact directory entry
-  names), with optional `--max-entries` (1..4096, default 1024) and
+  unique canonical target paths matching exact entries from the bounded
+  recursive scan, including nested unrecorded targets inside recorded container
+  directories), with optional `--max-entries` (1..4096, default 1024) and
   `--dry-run`. It is local-only (no network/API/MCP token or state change):
   validates state/selection, rejects `--install-state` resolving to a selected
-  target file path, scans top-level entries under the entry cap using the same
-  matching/classification rule as `tuf scan-installed-targets`, and requires
-  each selected name to be an exact unrecorded regular file; recorded, missing,
-  non-regular, or unreadable selections abort the whole operation with a
-  summary and no changes. Unrecorded content is never read/hashed. `--dry-run`
-  logs the planned summary without writes; apply renames validated files to
-  temporary backups, verifies backup regular-file identity, then deletes
-  backups, rolling back best-effort on pre-deletion failure
-  (`TUF_UNRECORDED_PRUNE_COMMIT_FAILED`, `rollback_complete`,
-  `rollback_errors`) and reporting post-move cleanup failures in
-  `cleanup_errors`. Summary fields: `valid`, `reason`
+  target file path, scans under the entry cap using the same bounded
+  recursive/matching/classification rule as `tuf scan-installed-targets`, and
+  requires each selected path to be an exact unrecorded regular file with
+  real-directory parent components (symlink/non-directory parents rejected and
+  revalidated before moves); recorded, missing, non-regular, or unreadable
+  selections abort the whole operation with a summary and no changes.
+  Unrecorded content is never read/hashed. `--dry-run` logs the planned summary
+  without writes; apply renames validated files to temporary backups, verifies
+  backup regular-file identity, then deletes backups, rolling back best-effort
+  on pre-deletion failure (`TUF_UNRECORDED_PRUNE_COMMIT_FAILED`,
+  `rollback_complete`, `rollback_errors`) and reporting post-move cleanup
+  failures in `cleanup_errors`. Summary fields: `valid`, `reason`
   (`planned`/`pruned`/`TUF_UNRECORDED_PRUNE_COMMIT_FAILED`/validation failure
   code), `message?`, `dry_run`, `repository_id`, `install_state_file`,
   `output_dir`, `max_entries`, `target_paths`, `present_target_paths`,
   `deleted_target_paths`, `checked`/`verified`/`failed`/`missing`, and
   per-target `targets` verdicts (`unrecorded`/`missing`/`recorded`/
   `not_regular`/`unreadable`). It never modifies install state, recorded
-  targets, directories, symlinks, other unrecorded entries, or non-target-
-  grammar names, and provides no automatic pruning, metadata re-auth, or
-  crash-atomic transaction.
+  targets, directories, symlinks, or other unrecorded entries, and provides no
+  automatic pruning, metadata re-auth, or crash-atomic transaction.
 - `tuf prune-unrecorded-entries` requires `--install-state <file>`, existing
   directory `--output-dir <dir>`, and one or more `--entry <name>` (1..32
   unique exact top-level directory entry names; 1..255 UTF-8 bytes, not
@@ -2343,10 +2387,13 @@ Delegations use the bounded TUF shape:
 ```
 
 Exactly one of `paths` or `path_hash_prefixes` is required per role:
-`paths` contains 1-64 bounded single-segment patterns (`*` any run, `?` one
-character; letters/digits/dots/underscores/dashes only), and
-`path_hash_prefixes` contains 1-64 distinct lowercase hex prefixes (1-64
-characters) matched against SHA-256 of the target path. `terminating` is
+`paths` contains 1-64 bounded segment-aware patterns (1-16 `/`-separated
+segments, total at most 512 characters; each segment uses letters, digits,
+dots, underscores, dashes, `*` any run within one segment, and `?` one
+character within one segment; a whole `**` segment matches zero or more whole
+segments and is rejected inline like `a**b`), and `path_hash_prefixes` contains
+1-64 distinct lowercase hex prefixes (1-64 characters) matched against SHA-256
+of the exact canonical target path (including `/` separators). `terminating` is
 required and boolean. Delegated role names are unique per document and must
 not collide with top-level role names; a role name may be declared only once
 across the active delegation graph.
@@ -2414,10 +2461,17 @@ Each target carries its Signet binding in `custom.signet`:
 }
 ```
 
-V1 target paths are a single safe relative segment matching
-`[A-Za-z0-9][A-Za-z0-9._-]{0,199}`; `..` anywhere, trailing dots, nested paths,
-control characters, and Windows reserved device stems (`CON`, `COM1`, `LPT1`,
-and similar) are rejected.
+The bounded `tuf-path-v2` target path grammar accepts 1..16 `/`-separated
+relative segments, total length at most 512 ASCII characters; each segment is
+1..200 characters matching `[A-Za-z0-9][A-Za-z0-9._-]{0,199}` with no `..`
+substring, no trailing `.`, and no Windows reserved device stem (`CON`, `COM1`,
+`LPT1`, and similar). Empty segments, leading/trailing `/`, backslashes,
+control/whitespace characters, absolute paths, and percent-encoded tricks are
+rejected; single-segment legacy paths remain valid unchanged. Shared canonical
+path/glob vectors live in `security/tuf-path-vectors/vectors.json` and are
+checked by the registry core, TypeScript SDK, operator CLI, and Python SDK
+verifier suites. Consistent-snapshot target layout filenames use the real TUF
+hash-prefixed basename form (`<parent-dirs>/<sha256>.<basename>`).
 
 ## Verification boundaries
 

@@ -315,9 +315,13 @@ Honest boundaries:
   targets envelopes plus optional paired snapshot/timestamp roles and an
   optional root-authorized mirrors metadata role, optional consistent-snapshot
   repository layout filenames (version-prefixed metadata including timestamp
-  copies, hash-prefixed targets, downgrade refusal), bounded delegated targets
-  metadata (delegation keys/thresholds, path or path-hash-prefix scopes,
-  nested roles, terminating semantics, exact snapshot role-set bindings),
+  copies, hash-prefixed target basenames in canonical parent directories,
+  downgrade refusal), canonical multi-segment target paths (`tuf-path-v2`:
+  1..16 safe relative segments, total at most 512 ASCII characters, shared
+  vectors in `security/tuf-path-vectors/vectors.json`), bounded delegated
+  targets metadata (delegation keys/thresholds, segment-aware `*`/`?` and
+  whole-segment `**` path globs or path-hash-prefix scopes, nested roles,
+  terminating semantics, exact snapshot role-set bindings),
   Ed25519/Ed448/P-256/P-384/RSA-PSS/ML-DSA-44/65/87 role keys with
   PQC-required threshold enforcement by default
   (`requirePqc`/`require_pqc` default true, `TUF_REQUIRE_PQC` default true;
@@ -362,8 +366,8 @@ Honest boundaries:
   bounded read-only installed-target verification (`verifyTufInstallState`/
   `verify_tuf_install_state`, `registry-operator tuf verify-installed-targets`;
   caller-supplied bytes or bounded regular files under `--output-dir` hashed
-  against recorded length/SHA-256 with regular-file/max-bytes checks, no
-  writes or deletion), bounded explicit-target pruning
+  against recorded length/SHA-256 with contained nested-path, regular-file,
+  and max-bytes checks, no writes or deletion), bounded explicit-target pruning
   (`pruneTufInstallState`/`prune_tuf_install_state` pure in-memory state-entry
   removal; `registry-operator tuf prune-installed-targets [--dry-run]` verifies
   selected recorded files, allows missing state-only removal, aborts all
@@ -371,12 +375,15 @@ Honest boundaries:
   rewritten state with best-effort rollback/cleanup; no unrecorded scan/delete,
   metadata re-auth, or crash-atomic transaction), bounded read-only
   installed-directory reconciliation scanning (`registry-operator tuf
-  scan-installed-targets`; entry-capped non-recursive top-level scan, same
-  bounded recorded-target verification, sorted unrecorded
-  `file`/`directory`/`symlink`/`other` entries without reading content, zero
-  writes/deletions/network, report-only), bounded explicit unrecorded
-  regular-file pruning (`registry-operator tuf prune-unrecorded-targets
-  [--dry-run]`; exact named scan-classified unrecorded regular files only,
+  scan-installed-targets`; entry-capped bounded recursive walk into
+  recorded/container directories with depth limit 16, same bounded
+  contained-path recorded-target verification, sorted unrecorded relative
+  `file`/`directory`/`symlink`/`other` entries without reading content and
+  unrecorded directories never descended, zero writes/deletions/network,
+  report-only), bounded explicit unrecorded regular-file pruning
+  (`registry-operator tuf prune-unrecorded-targets [--dry-run]`; exact
+  canonical target paths matching bounded-recursive-scan-classified unrecorded
+  regular files including nested targets, real-directory parent revalidation,
   state never modified, content never read, backup identity verification with
   best-effort rollback, no automatic/wildcard/recursive/symlink deletion),
   bounded explicit unrecorded entry pruning (`registry-operator tuf

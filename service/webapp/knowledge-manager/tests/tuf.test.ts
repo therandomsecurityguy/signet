@@ -476,7 +476,7 @@ describe('GET /tuf', () => {
     expect(html).toContain('name="version"');
     expect(html).toContain('type="number" min="1" max="2147483647" step="1"');
     expect(html).toContain('name="target_path"');
-    expect(html).toContain('type="text" maxlength="200"');
+    expect(html).toContain('type="text" maxlength="512"');
     expect(html).toContain('Inspect TUF repository');
     expect(html).toContain('no bootstrap, root rotation, or targets/snapshot/timestamp/mirrors publication controls');
     expect(html).toContain('fail closed on mismatch or invalid JSON');
@@ -725,6 +725,19 @@ describe('GET /tuf', () => {
     expect(invalidVerifyHtml).not.toContain('id="tuf-artifact-digest-checks-table"');
   });
 
+  it('accepts nested target paths and preserves the full path in API calls', async () => {
+    const targetPath = 'nested/dir/skill-demo.json';
+    const { app, calls } = makeTufApp();
+    const res = await app.request(
+      `/tuf?repository_id=signet&target_path=${encodeURIComponent(targetPath)}`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(calls.targetContent).toEqual([{ repositoryId: 'signet', targetPath }]);
+    expect(calls.verify).toEqual([{ repositoryId: 'signet', targetPath }]);
+    expect(html).toContain('nested/dir/skill-demo.json');
+  });
+
   it('fetches and renders mirrors metadata and mirrors status posture', async () => {
     const mirrorsDetails: TufMetadataDetails = {
       ...targetsDetails,
@@ -871,13 +884,13 @@ describe('GET /tuf', () => {
       'Role is required when version is specified.',
     );
 
-    for (const targetPath of ['a..b', 'a/b', '.hidden', 'name.', 'CON', 'com1.txt', 'has space', 'x'.repeat(201)]) {
+    for (const targetPath of ['a..b', 'a//b', 'dir/CON', '.hidden', 'name.', 'CON', 'com1.txt', 'has space', 'x'.repeat(201), Array.from({ length: 17 }, () => 'a').join('/')]) {
       const res = await app.request(
         `/tuf?repository_id=signet&target_path=${encodeURIComponent(targetPath)}`,
       );
       expect(res.status).toBe(400);
       expect(await res.text()).toContain(
-        'Target path must be one safe single-segment relative path.',
+        'Target path must be 1-16 safe relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total at most 512, no double-dot segments, no trailing dot).',
       );
     }
 
@@ -899,7 +912,7 @@ describe('GET /tuf', () => {
     );
     expect(html).toContain('Role must be one of: root, targets, snapshot, timestamp, mirrors.');
     expect(html).toContain('Version must be an integer between 1 and 2147483647.');
-    expect(html).toContain('Target path must be one safe single-segment relative path.');
+    expect(html).toContain('Target path must be 1-16 safe relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total at most 512, no double-dot segments, no trailing dot).');
     expect(html).toContain('value="&lt;script&gt;alert(1)&lt;/script&gt;"');
     expect(html).toContain('value="&lt;script&gt;alert(2)&lt;/script&gt;"');
     expect(html).not.toContain('<script>alert(');

@@ -25053,9 +25053,10 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+              "description": "Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use."
             },
             "required": true,
+            "description": "Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use.",
             "name": "targetPath",
             "in": "path"
           }
@@ -25269,9 +25270,10 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+              "description": "Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use."
             },
             "required": true,
+            "description": "Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use.",
             "name": "targetPath",
             "in": "path"
           }
@@ -25290,7 +25292,7 @@
                     },
                     "target_path": {
                       "type": "string",
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                      "description": "Canonical target path (1-16 safe segments). In URL path parameters encode the entire value as one segment (slashes as %2F); it is decoded once and validated before use."
                     },
                     "valid": {
                       "type": "boolean"
@@ -25776,9 +25778,11 @@
           {
             "schema": {
               "type": "string",
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,299}$"
+              "maxLength": 600,
+              "description": "Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use."
             },
             "required": true,
+            "description": "Canonical target layout path. For nested target paths encode the entire value as one URL path segment (slashes as %2F); it is decoded once and validated against the repository consistent-snapshot layout before use.",
             "name": "filename",
             "in": "path"
           }

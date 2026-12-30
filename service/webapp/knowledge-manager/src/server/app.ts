@@ -145,6 +145,8 @@ const TUF_ROLES = ['root', 'targets', 'snapshot', 'timestamp', 'mirrors'] as con
 const TUF_DELEGATED_ROLE_NAME_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const TUF_REPOSITORY_ID_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
 const TUF_TARGET_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+const TUF_TARGET_PATH_MAX_SEGMENTS = 16;
+const TUF_TARGET_PATH_MAX_LENGTH = 512;
 const TUF_WINDOWS_RESERVED_TARGET_NAMES = new Set([
   'CON',
   'PRN',
@@ -1985,14 +1987,27 @@ codeVerifier,
     }
     let targetPath: string | undefined;
     if (values.targetPath) {
-      const stem = values.targetPath.split('.')[0]?.toUpperCase() ?? '';
-      if (
-        !TUF_TARGET_PATH_PATTERN.test(values.targetPath) ||
-        values.targetPath.includes('..') ||
-        values.targetPath.endsWith('.') ||
-        TUF_WINDOWS_RESERVED_TARGET_NAMES.has(stem)
-      ) {
-        errors.push('Target path must be one safe single-segment relative path.');
+      const segments = values.targetPath.split('/');
+      const targetPathValid =
+        values.targetPath.length > 0 &&
+        values.targetPath.length <= TUF_TARGET_PATH_MAX_LENGTH &&
+        !values.targetPath.includes('\\') &&
+        !values.targetPath.includes('\0') &&
+        segments.length >= 1 &&
+        segments.length <= TUF_TARGET_PATH_MAX_SEGMENTS &&
+        segments.every((segment) => {
+          const stem = segment.split('.')[0]?.toUpperCase() ?? '';
+          return (
+            TUF_TARGET_PATH_PATTERN.test(segment) &&
+            !segment.includes('..') &&
+            !segment.endsWith('.') &&
+            !TUF_WINDOWS_RESERVED_TARGET_NAMES.has(stem)
+          );
+        });
+      if (!targetPathValid) {
+        errors.push(
+          'Target path must be 1-16 safe relative segments of 1-200 ASCII letters, digits, dots, underscores, or dashes (total at most 512, no double-dot segments, no trailing dot).',
+        );
       } else {
         targetPath = values.targetPath;
       }

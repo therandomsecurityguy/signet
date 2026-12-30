@@ -6,6 +6,8 @@ import {
   type KeyObject,
 } from 'node:crypto';
 
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -35,7 +37,14 @@ import {
   verifyTufTargetsMetadata as verifyTufTargetsMetadataRaw,
   verifyTufTimestampMetadata as verifyTufTimestampMetadataRaw,
 } from '../src/index.js';
-import { canonicalJsonString, type TufKey } from '../src/tuf-verify.js';
+import {
+  canonicalJsonString,
+  isValidTufDelegationPathPattern,
+  isValidTufTargetPath,
+  tufConsistentTargetFilename,
+  tufDelegationPathMatches,
+  type TufKey,
+} from '../src/tuf-verify.js';
 
 type ClassicalDefaultInput = { requirePqc?: boolean };
 function withClassicalOptOut<T extends ClassicalDefaultInput, R>(
@@ -2644,7 +2653,7 @@ describe('selectTufMirrorCandidates', () => {
       'a\\b',
       Array.from({ length: 17 }, () => 'a').join('/'),
       'a'.repeat(301),
-      'a'.repeat(513),
+      `${'a'.repeat(300)}/${'b'.repeat(300)}/c`,
     ]) {
       expect(select('metadata', path), path).toMatchObject({
         valid: false,
@@ -2655,6 +2664,13 @@ describe('selectTufMirrorCandidates', () => {
     const maxPath = `${'a'.repeat(200)}/${'b'.repeat(200)}/${'c'.repeat(110)}`;
     expect(maxPath.length).toBe(512);
     expect(select('metadata', maxPath)).toMatchObject({
+      valid: false,
+      reason: 'TUF_MIRROR_NOT_FOUND',
+      candidates: [],
+    });
+    const extendedPath = `${'a'.repeat(300)}/${'b'.repeat(213)}`;
+    expect(extendedPath.length).toBe(514);
+    expect(select('metadata', extendedPath)).toMatchObject({
       valid: false,
       reason: 'TUF_MIRROR_NOT_FOUND',
       candidates: [],
@@ -5236,6 +5252,7 @@ describe('fetchTufVerifiedTarget', () => {
     targetPath?: string;
     targetContent?: string;
     pathHashPrefixes?: string[];
+    mirrorTargetsContent?: string[];
   } = {}) => {
     const consistentSnapshot = input.consistentSnapshot ?? true;
     const withDelegated = input.withDelegated ?? false;
@@ -5315,11 +5332,13 @@ describe('fetchTufVerifiedTarget', () => {
           metapath: 'meta/',
           targetspath: 'targets/',
           metacontent: ['*.json'],
-          targetscontent: ['*.json'],
+          targetscontent: input.mirrorTargetsContent ?? ['*.json'],
         }),
       ],
     });
-    const targetFilename = consistentSnapshot ? `${targetSha}.${targetPath}` : targetPath;
+    const targetFilename = consistentSnapshot
+      ? tufConsistentTargetFilename(targetSha, targetPath)
+      : targetPath;
     return {
       consistentSnapshot,
       withDelegated,
@@ -5408,6 +5427,72 @@ describe('fetchTufVerifiedTarget', () => {
       'https://mirror.example.test/meta/1.targets.json',
       `https://mirror.example.test/targets/${repo.targetSha}.skill-publication.json`,
     ]);
+  });
+
+  it('fetches a nested target path with hash-prefixed basename layout and nested install state', async () => {
+    const targetPath = 'nested/dir/skill-publication.json';
+    const repo = createTargetRepository({
+      targetPath,
+      mirrorTargetsContent: ['nested/dir/*.json'],
+    });
+    const { calls, fetchFn } = makeRouteFetch(chainRoutes(repo));
+    const result = await fetchTufVerifiedTarget({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      targetPath,
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: true,
+      reason: 'fetched',
+      target_path: targetPath,
+      document: {
+        path: `nested/dir/${repo.targetSha}.skill-publication.json`,
+        url: `https://mirror.example.test/targets/nested/dir/${repo.targetSha}.skill-publication.json`,
+      },
+    });
+    expect(calls).toContain(
+      `https://mirror.example.test/targets/nested/dir/${repo.targetSha}.skill-publication.json`,
+    );
+    const batch = await fetchTufVerifiedTargets({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      targetPaths: [targetPath],
+      now: NOW,
+      fetchFn: (await makeRouteFetch(chainRoutes(repo))).fetchFn,
+    });
+    expect(batch.valid).toBe(true);
+    const installState = createTufInstallState(batch);
+    expect(Object.keys(installState.targets)).toEqual([targetPath]);
+    expect(verifyTufInstallState(installState, { [targetPath]: repo.targetBytes })).toMatchObject({
+      valid: true,
+      reason: 'verified',
+    });
+    expect(pruneTufInstallState(installState, [targetPath])).toMatchObject({
+      remaining_target_paths: [],
+      removed: [{ target_path: targetPath }],
+    });
+  });
+
+  it('rejects case-insensitive file/directory prefix collisions in target batches', async () => {
+    const repo = createTargetRepository();
+    const { fetchFn } = makeRouteFetch(chainRoutes(repo));
+    const result = await fetchTufVerifiedTargets({
+      root: repo.root.text,
+      mirrors: repo.mirrors.text,
+      expectedRootSha256: repo.root.document_sha256,
+      targetPaths: ['dir', 'DIR/file.json'],
+      now: NOW,
+      fetchFn,
+    });
+    expect(result).toMatchObject({
+      valid: false,
+      reason: 'TUF_TARGET_PATHS_INVALID',
+      target_paths: [],
+    });
   });
 
   it('resolves a delegated target and supports legacy plain target filenames', async () => {
@@ -8291,4 +8376,44 @@ describe('updateTufClient', () => {
     expect(result.install_state).toBeUndefined();
     expect(routes.calls).not.toContain(`${targetsBase}${repo.betaFilename}`);
   });
+
+describe('TUF path and glob parity vectors', () => {
+  it('matches the shared TUF path and glob vectors and consistent filename layout', () => {
+    const vectors = JSON.parse(
+      readFileSync(
+        new URL('../../../security/tuf-path-vectors/vectors.json', import.meta.url),
+        'utf8',
+      ),
+    ) as {
+      valid_target_paths: string[];
+      invalid_target_paths: string[];
+      valid_delegation_patterns: string[];
+      invalid_delegation_patterns: string[];
+      glob_matches: Array<{ pattern: string; path: string; match: boolean }>;
+    };
+    for (const path of vectors.valid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(true);
+    }
+    for (const path of vectors.invalid_target_paths) {
+      expect(isValidTufTargetPath(path), path).toBe(false);
+    }
+    for (const pattern of vectors.valid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(true);
+    }
+    for (const pattern of vectors.invalid_delegation_patterns) {
+      expect(isValidTufDelegationPathPattern(pattern), pattern).toBe(false);
+    }
+    for (const sample of vectors.glob_matches) {
+      expect(
+        tufDelegationPathMatches(sample.pattern, sample.path),
+        `${sample.pattern} ${sample.path}`,
+      ).toBe(sample.match);
+    }
+    const sha = 'ab'.repeat(32);
+    expect(tufConsistentTargetFilename(sha, 'file.json')).toBe(`${sha}.file.json`);
+    expect(tufConsistentTargetFilename(sha, 'nested/dir/file.json')).toBe(
+      `nested/dir/${sha}.file.json`,
+    );
+  });
+});
 });
