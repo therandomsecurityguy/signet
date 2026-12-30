@@ -394,7 +394,9 @@ readable, and reissuing binds it to the current root.
   mirrors metadata (auto-fetched, supplied, or reused) to `--mirrors-output`,
   verified metadata documents with repository-layout filenames into
   `--output-dir`, and (when requested) the new state to `--state` in one
-  atomic multi-file commit with best-effort rollback; on fetch/verification
+  journaled multi-file commit (write-ahead transaction journal, staged temp
+  files, rollback on failure, automatic rollback/roll-forward recovery on the
+  next invocation for the same output paths); on fetch/verification
   failure it logs a byte-stripped summary and exits non-zero without writing
   any output; on write failure it logs `write_error` and exits non-zero
   without committing new files/state. The summary strips raw bytes
@@ -442,8 +444,10 @@ readable, and reissuing binds it to the current root.
   for collision with every other output before writing. On success it writes
   final root (`--root-output`), final verified mirrors (`--mirrors-output`),
   metadata documents (`--output-dir`), verified logical target files, optional
-  `--state`, and optional merged `--install-state` in one atomic multi-file
-  commit with best-effort rollback; failures log a byte-stripped summary
+  `--state`, and optional merged `--install-state` in one journaled multi-file
+  commit (write-ahead journal, staged temps, rollback on failure, automatic
+  recovery on the next invocation for the same output paths); failures log a
+  byte-stripped summary
   (inline `state`/`install_state` and document bytes removed) and exit
   non-zero without writing outputs; `install_state_file`/sorted
   `install_state_targets` appear on success. Remote-state custody writes after
@@ -609,7 +613,7 @@ readable, and reissuing binds it to the current root.
   plus the failing entry for diagnostics while top-level `valid` is false. CLI `tuf fetch-targets` writes
   verified target bytes to logical `<target-path>` files under `--output-dir`
   only when every target succeeds, staging target files and optional
-  `--state` metadata cache together with best-effort rollback (prior outputs are
+  `--state` metadata cache in a journaled transaction with rollback/recovery (prior outputs are
   restored on failure), and rejecting output/state paths that
   collide (including case-insensitive and existing-path/symlink aliases) with
   any input file (`--root`, `--mirrors`, `--previous-mirrors`,
@@ -759,10 +763,17 @@ readable, and reissuing binds it to the current root.
   `.tuf-prune-<uuid>.bak` backup name in `--output-dir` and re-verifies the
   moved backup bytes, commits the
   state via temporary file plus state-backup replace, then best-effort removes
-  the target and state backups; failures before the state commit roll back
-  moved targets and state backups best-effort; staged-state cleanup failures
-  are reported with rollback errors, and there is no crash-atomic multi-file
-  transaction across process termination/power loss. A commit/staging failure
+  the target and state backups. Before moving files it writes a durable
+  write-ahead transaction journal at
+  `<install-state>.tuf-prune-transaction.json` recording the staged/backup
+  paths; a caught failure rolls back through that journal, and a later
+  invocation for the same install state/output directory recovers an
+  interrupted transaction automatically (prepared → rollback to the original
+  files/state; committed → finish backup/journal cleanup). `--dry-run` refuses
+  to mutate a pending journal and fails with an explicit recovery message
+  until a non-dry-run invocation recovers it. This is crash-recoverable
+  journaled semantics, not an instantaneous filesystem-level atomic swap
+  across arbitrary processes. A commit/staging failure
   returns a summary with `valid: false`, `reason:
   TUF_INSTALL_PRUNE_COMMIT_FAILED`, `message`/`write_error`, `state_updated:
   false`, empty `removed_target_paths`/`deleted_target_paths`, and
@@ -985,14 +996,16 @@ compatibility. In particular, it does not provide:
   verification), and previous-metadata inputs remain caller-trusted progression
   hints. Install state is likewise caller-managed local inventory with
   structural validation, optional read-only installed-target verification,
-  bounded explicit-target pruning with pre-delete verification, a bounded
+  bounded explicit-target pruning with pre-delete verification and a durable
+  write-ahead prune transaction journal for crash recovery, a bounded
   read-only reconciliation scan that reports unrecorded entries, and bounded
   explicit pruning of named unrecorded regular files/entries (regular files,
   symlinks, empty directories, and—with explicit opt-in flags—non-empty
   directories and special FIFO/socket/device entries, including
   non-target-grammar names, without modifying state); it does not provide
-  automatic/unattended pruning or deletion, crash-atomic multi-file
-  transactions, or authorization semantics. Callers
+  automatic/unattended pruning or deletion or authorization semantics, and
+  unrecorded-file/entry pruning remains best-effort rollback without a
+  transaction journal. Callers
   must protect state files, retain only metadata they previously verified, and
   enforce their own trusted version high-water mark.
 
@@ -2060,8 +2073,10 @@ registry-operator tuf prune-unrecorded-entries \
   paths are checked for collisions (including canonical/symlink/
   case-insensitive aliases) with inputs and other outputs before writing. On
   success the final verified root, final verified mirrors metadata, metadata
-  documents, and optional state are committed together atomically with
-  best-effort rollback; failures log a byte-stripped summary and exit non-zero
+  documents, and optional state are committed together in a journaled
+  multi-file transaction (write-ahead journal, staged temps, rollback on
+  failure, automatic recovery on the next invocation for the same output
+  paths); failures log a byte-stripped summary and exit non-zero
   without committing files (write failures log `write_error`). The summary
   reports `root_output`, `mirrors_output`, `output_dir`, and `state_file` when
   requested.
@@ -2069,9 +2084,10 @@ registry-operator tuf prune-unrecorded-entries \
   `--output-dir`. It runs verified metadata bundle sync and writes the verified
   documents into `--output-dir` (created as needed before staging) using their
   repository-layout filenames: all documents and optional `--state <file>` are
-  staged to temporary files and then renamed after every stage write succeeds,
-  with best-effort rollback and restoration of prior files on a write/rename
-  failure. It does not delete unrelated or older-generation files already in
+  staged to temporary files and then committed in a journaled multi-file
+  transaction (rollback restores prior files on a write/rename failure;
+  interrupted transactions recover automatically on the next invocation for the
+  same output paths). It does not delete unrelated or older-generation files already in
   `--output-dir`. On metadata sync failure it logs the structured result and
   exits non-zero without writing metadata or state files. Optional flags:
   `--state <file>`,
@@ -2083,9 +2099,11 @@ registry-operator tuf prune-unrecorded-entries \
   `--target-path`, and `--output`. It runs verified metadata sync and verified
   target fetch under one shared timeout budget, staging verified target bytes
   (and optional `--state <file>`) to temporary files and committing them
-  together with best-effort rollback of prior files on write/rename failure; on
-  failure it logs the structured result (metadata documents stripped of bytes)
-  and exits non-zero without committing new `--output` or state. Optional flags
+  together in a journaled multi-file transaction with rollback of prior files
+  on write/rename failure and automatic recovery on the next invocation for the
+  same output paths; on failure it logs the structured result (metadata
+  documents stripped of bytes) and exits non-zero without committing new
+  `--output` or state. Optional flags
   match `tuf sync-metadata` (including `--state <file>`) plus
   `--max-bytes`/`--timeout-ms` (defaults 1 MiB / 10,000 ms; max 16 MiB /
   60,000 ms) and `--repository-id`/`--now`.
@@ -2097,8 +2115,8 @@ registry-operator tuf prune-unrecorded-entries \
   crypto overhead outside fetch calls is not separately metered and is incurred
   per target) with `--max-bytes` per document/target, writing logical
   `<target-path>` files into `--output-dir` (and optional `--state` metadata
-  cache and `--install-state` inventory) atomically only when every target
-  succeeds. Failures log a byte-stripped summary (`targets`
+  cache and `--install-state` inventory) in a journaled multi-file transaction
+  only when every target succeeds. Failures log a byte-stripped summary (`targets`
   entries/`failed_target_path`/`failed_path`; `write_error` on write/state
   failure) and exit non-zero without committing target files or state; output/
   state/install-state paths that collide (including case-insensitive/
@@ -2145,10 +2163,10 @@ registry-operator tuf prune-unrecorded-entries \
   `max_bytes`, `target_paths`, `verified_target_paths`,
   `missing_target_paths`, `removed_target_paths`, `deleted_target_paths`,
   `remaining_target_paths`, `checked`/`verified`/`failed`/`missing` counts
-  (`failed` excludes missing), and per-target `targets` verdicts. It does not
-  scan/delete unrecorded files, re-authenticate metadata/signatures/root trust,
-  or provide a crash-atomic transaction across process termination/power
-  loss.
+  (`failed` excludes missing), and per-target `targets` verdicts. It writes a
+  durable prune transaction journal for crash rollback/roll-forward recovery on
+  the next invocation; it does not scan/delete unrecorded files or
+  re-authenticate metadata/signatures/root trust.
 - `tuf scan-installed-targets` requires `--install-state <file>` and an
   existing directory `--output-dir <dir>`, with optional `--max-bytes`
   (1..16777216, default 1048576) and `--max-entries` (1..4096, default 1024).
@@ -2255,9 +2273,12 @@ registry-operator tuf prune-unrecorded-entries \
   the verified bundle metadata and root/repository context but not mirrors
   metadata, target install inventory (stored separately via `--install-state`),
   or root-rotation state; CLI `tuf refresh`/`tuf update` persist final
-  verified mirrors metadata separately via `--mirrors-output`. On success, verified output files and state are staged
-  and committed together (best-effort rollback restores prior files on
-  write/rename failure), and the JSON summary reports `state_file`; state write
+  verified mirrors metadata separately via `--mirrors-output`. On success,
+  verified output files and state are staged and committed together in a
+  journaled multi-file transaction (rollback restores prior files on
+  write/rename failure; interrupted transactions recover automatically on the
+  next invocation for the same output paths), and the JSON summary reports
+  `state_file`; state write
   failures exit non-zero with structured `write_error` logging without
   committing new outputs. State parsing is structural/consistency validation
   only and does not re-authenticate metadata signatures or root trust.
@@ -2507,8 +2528,10 @@ over a TUF target entry.
   scanning, explicit unrecorded regular-file pruning, explicit unrecorded entry
   pruning (regular files, symlinks, empty directories, and opt-in explicit
   non-empty directories/special files including non-target-grammar names), and
-  consistent-snapshot downgrade checks and authenticated owner-scoped client
-  state custody are implemented. A complete install/update client protocol
-  beyond the bounded refresh + target-batch update orchestration, online
-  timestamp scheduling, automatic/unattended pruning or deletion, and
-  crash-atomic multi-file prune transactions remain follow-up work.
+  consistent-snapshot downgrade checks, journaled crash-recoverable local
+  multi-file writes and recorded-target prune transactions, and authenticated
+  owner-scoped client state custody are implemented. A complete install/update
+  client protocol beyond the bounded refresh + target-batch update
+  orchestration, online timestamp scheduling, automatic/unattended pruning or
+  deletion, and crash-recoverable journaling for unrecorded-file/entry pruning
+  remain follow-up work.

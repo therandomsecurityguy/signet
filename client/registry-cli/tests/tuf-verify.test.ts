@@ -6,7 +6,7 @@ import {
   sign as signBytes,
   type KeyObject,
 } from 'node:crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -14,6 +14,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { parseArgs, runCli } from '../src/operator.js';
 import { runTufCommand as runTufCommandRaw } from '../src/tuf.js';
+import {
+  beginTufInstallPruneTransaction,
+  tufPruneTransactionJournalPath,
+} from '../src/tuf-transaction.js';
 import {
   canonicalJsonString,
   runVerifyTufClientStateCommand as runVerifyTufClientStateCommandRaw,
@@ -8172,6 +8176,96 @@ describe('TUF installed target CLI commands', () => {
     expect((await readdir(outDir)).sort()).toEqual(
       ['install-state.json', 'installed'].sort(),
     );
+  });
+
+  it('refuses dry-run on a pending prune journal and recovers it on the next apply run', async () => {
+    const { repo, outputDir, installStatePath } = await installFixture();
+    const alphaFile = path.join(outputDir, repo.alphaPath);
+    const betaFile = path.join(outputDir, repo.betaPath);
+    const stateBefore = await readFile(installStatePath, 'utf8');
+    const alphaBefore = await readFile(alphaFile, 'utf8');
+    const betaBefore = await readFile(betaFile, 'utf8');
+    const alphaBackup = path.join(outputDir, '.tuf-prune-crash.bak');
+    const stateTemp = `${installStatePath}.crash.tmp`;
+    const stateBackup = `${installStatePath}.crash.bak`;
+    const transaction = await beginTufInstallPruneTransaction({
+      installStatePath,
+      stateTempPath: stateTemp,
+      stateBackupPath: stateBackup,
+      moves: [
+        {
+          targetPath: repo.alphaPath,
+          filePath: alphaFile,
+          backupPath: alphaBackup,
+        },
+      ],
+    });
+    // Simulate a process crash after moving the first target aside and
+    // replacing the install state, before the commit marker was written.
+    await rename(alphaFile, alphaBackup);
+    await rename(installStatePath, stateBackup);
+    await writeFile(
+      installStatePath,
+      JSON.stringify({ state_version: 1, repository_id: 'signet-local-test', targets: {} }),
+      'utf8',
+    );
+
+    await expect(
+      runTufCommand(
+        verifyEnv,
+        'prune-installed-targets',
+        {
+          'install-state': installStatePath,
+          'output-dir': outputDir,
+          'target-path': [repo.alphaPath],
+          'dry-run': true,
+        },
+        { log: () => {} },
+      ),
+    ).rejects.toThrow(/Pending TUF installed target prune transaction must be recovered/);
+    expect(await readFile(installStatePath, 'utf8')).toContain('"targets":{}');
+    expect(await readFile(alphaBackup, 'utf8')).toBe(alphaBefore);
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+
+    const logs: string[] = [];
+    const pruned = await runTufCommand(
+      verifyEnv,
+      'prune-installed-targets',
+      {
+        'install-state': installStatePath,
+        'output-dir': outputDir,
+        'target-path': [repo.alphaPath],
+      },
+      { log: (line) => logs.push(line) },
+    );
+    expect(pruned).toMatchObject({
+      valid: true,
+      reason: 'pruned',
+      state_updated: true,
+      remaining_target_paths: [repo.betaPath],
+    });
+    expect(JSON.parse(logs[0]!)).toEqual(pruned);
+    expect(JSON.parse(await readFile(installStatePath, 'utf8'))).toMatchObject({
+      repository_id: 'signet-local-test',
+      targets: {
+        [repo.betaPath]: expect.any(Object),
+      },
+    });
+    expect(JSON.parse(await readFile(installStatePath, 'utf8')).targets).not.toHaveProperty(
+      repo.alphaPath,
+    );
+    await expect(lstat(alphaFile)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(betaFile, 'utf8')).toBe(betaBefore);
+    expect(await readFile(installStatePath, 'utf8')).not.toBe(stateBefore);
+    for (const pathValue of [
+      transaction.journalPath,
+      tufPruneTransactionJournalPath(installStatePath),
+      stateBackup,
+      stateTemp,
+      alphaBackup,
+    ]) {
+      await expect(lstat(pathValue)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
   });
 
   it('rejects prune usage and state-file errors before inspection', async () => {

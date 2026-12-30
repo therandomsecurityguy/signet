@@ -7,6 +7,14 @@ import { cfAccessHeaders, type Env } from './config/env.js';
 import { HttpRegistryOperatorApiClient, RegistryOperatorApiError } from './clients/api.js';
 import { sha256Hex } from './clients/verify.js';
 import {
+  beginTufInstallPruneTransaction,
+  commitTufInstallPruneTransaction,
+  recoverTufInstallPruneTransaction,
+  removeTufTransactionJournal,
+  tufPruneTransactionJournalPath,
+  writeTufFilesAtomically,
+} from './tuf-transaction.js';
+import {
   canonicalJsonString,
   createTufClientState,
   createTufInstallState,
@@ -937,88 +945,6 @@ async function readPreviousDelegatedRoleArgs(
     files[roleName] = await readTufFetchInputFile(filePath, 'previous-delegated-role');
   }
   return files;
-}
-
-async function writeTufFilesAtomically(
-  files: Array<{ path: string; bytes: Uint8Array }>,
-): Promise<void> {
-  const seenPaths = new Set<string>();
-  for (const file of files) {
-    const key = resolve(file.path).toLowerCase();
-    if (seenPaths.has(key)) {
-      throw new Error(`Refusing to write the same TUF output path more than once: ${file.path}`);
-    }
-    seenPaths.add(key);
-    let existing;
-    try {
-      existing = await lstat(file.path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-    if (existing !== undefined && !existing.isFile() && !existing.isSymbolicLink()) {
-      throw new Error(`Refusing to replace non-file TUF output path: ${file.path}`);
-    }
-  }
-  const staged: Array<{ target: string; temp: string }> = [];
-  try {
-    for (const file of files) {
-      const temp = `${file.path}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temp, file.bytes, { flag: 'wx' });
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(`Unable to write TUF file ${file.path}: ${detail}`, { cause: error });
-      }
-      staged.push({ target: file.path, temp });
-    }
-  } catch (error) {
-    for (const item of staged) {
-      await rm(item.temp, { force: true }).catch(() => {
-        // Best-effort temp cleanup; the write failure is authoritative.
-      });
-    }
-    throw error;
-  }
-  const backups: Array<{ target: string; backup: string }> = [];
-  const renamed: string[] = [];
-  try {
-    for (const item of staged) {
-      const backup = `${item.target}.${randomUUID()}.bak`;
-      let hadExisting = false;
-      try {
-        await rename(item.target, backup);
-        hadExisting = true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      if (hadExisting) backups.push({ target: item.target, backup });
-      await rename(item.temp, item.target);
-      renamed.push(item.target);
-    }
-  } catch (error) {
-    for (const target of renamed) {
-      await rm(target, { force: true }).catch(() => {
-        // Best-effort rollback cleanup; the original write error is authoritative.
-      });
-    }
-    for (const backup of backups.reverse()) {
-      await rename(backup.backup, backup.target).catch(() => {
-        // Best-effort restore; the original write error is authoritative.
-      });
-    }
-    for (const item of staged) {
-      await rm(item.temp, { force: true }).catch(() => {
-        // Best-effort temp cleanup; the original write error is authoritative.
-      });
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Unable to commit TUF output files: ${detail}`, { cause: error });
-  }
-  for (const backup of backups) {
-    await rm(backup.backup, { force: true }).catch(() => {
-      // Backup cleanup is best effort after a successful commit.
-    });
-  }
 }
 
 async function writeTufMetadataBundle(
@@ -2387,6 +2313,37 @@ export async function runTufCommand(
         max: TUF_MIRROR_FETCH_MAX_BYTES,
       }) ?? TUF_MIRROR_FETCH_DEFAULT_MAX_BYTES;
     const dryRun = readOptionalBooleanFlag(args, 'dry-run', usage);
+    const transactionJournalPath = tufPruneTransactionJournalPath(installStatePath);
+    let pendingTransaction = false;
+    try {
+      await lstat(transactionJournalPath);
+      pendingTransaction = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`Unable to inspect TUF prune transaction journal: ${detail}`, {
+          cause: error,
+        });
+      }
+    }
+    if (pendingTransaction) {
+      if (dryRun) {
+        throw new Error(
+          `Pending TUF installed target prune transaction must be recovered by rerunning without --dry-run: ${transactionJournalPath}`,
+        );
+      }
+      try {
+        await recoverTufInstallPruneTransaction(transactionJournalPath, {
+          expectedInstallStatePath: installStatePath,
+          expectedOutputDir: outputDir,
+        });
+      } catch (error) {
+        const detail = formatTufCliError(error);
+        throw new Error(`Unable to recover TUF installed target prune transaction: ${detail}`, {
+          cause: error,
+        });
+      }
+    }
     const state = await readOptionalTufInstallStateFile(installStatePath);
     if (state === undefined) {
       throw new Error(
@@ -2497,6 +2454,7 @@ export async function runTufCommand(
 
     let stateTempPath: string | undefined;
     let stateBackupPath: string | undefined;
+    let committedTransactionJournalPath: string | undefined;
     const moved: Array<{ targetPath: string; filePath: string; backupPath: string }> = [];
     try {
       stateTempPath = `${installStatePath}.${randomUUID()}.tmp`;
@@ -2511,14 +2469,32 @@ export async function runTufCommand(
           cause: error,
         });
       }
-      for (const item of verifiedFiles) {
-        const backupPath = join(outputDir, `.tuf-prune-${randomUUID()}.bak`);
-        await rename(item.filePath, backupPath);
-        moved.push({ ...item, backupPath });
-        const expected = state.targets[item.targetPath]!;
+      const nextStateBackupPath = `${installStatePath}.${randomUUID()}.bak`;
+      const transaction = await beginTufInstallPruneTransaction({
+        installStatePath,
+        stateTempPath,
+        stateBackupPath: nextStateBackupPath,
+        moves: verifiedFiles.map((item) => ({
+          targetPath: item.targetPath,
+          filePath: item.filePath,
+          backupPath: join(outputDir, `.tuf-prune-${randomUUID()}.bak`),
+        })),
+      });
+      const transactionJournalPath = transaction.journalPath;
+      const stateTemp = transaction.journal.state.temp;
+      const stateBackup = transaction.journal.state.backup;
+      const stateTarget = transaction.journal.state.target;
+      for (const item of transaction.journal.moves) {
+        await rename(item.file_path, item.backup_path);
+        moved.push({
+          targetPath: item.target_path,
+          filePath: item.file_path,
+          backupPath: item.backup_path,
+        });
+        const expected = state.targets[item.target_path]!;
         const backupInspection = await inspectTufInstalledTargetFile(
-          backupPath,
-          item.targetPath,
+          item.backup_path,
+          item.target_path,
           expected,
           maxBytes,
           readBuffer,
@@ -2526,40 +2502,57 @@ export async function runTufCommand(
         );
         if (!backupInspection.verdict.valid) {
           throw new Error(
-            `Installed target ${item.targetPath} changed before prune (${backupInspection.verdict.reason}).`,
+            `Installed target ${item.target_path} changed before prune (${backupInspection.verdict.reason}).`,
           );
         }
       }
-      const nextStateBackupPath = `${installStatePath}.${randomUUID()}.bak`;
-      await rename(installStatePath, nextStateBackupPath);
-      stateBackupPath = nextStateBackupPath;
-      await rename(stateTempPath, installStatePath);
+      await rename(stateTarget, stateBackup);
+      stateBackupPath = stateBackup;
+      await rename(stateTemp, stateTarget);
       stateTempPath = undefined;
+      await commitTufInstallPruneTransaction(transactionJournalPath, transaction.journal);
+      committedTransactionJournalPath = transactionJournalPath;
     } catch (error) {
       const rollbackErrors: string[] = [];
-      if (stateBackupPath !== undefined) {
-        try {
-          await rename(stateBackupPath, installStatePath);
-        } catch (rollbackError) {
+      const journalPath = tufPruneTransactionJournalPath(installStatePath);
+      let journalExists = false;
+      try {
+        await lstat(journalPath);
+        journalExists = true;
+      } catch (journalError) {
+        if ((journalError as NodeJS.ErrnoException).code !== 'ENOENT') {
           rollbackErrors.push(
-            `Unable to restore TUF install state backup: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+            `Unable to inspect TUF prune transaction journal: ${journalError instanceof Error ? journalError.message : String(journalError)}`,
           );
         }
       }
-      if (stateTempPath !== undefined) {
-        await rm(stateTempPath, { force: true }).catch((cleanupError) => {
-          rollbackErrors.push(
-            `Unable to remove staged TUF install state file: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
-          );
-        });
-      }
-      for (const item of moved.slice().reverse()) {
+      if (journalExists) {
         try {
-          await rename(item.backupPath, item.filePath);
+          await recoverTufInstallPruneTransaction(journalPath, {
+            expectedInstallStatePath: installStatePath,
+            expectedOutputDir: outputDir,
+          });
         } catch (rollbackError) {
           rollbackErrors.push(
-            `Unable to restore TUF target ${item.targetPath} from backup ${item.backupPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+            rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
           );
+        }
+      } else {
+        if (stateTempPath !== undefined) {
+          await rm(stateTempPath, { force: true }).catch((cleanupError) => {
+            rollbackErrors.push(
+              `Unable to remove staged TUF install state file: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+            );
+          });
+        }
+        for (const item of moved.slice().reverse()) {
+          try {
+            await rename(item.backupPath, item.filePath);
+          } catch (rollbackError) {
+            rollbackErrors.push(
+              `Unable to restore TUF target ${item.targetPath} from backup ${item.backupPath}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+            );
+          }
         }
       }
       const detail = formatTufCliError(error);
@@ -2602,6 +2595,15 @@ export async function runTufCommand(
       } catch (error) {
         cleanupErrors.push(
           `Unable to remove TUF state backup ${stateBackupPath}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    if (committedTransactionJournalPath !== undefined && cleanupErrors.length === 0) {
+      try {
+        await removeTufTransactionJournal(committedTransactionJournalPath);
+      } catch (error) {
+        cleanupErrors.push(
+          `Unable to remove TUF prune transaction journal ${committedTransactionJournalPath}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
