@@ -186,7 +186,10 @@ against the fixture repository.
 
 This is a bounded staged updater, not a complete TUF updater:
 
-- no signing-key custody, external signer service, or timestamp scheduler;
+- no private signing-key custody, built-in KMS/HSM signer SDK, or online signing
+  of roles beyond the separate online timestamp renewal slice
+  (`docs/tuf-signer-custody.md`); the staged updater itself starts no timers
+  and performs no signing or automatic timestamp scheduling;
 - no automatic publication verification/revocation checks beyond documented TUF
   bindings;
 - no automatic old-generation deletion/retention policy beyond keeping immutable

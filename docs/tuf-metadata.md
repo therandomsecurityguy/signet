@@ -24,7 +24,11 @@ updater (check/stage/apply/status/discard with immutable generations, exclusive
 locking, durable apply journals, and re-authenticated high-water checks) and an
 external `python-tuf` interoperability fixture corpus are implemented below;
 they remain a bounded profile, not full Python/Go TUF updater compatibility
-(see `tuf-staged-updater-design.md`).
+(see `tuf-staged-updater-design.md`). Opt-in online timestamp renewal through an
+external signer/key-custody seam (`signet-tuf-signer-v1`), bounded Helm and
+Cloudflare schedulers, and read-only timestamp/snapshot expiry posture are also
+implemented (`tuf-signer-custody.md`); production custody stays outside the
+registry.
 
 ## What is implemented now
 
@@ -40,6 +44,19 @@ they remain a bounded profile, not full Python/Go TUF updater compatibility
   version/digest. Snapshot and timestamp versions advance by exactly one,
   replay identically, and cannot outlive their signing root; timestamps also
   cannot outlive the bound snapshot.
+- Opt-in online timestamp renewal (`POST /v1/tuf/repositories/{id}/timestamp/renew`,
+  `tuf:write`, audited) through an external `TufSigner` port and strict
+  `signet-tuf-signer-v1` HTTP(S) adapter: bounded timeout/retries/response size,
+  HTTPS + optional exact-origin allowlist + optional bearer secret, untrusted
+  signer output verified against current root role keys/threshold/PQC before
+  acceptance, monotonic version/expiry bounded by configured lifetime and
+  root/snapshot expiry, fresh-timestamp skips (`min_remaining_seconds`), exact
+  deterministic replay/conflict semantics, no private key material in the
+  registry/graph/CAS, explicit disabled/not-configured failures, and sanitized
+  signer audit metadata. Optional disabled-default Helm and Cloudflare
+  schedulers call the same bounded operation; read-only TUF status includes
+  `expiry_posture` warnings for timestamp/snapshot (`ok`/`expiring`/`expired`).
+  See `tuf-signer-custody.md` and `runbooks/tuf-timestamp-rotation.md`.
 - Optional root-authorized `mirrors` metadata (`_type: "mirrors"`): a root may
   declare `roles.mirrors` with its own keys/threshold, and mirrors documents
   bind the exact signing root version/digest, are signed by that role's keys
@@ -987,8 +1004,9 @@ compatibility. In particular, it does not provide:
   `python-tuf`/`go-tuf` updaters beyond the bounded local staged updater
   (`tuf staged check|stage|apply|status|discard`, immutable generation layout,
   lock/journal recovery, high-water checks, and fixture corpus) and the
-  bounded refresh + verified target-batch orchestration, or an online timestamp
-  signer/scheduler/external key custody (bounded single-resource mirror fetch,
+  bounded refresh + verified target-batch orchestration, or online signing of
+  roles beyond timestamp / built-in production key custody (bounded
+  single-resource mirror fetch,
   bounded verified root update chains, bounded client refresh with root
   rotation + reissued/auto-fetched mirrors + metadata sync + state creation,
   bounded client update orchestration with verified target fetch +
@@ -1014,8 +1032,10 @@ compatibility. In particular, it does not provide:
   `createTufStagedUpdate`/`verifyTufStagedUpdate` and CLI `tuf staged ...`),
   while full `python-tuf`/`go-tuf` interoperability, two-phase local/remote
   commit, automatic old-generation deletion/retention, distributed lock
-  fencing, external signer/key custody, and online timestamp scheduling remain
-  follow-up work. Authenticated owner-scoped
+  fencing, online signing of root/targets/snapshot/mirrors roles, built-in
+  production key custody, and automatic key rotation/repair remain follow-up
+  work (online timestamp renewal through an external signer seam, schedulers,
+  and expiry posture are implemented above). Authenticated owner-scoped
   remote client-state custody is implemented through the API, SDK methods, and
   operator CLI (`tuf client-state get|put|clear`, `--remote-state` on
   sync/fetch/refresh/update) described above (revisioned CAS-backed storage; not a
@@ -1059,6 +1079,15 @@ TUF_ENABLED=true
 # Defaults to true; set false only to explicitly allow classical signatures.
 TUF_REQUIRE_PQC=true
 TUF_ROOT_BOOTSTRAP='{"signet":"<64-lowercase-hex-sha256-of-root.json>"}'
+# Optional external TUF signer seam (online timestamp renewal)
+TUF_SIGNER_URL='https://signer.internal.example/sign'
+TUF_SIGNER_ALLOWED_ORIGINS='https://signer.internal.example'
+TUF_SIGNER_TOKEN='<deployment-secret>'
+TUF_SIGNER_TIMEOUT_MS=5000
+TUF_SIGNER_MAX_ATTEMPTS=2
+TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS=86400
+TUF_TIMESTAMP_MAX_LIFETIME_SECONDS=604800
+TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS=86400
 ```
 
 `TUF_REQUIRE_PQC` defaults to `true` (strict `true`/`false`, invalid values
@@ -1088,6 +1117,25 @@ tuf:
   requirePqc: true
   bootstrapRoots:
     signet: "<64-lowercase-hex-sha256-of-root.json>"
+  timestampRenewal:
+    defaultLifetimeSeconds: 86400
+    maxLifetimeSeconds: 604800
+    expiringWithinSeconds: 86400
+  signer:
+    url: "https://signer.internal.example/sign"
+    allowedOrigins: "https://signer.internal.example"
+    tokenSecretRef: "signet-tuf-signer"
+    tokenSecretKey: "tuf-signer-token"
+    timeoutMs: 5000
+    maxAttempts: 2
+    allowHttp: false
+tufTimestamp:
+  enabled: false
+  schedule: "*/30 * * * *"
+  repositories: "signet"
+  minRemainingSeconds: 3600
+  maxRepositories: 50
+  apiKeySecretRef: "signet-tuf-timestamp"
 ```
 
 The Cloudflare API and MCP Workers expose the same `TUF_ENABLED`,
@@ -1119,8 +1167,9 @@ category without buffering or hashing an invalid/oversized body.
 | POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set (auto-revokes removed target publications) |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set (requires root snapshot/timestamp roles) |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp (requires root snapshot/timestamp roles) |
+| POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through configured external signer (fresh-skip/idempotent replay/bounded expiry; `tuf:write`, audited) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors/delegated validity posture |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors/delegated validity posture plus optional `expiry_posture` timestamp/snapshot warnings |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -1287,7 +1336,10 @@ with a missing delegated role metadata claim reports
 exposes no TUF repository-metadata writes: bootstrap, root rotation,
 targets/delegated-targets publication, snapshot/timestamp publication, and
 mirrors publication remain API-only (`tuf:write`) and audited; client-state
-custody is likewise not exposed through MCP. No signing-key custody is added.
+custody is likewise not exposed through MCP; online timestamp renewal is API-only
+(`tuf:write`) with SDK/CLI wrappers and optional bounded schedulers, while
+private signing-key custody remains external to the registry (see
+`tuf-signer-custody.md`).
 
 ### SDK and CLI read-only inspection
 
@@ -1812,8 +1864,10 @@ unset (the failing link may be a delegated role). Success returns `reason:
 "synced"` with verified
 `timestamp`/`snapshot`/`targets`/`delegated` documents (`path`, `url`,
 `sha256`, `length`, per-document `attempts`, `bytes`), root context, aggregate
-`attempts`, and the full `verification` result. Online timestamp scheduling is
-not performed; callers can persist the verified bundle locally with the SDK
+`attempts`, and the full `verification` result. This helper does not renew or
+schedule server-side timestamp metadata (see the online timestamp renewal
+section above for the API/schedulers); callers can persist the verified bundle
+locally with the SDK
 state helpers or CLI `--state`, optionally store it through authenticated
 client-state custody (API/SDK/CLI), re-authenticate it offline against the pinned
 root with `verifyTufClientState`/`verify_tuf_client_state` (or CLI
@@ -2483,6 +2537,75 @@ checked by the registry core, TypeScript SDK, operator CLI, and Python SDK
 verifier suites. Consistent-snapshot target layout filenames use the real TUF
 hash-prefixed basename form (`<parent-dirs>/<sha256>.<basename>`).
 
+## Online timestamp renewal, external signer seam, and schedulers
+
+Detailed decision record and protocol: `docs/tuf-signer-custody.md`. Operator
+custody/rotation runbook: `docs/runbooks/tuf-timestamp-rotation.md`.
+
+- **Custody boundary**: the registry never stores or receives private TUF key
+  material. `TUF_SIGNER_URL` points at an external signer service (KMS/HSM/
+  secret-manager backed in production) implementing `signet-tuf-signer-v1`.
+  `TUF_SIGNER_TOKEN` (optional bearer secret), `TUF_SIGNER_ALLOWED_ORIGINS`
+  (exact-origin allowlist), `TUF_SIGNER_TIMEOUT_MS` (100..30000, default 5000),
+  and `TUF_SIGNER_MAX_ATTEMPTS` (1..5, default 2) bound transport behavior.
+  Signer output is untrusted input: returned signatures are verified against the
+  current trusted root role definitions/threshold/PQC policy through the normal
+  timestamp acceptance path before acceptance. Failures are explicit
+  (`TUF_SIGNER_NOT_CONFIGURED` 503; `TUF_SIGNER_UNAVAILABLE`/`_TIMEOUT`/
+  `_RESPONSE_INVALID` 502; existing threshold/PQC/expiry/conflict errors 409)
+  and leave current metadata unchanged.
+- **Renewal route**: `POST /v1/tuf/repositories/{repositoryId}/timestamp/renew`
+  (`tuf:write`, audited) accepts optional `{ min_remaining_seconds?:
+  0..31536000, lifetime_seconds?: 1..31536000 }`. Requires TUF enabled, configured
+  signer, unexpired root and snapshot (with valid targets/delegated chain), and
+  paired snapshot/timestamp roles. Current timestamp claims are validated for
+  role/root/snapshot binding and threshold even when expired; expired current
+  timestamps may be renewed, while invalid chains fail closed without repair.
+  Fresh timestamps meeting `min_remaining_seconds` skip with `200`,
+  `skipped: true`, `reason: "timestamp_fresh"`, and no signer call/write.
+  Otherwise version advances by exactly one (or `1` when absent), expiry is
+  `floor(now)+lifetime_seconds` clamped to snapshot/root expiry and never
+  shortened below current expiry, bounded by `TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS`
+  (default 86400) and `TUF_TIMESTAMP_MAX_LIFETIME_SECONDS` (default 604800,
+  default must not exceed max). Created returns `201` with accepted details and
+  renewal summary (versions, expiry, clamping flags, remaining seconds, signer
+  audit key refs/algorithms/signed_at); exact identical deterministic replay is
+  `200` (`created: false`, `reason: "replayed"`); conflicting bytes fail 409.
+  `TUF_TIMESTAMP_RENEWAL_INVALID` (400) and `TUF_TIMESTAMP_RENEWAL_BLOCKED`
+  (409) cover bounds/no-window failures.
+- **Read-only expiry posture**: `GET /v1/tuf/repositories/{repositoryId}/status`
+  adds optional `expiry_posture.timestamp`/`expiry_posture.snapshot`
+  (`expires`, whole `remaining_seconds` — negative when expired — and `state`
+  `ok`/`expiring`/`expired` using
+  `TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS`, default 86400). The `/tuf` webapp,
+  CLI `tuf status`, MCP `registry.get_tuf_status`, and SDK status types expose
+  it read-only; nothing auto-repairs chains or rotates keys.
+- **Schedulers (disabled default)**: Helm
+  `tufTimestamp.enabled=false`/`schedule`/`repositories`/
+  `minRemainingSeconds`/`maxRepositories` (1..200 default 50)/
+  `apiKeySecretRef` (key `tuf-timestamp-api-key`), requiring
+  `tuf.enabled=true` + `tuf.signer.url` + non-empty repositories + secret ref;
+  the CronJob loops repositories calling the renewal route, skips fresh
+  timestamps, and exits non-zero on failure. Cloudflare scheduled handler
+  `TUF_TIMESTAMP_ENABLED` (false default, strict boolean),
+  `TUF_TIMESTAMP_REPOSITORIES`, `TUF_TIMESTAMP_MIN_REMAINING_SECONDS` (default
+  3600), `TUF_TIMESTAMP_MAX_REPOSITORIES` (default 50) runs the same core
+  operation in-process, attempts all configured repositories, and rejects the
+  invocation on any failure. Neither scheduler bootstraps/rotates root or
+  renews snapshot metadata.
+- **Local dev-only signer helper**:
+  `registry-operator tuf signer serve --key-file <pem> --keyid <hex>
+  --repository-id <id> [--repository-id ...] [--host 127.0.0.1|::1|localhost]
+  [--port 8787] [--key-ref <label>]` serves `POST /sign` on loopback only,
+  requires JSON content type, validates strict signer requests/digests/role/
+  repository allowlist, signs canonical signed bytes with the local key, and
+  emits no key material. Never use for production custody.
+- **Client parity**: SDKs add `renewTufTimestamp`/`renew_tuf_timestamp`; CLI
+  adds `tuf timestamp renew --repository-id <id> --api-token <token>
+  [--min-remaining-seconds <n>] [--lifetime-seconds <n>]`. MCP/webapp remain
+  read-only (no renewal write tools/forms; webapp only renders status expiry
+  posture).
+
 ## Staged updater, immutable generations, and interoperability fixtures
 
 The bounded local staged updater is additive to the one-shot commands and is
@@ -2639,7 +2762,11 @@ over a TUF target entry.
 
 - No automatic migration of `PUBLIC_KEY` records; TUF role keys are not
   publication-signing keys unless independently registered as such.
-- No signing-key custody, signer service, or timestamp scheduler in Signet.
+- No built-in production signing-key custody, HSM/KMS client SDK, or automatic
+  root/snapshot/targets/snapshot/mirrors online signing in the registry. Online
+  timestamp renewal uses an external `signet-tuf-signer-v1` signer service;
+  the local key-file signer CLI helper is loopback dev/test-only and optional
+  Helm/Cloudflare schedulers are disabled by default (`tuf-signer-custody.md`).
 - No private namespace partitioning of TUF repositories in this slice.
 - Read-only MCP, SDK, and CLI TUF inspection surfaces, offline CLI
   verification commands (`verify tuf-root|tuf-snapshot|tuf-timestamp|tuf-targets|tuf-mirrors|tuf-client-state`),
@@ -2720,6 +2847,7 @@ over a TUF target entry.
   checks, and authenticated owner-scoped client state custody are implemented.
   A complete install/update client protocol interoperable with external
   `python-tuf`/`go-tuf` updaters beyond this bounded staged updater, online
-  timestamp scheduling/external key custody, automatic/unattended pruning or
-  deletion, automatic old-generation retention/deletion, and crash-recoverable
-  journaling for unrecorded-file/entry pruning remain follow-up work.
+  signing of roles beyond timestamp, built-in production key custody/automatic
+  rotation, automatic/unattended pruning or deletion, automatic old-generation
+  retention/deletion, and crash-recoverable journaling for
+  unrecorded-file/entry pruning remain follow-up work.

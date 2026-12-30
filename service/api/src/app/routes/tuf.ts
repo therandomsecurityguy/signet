@@ -37,6 +37,8 @@ import {
   TufTargetsMetadataAcceptedSchema,
   TufTargetContentParamsSchema,
   TufTargetVerificationSchema,
+  TufTimestampRenewalInputSchema,
+  TufTimestampRenewalSchema,
   TufVerifyTargetParamsSchema,
 } from '../../contracts/tuf.js';
 import type { AppEnv } from '../server.js';
@@ -54,7 +56,8 @@ const readErrorResponses = {
   400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid TUF metadata or parameters' },
   404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Repository, metadata, or target not found' },
   409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF threshold, version, expiry, root-binding, or digest conflict' },
-  503: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF is disabled or not bootstrapped' },
+  502: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'External TUF signer unavailable or returned an invalid response' },
+  503: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF is disabled, not bootstrapped, or no signer is configured' },
   413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'TUF metadata exceeds the request-body byte limit' },
   500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
 };
@@ -165,6 +168,20 @@ const timestampWriteRoute = createRoute({
   path: '/v1/tuf/repositories/{repositoryId}/timestamp',
   request: { params: TufRepositoryParamsSchema, body: { content: { 'application/json': { schema: z.any() } }, required: true } },
   responses: { 200: acceptedResponse, 201: acceptedResponse, ...errorResponses },
+});
+
+const timestampRenewRoute = createRoute({
+  method: 'post',
+  path: '/v1/tuf/repositories/{repositoryId}/timestamp/renew',
+  request: {
+    params: TufRepositoryParamsSchema,
+    body: { content: { 'application/json': { schema: TufTimestampRenewalInputSchema } }, required: true },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: TufTimestampRenewalSchema } }, description: 'Timestamp skipped as fresh or exact identical replay' },
+    201: { content: { 'application/json': { schema: TufTimestampRenewalSchema } }, description: 'Online timestamp metadata renewed and accepted' },
+    ...errorResponses,
+  },
 });
 
 const mirrorsWriteRoute = createRoute({
@@ -310,6 +327,7 @@ export function registerTufRoutes(
   app.openapi(delegatedTargetsWriteRoute, (c) => handleWrite(c, deps, 'delegated'));
   app.openapi(snapshotWriteRoute, (c) => handleWrite(c, deps, 'snapshot'));
   app.openapi(timestampWriteRoute, (c) => handleWrite(c, deps, 'timestamp'));
+  app.openapi(timestampRenewRoute, async (c) => await handleTimestampRenewal(c, deps));
   app.openapi(mirrorsWriteRoute, (c) => handleWrite(c, deps, 'mirrors'));
 
   app.openapi(statusRoute, async (c) => {
@@ -415,6 +433,98 @@ export function registerTufRoutes(
       return errorResponse(c, err);
     }
   });
+}
+
+async function handleTimestampRenewal(
+  c: Context<AppEnv>,
+  deps: { tuf: TufMetadataService; audit: AuditPublisher; env: Env },
+) {
+  const repositoryId = c.req.param('repositoryId') ?? '';
+  const parsedBody = TufTimestampRenewalInputSchema.safeParse(
+    await c.req.json().catch(() => undefined),
+  );
+  if (!parsedBody.success) {
+    return c.json(
+      {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid TUF timestamp renewal request body.',
+        },
+      },
+      400,
+    );
+  }
+  const body = parsedBody.data;
+  const principal = c.get('principal');
+  if (!principal) {
+    return c.json(
+      { error: { code: 'AUTH_UNAUTHENTICATED', message: 'Authentication is required.' } },
+      401,
+    );
+  }
+  const auditInput = {
+    repository_id: repositoryId,
+    ...(body.min_remaining_seconds !== undefined
+      ? { min_remaining_seconds: body.min_remaining_seconds }
+      : {}),
+    ...(body.lifetime_seconds !== undefined
+      ? { lifetime_seconds: body.lifetime_seconds }
+      : {}),
+  };
+  try {
+    const result = await deps.tuf.renewTimestamp({
+      repository_id: repositoryId,
+      actor: principal.id,
+      request_id: c.get('requestId'),
+      ...(body.min_remaining_seconds !== undefined
+        ? { min_remaining_seconds: body.min_remaining_seconds }
+        : {}),
+      ...(body.lifetime_seconds !== undefined
+        ? { lifetime_seconds: body.lifetime_seconds }
+        : {}),
+    });
+    await auditApiWrite({
+      audit: deps.audit,
+      request_id: c.get('requestId'),
+      client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+      principal,
+      path: c.req.path,
+      method: 'POST',
+      raw_input: {
+        ...auditInput,
+        ...(result.signer
+          ? {
+              signer_request_id: result.signer.request_id,
+              signer_key_refs: result.signer.key_refs,
+              signer_algorithms: result.signer.algorithms,
+              ...(result.signer.signed_at ? { signer_signed_at: result.signer.signed_at } : {}),
+            }
+          : {}),
+      },
+      policy_effect: 'allow',
+      policy_reason: result.skipped
+        ? 'timestamp_fresh'
+        : result.created === false
+          ? 'idempotent'
+          : 'created',
+    });
+    return c.json(result, result.created === true ? 201 : 200);
+  } catch (err) {
+    const mapped = mapTufError(err);
+    await auditApiWrite({
+      audit: deps.audit,
+      request_id: c.get('requestId'),
+      client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+      principal,
+      path: c.req.path,
+      method: 'POST',
+      raw_input: auditInput,
+      policy_effect: 'deny',
+      policy_reason: mapped.code,
+      error_code: mapped.code,
+    });
+    return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.status);
+  }
 }
 
 function revocationAuthorityFor(principal: Principal, env: Env): TufRevocationAuthority {
@@ -606,10 +716,17 @@ function errorResponse(c: Context<AppEnv>, err: unknown) {
   return c.json({ error: { code: mapped.code, message: mapped.message } }, mapped.status);
 }
 
-function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503; code: string; message: string } {
+function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 502 | 503; code: string; message: string } {
   if (err instanceof RegistryCoreError) {
-    if (err.code === 'TUF_DISABLED' || err.code === 'TUF_BOOTSTRAP_NOT_CONFIGURED' || err.code === 'TUF_REPOSITORY_NOT_BOOTSTRAPPED') {
+    if (err.code === 'TUF_DISABLED' || err.code === 'TUF_BOOTSTRAP_NOT_CONFIGURED' || err.code === 'TUF_REPOSITORY_NOT_BOOTSTRAPPED' || err.code === 'TUF_SIGNER_NOT_CONFIGURED') {
       return { status: 503, code: err.code, message: err.message };
+    }
+    if (
+      err.code === 'TUF_SIGNER_UNAVAILABLE' ||
+      err.code === 'TUF_SIGNER_TIMEOUT' ||
+      err.code === 'TUF_SIGNER_RESPONSE_INVALID'
+    ) {
+      return { status: 502, code: err.code, message: err.message };
     }
     if (
       err.code === 'TUF_METADATA_NOT_FOUND' ||
@@ -666,7 +783,8 @@ function mapTufError(err: unknown): { status: 400 | 404 | 409 | 413 | 500 | 503;
       err.code === 'TUF_BOOTSTRAP_DIGEST_MISMATCH' ||
       err.code === 'TUF_ROOT_EXPIRED' ||
       err.code === 'TUF_METADATA_EXPIRED' ||
-      err.code === 'TUF_ROOT_EXPIRY_REGRESSION'
+      err.code === 'TUF_ROOT_EXPIRY_REGRESSION' ||
+      err.code === 'TUF_TIMESTAMP_RENEWAL_BLOCKED'
     ) {
       return { status: 409, code: err.code, message: err.message };
     }

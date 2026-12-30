@@ -211,6 +211,21 @@ workspaceExpiry:
   limit: 50
   apiKeySecretRef: ""
 
+# Scheduled online TUF timestamp renewal: a CronJob calling the bounded
+# POST /v1/tuf/repositories/{id}/timestamp/renew route for configured
+# repositories. Disabled by default. Requires tuf.enabled=true and a
+# configured external tuf.signer.url; when enabled, apiKeySecretRef must name
+# a Secret holding an API key with tuf:write (or legacy write/full access)
+# under `tuf-timestamp-api-key`. Fresh timestamps are skipped; maxRepositories
+# bounds each run (1..200).
+tufTimestamp:
+  enabled: false
+  schedule: "*/30 * * * *"
+  repositories: ""
+  minRemainingSeconds: 3600
+  maxRepositories: 50
+  apiKeySecretRef: ""
+
 # External witness gossip transport: a CronJob that dials configured peer
 # logs' C2SP tlog-tiles checkpoints and submits them to the registry as
 # peer observations (the registry verifies signatures/cosignatures
@@ -302,6 +317,24 @@ tuf:
   enabled: false
   requirePqc: true
   bootstrapRoots: {}
+  # Bounded online timestamp renewal windows (seconds). Default lifetime must
+  # not exceed max lifetime; timestamps are capped by snapshot/root expiry.
+  timestampRenewal:
+    defaultLifetimeSeconds: 86400
+    maxLifetimeSeconds: 604800
+    expiringWithinSeconds: 86400
+  # Optional external HTTP(S) signer seam (signet-tuf-signer-v1). No private
+  # key material is ever stored in the chart/registry; production custody must
+  # live in KMS/HSM/secret manager. Disabled when url is empty. tokenSecretRef
+  # names a Secret holding the bearer token in tokenSecretKey.
+  signer:
+    url: ""
+    allowedOrigins: ""
+    tokenSecretRef: ""
+    tokenSecretKey: tuf-signer-token
+    timeoutMs: 5000
+    maxAttempts: 2
+    allowHttp: false
 
 # Cloudflare D1 lane (SQL stores and/or graph). `enabled: true` injects the
 # operator-seeded D1 API token (secrets.d1ApiToken / ESO) — required when

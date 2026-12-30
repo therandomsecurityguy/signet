@@ -94,6 +94,8 @@ export type RegistryCoreConfig = {
     enabled: boolean;
     bootstrap_root_sha256?: Readonly<Record<string, string>>;
     require_pqc?: boolean;
+    signer?: import('./ports/tuf-signer.js').TufSigner;
+    timestamp_renewal?: import('./services/tuf-metadata-service.js').TufTimestampRenewalConfig;
   };
   /**
    * Optional shared write barrier; when configured, every registry graph
@@ -275,6 +277,10 @@ export function buildRegistryCore(cfg: RegistryCoreConfig) {
       enabled: cfg.tuf?.enabled ?? false,
       bootstrap_root_sha256: cfg.tuf?.bootstrap_root_sha256 ?? {},
       require_pqc: cfg.tuf?.require_pqc !== false,
+      ...(cfg.tuf?.signer ? { signer: cfg.tuf.signer } : {}),
+      ...(cfg.tuf?.timestamp_renewal
+        ? { timestamp_renewal: cfg.tuf.timestamp_renewal }
+        : {}),
     },
   });
   const tufClientState = new TufClientStateService({

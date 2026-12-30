@@ -397,15 +397,26 @@ external `python-tuf 7.0.1` + `securesystemslib 1.6.0` interoperability fixture
 corpus (`security/tuf-interop-vectors/`) covering root rotation, consistent
 snapshot, delegated roles/globs, nested target paths, mirrors, expiry,
 malformed/mismatch/rollback verdict tuples across core/API, SDK, staged updater,
-and CLI tests. TUF repository-metadata writes remain API-only. Raw reads re-hash
-exact bytes locally and fail closed without a matching `Content-Digest`.
-Existing `PUBLIC_KEY` and publication verification semantics are unchanged. A
-complete external-updater-compatible install/update protocol beyond this
-bounded staged updater, online timestamp scheduling/external key custody,
-automatic old-generation deletion, automatic/unattended pruning or deletion,
-journaled crash recovery for unrecorded-file/entry pruning, and full updater
-interoperability remain follow-up work.
-See `docs/tuf-metadata.md` and `docs/tuf-staged-updater-design.md`.
+and CLI tests. Opt-in online timestamp renewal is delivered through an
+external `signet-tuf-signer-v1` signer seam (`POST
+/v1/tuf/repositories/{id}/timestamp/renew`, SDK `renewTufTimestamp`/
+`renew_tuf_timestamp`, CLI `tuf timestamp renew`), strict HTTPS/origin/token/
+timeout/retry bounds, untrusted signer output re-verified against current root
+role keys/threshold/PQC, monotonic version/expiry cap/fresh skip/identical
+replay semantics, disabled-default Helm and Cloudflare schedulers, read-only
+status `expiry_posture` warnings (webapp/MCP/SDK/CLI), and a loopback dev-only
+`tuf signer serve` helper; private keys stay in external custody, never the
+registry/graph/CAS (`docs/tuf-signer-custody.md`,
+`docs/runbooks/tuf-timestamp-rotation.md`). TUF repository-metadata writes
+remain API-only. Raw reads re-hash exact bytes locally and fail closed without
+a matching `Content-Digest`. Existing `PUBLIC_KEY` and publication verification
+semantics are unchanged. A complete external-updater-compatible install/update
+protocol beyond this bounded staged updater, online signing of roles beyond
+timestamp/built-in production key custody, automatic old-generation deletion,
+automatic/unattended pruning or deletion, journaled crash recovery for
+unrecorded-file/entry pruning, and full updater interoperability remain
+follow-up work. See `docs/tuf-metadata.md`,
+`docs/tuf-staged-updater-design.md`, and `docs/tuf-signer-custody.md`.
 
 ## Opt-in automatic recertification jobs (delivered)
 

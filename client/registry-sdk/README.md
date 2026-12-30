@@ -143,6 +143,21 @@ API's explicit disabled/unbootstrapped errors as `RegistryClientError`.
 - `fetchTufTargetContent(repositoryId, targetPath)` — exact signed target bytes with a local re-hash and `digest_verified` (resolves delegated roles)
 - `verifyTufTarget(repositoryId, targetPath)` — opt-in target/publication/artifact verification verdict including `targets_role` for delegated resolution (registry revocation still wins)
 
+### TUF online timestamp renewal (authenticated)
+
+- `renewTufTimestamp(repositoryId, { min_remaining_seconds?, lifetime_seconds? })`
+  sends `POST /v1/tuf/repositories/{id}/timestamp/renew` with the client's
+  bearer token; local validation enforces repository ID shape and bounded
+  0..31536000 / 1..31536000 integer inputs before network. The API requires
+  TUF + configured external `TUF_SIGNER_URL` signer; signer output is untrusted
+  and re-verified against current trusted root role keys/threshold/PQC.
+  Returns the accepted/skipped renewal summary (`renewed`/`skipped`/`created`,
+  `reason`, accepted `details`, versions, expiry, clamping flags, remaining
+  seconds, sanitized `signer` metadata). Fresh timestamp -> `200` skipped;
+  created -> `201`; identical deterministic replay -> `200`; signer failures
+  `502`/`503`; threshold/PQC/expiry/version conflicts `409`. See
+  `docs/tuf-signer-custody.md`.
+
 ### TUF client-state custody (authenticated, per-principal)
 Authenticated custody over `/v1/tuf-client-state/{repositoryId}` (the client
 must be constructed with an `apiToken`). Custody pointers and records are

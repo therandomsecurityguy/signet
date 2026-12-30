@@ -95,6 +95,14 @@ export const TufTargetsMetadataAcceptedSchema = TufMetadataAcceptedSchema.extend
   ).optional().describe('Sorted publication URNs whose removals from accepted targets metadata were automatically revoked.'),
 });
 
+const TufExpiryPostureStateSchema = z.enum(['ok', 'expiring', 'expired']);
+
+export const TufExpiryPostureSchema = z.object({
+  expires: z.string(),
+  remaining_seconds: z.number().int(),
+  state: TufExpiryPostureStateSchema,
+});
+
 export const TufRepositoryStatusSchema = z.object({
   repository_id: RepositoryIdSchema,
   profile: z.literal('signet-root-targets-v1'),
@@ -114,6 +122,45 @@ export const TufRepositoryStatusSchema = z.object({
   snapshot_valid: z.boolean(),
   timestamp_valid: z.boolean(),
   mirrors_valid: z.boolean(),
+  expiry_posture: z.object({
+    timestamp: TufExpiryPostureSchema.optional(),
+    snapshot: TufExpiryPostureSchema.optional(),
+  }).optional(),
+});
+
+export const TufTimestampRenewalInputSchema = z.object({
+  min_remaining_seconds: z.number().int().min(0).max(31_536_000).optional(),
+  lifetime_seconds: z.number().int().min(1).max(31_536_000).optional(),
+}).strict();
+
+export const TufTimestampRenewalSchema = z.object({
+  repository_id: RepositoryIdSchema,
+  renewed: z.boolean(),
+  skipped: z.boolean(),
+  created: z.boolean().optional(),
+  reason: z.enum(['renewed', 'replayed', 'timestamp_fresh']),
+  details: TufAcceptedMetadataDetailsSchema,
+  previous_version: z.number().int().positive().nullable(),
+  version: z.number().int().positive(),
+  expires: z.string(),
+  root_version: z.number().int().positive(),
+  root_sha256: Sha256Schema,
+  snapshot_version: z.number().int().positive(),
+  snapshot_sha256: Sha256Schema,
+  requested_lifetime_seconds: z.number().int().positive().optional(),
+  lifetime_seconds: z.number().int().positive(),
+  max_lifetime_seconds: z.number().int().positive(),
+  clamped_by_root: z.boolean(),
+  clamped_by_snapshot: z.boolean(),
+  remaining_seconds: z.number().int().optional(),
+  signer: z.object({
+    request_id: z.string(),
+    key_refs: z.array(z.string()),
+    algorithms: z.array(z.string()),
+    signed_at: z.string().optional(),
+    valid_signature_count: z.number().int().nonnegative(),
+    threshold: z.number().int().positive(),
+  }).optional(),
 });
 
 export const TufTargetVerificationSchema = z.object({
@@ -146,4 +193,6 @@ export const TufRepositoryTargetParamsSchema = TufRepositoryParamsSchema.extend(
 export type TufMetadataAccepted = z.infer<typeof TufMetadataAcceptedSchema>;
 export type TufTargetsMetadataAccepted = z.infer<typeof TufTargetsMetadataAcceptedSchema>;
 export type TufRepositoryStatus = z.infer<typeof TufRepositoryStatusSchema>;
+export type TufTimestampRenewal = z.infer<typeof TufTimestampRenewalSchema>;
+export type TufTimestampRenewalInput = z.infer<typeof TufTimestampRenewalInputSchema>;
 export type TufTargetVerification = z.infer<typeof TufTargetVerificationSchema>;

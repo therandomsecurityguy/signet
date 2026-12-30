@@ -48,6 +48,12 @@ new_sqlite_classes = ["RateLimiterDO"]
 # cannot be combined with REVALIDATION_MODE=recertify; strict boolean).
 # WORKSPACE_EXPIRY_ENABLED=true opts into the bounded workspace expiry sweep
 # (author "workspace-expiry-cron"; WORKSPACE_EXPIRY_LIMIT 1..200 default 50).
+# TUF_TIMESTAMP_ENABLED=true opts into bounded online timestamp renewal for
+# TUF_TIMESTAMP_REPOSITORIES (comma-separated, TUF_TIMESTAMP_MAX_REPOSITORIES
+# 1..200 default 50, TUF_TIMESTAMP_MIN_REMAINING_SECONDS 0..31536000 default
+# 3600); requires TUF_ENABLED=true and a configured external TUF_SIGNER_URL
+# (never an inline key). Fresh timestamps are skipped; failures reject the
+# scheduled run with metadata unchanged.
 # Remove this block to disable the trigger.
 [triggers]
 crons = ["23 4 * * *"]
@@ -71,6 +77,13 @@ REGISTRY_NAMESPACES = "global"
 TUF_ENABLED = "false"
 TUF_REQUIRE_PQC = "true"
 TUF_ROOT_BOOTSTRAP = "{}"
+TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS = "86400"
+TUF_TIMESTAMP_MAX_LIFETIME_SECONDS = "604800"
+TUF_TIMESTAMP_EXPIRING_WITHIN_SECONDS = "86400"
+TUF_TIMESTAMP_ENABLED = "false"
+TUF_TIMESTAMP_REPOSITORIES = ""
+TUF_TIMESTAMP_MIN_REMAINING_SECONDS = "3600"
+TUF_TIMESTAMP_MAX_REPOSITORIES = "50"
 # Dev-only pepper for the POC lane; deployments override it (wrangler secret /
 # environment vars) — production requires an explicit allowlist and pepper.
 API_KEY_PEPPER = "poc-local-pepper"

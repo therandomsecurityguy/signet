@@ -463,9 +463,11 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   writes or job execution
 - `registry.get_tuf_status` — read-only TUF root/targets plus optional
   snapshot/timestamp/mirrors/delegated posture (current metadata details,
-  `consistent_snapshot`, `delegated_targets`, optional `mirrors`, and
-  `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`/`mirrors_valid`)
-  for a repository; disabled or unbootstrapped repositories fail explicitly
+  `consistent_snapshot`, `delegated_targets`, optional `mirrors`,
+  `root_valid`/`targets_valid`/`snapshot_valid`/`timestamp_valid`/`mirrors_valid`,
+  and optional read-only `expiry_posture` timestamp/snapshot warnings with
+  `expires`/`remaining_seconds`/`state` `ok`/`expiring`/`expired`) for a
+  repository; disabled or unbootstrapped repositories fail explicitly
 - `registry.get_tuf_metadata` — read-only digest-verified TUF `root`, `targets`,
   `snapshot`, `timestamp`, or `mirrors` metadata details plus the exact JSON
   document (latest or explicit version); delegated targets metadata uses
@@ -484,10 +486,11 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   returns `valid`/`reason` unchanged, including
   `TUF_REPOSITORY_NOT_BOOTSTRAPPED` when unbootstrapped
 
-TUF writes and authenticated per-principal TUF client-state custody are not
-exposed through MCP; custody is available only through the authenticated
-management API, TS/Python SDK clients, and operator CLI
-(`/v1/tuf-client-state/{repositoryId}`).
+TUF writes (including opt-in online timestamp renewal through the external
+signer seam) and authenticated per-principal TUF client-state custody are not
+exposed through MCP; custody and `POST .../timestamp/renew` are available only
+through the authenticated management API, TS/Python SDK clients, and operator
+CLI (`/v1/tuf-client-state/{repositoryId}`, `tuf timestamp renew`).
 
 The ontology governance tools are advisory metadata reads: they never write,
 validate, certify, recertify, or change gates, record no usage signals, and are

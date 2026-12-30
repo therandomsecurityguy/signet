@@ -136,6 +136,25 @@ Its first job is local-first bootstrap:
   metadata documents, verified target files, optional `--state`, and optional
   `--install-state` in one journaled multi-file commit with collision checks and byte-stripped
   summary; failures preserve existing outputs)
+- `registry-operator tuf timestamp renew --repository-id <id> --api-token <token> [--min-remaining-seconds <n>] [--lifetime-seconds <n>]`
+  — authenticated management-plane online timestamp renewal (`tuf:write`).
+  Sends bounded `{min_remaining_seconds?, lifetime_seconds?}` to
+  `POST /v1/tuf/repositories/{id}/timestamp/renew`; the API requires a
+  configured external `signet-tuf-signer-v1` signer and verifies returned
+  signatures against trusted root role keys/threshold/PQC. Fresh timestamps
+  skip (`200`, `skipped: true`, `reason: "timestamp_fresh"`); created renewals
+  return `201`; identical deterministic replay is `200` (`created: false`).
+  Explicit errors: `TUF_SIGNER_NOT_CONFIGURED` (503),
+  `TUF_SIGNER_UNAVAILABLE`/`_TIMEOUT`/`_RESPONSE_INVALID` (502),
+  `TUF_TIMESTAMP_RENEWAL_INVALID` (400), `TUF_TIMESTAMP_RENEWAL_BLOCKED` /
+  threshold/PQC/version/expiry (409).
+- `registry-operator tuf signer serve --key-file <pem> --keyid <hex> --repository-id <id> [--repository-id <id> ...] [--host 127.0.0.1|::1|localhost] [--port <n>] [--key-ref <label>]`
+  — local-dev-only loopback `signet-tuf-signer-v1` HTTP signer helper for
+  `POST /sign`. Requires JSON content type, validates protocol/request digest/
+  expiry/role/repository allowlist/authorized keyid, supports Ed25519/Ed448/
+  ECDSA P-256/P-384/RSA-PSS/ML-DSA keys from the key file, and never logs key
+  material. Never use for production custody; production KMS/HSM/secret-manager
+  signers implement the same protocol over HTTPS.
 - `registry-operator tuf staged check|stage|apply|status|discard ...`
   — bounded local staged updater over immutable generations under
   `<output-dir>/.tuf-generations/` (canonical content-addressed
@@ -1686,6 +1705,29 @@ checked-in `python-tuf 7.0.1`/`securesystemslib 1.6.0` interoperability corpus
 under `security/tuf-interop-vectors/` is exercised by the CLI offline
 verification tests. See `docs/tuf-staged-updater-design.md` for the full state
 machine and limits.
+
+### Online timestamp renewal and local signer helper
+
+```bash
+# Renew (or skip if fresh) through the deployment's configured external signer
+registry-operator tuf timestamp renew \
+  --repository-id signet \
+  --api-token "$API_TOKEN" \
+  --min-remaining-seconds 1800 \
+  --lifetime-seconds 3600
+
+# Local dev only: serve signet-tuf-signer-v1 on loopback for API TUF_SIGNER_URL
+registry-operator tuf signer serve \
+  --key-file ./timestamp-key.pem \
+  --keyid <64-hex-role-keyid> \
+  --repository-id signet \
+  --port 8787
+```
+
+`TUF_SIGNER_URL=http://127.0.0.1:8787/sign` with `TUF_SIGNER_ALLOW_HTTP=true`
+(dev/test only) points an API at the local helper. TLS/signature custody and
+key rotation runbook: `docs/tuf-signer-custody.md` and
+`docs/runbooks/tuf-timestamp-rotation.md`.
 
 ### Install / use as a CLI
 

@@ -94,6 +94,178 @@ export type WorkspaceExpiryRunResult =
   | { status: 'disabled' }
   | Awaited<ReturnType<ReturnType<typeof buildAppDependencies>['timeAwareCore']['expireDueWorkspaces']>>;
 
+export type TufTimestampSchedulerConfig =
+  | { status: 'disabled' }
+  | {
+      status: 'enabled';
+      repositories: string[];
+      min_remaining_seconds: number;
+      max_repositories: number;
+    };
+
+export type TufTimestampRunResult =
+  | { status: 'disabled' }
+  | {
+      status: 'completed';
+      repositories: Array<{
+        repository_id: string;
+        status: 'renewed' | 'skipped' | 'failed';
+        reason?: string;
+        version?: number;
+        expires?: string;
+        error?: string;
+      }>;
+      renewed_count: number;
+      skipped_count: number;
+      failed_count: number;
+    };
+
+const TUF_TIMESTAMP_REPOSITORY_PATTERN = /^[a-z][a-z0-9-]{2,62}$/;
+
+/** Parse the bounded TUF timestamp scheduler configuration (fail closed). */
+export function parseTufTimestampSchedulerConfig(
+  env: Record<string, unknown>,
+): TufTimestampSchedulerConfig {
+  const enabled = parseRevalidationBooleanFlag(
+    env.TUF_TIMESTAMP_ENABLED,
+    'TUF_TIMESTAMP_ENABLED',
+  );
+  if (!enabled) return { status: 'disabled' };
+  const rawRepositories =
+    typeof env.TUF_TIMESTAMP_REPOSITORIES === 'string'
+      ? env.TUF_TIMESTAMP_REPOSITORIES
+      : '';
+  const repositories = rawRepositories
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (repositories.length === 0) {
+    throw new Error(
+      'TUF_TIMESTAMP_ENABLED=true requires TUF_TIMESTAMP_REPOSITORIES to list at least one repository.',
+    );
+  }
+  const rawMax = env.TUF_TIMESTAMP_MAX_REPOSITORIES;
+  const maxRepositories = Number(
+    rawMax === undefined || rawMax === '' ? 50 : rawMax,
+  );
+  if (
+    !Number.isSafeInteger(maxRepositories) ||
+    maxRepositories < 1 ||
+    maxRepositories > 200
+  ) {
+    throw new Error(
+      `invalid TUF_TIMESTAMP_MAX_REPOSITORIES: ${String(rawMax)}`,
+    );
+  }
+  if (repositories.length > maxRepositories) {
+    throw new Error(
+      `TUF_TIMESTAMP_REPOSITORIES lists ${repositories.length} repositories, exceeding TUF_TIMESTAMP_MAX_REPOSITORIES (${maxRepositories}).`,
+    );
+  }
+  if (new Set(repositories).size !== repositories.length) {
+    throw new Error(
+      'TUF_TIMESTAMP_REPOSITORIES must not contain duplicate repositories.',
+    );
+  }
+  for (const repositoryId of repositories) {
+    if (!TUF_TIMESTAMP_REPOSITORY_PATTERN.test(repositoryId)) {
+      throw new Error(
+        'TUF_TIMESTAMP_REPOSITORIES contains an invalid repository ID.',
+      );
+    }
+  }
+  const rawMin = env.TUF_TIMESTAMP_MIN_REMAINING_SECONDS;
+  const minRemaining = Number(
+    rawMin === undefined || rawMin === '' ? 3600 : rawMin,
+  );
+  if (
+    !Number.isSafeInteger(minRemaining) ||
+    minRemaining < 0 ||
+    minRemaining > 31_536_000
+  ) {
+    throw new Error(
+      `invalid TUF_TIMESTAMP_MIN_REMAINING_SECONDS: ${String(rawMin)}`,
+    );
+  }
+  return {
+    status: 'enabled',
+    repositories,
+    min_remaining_seconds: minRemaining,
+    max_repositories: maxRepositories,
+  };
+}
+
+// Opt-in scheduled TUF timestamp renewal. Disabled by default; when enabled
+// calls the same bounded core renewal operation as the API route, in-process.
+// Fresh timestamps are skipped, failures are collected per repository, and any
+// failure rejects the scheduled invocation after all configured repositories
+// have been attempted (leaving metadata unchanged on failure).
+export async function runScheduledTufTimestampRenewal(
+  env: Bindings,
+): Promise<TufTimestampRunResult> {
+  const config = parseTufTimestampSchedulerConfig(env);
+  if (config.status === 'disabled') return { status: 'disabled' };
+  if (!parseRevalidationBooleanFlag(env.TUF_ENABLED, 'TUF_ENABLED')) {
+    throw new Error('TUF_TIMESTAMP_ENABLED=true requires TUF_ENABLED=true.');
+  }
+  const deps = await getDeps(env);
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const results: Extract<TufTimestampRunResult, { status: 'completed' }>['repositories'] = [];
+  let renewedCount = 0;
+  let skippedCount = 0;
+  let failedCount = 0;
+  for (const [index, repositoryId] of config.repositories.entries()) {
+    try {
+      const result = await deps.tuf.renewTimestamp({
+        repository_id: repositoryId,
+        actor: 'tuf-timestamp-cron',
+        request_id: `tuf-timestamp-cron-${timestamp}-${index + 1}`,
+        min_remaining_seconds: config.min_remaining_seconds,
+      });
+      if (result.skipped) {
+        skippedCount += 1;
+        results.push({
+          repository_id: repositoryId,
+          status: 'skipped',
+          reason: result.reason,
+          version: result.version,
+          expires: result.expires,
+        });
+      } else {
+        renewedCount += 1;
+        results.push({
+          repository_id: repositoryId,
+          status: 'renewed',
+          reason: result.reason,
+          version: result.version,
+          expires: result.expires,
+        });
+      }
+    } catch (error) {
+      failedCount += 1;
+      const code =
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        typeof (error as { code?: unknown }).code === 'string'
+          ? (error as { code: string }).code
+          : 'TUF_TIMESTAMP_RENEWAL_FAILED';
+      results.push({
+        repository_id: repositoryId,
+        status: 'failed',
+        error: code,
+      });
+    }
+  }
+  return {
+    status: 'completed',
+    repositories: results,
+    renewed_count: renewedCount,
+    skipped_count: skippedCount,
+    failed_count: failedCount,
+  };
+}
+
 // Opt-in scheduled workspace lifecycle expiry sweep. Disabled unless
 // WORKSPACE_EXPIRY_ENABLED=true; limit comes from WORKSPACE_EXPIRY_LIMIT
 // (1..200, default 50). Uses the same bounded core seam as the k8s CronJob's
@@ -254,8 +426,16 @@ export default {
     const workspaceExpiry = runScheduledWorkspaceExpiry(env).then((result) => {
       console.log(JSON.stringify({ event: 'workspace_expiry_cron', ...result }));
     });
+    const tufTimestamp = runScheduledTufTimestampRenewal(env).then((result) => {
+      console.log(JSON.stringify({ event: 'tuf_timestamp_cron', ...result }));
+      if (result.status === 'completed' && result.failed_count > 0) {
+        throw new Error(
+          `scheduled TUF timestamp renewal failed for ${result.failed_count} repository(ies).`,
+        );
+      }
+    });
     // Promise.all preserves cron-failure visibility: any lane rejecting
     // rejects the scheduled invocation (the platform can retry it).
-    ctx.waitUntil(Promise.all([revalidation, webhooks, workspaceExpiry]));
+    ctx.waitUntil(Promise.all([revalidation, webhooks, workspaceExpiry, tufTimestamp]));
   },
 };

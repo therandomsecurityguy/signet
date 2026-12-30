@@ -881,6 +881,12 @@ export type TufDelegatedTargetsStatus = {
   details: TufMetadataDetails;
 };
 
+export type TufExpiryPosture = {
+  expires: string;
+  remaining_seconds: number;
+  state: 'ok' | 'expiring' | 'expired';
+};
+
 export type TufRepositoryStatus = {
   repository_id: string;
   profile: 'signet-root-targets-v1';
@@ -896,6 +902,10 @@ export type TufRepositoryStatus = {
   snapshot_valid: boolean;
   timestamp_valid: boolean;
   mirrors_valid: boolean;
+  expiry_posture?: {
+    timestamp?: TufExpiryPosture;
+    snapshot?: TufExpiryPosture;
+  };
 };
 
 export type TufTargetVerification = {

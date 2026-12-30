@@ -232,7 +232,12 @@ with immutable `.tuf-generations/<generation_id>/` generations, lock/journal
 recovery, high-water checks, and non-atomic remote client-state custody
 publication (`docs/tuf-staged-updater-design.md`); the checked-in
 `python-tuf` interoperability fixture corpus lives under
-`security/tuf-interop-vectors/`.
+`security/tuf-interop-vectors/`. Opt-in online timestamp renewal through an
+external `signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare
+schedulers, and read-only timestamp/snapshot `expiry_posture` warnings in
+status are documented in `docs/tuf-signer-custody.md`; private key custody
+remains external and signer output is untrusted input verified against trusted
+root role keys/threshold/PQC before acceptance.
 
 | Method | Path | Description |
 |---|---|---|
@@ -242,8 +247,9 @@ publication (`docs/tuf-staged-updater-design.md`); the checked-in
 | POST | `/v1/tuf/repositories/{repositoryId}/delegated/{roleName}` | Publish the next signed delegated targets set (auto-revokes removed target publications) |
 | POST | `/v1/tuf/repositories/{repositoryId}/snapshot` | Publish the next signed snapshot set |
 | POST | `/v1/tuf/repositories/{repositoryId}/timestamp` | Publish the next signed timestamp |
+| POST | `/v1/tuf/repositories/{repositoryId}/timestamp/renew` | Online timestamp renewal through the configured external signer (`tuf:write`, audited; body optional `{min_remaining_seconds?, lifetime_seconds?}`; fresh-skip `200`, created `201`, deterministic identical replay `200`; explicit `TUF_SIGNER_*`/threshold/PQC/expiry/version errors) |
 | POST | `/v1/tuf/repositories/{repositoryId}/mirrors` | Publish the next signed mirrors document (requires root `mirrors` role) |
-| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture |
+| GET | `/v1/tuf/repositories/{repositoryId}/status` | Root/targets/snapshot/timestamp/mirrors validity posture plus read-only `expiry_posture` timestamp/snapshot warnings (`ok`/`expiring`/`expired`, `remaining_seconds`) |
 | GET | `/v1/tuf/repositories/{repositoryId}/root` | Latest exact root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/root/{version}` | Historical root bytes |
 | GET | `/v1/tuf/repositories/{repositoryId}/targets` | Latest exact targets bytes |
@@ -287,7 +293,14 @@ read-only webapp page `/tuf` (local repository/role/version/delegated-role/
 canonical target-path validation with 400 and no API call on invalid input; local
 fail-closed `Content-Digest` + JSON validation for raw reads). TUF repository
 metadata writes stay API-only and are never exposed through MCP, SDK, CLI, or
-the webapp.
+the webapp. Online timestamp renewal is the sole online signing operation:
+`POST .../timestamp/renew` requires an external signer configured via
+`TUF_SIGNER_URL` (HTTPS; optional exact-origin allowlist and bearer secret),
+bounded lifetime (`TUF_TIMESTAMP_DEFAULT_LIFETIME_SECONDS`/
+`TUF_TIMESTAMP_MAX_LIFETIME_SECONDS`) and timeout/retry bounds. SDK
+(`renewTufTimestamp`/`renew_tuf_timestamp`) and CLI
+(`tuf timestamp renew`) wrap it; MCP/webapp expose no renewal writes and the
+webapp renders only status `expiry_posture`. See `docs/tuf-signer-custody.md`.
 
 Authenticated TUF client-state custody (`GET | PUT | DELETE
 /v1/tuf-client-state/{repositoryId}`; SDK `getTufClientState`/
@@ -355,8 +368,12 @@ digest-verified and carry `Content-Digest`. See
 `docs/tuf-metadata.md` for profile fields, configuration, consistent-snapshot
 layout and delegated-target rules, and explicit limitations (a complete
 install/update protocol beyond bounded refresh + target-batch update
-orchestration, online timestamp scheduling, and full updater compatibility
-remain follow-up; authenticated owner-scoped API/SDK/CLI
+orchestration, online signing of roles beyond timestamp, built-in production
+key custody/automatic rotation, and full updater compatibility remain
+follow-up; opt-in online timestamp renewal through an external
+`signet-tuf-signer-v1` signer seam, bounded Helm/Cloudflare schedulers, and
+read-only status `expiry_posture` warnings are available; authenticated
+owner-scoped API/SDK/CLI
 client-state custody is available;
 bounded multi-target verified fetch and atomic directory installation, bounded
 target install inventory with read-only installed-target verification and

@@ -24,6 +24,7 @@ from typing import Any, Callable, Mapping, Optional
 from .verify import sha256_hex
 
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+_TUF_REPOSITORY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{2,62}$")
 _ARTIFACT_URN_PATTERN = re.compile(r"^urn:sg:artifact:sha256:([0-9a-f]{64})$")
 # RFC 9530 Content-Digest structured field: sha-256=:BASE64:
 _CONTENT_DIGEST_PATTERN = re.compile(r"sha-256=:([^:]+):")
@@ -1470,6 +1471,52 @@ class RegistryClient:
         """Read current TUF metadata details and validity posture."""
         return self._get_json(
             f"/v1/tuf/repositories/{_segment(repository_id)}/status"
+        )
+
+    def renew_tuf_timestamp(
+        self,
+        repository_id: str,
+        *,
+        min_remaining_seconds: Optional[int] = None,
+        lifetime_seconds: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Request online timestamp renewal through the management-plane route."""
+        if not isinstance(repository_id, str) or not _TUF_REPOSITORY_ID_PATTERN.fullmatch(
+            repository_id
+        ):
+            raise RegistryClientError(
+                "TUF repository ID must be 3-63 lowercase letters, digits, or dashes "
+                "and start with a letter.",
+                400,
+            )
+        if min_remaining_seconds is not None and (
+            isinstance(min_remaining_seconds, bool)
+            or not isinstance(min_remaining_seconds, int)
+            or min_remaining_seconds < 0
+            or min_remaining_seconds > 31_536_000
+        ):
+            raise RegistryClientError(
+                "min_remaining_seconds must be an integer between 0 and 31536000.",
+                400,
+            )
+        if lifetime_seconds is not None and (
+            isinstance(lifetime_seconds, bool)
+            or not isinstance(lifetime_seconds, int)
+            or lifetime_seconds < 1
+            or lifetime_seconds > 31_536_000
+        ):
+            raise RegistryClientError(
+                "lifetime_seconds must be an integer between 1 and 31536000.",
+                400,
+            )
+        return self._post_json(
+            f"/v1/tuf/repositories/{_segment(repository_id)}/timestamp/renew",
+            _without_none(
+                {
+                    "min_remaining_seconds": min_remaining_seconds,
+                    "lifetime_seconds": lifetime_seconds,
+                }
+            ),
         )
 
     def fetch_tuf_metadata(

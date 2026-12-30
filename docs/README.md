@@ -30,7 +30,7 @@ These docs are the human-readable overview layer for **Signet**.
 - beta v1 scope and readiness: `beta-v1-readiness.md`
 - supply-chain security model (publish → resolve → execute → operate, PQC posture): `supply-chain-model.md`
 - signed webhook revocation delivery (subscriptions, HMAC verification, durable retries/replay): `webhook-delivery.md`
-- opt-in TUF-style root/targets metadata (threshold roles, optional snapshot/timestamp chain and mirrors role, consistent-snapshot layout, bounded delegations, pinned bootstrap, immutable versions, bounded staged updater with immutable generations and python-tuf interop fixtures): `tuf-metadata.md`, `tuf-staged-updater-design.md`
+- opt-in TUF-style root/targets metadata (threshold roles, optional snapshot/timestamp chain and mirrors role, consistent-snapshot layout, bounded delegations, pinned bootstrap, immutable versions, bounded staged updater with immutable generations and python-tuf interop fixtures, external signer seam with bounded online timestamp renewal and schedulers): `tuf-metadata.md`, `tuf-staged-updater-design.md`, `tuf-signer-custody.md`
 - cross-backend persistent validation packs (time-aware/reclamation, TUF metadata/client-state, governance/certification, and transparency/witness): `backend-validation-pack.md`
 - PQC-native signatures decision record: `pqc-native-design.md`
 - verification conformance corpus: `../security/verification-vectors/README.md`
@@ -40,6 +40,7 @@ These docs are the human-readable overview layer for **Signet**.
 - deploy (two-repo rule, release verification): `runbooks/deploy.md`
 - client npm releases (staged publishing + maintainer approval): `runbooks/npm-release.md`
 - secret rotation (incl. registry signing-key rotation policy): `runbooks/secret-rotation.md`
+- TUF timestamp signer custody and key rotation: `runbooks/tuf-timestamp-rotation.md`
 - keyless CI publishing: `runbooks/keyless-publishing.md`
 - Cloudflare-native deploy: `runbooks/cloudflare-deploy.md`
 - demo reseed: `runbooks/demo-reseed.md`

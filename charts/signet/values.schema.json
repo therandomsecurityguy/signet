@@ -304,6 +304,28 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           }
+        },
+        "timestampRenewal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "defaultLifetimeSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 },
+            "maxLifetimeSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 },
+            "expiringWithinSeconds": { "type": "integer", "minimum": 1, "maximum": 31536000 }
+          }
+        },
+        "signer": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "url": { "type": "string" },
+            "allowedOrigins": { "type": "string" },
+            "tokenSecretRef": { "type": "string" },
+            "tokenSecretKey": { "type": "string" },
+            "timeoutMs": { "type": "integer", "minimum": 100, "maximum": 30000 },
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 5 },
+            "allowHttp": { "type": "boolean" }
+          }
         }
       }
     },
@@ -785,6 +807,34 @@
           "type": "string"
         },
         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "apiKeySecretRef": {
+          "type": "string"
+        }
+      }
+    },
+    "tufTimestamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "repositories": {
+          "type": "string"
+        },
+        "minRemainingSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31536000
+        },
+        "maxRepositories": {
           "type": "integer",
           "minimum": 1,
           "maximum": 200

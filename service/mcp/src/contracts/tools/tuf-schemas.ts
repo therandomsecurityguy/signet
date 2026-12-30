@@ -95,6 +95,24 @@ export const TufRepositoryStatusSchema = z.object({
   snapshot_valid: z.boolean(),
   timestamp_valid: z.boolean(),
   mirrors_valid: z.boolean(),
+  expiry_posture: z
+    .object({
+      timestamp: z
+        .object({
+          expires: z.string(),
+          remaining_seconds: z.number().int(),
+          state: z.enum(['ok', 'expiring', 'expired']),
+        })
+        .optional(),
+      snapshot: z
+        .object({
+          expires: z.string(),
+          remaining_seconds: z.number().int(),
+          state: z.enum(['ok', 'expiring', 'expired']),
+        })
+        .optional(),
+    })
+    .optional(),
 });
 
 export const TufDocumentSchema = z.record(z.string(), z.unknown());
