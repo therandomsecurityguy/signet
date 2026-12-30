@@ -6505,6 +6505,186 @@ describe('time-aware registry core', () => {
     }
   });
 
+  it('serves bounded deterministic commit range reads with temporal filters and truncation', async () => {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-commit-range-'));
+    try {
+      const graph = new InMemoryGraphStore();
+      const cas = new FsCasArtifactStore(path.join(tmp, 'objects'));
+      const core = buildTimeAwareCore({ graph, cas }).service;
+
+      const c0 = await core.createCommit({
+        commit_id: 'cr-c0',
+        author: 'alice',
+        message: 'root',
+        transaction_time: '2026-03-01T00:00:00Z',
+      });
+      const a1 = await core.createCommit({
+        commit_id: 'cr-a1',
+        author: 'alice',
+        message: 'a1',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-02T00:00:00Z',
+      });
+      const a2 = await core.createCommit({
+        commit_id: 'cr-a2',
+        author: 'alice',
+        message: 'a2',
+        parent_commit_urns: [a1.value.urn],
+        transaction_time: '2026-03-03T00:00:00Z',
+      });
+      const b1 = await core.createCommit({
+        commit_id: 'cr-b1',
+        author: 'alice',
+        message: 'b1',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-04T00:00:00Z',
+      });
+      const b2 = await core.createCommit({
+        commit_id: 'cr-b2',
+        author: 'alice',
+        message: 'b2',
+        parent_commit_urns: [b1.value.urn],
+        transaction_time: '2026-03-05T00:00:00Z',
+      });
+      const merge = await core.createCommit({
+        commit_id: 'cr-merge',
+        author: 'alice',
+        message: 'merge',
+        parent_commit_urns: [a1.value.urn, b1.value.urn],
+        transaction_time: '2026-03-06T00:00:00Z',
+      });
+      const hidden = await core.createCommit({
+        commit_id: 'cr-hidden',
+        author: 'alice',
+        message: 'hidden',
+        parent_commit_urns: [c0.value.urn],
+        transaction_time: '2026-03-14T00:00:00Z',
+      });
+      const unrelated = await core.createCommit({
+        commit_id: 'cr-unrelated',
+        author: 'alice',
+        message: 'unrelated',
+        transaction_time: '2026-03-01T00:00:00Z',
+      });
+
+      const crossBranch = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: b2.value.urn,
+      });
+      expect(crossBranch).not.toBeNull();
+      expect(crossBranch!.max_depth).toBe(10);
+      expect(crossBranch!.max_nodes).toBe(200);
+      expect(crossBranch!.truncated).toBe(false);
+      expect(crossBranch!.commits).toEqual([
+        { commit: expect.objectContaining({ urn: a2.value.urn }), depth: 0 },
+        { commit: expect.objectContaining({ urn: a1.value.urn }), depth: 1 },
+      ]);
+
+      const mergeRange = await core.getCommitRange({
+        commit_urn: merge.value.urn,
+        base_commit_urn: b1.value.urn,
+      });
+      expect(mergeRange!.commits).toEqual([
+        { commit: expect.objectContaining({ urn: merge.value.urn }), depth: 0 },
+        { commit: expect.objectContaining({ urn: a1.value.urn }), depth: 1 },
+      ]);
+
+      const ancestorBase = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: c0.value.urn,
+      });
+      expect(ancestorBase!.commits.map((entry) => entry.commit.urn)).toEqual([
+        a2.value.urn,
+        a1.value.urn,
+      ]);
+
+      const ancestorFocus = await core.getCommitRange({
+        commit_urn: a1.value.urn,
+        base_commit_urn: a2.value.urn,
+      });
+      expect(ancestorFocus!.commits).toEqual([]);
+      expect(ancestorFocus!.truncated).toBe(false);
+
+      const selfRange = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: a2.value.urn,
+      });
+      expect(selfRange!.commits).toEqual([]);
+
+      const unrelatedRange = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: unrelated.value.urn,
+      });
+      expect(unrelatedRange!.commits.map((entry) => [entry.commit.urn, entry.depth])).toEqual([
+        [a2.value.urn, 0],
+        [a1.value.urn, 1],
+        [c0.value.urn, 2],
+      ]);
+
+      const depthBound = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: unrelated.value.urn,
+        max_depth: 1,
+      });
+      expect(depthBound!.truncated).toBe(true);
+      expect(depthBound!.commits.map((entry) => entry.commit.urn)).toEqual([
+        a2.value.urn,
+        a1.value.urn,
+      ]);
+
+      const nodeBound = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: unrelated.value.urn,
+        max_nodes: 1,
+      });
+      expect(nodeBound!.truncated).toBe(true);
+      expect(nodeBound!.commits.map((entry) => entry.commit.urn)).toEqual([
+        a2.value.urn,
+        a1.value.urn,
+      ]);
+
+      const baseBound = await core.getCommitRange({
+        commit_urn: a2.value.urn,
+        base_commit_urn: b2.value.urn,
+        max_depth: 1,
+      });
+      expect(baseBound!.truncated).toBe(true);
+
+      await expect(
+        core.getCommitRange({
+          commit_urn: commitUrn('missing'),
+          base_commit_urn: a1.value.urn,
+        }),
+      ).resolves.toBeNull();
+      await expect(
+        core.getCommitRange({
+          commit_urn: a2.value.urn,
+          base_commit_urn: hidden.value.urn,
+          transaction_as_of: '2026-03-10T00:00:00Z',
+        }),
+      ).rejects.toMatchObject({ code: 'COMMIT_BASE_NOT_FOUND' });
+      await expect(
+        core.getCommitRange({
+          commit_urn: a2.value.urn,
+          base_commit_urn: b2.value.urn,
+          transaction_as_of: '2026-03-02T00:00:00Z',
+        }),
+      ).resolves.toBeNull();
+      for (const invalid of [
+        { commit_urn: a2.value.urn, base_commit_urn: b2.value.urn, max_depth: 0 },
+        { commit_urn: a2.value.urn, base_commit_urn: b2.value.urn, max_depth: 26 },
+        { commit_urn: a2.value.urn, base_commit_urn: b2.value.urn, max_nodes: 0 },
+        { commit_urn: a2.value.urn, base_commit_urn: b2.value.urn, max_nodes: 501 },
+      ]) {
+        await expect(core.getCommitRange(invalid)).rejects.toMatchObject({
+          code: 'TIME_AWARE_QUERY_INVALID',
+        });
+      }
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('serves a bounded pointer activity timeline with deterministic ordering and filters', async () => {
     const tmp = await mkdtemp(path.join(os.tmpdir(), 'time-aware-pointer-timeline-'));
     try {

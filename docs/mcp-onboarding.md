@@ -115,6 +115,15 @@ All tools are read-only. The canonical list is the source of truth
   `valid_at`/`transaction_as_of` filters hide the focus commit
   (`COMMIT_NOT_FOUND`) and other commit (`COMMIT_NOT_FOUND` tool mapping);
   invalid parameters return `VALIDATION_ERROR`; no writes
+- `registry.get_commit_range` — read-only bounded commit range
+  (`base_commit_id..commit_id`) query: optional `max_depth` (1..25, default 10)
+  and `max_nodes` (1..500, default 200), returning the two focus commits,
+  deterministic breadth-first `commits` (`{ commit, depth }`) reachable from
+  `commit_id` excluding `base_commit_id` and its reachable ancestors, and
+  `truncated` when either traversal hits the bounds; optional
+  `valid_at`/`transaction_as_of` filters hide the focus/base commits
+  (`COMMIT_NOT_FOUND` tool mapping) and excluded ancestors are not traversed;
+  invalid parameters return `VALIDATION_ERROR`; no writes
 - `registry.get_pointer_timeline` — read-only bounded pointer activity
   timeline over immutable ref and workspace history records: newest-first
   `entries` (with pointer kind/name/version, operation, author, `recorded_at`,

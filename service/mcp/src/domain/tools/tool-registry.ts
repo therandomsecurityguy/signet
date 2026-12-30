@@ -59,6 +59,10 @@ import {
   RegistryGetCommitMergeBaseOutputSchema,
 } from '../../contracts/tools/registry-get-commit-merge-base.js';
 import {
+  RegistryGetCommitRangeInputSchema,
+  RegistryGetCommitRangeOutputSchema,
+} from '../../contracts/tools/registry-get-commit-range.js';
+import {
   RegistryGetPointerTimelineInputSchema,
   RegistryGetPointerTimelineOutputSchema,
 } from '../../contracts/tools/registry-get-pointer-timeline.js';
@@ -579,6 +583,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetCommitMergeBaseInputSchema,
         outputSchema: RegistryGetCommitMergeBaseOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetCommitRange,
+        version: '1.0.0',
+        description:
+          'Read-only bounded time-aware commit range (base_commit_id..commit_id): deterministic breadth-first ancestry difference returning commits reachable from commit_id in URN order and excluding base_commit_id and its reachable ancestors, with depth from commit_id, bounded by max_depth (1..25, default 10) and max_nodes (1..500, default 200), with truncated=true when either traversal hits the bounds. Optional ISO-like valid_at/transaction_as_of filters commit/base visibility and ancestor traversal. Missing commits or hidden base commits return COMMIT_NOT_FOUND; invalid parameters return VALIDATION_ERROR; no writes.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetCommitRangeInputSchema,
+        outputSchema: RegistryGetCommitRangeOutputSchema,
       },
       {
         name: ToolName.RegistryGetPointerTimeline,

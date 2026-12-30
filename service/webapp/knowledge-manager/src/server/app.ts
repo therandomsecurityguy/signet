@@ -67,6 +67,7 @@ import {
   type TimeAwareCommitDescendants,
   type TimeAwareCommitDetails,
   type TimeAwareCommitMergeBase,
+  type TimeAwareCommitRange,
   type TimeAwareCommitDiff,
   type TimeAwareGcJobDetails,
   type TimeAwareGcJobExecutions,
@@ -897,6 +898,7 @@ codeVerifier,
         selectedCommitAncestry?: TimeAwareCommitAncestry;
         selectedCommitDescendants?: TimeAwareCommitDescendants;
         selectedCommitMergeBase?: TimeAwareCommitMergeBase;
+        selectedCommitRange?: TimeAwareCommitRange;
         pointerTimeline?: TimeAwarePointerTimeline;
         selectedRef?: TimeAwareRefDetails;
         selectedRefHistory?: TimeAwareRefHistory;
@@ -926,6 +928,9 @@ codeVerifier,
             : {}),
           ...(extra.selectedCommitMergeBase !== undefined
             ? { selectedCommitMergeBase: extra.selectedCommitMergeBase }
+            : {}),
+          ...(extra.selectedCommitRange !== undefined
+            ? { selectedCommitRange: extra.selectedCommitRange }
             : {}),
           ...(extra.pointerTimeline !== undefined
             ? { pointerTimeline: extra.pointerTimeline }
@@ -1117,6 +1122,16 @@ codeVerifier,
             }),
           )
         : undefined;
+    const selectedCommitRange =
+      values.commitId && values.baseCommitId
+        ? await attempt(() =>
+            deps.registryApi.getCommitRange(values.commitId, values.baseCommitId, {
+              ...(values.maxDepth ? { maxDepth: Number(values.maxDepth) } : {}),
+              ...(values.maxNodes ? { maxNodes: Number(values.maxNodes) } : {}),
+              ...temporal,
+            }),
+          )
+        : undefined;
     const selectedRef = values.refName
       ? await attempt(() => deps.registryApi.getRef(values.refName, temporal))
       : undefined;
@@ -1150,6 +1165,7 @@ codeVerifier,
         ...(selectedCommitMergeBase !== undefined
           ? { selectedCommitMergeBase }
           : {}),
+        ...(selectedCommitRange !== undefined ? { selectedCommitRange } : {}),
         ...(pointerTimeline !== undefined ? { pointerTimeline } : {}),
         ...(selectedRef !== undefined ? { selectedRef } : {}),
         ...(selectedRefHistory !== undefined ? { selectedRefHistory } : {}),

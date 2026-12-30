@@ -1427,6 +1427,12 @@ describe('RegistryClient', () => {
       valid_at: '2026-03-03T00:00:00Z',
       transaction_as_of: '2026-03-10T00:00:00Z',
     });
+    await client.getCommitRange('c/1', 'c/0', {
+      max_depth: 3,
+      max_nodes: 50,
+      valid_at: '2026-03-03T00:00:00Z',
+      transaction_as_of: '2026-03-10T00:00:00Z',
+    });
     await client.getPointerTimeline({
       pointer_kind: 'ref',
       pointer_name: 'main',
@@ -1465,6 +1471,7 @@ describe('RegistryClient', () => {
       '/v1/time-aware/commits/c%2F1/ancestry',
       '/v1/time-aware/commits/c%2F0/descendants',
       '/v1/time-aware/commits/c%2F1/merge-base',
+      '/v1/time-aware/commits/c%2F1/range',
       '/v1/time-aware/timeline',
     ]);
     expect(seen.every((item) => item.method === 'GET')).toBe(true);
@@ -1501,7 +1508,14 @@ describe('RegistryClient', () => {
     expect(mergeBase?.params.get('max_nodes')).toBe('50');
     expect(mergeBase?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
     expect(mergeBase?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
-    const timeline = seen[25];
+    const range = seen[25];
+    expect(range?.method).toBe('GET');
+    expect(range?.params.get('base_commit_id')).toBe('c/0');
+    expect(range?.params.get('max_depth')).toBe('3');
+    expect(range?.params.get('max_nodes')).toBe('50');
+    expect(range?.params.get('valid_at')).toBe('2026-03-03T00:00:00Z');
+    expect(range?.params.get('transaction_as_of')).toBe('2026-03-10T00:00:00Z');
+    const timeline = seen[26];
     expect(timeline?.method).toBe('GET');
     expect(timeline?.params.get('pointer_kind')).toBe('ref');
     expect(timeline?.params.get('pointer_name')).toBe('main');

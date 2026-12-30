@@ -295,6 +295,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getPointerTimeline: vi.fn(),
     getCommitDescendants: vi.fn(),
     getCommitMergeBase: vi.fn(),
+    getCommitRange: vi.fn(),
     listRefs: vi.fn(),
     getRef: vi.fn(),
     listRefHistory: vi.fn(),
