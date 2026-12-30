@@ -34,6 +34,16 @@ export class RevalidationUseCase {
     return await this.registry.getPublishedOntologyImpact(input);
   }
 
+  async getLatestPublishedOntologyImpact(input: {
+    ontology_kind?: 'skill_area' | 'registry_shape';
+    target_ontology_version?: string;
+    entity_type?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }) {
+    return await this.registry.getLatestPublishedOntologyImpact(input);
+  }
+
   async createJob(input: {
     job_id: string;
     author: string;

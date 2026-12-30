@@ -93,9 +93,14 @@ describe('pending review tool registry metadata', () => {
   it('registers one READ_ONLY version 1.0.0 tool between published ontology impact and attention', () => {
     const registry = ToolRegistry.buildDefault();
     const names = registry.list().map((entry) => entry.name);
-    const publishedImpact = names.indexOf('registry.get_published_ontology_impact');
-    expect(names.indexOf('registry.list_pending_reviews')).toBe(publishedImpact + 1);
-    expect(names.indexOf('registry.get_attention')).toBe(publishedImpact + 2);
+    const latestPublishedImpact = names.indexOf(
+      'registry.get_latest_published_ontology_impact',
+    );
+    expect(latestPublishedImpact).toBe(
+      names.indexOf('registry.get_published_ontology_impact') + 1,
+    );
+    expect(names.indexOf('registry.list_pending_reviews')).toBe(latestPublishedImpact + 1);
+    expect(names.indexOf('registry.get_attention')).toBe(latestPublishedImpact + 2);
     const tool = registry.get('registry.list_pending_reviews');
     expect(tool?.version).toBe('1.0.0');
     expect(tool?.risk_tier).toBe('READ_ONLY');
@@ -252,6 +257,7 @@ function makeExecuteUseCase(overrides: { connector?: Partial<RegistryConnector> 
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
+    getLatestPublishedOntologyImpact: vi.fn(),
     listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
     listPublicKeys: vi.fn(),

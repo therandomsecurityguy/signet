@@ -8,6 +8,7 @@ import {
   type OntologyCurrent,
   type OntologyDriftReport,
   type OntologyRecertificationImpact,
+  type LatestPublishedOntologyImpact,
   type PublishedOntologyImpact,
   type RegistryApiClient,
 } from '../src/server/clients/registry-api.js';
@@ -282,6 +283,54 @@ const publishedFixture: PublishedOntologyImpact = {
   drift_reports: [{ bound_ontology_version: 'skill-area/v1', report: driftFixture }],
 };
 
+const latestFixture: LatestPublishedOntologyImpact = {
+  advisory: true,
+  read_only: true,
+  automatic_recertification: false,
+  automatic_certification: false,
+  assessment_scope: 'published_validation_report',
+  evidence_kind: 'validation_report',
+  evaluated: true,
+  selection: 'latest_strict_report_per_published_version',
+  ontology_kind: 'skill_area',
+  target_source: 'current',
+  target_ontology: skillAreaTarget,
+  current: {
+    ontology_kind: 'skill_area',
+    status: 'declared',
+    declaration_sha256: 'e'.repeat(64),
+    ontology_package: skillAreaTarget,
+  },
+  status: 'complete',
+  truncated: false,
+  truncation: null,
+  items: [
+    {
+      ...publishedFixture.item!,
+      assessment: 'aligned',
+      reasons: ['operator_current_ontology_aligned'],
+      drift_ref: null,
+      selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn',
+      candidate_reports: 2,
+      skipped_reports: 1,
+    },
+  ],
+  total: 1,
+  limit: 50,
+  offset: 0,
+  scanned_versions: 3,
+  versions_with_selected_report: 1,
+  versions_without_strict_report: 2,
+  candidate_reports: 3,
+  verified_reports: 1,
+  skipped_reports: 2,
+  aligned_versions: 1,
+  drift_detected_versions: 0,
+  evidence_mismatch_versions: 0,
+  ontology_unreadable_versions: 0,
+  selection_sha256: 'b'.repeat(64),
+};
+
 type GovernanceCalls = Array<{ method: string; args: unknown[] }>;
 
 function makeGovernanceApp(
@@ -305,6 +354,13 @@ function makeGovernanceApp(
       validationReportArtifactUrn: string;
       targetOntologyVersion?: string;
     }) => Promise<PublishedOntologyImpact>;
+    getLatestPublishedOntologyImpact?: (input?: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
+      targetOntologyVersion?: string;
+      entityType?: 'skill' | 'agent' | 'all';
+      limit?: number;
+      offset?: number;
+    }) => Promise<LatestPublishedOntologyImpact>;
   } = {},
 ) {
   const calls: GovernanceCalls = [];
@@ -346,6 +402,19 @@ function makeGovernanceApp(
       }
       return publishedFixture;
     },
+    getLatestPublishedOntologyImpact: async (input?: {
+      ontologyKind?: 'registry_shape' | 'skill_area';
+      targetOntologyVersion?: string;
+      entityType?: 'skill' | 'agent' | 'all';
+      limit?: number;
+      offset?: number;
+    }) => {
+      calls.push({ method: 'getLatestPublishedOntologyImpact', args: [input] });
+      if (options.getLatestPublishedOntologyImpact) {
+        return await options.getLatestPublishedOntologyImpact(input);
+      }
+      return latestFixture;
+    },
   } as unknown as RegistryApiClient;
   const app = buildApp({
     env,
@@ -381,7 +450,7 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
     return { client, seen };
   }
 
-  it('calls all four anonymous GET endpoints with exact URLs, queries, and Access headers', async () => {
+  it('calls all anonymous GET endpoints with exact URLs, queries, and Access headers', async () => {
     const { client, seen } = makeClient();
     const digest = 'a'.repeat(64);
 
@@ -412,6 +481,14 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
       validationReportArtifactUrn: `urn:sg:artifact:sha256:${digest}`,
       targetOntologyVersion: 'shape/v2',
     });
+    await client.getLatestPublishedOntologyImpact();
+    await client.getLatestPublishedOntologyImpact({
+      ontologyKind: 'registry_shape',
+      targetOntologyVersion: 'shape/v2',
+      entityType: 'agent',
+      limit: 25,
+      offset: 10,
+    });
 
     expect(seen.map((entry) => entry.url)).toEqual([
       `${apiOrigin}/v1/ontology-current`,
@@ -422,6 +499,8 @@ describe('HttpRegistryApiClient ontology governance reads', () => {
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}&target_ontology_version=skill-area%2Fv2`,
       `${apiOrigin}/v1/recertification/published-ontology-impact?ontology_kind=registry_shape&publication_urn=urn%3Asg%3Askill-version%3Askill%3Ademo%40v2&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A${digest}&target_ontology_version=shape%2Fv2`,
+      `${apiOrigin}/v1/recertification/published-ontology-impact/latest?ontology_kind=skill_area`,
+      `${apiOrigin}/v1/recertification/published-ontology-impact/latest?ontology_kind=registry_shape&target_ontology_version=shape%2Fv2&entity_type=agent&limit=25&offset=10`,
     ]);
 
     for (const entry of seen) {
@@ -460,6 +539,8 @@ describe('GET /ontology-governance', () => {
     expect(html).toContain('name="drift_run" value="1"');
     expect(html).toContain('name="impact_run" value="1"');
     expect(html).toContain('name="report_run" value="1"');
+    expect(html).toContain('name="latest_run" value="1"');
+    expect(html).toContain('Latest strict report per published version');
     expect(html).toContain('<option value="certified" selected>certified</option>');
     expect(html).toContain('<option value="all" selected>all</option>');
 
@@ -1003,5 +1084,152 @@ describe('GET /ontology-governance', () => {
     expect(html).toContain('value="urn:sg:skill-version:skill:demo@v2"');
     expect(html).toContain(`value="${validationArtifactUrn}"`);
     expect(html).not.toContain('Published-report impact result');
+  });
+
+  it('runs latest-report selection with exact args and renders per-version rows with report links', async () => {
+    const { app, calls } = makeGovernanceApp();
+
+    const res = await app.request(
+      `/ontology-governance?latest_run=1&latest_ontology_kind=registry_shape&latest_target=shape%2Fv2&latest_entity_type=agent&latest_limit=25&latest_offset=10`,
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual({
+      method: 'getLatestPublishedOntologyImpact',
+      args: [
+        {
+          ontologyKind: 'registry_shape',
+          targetOntologyVersion: 'shape/v2',
+          entityType: 'agent',
+          limit: 25,
+          offset: 10,
+        },
+      ],
+    });
+    expect(html).toContain('Latest-report selection result');
+    expect(html).toContain('latest_strict_report_per_published_version');
+    expect(html).toContain('latest_strict_report_by_validated_at_then_artifact_urn');
+    expect(html).toContain('Per-version latest strict report selection');
+    expect(html).toContain('222222222222…');
+    expect(html).toContain('bbbbbbbbbbbb…');
+    expect(html).toContain('skill:demo@v2');
+    expect(html).toContain(publicationUrn);
+    expect(html).toContain('aligned');
+    expect(html).toContain('operator_current_ontology_aligned');
+    expect(html).toContain('2');
+    expect(html).toContain('1');
+    expect(html).toContain('href="/skills/skill%3Ademo"');
+    expect(html).toContain(
+      `report_run=1&amp;report_ontology_kind=skill_area&amp;report_publication_urn=${encodeURIComponent(
+        publicationUrn,
+      )}&amp;report_artifact_urn=${encodeURIComponent(validationArtifactUrn)}`,
+    );
+    expect(html).toContain('value="registry_shape" selected');
+    expect(html).toContain('value="agent" selected');
+    expect(html).toContain('value="shape/v2"');
+    expect(html).toContain('value="25"');
+    expect(html).toContain('value="10"');
+  });
+
+  it('validates latest-report filters locally without calling the API and retains form values', async () => {
+    const { app, calls } = makeGovernanceApp();
+
+    const res = await app.request(
+      '/ontology-governance?latest_run=1&latest_ontology_kind=domain&latest_entity_type=workspace&latest_target=' +
+        encodeURIComponent('x'.repeat(201)) +
+        '&latest_limit=201&latest_offset=-1',
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+
+    expect(calls.map((call) => call.method)).toEqual(['getOntologyCurrent']);
+    expect(html).toContain('Ontology kind must be registry_shape or skill_area.');
+    expect(html).toContain('Entity type must be skill, agent, or all.');
+    expect(html).toContain('Target ontology version must be at most 200 characters.');
+    expect(html).toContain('Limit must be an integer between 1 and 200.');
+    expect(html).toContain('Offset must be an integer between 0 and 100000.');
+    expect(html).not.toContain('Latest-report selection result');
+    expect(html).toContain(`value="${'x'.repeat(201)}"`);
+  });
+
+  it('renders truncated and concurrent_modification latest selections without partial rows', async () => {
+    for (const status of ['truncated', 'concurrent_modification', 'not_evaluated'] as const) {
+      const incomplete: LatestPublishedOntologyImpact = {
+        ...latestFixture,
+        evaluated: false,
+        status,
+        truncated: status !== 'not_evaluated',
+        truncation:
+          status === 'truncated'
+            ? { reason: 'versions_budget_exceeded', budget: 500, observed: 501 }
+            : status === 'concurrent_modification'
+              ? {
+                  reason: 'evidence_or_target_changed_during_scan',
+                  budget: null,
+                  observed: 3,
+                }
+              : null,
+        items: [],
+        total: 0,
+        scanned_versions: status === 'truncated' ? 501 : 0,
+        ...(status === 'not_evaluated' ? { reason: 'operator_current_not_declared' } : {}),
+      };
+      const { app } = makeGovernanceApp({
+        getLatestPublishedOntologyImpact: async () => incomplete,
+      });
+      const res = await app.request('/ontology-governance?latest_run=1');
+      expect(res.status, status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('Latest-report selection result');
+      expect(html).toContain(status);
+      expect(html).toContain('No partial latest claims were returned');
+      expect(html).not.toContain('ontology-latest-impact-table');
+      if (status === 'truncated') {
+        expect(html).toContain('versions_budget_exceeded');
+        expect(html).toContain('budget=500');
+        expect(html).toContain('observed=501');
+      }
+      if (status === 'not_evaluated') {
+        expect(html).toContain('operator_current_not_declared');
+      }
+    }
+  });
+
+  it('escapes latest-report evidence and renders API errors with retained form values', async () => {
+    const escaped: LatestPublishedOntologyImpact = {
+      ...latestFixture,
+      items: [
+        {
+          ...latestFixture.items[0]!,
+          logical_key: 'skill:<img src=x onerror=alert(1)>',
+          assessment: 'evidence_mismatch',
+          reasons: ['<script>alert(1)</script>'],
+        },
+      ],
+    };
+    const ok = makeGovernanceApp({
+      getLatestPublishedOntologyImpact: async () => escaped,
+    });
+    const res = await ok.app.request('/ontology-governance?latest_run=1');
+    const html = await res.text();
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
+
+    const failing = makeGovernanceApp({
+      getLatestPublishedOntologyImpact: async () => {
+        throw new RegistryApiError('Ontology current is invalid.', 400, 'ONTOLOGY_CURRENT_INVALID');
+      },
+    });
+    const errRes = await failing.app.request(
+      '/ontology-governance?latest_run=1&latest_target=shape%2Fv2',
+    );
+    const errHtml = await errRes.text();
+    expect(errHtml).toContain('Ontology current is invalid.');
+    expect(errHtml).toContain('value="shape/v2"');
+    expect(errHtml).not.toContain('Latest-report selection result');
   });
 });

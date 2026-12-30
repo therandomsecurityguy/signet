@@ -223,6 +223,10 @@ import {
   RegistryGetPublishedOntologyImpactOutputSchema,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import {
+  RegistryGetLatestPublishedOntologyImpactInputSchema,
+  RegistryGetLatestPublishedOntologyImpactOutputSchema,
+} from '../../contracts/tools/registry-get-latest-published-ontology-impact.js';
+import {
   RegistryListPendingReviewsInputSchema,
   RegistryListPendingReviewsOutputSchema,
 } from '../../contracts/tools/registry-list-pending-reviews.js';
@@ -950,6 +954,15 @@ export class ToolRegistry {
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetPublishedOntologyImpactInputSchema,
         outputSchema: RegistryGetPublishedOntologyImpactOutputSchema,
+      },
+      {
+        name: ToolName.RegistryGetLatestPublishedOntologyImpact,
+        version: '1.0.0',
+        description:
+          'Read-only advisory ontology governance: corpus-wide deterministic selection of the latest strict validation report per lifecycle-published skill/agent version (verified validated_at desc, then artifact URN tie-break) evaluated against the verified operator-current ontology for the requested kind (skill_area default or registry_shape) or an optional exact target ontology version. Returns aligned/drift/mismatch/unreadable assessments with explicit truncation and concurrent_modification fail-closed status (no partial latest claims), selection_sha256, and no writes, gates, or automatic recertification, certification, or validation.',
+        risk_tier: 'READ_ONLY',
+        inputSchema: RegistryGetLatestPublishedOntologyImpactInputSchema,
+        outputSchema: RegistryGetLatestPublishedOntologyImpactOutputSchema,
       },
       {
         name: ToolName.RegistryListPendingReviews,

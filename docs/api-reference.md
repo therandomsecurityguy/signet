@@ -1556,6 +1556,7 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | GET | `/v1/recertification/queue` | Versions due/approaching certification expiry |
 | GET | `/v1/recertification/ontology-impact` | Read-only certified/deprecated-version impact against operator-current skill-area or registry-shape ontology |
 | GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published or deprecated validation report |
+| GET | `/v1/recertification/published-ontology-impact/latest` | Read-only deterministic latest strict validation-report selection per lifecycle-published version (explicit truncation/concurrency status) |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation/recertification jobs |
 | POST | `/v1/revalidation-jobs` | Create a bounded job (`revalidation:write`; `scope=due|approaching|all|ontology_impact`, `mode=revalidate|recertify`) |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation/recertification job |
@@ -1829,10 +1830,11 @@ revalidation/recertification jobs (`POST /v1/revalidation-jobs` with
 rebinding ontology; accepted current-head declarations automatically create a
 deterministic planned revalidation job for their kind (executed explicitly or
 by the opt-in bounded scheduled current-head drain; scheduled recertification
-stays explicit), while automatic recertification and corpus-wide
-latest-report inference remain deferred (queue- and impact-scoped scheduled
-recertification jobs are delivered separately); the
-attention inbox surfaces
+stays explicit), while automatic recertification remains deferred (queue- and
+impact-scoped scheduled recertification jobs are delivered separately;
+corpus-wide latest strict-report selection is the separate read-only
+`/v1/recertification/published-ontology-impact/latest` surface documented
+below); the attention inbox surfaces
 operator-current posture, certified impact rows for every declared current
 kind, and for each declared current a per-kind bounded scan of every strict
 validation report linked to a lifecycle-published version — evaluated against
@@ -1938,6 +1940,79 @@ TypeScript, `RegistryClient.get_published_ontology_impact` in Python; both
 default to `skill_area` and accept `registry_shape`), and the read-only MCP tool
 `registry.get_published_ontology_impact` (same default/optional kind) expose
 this read-only surface.
+
+#### Advisory latest strict validation-report selection
+
+`GET /v1/recertification/published-ontology-impact/latest` is the separate
+read-only corpus-wide selection surface. It accepts optional
+`ontology_kind=skill_area|registry_shape` (default `skill_area`), optional
+`target_ontology_version` (1–200 characters; an explicit target of the requested
+kind without requiring or mutating operator-current), optional
+`entity_type=skill|agent|all` (default `all`), `limit` (1–200, default 50), and
+`offset` (0–100000, default 0). It scans lifecycle-`published` skill/agent
+versions only (certified, deprecated, revoked, validated, and draft versions are
+outside this selection scope) and returns explicit truncation and concurrency
+outcomes instead of partial latest claims.
+
+For each lifecycle-published version, the scan enumerates linked
+`sg:validatedBy` report artifacts and runs the same strict verifier as the
+explicit drill-down. Non-strict, legacy, advisory, non-validation-report, or
+unreadable linked artifacts are skipped and counted; only strict `shacl-v1`
+reports whose report/policy/graph/ontology fingerprints and canonical RDF verify
+against the exact version snapshot are selection candidates. The selected report
+is deterministic: greatest verified `validated_at`, then lexicographically
+greatest report artifact URN as tie-break
+(`selection_basis: "latest_strict_report_by_validated_at_then_artifact_urn"`).
+No mutable latest-report pointer, link order, or historical pointer is
+consulted.
+
+The response marks `selection: "latest_strict_report_per_published_version"`,
+`advisory: true`, `read_only: true`, `automatic_certification: false`, and
+`automatic_recertification: false`; includes `target_source`,
+`target_ontology`, current posture, `status`
+(`complete|truncated|concurrent_modification|not_evaluated`), `truncated`,
+optional `truncation {reason, budget, observed}`, per-version rows (preserving
+exact version/report identity, `validated_at`, `candidate_reports` including
+skipped linked artifacts, `skipped_reports`, `assessment`
+`aligned|drift_detected|evidence_mismatch|ontology_unreadable`, reasons, and
+`drift_ref`), global counts (`scanned_versions`,
+`versions_with_selected_report`, `versions_without_strict_report`,
+`candidate_reports`, `verified_reports`, `skipped_reports`, assessment totals),
+and a deterministic `selection_sha256` over the full unpaginated result (target,
+current, status, truncation, counts, and all selected items). Rows are sorted
+by `publication_urn`; `items` are paginated only when `status: "complete"`.
+Non-complete statuses return `evaluated: false`, `items: []`, and `total: 0`
+with any observed counts/truncation reason. Other-kind bound ontology evidence
+is a soft `evidence_mismatch`, unreadable bound packages are
+`ontology_unreadable`, and undeclared/cleared/invalid operator-current state is
+`not_evaluated` when no explicit target is supplied.
+
+Scan budgets are per request: 500 lifecycle-published versions, 2,000 candidate
+report links, 100 distinct bound ontology versions (including the target), 16
+MiB total verification bytes, 1 MiB deduplicated drift-report bytes, and 10
+seconds; exceeding any budget returns `status: "truncated"` with explicit
+truncation metadata and no rows. The service captures version property digests
+and linked report URN sets at scan start, re-checks them after selection, and
+re-checks the current declaration or explicit target package; changes trigger
+up to three bounded attempts and then fail closed with
+`status: "concurrent_modification"` (no mixed snapshot). These guards are
+best-effort optimistic consistency checks over graph/CAS backends rather than a
+linearizable cross-writer snapshot; out-of-band writers remain outside that
+boundary. Read failures return explicit 400/404/409/413 errors as on the
+explicit drill-down. The route performs no validation, certification,
+recertification, revalidation, graph/CAS writes, tasks, append intents, or
+gate/trust changes.
+
+This read-only surface is exposed through MCP
+`registry.get_latest_published_ontology_impact`, TS
+`RegistryClient.getLatestPublishedOntologyImpact`, Python
+`RegistryClient.get_latest_published_ontology_impact`, CLI
+`registry-operator ontology report-impact --latest [--ontology-kind ...]
+[--target-ontology-version <v>] [--entity-type skill|agent|all]
+[--limit 1..200] [--offset >=0]` (explicit URN flags cannot be combined with
+`--latest`), and the webapp `/ontology-governance` page's latest-report form
+(`latest_run=1` with local validation of all filters and status/truncation
+rendering; no partial rows on non-complete statuses).
 The operator attention inbox evaluates every strict validation report linked
 (`sg:validatedBy`) to a lifecycle-published skill/agent version against
 verified operator-current ontology for each declared `skill_area` and/or
@@ -1950,8 +2025,9 @@ reports are skipped and, when both kinds are declared, legal evidence bound to
 the other kind is never surfaced as a cross-kind mismatch (an unreadable
 report is emitted once). The attention scan remains bounded to
 lifecycle-published versions; selected lifecycle-deprecated versions are
-available through the drill-down. Corpus-wide latest-report inference and
-mutable report-pointer mutation remain deferred.
+available through the drill-down. Mutable report-pointer mutation remains
+deferred; corpus-wide latest strict-report selection is the separate read-only
+`/v1/recertification/published-ontology-impact/latest` route documented above.
 
 ### Operator attention inbox
 | Method | Path | Description |

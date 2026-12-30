@@ -33,6 +33,8 @@ import {
   OntologyRecertificationImpactQuerySchema,
 } from '../../contracts/ontology-recertification-impact.js';
 import {
+  LatestPublishedOntologyImpactOutputSchema,
+  LatestPublishedOntologyImpactQuerySchema,
   PublishedOntologyImpactOutputSchema,
   PublishedOntologyImpactQuerySchema,
 } from '../../contracts/published-ontology-recertification-impact.js';
@@ -80,6 +82,24 @@ const getPublishedOntologyImpactRoute = createRoute({
     404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published or deprecated version, selected validation report, or explicit target ontology not found' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
     422: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Selected validation report is invalid for a published or deprecated version' },
+    413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published ontology impact evaluation scope is too large' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const getLatestPublishedOntologyImpactRoute = createRoute({
+  method: 'get',
+  path: '/v1/recertification/published-ontology-impact/latest',
+  request: { query: LatestPublishedOntologyImpactQuerySchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: LatestPublishedOntologyImpactOutputSchema } },
+      description:
+        'Read-only corpus-wide selection of the latest strict validation report per lifecycle-published version against operator-current or an explicit target ontology (explicit truncation/concurrency status; no writes)',
+    },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid latest published ontology impact query or explicit target ontology' },
+    404: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Explicit target ontology not found' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology current declaration conflict' },
     413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Published ontology impact evaluation scope is too large' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
@@ -219,6 +239,32 @@ export function registerRevalidationRoutes(
         { error: { code: mapped.code, message: mapped.message } },
         mapped.httpStatus as 400 | 404 | 409 | 413 | 422 | 500,
       );
+    }
+  });
+
+  app.openapi(getLatestPublishedOntologyImpactRoute, async (c) => {
+    const parsed = c.req.valid('query');
+    try {
+      const report = await deps.revalidation.getLatestPublishedOntologyImpact({
+        ...(parsed.ontology_kind !== undefined ? { ontology_kind: parsed.ontology_kind } : {}),
+        ...(parsed.target_ontology_version !== undefined
+          ? { target_ontology_version: parsed.target_ontology_version }
+          : {}),
+        ...(parsed.entity_type !== undefined ? { entity_type: parsed.entity_type } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        ...(parsed.offset !== undefined ? { offset: parsed.offset } : {}),
+      });
+      return c.json(report, 200);
+    } catch (err) {
+      const mapped = toOntologyImpactApiError(err);
+      const status =
+        mapped.httpStatus === 400 ||
+        mapped.httpStatus === 404 ||
+        mapped.httpStatus === 409 ||
+        mapped.httpStatus === 413
+          ? mapped.httpStatus
+          : 500;
+      return c.json({ error: { code: mapped.code, message: mapped.message } }, status);
     }
   });
 

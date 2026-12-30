@@ -183,6 +183,34 @@ describe('HttpRegistryOperatorApiClient ontology reads', () => {
     }
   });
 
+  it('GETs latest published ontology impact with encoded query parameters', async () => {
+    const { calls, fetchFn } = makeFetch({ evaluated: true });
+    const client = new HttpRegistryOperatorApiClient({
+      apiOrigin: 'https://api.example.test',
+      fetchFn,
+      extraHeaders,
+    });
+
+    await client.getLatestPublishedOntologyImpact();
+    await client.getLatestPublishedOntologyImpact({
+      ontologyKind: 'registry_shape',
+      targetOntologyVersion: 'ontology:v3',
+      entityType: 'agent',
+      limit: 25,
+      offset: 10,
+    });
+
+    expect(calls.map((call) => call.url)).toEqual([
+      'https://api.example.test/v1/recertification/published-ontology-impact/latest?ontology_kind=skill_area',
+      'https://api.example.test/v1/recertification/published-ontology-impact/latest?ontology_kind=registry_shape&target_ontology_version=ontology%3Av3&entity_type=agent&limit=25&offset=10',
+    ]);
+    for (const call of calls) {
+      expect(call.method).toBe('GET');
+      expect(call.headers.get('cf-access-client-id')).toBe('cf-id');
+      expect(call.headers.get('authorization')).toBeNull();
+    }
+  });
+
   it('GETs published ontology impact with encoded query parameters', async () => {
     const { calls, fetchFn } = makeFetch({ evaluated: true });
     const client = new HttpRegistryOperatorApiClient({
@@ -394,6 +422,47 @@ describe('runOntologyCommand', () => {
     expect(calls[0]?.method).toBe('GET');
   });
 
+  it('runs report-impact --latest with filters and encoded query', async () => {
+    const payload = { advisory: true, selection_sha256: 'a'.repeat(64) };
+    const { calls, fetchFn } = makeFetch(payload);
+    const logs: string[] = [];
+
+    const result = await runOntologyCommand(
+      cfEnv,
+      'report-impact',
+      {
+        latest: true,
+        'ontology-kind': 'registry_shape',
+        'target-ontology-version': 'ontology:v3',
+        'entity-type': 'agent',
+        limit: '25',
+        offset: '10',
+      },
+      { fetchFn, log: (line) => logs.push(line) },
+    );
+
+    expect(result).toEqual(payload);
+    expect(JSON.parse(logs[0] ?? '')).toEqual(payload);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      'https://api.example.test/v1/recertification/published-ontology-impact/latest?ontology_kind=registry_shape&target_ontology_version=ontology%3Av3&entity_type=agent&limit=25&offset=10',
+    );
+    expect(calls[0]?.method).toBe('GET');
+  });
+
+  it('runs report-impact --latest with defaults and no explicit URNs', async () => {
+    const { calls, fetchFn } = makeFetch({ advisory: true });
+    await runOntologyCommand(
+      cfEnv,
+      'report-impact',
+      { latest: true },
+      { fetchFn, log: () => undefined },
+    );
+    expect(calls[0]?.url).toBe(
+      'https://api.example.test/v1/recertification/published-ontology-impact/latest?ontology_kind=skill_area',
+    );
+  });
+
   const invalidCases: Array<{
     name: string;
     action: 'drift' | 'impact' | 'report-impact';
@@ -534,6 +603,64 @@ describe('runOntologyCommand', () => {
         'validation-report-artifact-urn': 'urn:sg:artifact:sha256:abcdef',
         'target-ontology-version': true,
       },
+      message: /Usage: registry-operator ontology report-impact.*non-empty/,
+    },
+    {
+      name: 'report-impact --latest combined with publication urn',
+      action: 'report-impact',
+      args: {
+        latest: true,
+        'publication-urn': 'urn:sg:skill-version:skill:demo@v1',
+      },
+      message: /Usage: registry-operator ontology report-impact.*--latest cannot be combined/,
+    },
+    {
+      name: 'report-impact --latest combined with validation report urn',
+      action: 'report-impact',
+      args: {
+        latest: true,
+        'validation-report-artifact-urn': 'urn:sg:artifact:sha256:abcdef',
+      },
+      message: /Usage: registry-operator ontology report-impact.*--latest cannot be combined/,
+    },
+    {
+      name: 'report-impact --latest non-flag value',
+      action: 'report-impact',
+      args: { latest: 'yes' },
+      message: /Usage: registry-operator ontology report-impact.*--latest is a flag/,
+    },
+    {
+      name: 'report-impact --latest invalid entity type',
+      action: 'report-impact',
+      args: { latest: true, 'entity-type': 'workspace' },
+      message: /Usage: registry-operator ontology report-impact.*entity-type must be one of/,
+    },
+    {
+      name: 'report-impact --latest limit out of range',
+      action: 'report-impact',
+      args: { latest: true, limit: '201' },
+      message: /Usage: registry-operator ontology report-impact.*--limit must be between 1 and 200/,
+    },
+    {
+      name: 'report-impact --latest offset out of range',
+      action: 'report-impact',
+      args: { latest: true, offset: '100001' },
+      message: /Usage: registry-operator ontology report-impact.*--offset must be between 0 and 100000/,
+    },
+    {
+      name: 'report-impact latest-only filters require --latest',
+      action: 'report-impact',
+      args: {
+        'publication-urn': 'urn:sg:skill-version:skill:demo@v1',
+        'validation-report-artifact-urn': 'urn:sg:artifact:sha256:abcdef',
+        limit: '10',
+      },
+      message: /Usage: registry-operator ontology report-impact.*require --latest/,
+    },
+    {
+      name: 'report-impact --latest empty target ontology version',
+      action: 'report-impact',
+      args: { latest: true, 'target-ontology-version': true },
       message: /Usage: registry-operator ontology report-impact.*non-empty/,
     },
     {

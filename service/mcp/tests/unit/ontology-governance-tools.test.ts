@@ -29,6 +29,10 @@ import {
   RegistryGetPublishedOntologyImpactInputSchema,
   RegistryGetPublishedOntologyImpactOutputSchema,
 } from '../../src/contracts/tools/registry-get-published-ontology-impact.js';
+import {
+  RegistryGetLatestPublishedOntologyImpactInputSchema,
+  RegistryGetLatestPublishedOntologyImpactOutputSchema,
+} from '../../src/contracts/tools/registry-get-latest-published-ontology-impact.js';
 import { DomainError } from '../../src/domain/errors/domain-error.js';
 import { ErrorCode } from '../../src/domain/errors/error-codes.js';
 import { ToolRegistry } from '../../src/domain/tools/tool-registry.js';
@@ -162,6 +166,44 @@ const publishedImpactOutput = {
   },
   item: null,
   drift_reports: [],
+};
+
+const latestPublishedImpactOutput = {
+  advisory: true as const,
+  read_only: true as const,
+  automatic_recertification: false as const,
+  automatic_certification: false as const,
+  assessment_scope: 'published_validation_report' as const,
+  evidence_kind: 'validation_report' as const,
+  evaluated: false,
+  selection: 'latest_strict_report_per_published_version' as const,
+  ontology_kind: 'skill_area' as const,
+  target_source: 'current' as const,
+  target_ontology: null,
+  current: {
+    ontology_kind: 'skill_area' as const,
+    status: 'undeclared' as const,
+    declaration_sha256: null,
+    ontology_package: null,
+  },
+  status: 'not_evaluated' as const,
+  truncated: false,
+  truncation: null,
+  items: [],
+  total: 0,
+  limit: 50,
+  offset: 0,
+  scanned_versions: 0,
+  versions_with_selected_report: 0,
+  versions_without_strict_report: 0,
+  candidate_reports: 0,
+  verified_reports: 0,
+  skipped_reports: 0,
+  aligned_versions: 0,
+  drift_detected_versions: 0,
+  evidence_mismatch_versions: 0,
+  ontology_unreadable_versions: 0,
+  selection_sha256: SHA_A,
 };
 
 describe('ontology governance input/output schemas', () => {
@@ -326,6 +368,87 @@ describe('ontology governance input/output schemas', () => {
     ).toBe(true);
   });
 
+  it('validates registry.get_latest_published_ontology_impact inputs and outputs', () => {
+    expect(RegistryGetLatestPublishedOntologyImpactInputSchema.safeParse({}).success).toBe(true);
+    expect(
+      RegistryGetLatestPublishedOntologyImpactInputSchema.safeParse({
+        ontology_kind: 'registry_shape',
+        target_ontology_version: 'shape/v2',
+        entity_type: 'agent',
+        limit: 200,
+        offset: 0,
+      }).success,
+    ).toBe(true);
+    const invalid = [
+      { ontology_kind: 'domain' },
+      { entity_type: 'workspace' },
+      { target_ontology_version: '' },
+      { target_ontology_version: 'x'.repeat(201) },
+      { limit: 0 },
+      { limit: 201 },
+      { limit: 1.5 },
+      { offset: -1 },
+      { offset: 100_001 },
+    ];
+    for (const payload of invalid) {
+      expect(
+        RegistryGetLatestPublishedOntologyImpactInputSchema.safeParse(payload).success,
+        JSON.stringify(payload),
+      ).toBe(false);
+    }
+    expect(
+      RegistryGetLatestPublishedOntologyImpactOutputSchema.safeParse(latestPublishedImpactOutput)
+        .success,
+    ).toBe(true);
+    expect(
+      RegistryGetLatestPublishedOntologyImpactOutputSchema.safeParse({
+        ...latestPublishedImpactOutput,
+        evaluated: true,
+        status: 'complete',
+        total: 1,
+        versions_with_selected_report: 1,
+        candidate_reports: 1,
+        verified_reports: 1,
+        aligned_versions: 1,
+        items: [
+          {
+            publication_urn: PUBLICATION_URN,
+            entity_type: 'SKILL_VERSION',
+            logical_key: 'skill:ontology',
+            version: 3,
+            lifecycle_status: 'published',
+            published_at: null,
+            version_ontology_version: null,
+            version_policy_version: null,
+            validation_policy_version: 'policy/v1',
+            validation_policy_package_artifact_urn: `urn:sg:artifact:sha256:${SHA_A}`,
+            validation_policy_package_sha256: SHA_A,
+            bound_ontology_version: 'skill-area/v1',
+            validated_at: '2026-01-01T00:00:00.000Z',
+            validation_evidence_artifact_urn: `urn:sg:artifact:sha256:${SHA_B}`,
+            validation_evidence_sha256: SHA_B,
+            binding_source: 'exact_validation_report_snapshot',
+            assessment: 'aligned',
+            reasons: ['operator_current_ontology_aligned'],
+            drift_ref: null,
+            selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn',
+            candidate_reports: 1,
+            skipped_reports: 0,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    for (const bad of [
+      { ...latestPublishedImpactOutput, status: 'bogus' },
+      { ...latestPublishedImpactOutput, selection_sha256: 'not-a-digest' },
+      { ...latestPublishedImpactOutput, truncation: { reason: 'x', budget: -1, observed: 0 } },
+    ]) {
+      expect(
+        RegistryGetLatestPublishedOntologyImpactOutputSchema.safeParse(bad).success,
+      ).toBe(false);
+    }
+  });
+
   it('emits JSON Schema for every input and output schema (MCP Inspector portability surface)', () => {
     const schemas = [
       RegistryGetOntologyCurrentInputSchema,
@@ -336,6 +459,8 @@ describe('ontology governance input/output schemas', () => {
       RegistryGetOntologyImpactOutputSchema,
       RegistryGetPublishedOntologyImpactInputSchema,
       RegistryGetPublishedOntologyImpactOutputSchema,
+      RegistryGetLatestPublishedOntologyImpactInputSchema,
+      RegistryGetLatestPublishedOntologyImpactOutputSchema,
     ];
     for (const schema of schemas) {
       const json = z.toJSONSchema(schema);
@@ -346,13 +471,14 @@ describe('ontology governance input/output schemas', () => {
 });
 
 describe('ontology governance tool registry metadata', () => {
-  it('registers all four tools as READ_ONLY version 1.0.0 with advisory descriptions', () => {
+  it('registers all five tools as READ_ONLY version 1.0.0 with advisory descriptions', () => {
     const registry = ToolRegistry.buildDefault();
     const expected = [
       'registry.get_ontology_current',
       'registry.get_ontology_drift',
       'registry.get_ontology_impact',
       'registry.get_published_ontology_impact',
+      'registry.get_latest_published_ontology_impact',
     ];
     for (const name of expected) {
       const tool = registry.get(name);
@@ -372,6 +498,12 @@ describe('ontology governance tool registry metadata', () => {
     expect(registry.get('registry.get_published_ontology_impact')?.description.toLowerCase()).toContain(
       'registry_shape',
     );
+    expect(
+      registry.get('registry.get_latest_published_ontology_impact')?.description.toLowerCase(),
+    ).toContain('truncation');
+    expect(
+      registry.get('registry.get_latest_published_ontology_impact')?.description.toLowerCase(),
+    ).toContain('concurrent_modification');
   });
 });
 
@@ -467,6 +599,33 @@ describe('RegistryServiceConnector ontology governance reads', () => {
       publication_urn: PUBLICATION_URN,
       validation_report_artifact_urn: REPORT_URN,
       target_ontology_version: 'shape/v2',
+    });
+  });
+
+  it('forwards get_latest_published_ontology_impact with optional-field omission', async () => {
+    const getLatestPublishedOntologyImpact = vi.fn(async () => latestPublishedImpactOutput);
+    const connector = makeConnector({ getLatestPublishedOntologyImpact });
+
+    const out = await connector.getLatestPublishedOntologyImpact({}, ctx);
+    expect(out).toBe(latestPublishedImpactOutput);
+    expect(getLatestPublishedOntologyImpact).toHaveBeenLastCalledWith(undefined);
+
+    await connector.getLatestPublishedOntologyImpact(
+      {
+        ontology_kind: 'registry_shape',
+        target_ontology_version: 'shape/v2',
+        entity_type: 'agent',
+        limit: 10,
+        offset: 5,
+      },
+      ctx,
+    );
+    expect(getLatestPublishedOntologyImpact).toHaveBeenLastCalledWith({
+      ontology_kind: 'registry_shape',
+      target_ontology_version: 'shape/v2',
+      entity_type: 'agent',
+      limit: 10,
+      offset: 5,
     });
   });
 
@@ -567,7 +726,7 @@ describe('RegistryServiceConnector ontology governance reads', () => {
     }
   });
 
-  it('wraps errors across all four connector methods', async () => {
+  it('wraps errors across all five connector methods', async () => {
     const error = new RegistryCoreError('ONTOLOGY_PACKAGE_NOT_FOUND', 'missing');
     const cases = [
       () =>
@@ -597,6 +756,12 @@ describe('RegistryServiceConnector ontology governance reads', () => {
           { publication_urn: PUBLICATION_URN, validation_report_artifact_urn: REPORT_URN },
           ctx,
         ),
+      () =>
+        makeConnector({
+          getLatestPublishedOntologyImpact: vi.fn(async () => {
+            throw error;
+          }),
+        }).getLatestPublishedOntologyImpact({}, ctx),
     ];
     for (const invoke of cases) {
       await expect(invoke()).rejects.toBeInstanceOf(DomainError);
@@ -688,6 +853,7 @@ function makeExecuteUseCase(overrides: {
     getOntologyDrift: vi.fn(),
     getOntologyImpact: vi.fn(),
     getPublishedOntologyImpact: vi.fn(),
+    getLatestPublishedOntologyImpact: vi.fn(),
     listPendingReviews: vi.fn(),
     getAttention: vi.fn(),
     listPublicKeys: vi.fn(),
@@ -775,6 +941,12 @@ describe('ExecuteToolUseCase ontology governance dispatch', () => {
       method: 'getPublishedOntologyImpact' as const,
       result: publishedImpactOutput,
     },
+    {
+      tool_name: 'registry.get_latest_published_ontology_impact',
+      raw_input: { ontology_kind: 'skill_area', limit: 5 },
+      method: 'getLatestPublishedOntologyImpact' as const,
+      result: latestPublishedImpactOutput,
+    },
   ])('dispatches $tool_name and audits', async ({ tool_name, raw_input, method, result }) => {
     const handler = vi.fn(async () => result);
     const { useCase, audit } = makeExecuteUseCase({
@@ -808,6 +980,10 @@ describe('ExecuteToolUseCase ontology governance dispatch', () => {
           validation_report_artifact_urn: REPORT_URN,
         },
       },
+      {
+        tool_name: 'registry.get_latest_published_ontology_impact',
+        raw_input: { ontology_kind: 'domain' },
+      },
     ]) {
       const { useCase, connector, policy, audit } = makeExecuteUseCase({});
       await expect(
@@ -822,6 +998,7 @@ describe('ExecuteToolUseCase ontology governance dispatch', () => {
       expect(audit.publishToolExecution).not.toHaveBeenCalled();
       expect(connector.getOntologyDrift).not.toHaveBeenCalled();
       expect(connector.getPublishedOntologyImpact).not.toHaveBeenCalled();
+      expect(connector.getLatestPublishedOntologyImpact).not.toHaveBeenCalled();
     }
   });
 });

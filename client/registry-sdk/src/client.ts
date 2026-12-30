@@ -1159,6 +1159,37 @@ export class RegistryClient {
     );
   }
 
+  /**
+   * Read-only corpus-wide latest strict validation-report selection per
+   * lifecycle-published version against operator-current or an optional
+   * explicit target ontology. Returns explicit truncation/concurrency status
+   * and never returns partial latest claims; no writes or automatic
+   * recertification.
+   */
+  async getLatestPublishedOntologyImpact(input?: {
+    ontology_kind?: 'skill_area' | 'registry_shape';
+    target_ontology_version?: string;
+    entity_type?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }) {
+    return this.unwrap(
+      await this.client.GET('/v1/recertification/published-ontology-impact/latest', {
+        params: {
+          query: {
+            ...(input?.ontology_kind !== undefined ? { ontology_kind: input.ontology_kind } : {}),
+            ...(input?.target_ontology_version !== undefined
+              ? { target_ontology_version: input.target_ontology_version }
+              : {}),
+            ...(input?.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+            ...(input?.limit !== undefined ? { limit: input.limit } : {}),
+            ...(input?.offset !== undefined ? { offset: input.offset } : {}),
+          },
+        },
+      }),
+    );
+  }
+
   // ---- Recertification queue + revalidation jobs (read-only) ----
 
   /**

@@ -10,6 +10,7 @@ import type { AppDependencies } from '../../src/app/dependencies.js';
 import { buildAppDependencies } from '../../src/app/dependencies.js';
 import { buildApp } from '../../src/app/server.js';
 import {
+  LatestPublishedOntologyImpactOutputSchema,
   PublishedOntologyImpactOutputSchema,
 } from '../../src/contracts/published-ontology-recertification-impact.js';
 import { OntologyRecertificationImpactOutputSchema } from '../../src/contracts/ontology-recertification-impact.js';
@@ -63,6 +64,7 @@ const NOT_FOUND_MESSAGE = 'Published or deprecated version or selected validatio
 const INVALID_MESSAGE = 'Selected validation report is not a valid published or deprecated validation snapshot.';
 
 type ImpactReport = z.infer<typeof PublishedOntologyImpactOutputSchema>;
+type LatestImpactReport = z.infer<typeof LatestPublishedOntologyImpactOutputSchema>;
 type ImpactSelection = RegistryValidationReportSelection & { ontology_kind: 'skill_area' | 'registry_shape' };
 type TestApp = Awaited<ReturnType<typeof buildTestApp>>;
 type TestDependencies = AppDependencies;
@@ -366,6 +368,23 @@ async function getImpact(
   expect(response.status, await response.clone().text()).toBe(200);
   const body: unknown = await response.json();
   const parsed = PublishedOntologyImpactOutputSchema.safeParse(body);
+  if (!parsed.success) throw new Error(parsed.error.message);
+  return parsed.data;
+}
+
+async function requestLatest(app: TestApp['app'], query = '') {
+  return await app.request(
+    `/v1/recertification/published-ontology-impact/latest${query ? `?${query}` : ''}`,
+  );
+}
+
+async function getLatest(
+  app: TestApp['app'],
+  query = '',
+): Promise<LatestImpactReport> {
+  const response = await requestLatest(app, query);
+  expect(response.status, await response.clone().text()).toBe(200);
+  const parsed = LatestPublishedOntologyImpactOutputSchema.safeParse(await response.json());
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 }
@@ -3252,4 +3271,476 @@ describe('operator-selected published validation report ontology impact', () => 
       }
     },
   );
+
+  it('selects the latest strict report per published version deterministically with explicit counts and pagination', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('latest-scan/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('latest-scan/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'latest-scan-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const skill = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:latest-scan',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-01-01T00:00:00.000Z' },
+    });
+    const newerAligned = await seedValidationEvidence(
+      deps,
+      { node: skill.node, pkg: v2, policyPackage: policy },
+      { validatedAt: '2025-02-01T00:00:00.000Z' },
+    );
+    const newerButNonStrict = await seedValidationEvidence(
+      deps,
+      { node: skill.node, pkg: v1, policyPackage: policy },
+      {
+        validatedAt: '2025-03-01T00:00:00.000Z',
+        payloadOverrides: { validator: 'legacy-v0' },
+      },
+    );
+    const agentTieA = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:latest-scan-tie',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-04-01T00:00:00.000Z' },
+    });
+    const agentTieB = await seedValidationEvidence(
+      deps,
+      { node: agentTieA.node, pkg: v2, policyPackage: policy },
+      { validatedAt: '2025-04-01T00:00:00.000Z' },
+    );
+    const onlyInvalid = await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:latest-scan-only-invalid',
+      lifecycle_status: 'published',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: onlyInvalid, pkg: v1, policyPackage: policy },
+      { validatedAt: '2025-05-01T00:00:00.000Z', role: 'advisory' },
+    );
+    const draft = await seedVersion(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:latest-scan-draft',
+      lifecycle_status: 'validated',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: draft, pkg: v1, policyPackage: policy },
+      { validatedAt: '2025-06-01T00:00:00.000Z' },
+    );
+    const deprecated = await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:latest-scan-deprecated',
+      lifecycle_status: 'deprecated',
+      ontology_version: v1.ontology_version,
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: deprecated, pkg: v1, policyPackage: policy },
+      { validatedAt: '2025-07-01T00:00:00.000Z' },
+    );
+
+    await withNoWrites(deps, async () => {
+      const report = await getLatest(app);
+      expect(report).toMatchObject({
+        advisory: true,
+        read_only: true,
+        automatic_recertification: false,
+        automatic_certification: false,
+        assessment_scope: 'published_validation_report',
+        evidence_kind: 'validation_report',
+        evaluated: true,
+        selection: 'latest_strict_report_per_published_version',
+        ontology_kind: 'skill_area',
+        target_source: 'current',
+        target_ontology: ontologyReference(v2),
+        current: {
+          ontology_kind: 'skill_area',
+          status: 'declared',
+          declaration_sha256: declared.declaration_sha256,
+          ontology_package: ontologyReference(v2),
+        },
+        status: 'complete',
+        truncated: false,
+        truncation: null,
+        total: 2,
+        limit: 50,
+        offset: 0,
+        scanned_versions: 3,
+        versions_with_selected_report: 2,
+        versions_without_strict_report: 1,
+        candidate_reports: 6,
+        verified_reports: 4,
+        skipped_reports: 2,
+      });
+      expect(report.selection_sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(report.items.map((item) => item.publication_urn)).toEqual([
+        agentTieA.node.urn,
+        skill.node.urn,
+      ]);
+      const skillItem = report.items.find((item) => item.publication_urn === skill.node.urn);
+      expect(skillItem).toMatchObject({
+        assessment: 'aligned',
+        reasons: ['operator_current_ontology_aligned'],
+        drift_ref: null,
+        selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn',
+        candidate_reports: 3,
+        skipped_reports: 1,
+        validated_at: '2025-02-01T00:00:00.000Z',
+        ...expectedEvidenceFields(newerAligned),
+      });
+      expect(skillItem?.validation_evidence_artifact_urn).not.toBe(
+        newerButNonStrict.artifact_urn,
+      );
+      const expectedTieSelected = compareText(agentTieA.report.artifact_urn, agentTieB.artifact_urn) >
+        0
+        ? agentTieA.report
+        : agentTieB;
+      const agentItem = report.items.find(
+        (item) => item.publication_urn === agentTieA.node.urn,
+      );
+      expect(agentItem).toMatchObject({
+        ...expectedEvidenceFields(expectedTieSelected),
+        candidate_reports: 2,
+        skipped_reports: 0,
+      });
+      expect(agentItem?.assessment).toBe(
+        expectedTieSelected === agentTieA.report ? 'drift_detected' : 'aligned',
+      );
+
+      const paged = await getLatest(app, 'limit=1&offset=1');
+      expect(paged.items).toHaveLength(1);
+      expect(paged.items[0]?.publication_urn).toBe(skill.node.urn);
+      expect(paged.total).toBe(2);
+      expect(paged.limit).toBe(1);
+      expect(paged.offset).toBe(1);
+      expect(paged.selection_sha256).toBe(report.selection_sha256);
+
+      const skillsOnly = await getLatest(app, 'entity_type=skill');
+      expect(skillsOnly.scanned_versions).toBe(1);
+      expect(skillsOnly.total).toBe(1);
+      expect(skillsOnly.items[0]?.publication_urn).toBe(skill.node.urn);
+
+      const agentsOnly = await getLatest(app, 'entity_type=agent');
+      expect(agentsOnly.scanned_versions).toBe(2);
+      expect(agentsOnly.total).toBe(1);
+      expect(agentsOnly.versions_without_strict_report).toBe(1);
+    });
+  });
+
+  it('supports explicit targets, tie-break determinism, fail-closed postures, and request validation', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('latest-postures/v1', {
+      document: { kind: 'skill_area', concepts: [{ id: 'old-only' }], disjoint: [] },
+    }));
+    const v2 = await createPackage(app, token, packageInput('latest-postures/v2', {
+      predecessor: v1.ontology_version,
+      document: { kind: 'skill_area', concepts: [{ id: 'new-only' }], disjoint: [] },
+    }));
+    const wrongKind = await createPackage(app, token, packageInput('latest-postures/shape-v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    const seeded = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:latest-postures',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { validatedAt: '2025-01-01T00:00:00.000Z' },
+    });
+    const tie = await seedValidationEvidence(
+      deps,
+      { node: seeded.node, pkg: v2, policyPackage: policy },
+      { validatedAt: '2025-01-01T00:00:00.000Z' },
+    );
+    const expectedSelected =
+      compareText(seeded.report.artifact_urn, tie.artifact_urn) > 0 ? seeded.report : tie;
+
+    const undeclared = await getLatest(app);
+    expect(undeclared).toMatchObject({
+      evaluated: false,
+      status: 'not_evaluated',
+      truncated: false,
+      truncation: null,
+      items: [],
+      total: 0,
+      target_source: 'current',
+      target_ontology: null,
+      current: { status: 'undeclared', declaration_sha256: null, ontology_package: null },
+    });
+    expect(undeclared.selection_sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const explicit = await getLatest(
+      app,
+      `target_ontology_version=${encodeURIComponent(v1.ontology_version)}`,
+    );
+    expect(explicit).toMatchObject({
+      evaluated: true,
+      status: 'complete',
+      target_source: 'explicit',
+      target_ontology: ontologyReference(v1),
+      current: { status: 'undeclared' },
+      total: 1,
+    });
+    expect(explicit.items[0]).toMatchObject({
+      publication_urn: seeded.node.urn,
+      assessment: expectedSelected === seeded.report ? 'aligned' : 'drift_detected',
+      validation_evidence_artifact_urn: expectedSelected.artifact_urn,
+    });
+    expect(explicit.selection_sha256).not.toBe(undeclared.selection_sha256);
+
+    const declared = await declareCurrent(app, token, {
+      declaration_id: 'latest-postures-declare',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const complete = await getLatest(app);
+    expect(complete).toMatchObject({
+      evaluated: true,
+      status: 'complete',
+      current: {
+        ontology_kind: 'skill_area',
+        status: 'declared',
+        declaration_sha256: declared.declaration_sha256,
+        ontology_package: ontologyReference(v2),
+      },
+      total: 1,
+    });
+    expect(complete.items[0]?.assessment).toBe(
+      expectedSelected === seeded.report ? 'drift_detected' : 'aligned',
+    );
+    const cleared = await declareCurrent(app, token, {
+      declaration_id: 'latest-postures-clear',
+      action: 'clear',
+      expected: declared.declaration_sha256,
+    });
+    const afterClear = await getLatest(app);
+    expect(afterClear).toMatchObject({
+      evaluated: false,
+      status: 'not_evaluated',
+      current: {
+        status: 'cleared',
+        declaration_sha256: cleared.declaration_sha256,
+        ontology_package: null,
+      },
+    });
+
+    for (const query of [
+      'unknown=1',
+      'ontology_kind=domain',
+      'entity_type=workspace',
+      'limit=0',
+      'limit=201',
+      'offset=-1',
+      'offset=100001',
+      `target_ontology_version=${'x'.repeat(201)}`,
+    ]) {
+      const response = await requestLatest(app, query);
+      expect(response.status, query).toBe(400);
+      await expect(response.json(), query).resolves.toMatchObject({
+        error: { code: 'VALIDATION_ERROR' },
+      });
+    }
+    const wrongKindResponse = await requestLatest(
+      app,
+      `target_ontology_version=${encodeURIComponent(wrongKind.ontology_version)}`,
+    );
+    expect(wrongKindResponse.status).toBe(400);
+    await expect(wrongKindResponse.json()).resolves.toEqual({
+      error: {
+        code: 'ONTOLOGY_DRIFT_INVALID',
+        message: 'Explicit target ontology must be a skill_area package.',
+      },
+    });
+    const missingTarget = await requestLatest(app, 'target_ontology_version=missing%2Fv1');
+    expect(missingTarget.status).toBe(404);
+    await expect(missingTarget.json()).resolves.toMatchObject({
+      error: { code: 'ONTOLOGY_PACKAGE_NOT_FOUND' },
+    });
+  });
+
+  it('returns explicit truncation and concurrent_modification status with no partial latest claims', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('latest-budget/v1'));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'latest-budget-current',
+      action: 'declare',
+      ontology_version: v1.ontology_version,
+      expected: null,
+    });
+    for (let index = 0; index < 501; index += 1) {
+      await seedVersion(deps, {
+        entity_type: 'SKILL_VERSION',
+        logical_key: `skill:latest-budget-${index}`,
+        lifecycle_status: 'published',
+        ontology_version: v1.ontology_version,
+        policy_version: policy.policy_version,
+      });
+    }
+    const truncated = await getLatest(app);
+    expect(truncated).toMatchObject({
+      evaluated: false,
+      status: 'truncated',
+      truncated: true,
+      truncation: {
+        reason: 'versions_budget_exceeded',
+        budget: 500,
+        observed: 501,
+      },
+      items: [],
+      total: 0,
+      scanned_versions: 501,
+    });
+    expect(truncated.selection_sha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const raceApp = await buildTestApp();
+    const raceV1 = await createPackage(raceApp.app, raceApp.token, packageInput('latest-race/v1'));
+    const racePolicy = await createPolicy(raceApp.app, raceApp.token);
+    await declareCurrent(raceApp.app, raceApp.token, {
+      declaration_id: 'latest-race-current',
+      action: 'declare',
+      ontology_version: raceV1.ontology_version,
+      expected: null,
+    });
+    const seeded = await seedPublished(raceApp.deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:latest-race',
+      lifecycle_status: 'published',
+      ontology_package: raceV1,
+      policy_package: racePolicy,
+    });
+    const originalList = raceApp.deps.graph.listNodesByType.bind(raceApp.deps.graph);
+    let marker = 0;
+    vi.spyOn(raceApp.deps.graph, 'listNodesByType').mockImplementation(async (entityType, options) => {
+      const result = await originalList(entityType, options);
+      if (entityType === 'SKILL_VERSION') {
+        marker += 1;
+        await raceApp.deps.graph.upsertNode({
+          ...seeded.node,
+          properties: { ...seeded.node.properties, concurrent_marker: marker },
+        });
+      }
+      return result;
+    });
+    const concurrent = await getLatest(raceApp.app);
+    expect(concurrent).toMatchObject({
+      evaluated: false,
+      status: 'concurrent_modification',
+      truncated: true,
+      truncation: {
+        reason: 'evidence_or_target_changed_during_scan',
+        budget: null,
+        observed: 3,
+      },
+      items: [],
+      total: 0,
+    });
+    expect(concurrent.selection_sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('reports unreadable, kind-mismatch, and fingerprint-mismatch latest items without aborting other versions', async () => {
+    const { app, token, deps } = await buildTestApp();
+    const v1 = await createPackage(app, token, packageInput('latest-soft/v1'));
+    const v2 = await createPackage(app, token, packageInput('latest-soft/current-v2', {
+      predecessor: v1.ontology_version,
+    }));
+    const wrongKind = await createPackage(app, token, packageInput('latest-soft/registry-v1', {
+      kind: 'registry_shape',
+      document: { kind: 'registry_shape', concepts: [{ id: 'lifecycle' }], disjoint: [] },
+    }));
+    const policy = await createPolicy(app, token);
+    await declareCurrent(app, token, {
+      declaration_id: 'latest-soft-current',
+      action: 'declare',
+      ontology_version: v2.ontology_version,
+      expected: null,
+    });
+    const missingNode = await seedVersion(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:latest-soft-missing',
+      lifecycle_status: 'published',
+      ontology_version: 'latest-soft/missing-v1',
+      policy_version: policy.policy_version,
+    });
+    await seedValidationEvidence(
+      deps,
+      { node: missingNode, pkg: v2, policyPackage: policy },
+      { ontologyVersion: 'latest-soft/missing-v1' },
+    );
+    const kindMismatch = await seedPublished(deps, {
+      entity_type: 'AGENT_VERSION',
+      logical_key: 'agent:latest-soft-wrong-kind',
+      lifecycle_status: 'published',
+      ontology_package: wrongKind,
+      policy_package: policy,
+    });
+    const fingerprintMismatch = await seedPublished(deps, {
+      entity_type: 'SKILL_VERSION',
+      logical_key: 'skill:latest-soft-wrong-fingerprint',
+      lifecycle_status: 'published',
+      ontology_package: v1,
+      policy_package: policy,
+      evidence: { fingerprintPackage: v2 },
+    });
+
+    await withNoWrites(deps, async () => {
+      const report = await getLatest(app);
+      expect(report).toMatchObject({
+        evaluated: true,
+        status: 'complete',
+        truncated: false,
+        total: 3,
+        scanned_versions: 3,
+        versions_with_selected_report: 3,
+        versions_without_strict_report: 0,
+        ontology_unreadable_versions: 1,
+        evidence_mismatch_versions: 2,
+        aligned_versions: 0,
+        drift_detected_versions: 0,
+      });
+      const byPublication = new Map(
+        report.items.map((item) => [item.publication_urn, item]),
+      );
+      expect(byPublication.get(missingNode.urn)).toMatchObject({
+        assessment: 'ontology_unreadable',
+        reasons: ['bound_ontology_unreadable'],
+        bound_ontology_version: 'latest-soft/missing-v1',
+        drift_ref: null,
+        selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn',
+      });
+      expect(byPublication.get(kindMismatch.node.urn)).toMatchObject({
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_kind_mismatch'],
+        drift_ref: null,
+      });
+      expect(byPublication.get(fingerprintMismatch.node.urn)).toMatchObject({
+        assessment: 'evidence_mismatch',
+        reasons: ['ontology_evidence_package_mismatch'],
+        drift_ref: null,
+      });
+    });
+  });
 });

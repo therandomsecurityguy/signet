@@ -46,6 +46,7 @@ export type TrustabilityBackendPackSummary = {
   feedback_report_count: number;
   feedback_distinct_reporters: number;
   recertification_state: string;
+  published_impact_selection_sha256: string;
   attention_item_count: number;
   governance_log_tree_size: number;
 };
@@ -64,6 +65,7 @@ export async function runTrustabilityBackendPack(
 ): Promise<TrustabilityBackendPackSummary> {
   const suffix = options.label.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 40) || 'backend';
   const skillKey = `skill:pack-trust-${suffix}`;
+  const latestSkillKey = `skill:pack-trust-latest-${suffix}`;
   const defactoSkillKey = `skill:pack-defacto-${suffix}`;
   const version = 1;
   const author = 'pack-author';
@@ -227,6 +229,50 @@ export async function runTrustabilityBackendPack(
   );
   const skillVersionUrn = `urn:sg:skill-version:${skillKey}@v${version}`;
   assert.equal(certified.result.skill_version.urn, skillVersionUrn);
+
+  // A second lifecycle-published (not certified) version carries its own strict
+  // validation report for the corpus-wide latest-report selection surface.
+  await service.createSkill({
+    skill_key: latestSkillKey,
+    display_name: 'Trustability Latest Report Skill',
+    description: 'Lifecycle-published fixture for latest-report selection.',
+  });
+  const latestDraft = await service.createSkillDraft({
+    skill_key: latestSkillKey,
+    author,
+    artifact: {
+      content: `# Latest report pack skill ${suffix}\n`,
+      encoding: 'utf8',
+      original_path: `skills/pack-latest-${suffix}.md`,
+    },
+    capability_claims: ['analyze'],
+    governance: {
+      publisher,
+      policy_version: policyVersion,
+      ontology_version: ontologyVersion,
+    },
+  });
+  assert.equal(latestDraft.result.skill_version.properties['lifecycle_status'], 'draft');
+  const latestValidated = await service.validateSkillVersion({
+    skill_key: latestSkillKey,
+    version,
+    author,
+  });
+  assert.equal(
+    latestValidated.result.skill_version.properties['lifecycle_status'],
+    'validated',
+  );
+  const latestPublished = await service.publishSkillVersion({
+    skill_key: latestSkillKey,
+    version,
+    author,
+  });
+  assert.equal(
+    latestPublished.result.skill_version.properties['lifecycle_status'],
+    'published',
+  );
+  const latestSkillVersionUrn = `urn:sg:skill-version:${latestSkillKey}@v${version}`;
+  assert.equal(latestPublished.result.skill_version.urn, latestSkillVersionUrn);
 
   // A rejected validation still records de facto vocabulary candidates for
   // human review, while publishing remains blocked by the unbound claim.
@@ -508,6 +554,27 @@ export async function runTrustabilityBackendPack(
   assert.ok(impactedSkill);
   assert.equal(impactedSkill.assessment, 'drift_detected');
   assert.equal(impactedSkill.certification_expires_at, '2020-01-01T00:00:00.000Z');
+  const latestPublishedImpact = await service.getLatestPublishedOntologyImpact({
+    ontology_kind: 'skill_area',
+  });
+  assert.equal(latestPublishedImpact.advisory, true);
+  assert.equal(latestPublishedImpact.read_only, true);
+  assert.equal(latestPublishedImpact.evaluated, true);
+  assert.equal(latestPublishedImpact.status, 'complete');
+  assert.equal(latestPublishedImpact.truncated, false);
+  assert.equal(latestPublishedImpact.ontology_kind, 'skill_area');
+  assert.equal(latestPublishedImpact.target_source, 'current');
+  assert.equal(latestPublishedImpact.target_ontology?.ontology_version, currentOntologyVersion);
+  assert.match(latestPublishedImpact.selection_sha256, /^[0-9a-f]{64}$/);
+  const latestSkillItem = latestPublishedImpact.items.find(
+    (item) => item.publication_urn === latestSkillVersionUrn,
+  );
+  assert.ok(latestSkillItem);
+  assert.equal(latestSkillItem.assessment, 'drift_detected');
+  assert.equal(latestSkillItem.bound_ontology_version, ontologyVersion);
+  assert.equal(latestSkillItem.selection_basis, 'latest_strict_report_by_validated_at_then_artifact_urn');
+  assert.equal(latestSkillItem.candidate_reports, 3);
+  assert.equal(latestSkillItem.skipped_reports, 2);
 
   const queue = await service.getRecertificationQueue({ state: 'due', entity_type: 'skill' });
   const queueRow = queue.items.find((item) => item.publication_urn === skillVersionUrn);
@@ -581,6 +648,16 @@ export async function runTrustabilityBackendPack(
     });
     assert.equal(reopenedDrift.drift_detected, true);
     assert.deepEqual(reopenedDrift.changes?.added_concepts, ['plan']);
+    const reopenedLatestImpact = await reopened.getLatestPublishedOntologyImpact({
+      ontology_kind: 'skill_area',
+    });
+    assert.equal(reopenedLatestImpact.status, 'complete');
+    assert.equal(reopenedLatestImpact.selection_sha256, latestPublishedImpact.selection_sha256);
+    const reopenedLatestItem = reopenedLatestImpact.items.find(
+      (item) => item.publication_urn === latestSkillVersionUrn,
+    );
+    assert.ok(reopenedLatestItem);
+    assert.equal(reopenedLatestItem.assessment, 'drift_detected');
 
     const reopenedTerms = await reopened.listDeFactoTerms({ status: 'candidate' });
     assert.ok(reopenedTerms.terms.some((term) => term.term === deFactoTerm));
@@ -691,6 +768,7 @@ export async function runTrustabilityBackendPack(
     feedback_report_count: feedbackSummary.report_count,
     feedback_distinct_reporters: feedbackSummary.distinct_reporters,
     recertification_state: queueRow.recertification_state,
+    published_impact_selection_sha256: latestPublishedImpact.selection_sha256,
     attention_item_count: attention.items.length,
     governance_log_tree_size: governanceLog.tree_size,
   };

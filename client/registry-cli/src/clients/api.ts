@@ -385,6 +385,13 @@ export type RegistryOperatorApiClient = {
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
   }): Promise<Record<string, unknown>>;
+  getLatestPublishedOntologyImpact(input?: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
+    targetOntologyVersion?: string;
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }): Promise<Record<string, unknown>>;
   getAttention(options?: {
     category?: 'trust_roots' | 'recertification' | 'ontology' | 'reviews' | 'advisories' | 'transparency';
     severity?: 'critical' | 'warning' | 'info';
@@ -1872,6 +1879,27 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
       query.set('target_ontology_version', input.targetOntologyVersion);
     }
     return await this.fetchJson(`/v1/recertification/published-ontology-impact?${query.toString()}`);
+  }
+
+  async getLatestPublishedOntologyImpact(input: {
+    ontologyKind?: 'registry_shape' | 'skill_area';
+    targetOntologyVersion?: string;
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  } = {}): Promise<Record<string, unknown>> {
+    const query = new URLSearchParams({
+      ontology_kind: input.ontologyKind ?? 'skill_area',
+    });
+    if (input.targetOntologyVersion) {
+      query.set('target_ontology_version', input.targetOntologyVersion);
+    }
+    if (input.entityType) query.set('entity_type', input.entityType);
+    if (input.limit !== undefined) query.set('limit', String(input.limit));
+    if (input.offset !== undefined) query.set('offset', String(input.offset));
+    return await this.fetchJson(
+      `/v1/recertification/published-ontology-impact/latest?${query.toString()}`,
+    );
   }
 
   async getAttention(options: {

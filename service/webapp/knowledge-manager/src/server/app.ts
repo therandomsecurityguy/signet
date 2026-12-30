@@ -37,6 +37,7 @@ import {
   type OntologyRecertificationImpact,
   type PendingReviewItem,
   type PublishedOntologyImpact,
+  type LatestPublishedOntologyImpact,
   type PolicyPackageDetails,
   type PolicySimulationResult,
   type ProvenanceRecord,
@@ -3141,6 +3142,64 @@ const session = await readOperatorSession(c, deps);
       }
     }
 
+    const latestValues = {
+      ontologyKind: (c.req.query('latest_ontology_kind') ?? '').trim(),
+      target: (c.req.query('latest_target') ?? '').trim(),
+      entityType: (c.req.query('latest_entity_type') ?? '').trim(),
+      limit: (c.req.query('latest_limit') ?? '').trim(),
+      offset: (c.req.query('latest_offset') ?? '').trim(),
+    };
+    let latestImpact: LatestPublishedOntologyImpact | undefined;
+    let latestError: string | undefined;
+    if (c.req.query('latest_run') === '1') {
+      const errors: string[] = [];
+      const ontologyKind = latestValues.ontologyKind || undefined;
+      if (ontologyKind && ontologyKind !== 'skill_area' && ontologyKind !== 'registry_shape') {
+        errors.push('Ontology kind must be registry_shape or skill_area.');
+      }
+      const entityType = latestValues.entityType || undefined;
+      if (entityType && entityType !== 'skill' && entityType !== 'agent' && entityType !== 'all') {
+        errors.push('Entity type must be skill, agent, or all.');
+      }
+      if (latestValues.target.length > 200) {
+        errors.push('Target ontology version must be at most 200 characters.');
+      }
+      let limit: number | undefined;
+      if (latestValues.limit) {
+        const parsed = /^\d+$/.test(latestValues.limit) ? Number(latestValues.limit) : Number.NaN;
+        if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200) {
+          errors.push('Limit must be an integer between 1 and 200.');
+        } else {
+          limit = parsed;
+        }
+      }
+      let offset: number | undefined;
+      if (latestValues.offset) {
+        const parsed = /^\d+$/.test(latestValues.offset) ? Number(latestValues.offset) : Number.NaN;
+        if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 100_000) {
+          errors.push('Offset must be an integer between 0 and 100000.');
+        } else {
+          offset = parsed;
+        }
+      }
+      if (errors.length > 0) {
+        latestError = errors.join(' ');
+      } else {
+        try {
+          latestImpact = await deps.registryApi.getLatestPublishedOntologyImpact({
+            ...(ontologyKind ? { ontologyKind: ontologyKind as OntologyKind } : {}),
+            ...(latestValues.target ? { targetOntologyVersion: latestValues.target } : {}),
+            ...(entityType ? { entityType: entityType as OntologyImpactEntityType } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+            ...(offset !== undefined ? { offset } : {}),
+          });
+        } catch (err) {
+          latestError =
+            err instanceof Error ? err.message : 'Failed to load latest published ontology impact.';
+        }
+      }
+    }
+
     return c.html(
       renderOntologyGovernance({
         ...(current ? { current } : {}),
@@ -3154,6 +3213,9 @@ const session = await readOperatorSession(c, deps);
         ...(publishedImpact ? { publishedImpact } : {}),
         ...(reportError ? { reportError } : {}),
         reportValues,
+        ...(latestImpact ? { latestImpact } : {}),
+        ...(latestError ? { latestError } : {}),
+        latestValues,
         page: buildPageChrome(deps.env, c.req.path, c.req.query(), session),
       }),
     );

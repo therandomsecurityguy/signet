@@ -121,7 +121,10 @@ For the readiness battery and safe-to-use read surfaces, see
   planned non-destructive ontology-impact revalidation jobs, with opt-in
   scheduled runner drain), deterministic
   drift reports, certified-impact queues, per-declared-kind attention scans,
-  and exact-evidence published validation-report impact for both kinds.
+  exact-evidence published validation-report impact, and read-only corpus-wide
+  deterministic latest strict-report selection per lifecycle-published version
+  (explicit truncation/concurrency statuses, no partial latest claims) for both
+  kinds.
 - Capability-claim ontology binding, disjoint-combination checks, de facto
   vocabulary mining with human-reviewed promotion, bounded privacy-preserving
   API-only runtime de facto observation feeds (allowlisted canonical term
@@ -283,9 +286,10 @@ for the AWS/EKS path. Deploy runbook:
   `revalidate` jobs (`revalidation.executePlannedOntologyImpact` /
   `REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT`, default false; requires full
   configured namespace span under namespace enforcement). Automatic
-  recertification (`mode=recertify` remains explicit), corpus-wide
-  latest-report inference, mutable report pointers, legacy Trillian backend
-  support, and full TUF updater interoperability remain deferred (local TUF
+  recertification (`mode=recertify` remains explicit), mutable report
+  pointers, legacy Trillian backend support, and full TUF updater
+  interoperability remain deferred; corpus-wide latest strict-report selection
+  is delivered as a separate bounded read-only surface (local TUF
   client state can be
   re-authenticated offline against a pinned root and stored through
   authenticated owner-scoped API/SDK/CLI custody; custody snapshots are

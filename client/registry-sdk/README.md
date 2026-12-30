@@ -129,6 +129,7 @@ Cloudflare Access service tokens).
 - `getOntologyDrift(baseOntologyVersion, { target_ontology_version? })` — structural drift against an explicit target or verified operator-current
 - `getOntologyImpact({ ontology_kind?, lifecycle?, entity_type?, base_ontology_version?, limit?, offset? })` — bounded recertification impact queue for `skill_area` (default) or `registry_shape`
 - `getPublishedOntologyImpact({ ontology_kind?, publication_urn, validation_report_artifact_urn, target_ontology_version? })` — one exact published or lifecycle-deprecated validation report against operator-current or an explicit target for `skill_area` (default) or `registry_shape` (`ontology_kind`; item preserves `lifecycle_status`)
+- `getLatestPublishedOntologyImpact({ ontology_kind?, target_ontology_version?, entity_type?, limit?, offset? })` — read-only deterministic latest strict report per lifecycle-published version (`complete`/`truncated`/`concurrent_modification`/`not_evaluated` status, explicit truncation metadata, per-version assessments with `candidate_reports`/`skipped_reports`, deterministic `selection_sha256`; no partial latest claims, no writes)
 
 ### TUF metadata (read-only)
 Read-only inspection over the anonymous TUF GETs; no TUF repository-metadata

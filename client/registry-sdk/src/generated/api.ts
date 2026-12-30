@@ -23099,6 +23099,221 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recertification/published-ontology-impact/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    ontology_kind?: "registry_shape" | "skill_area";
+                    target_ontology_version?: string;
+                    entity_type?: "skill" | "agent" | "all";
+                    limit?: number;
+                    offset?: number | null;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Read-only corpus-wide selection of the latest strict validation report per lifecycle-published version against operator-current or an explicit target ontology (explicit truncation/concurrency status; no writes) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            advisory: true;
+                            /** @enum {boolean} */
+                            read_only: true;
+                            /** @enum {boolean} */
+                            automatic_recertification: false;
+                            /** @enum {boolean} */
+                            automatic_certification: false;
+                            /** @enum {string} */
+                            assessment_scope: "published_validation_report";
+                            /** @enum {string} */
+                            evidence_kind: "validation_report";
+                            evaluated: boolean;
+                            /** @enum {string} */
+                            selection: "latest_strict_report_per_published_version";
+                            /** @enum {string} */
+                            ontology_kind: "registry_shape" | "skill_area";
+                            /** @enum {string} */
+                            target_source: "current" | "explicit";
+                            target_ontology: {
+                                artifact_urn: string;
+                                sha256: string;
+                                ontology_version: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                                /** @enum {string} */
+                                ontology_format: "legacy-json-v1" | "owl-turtle";
+                                canonical_rdf_sha256: string;
+                            } | null;
+                            current: {
+                                /** @enum {string} */
+                                status: "undeclared" | "declared" | "cleared" | "invalid";
+                                declaration_sha256: string | null;
+                                ontology_package: {
+                                    artifact_urn: string;
+                                    sha256: string;
+                                    ontology_version: string;
+                                    /** @enum {string} */
+                                    ontology_kind: "registry_shape" | "skill_area";
+                                    /** @enum {string} */
+                                    ontology_format: "legacy-json-v1" | "owl-turtle";
+                                    canonical_rdf_sha256: string;
+                                } | null;
+                                reason?: string;
+                                /** @enum {string} */
+                                ontology_kind: "registry_shape" | "skill_area";
+                            };
+                            /** @enum {string} */
+                            status: "complete" | "truncated" | "concurrent_modification" | "not_evaluated";
+                            truncated: boolean;
+                            truncation: {
+                                reason: string;
+                                budget: number | null;
+                                observed: number | null;
+                            } | null;
+                            items: {
+                                publication_urn: string;
+                                /** @enum {string} */
+                                entity_type: "SKILL_VERSION" | "AGENT_VERSION";
+                                logical_key: string;
+                                version: number;
+                                /** @enum {string} */
+                                lifecycle_status: "published" | "deprecated";
+                                published_at: string | null;
+                                version_ontology_version: string | null;
+                                version_policy_version: string | null;
+                                validation_policy_version: string;
+                                validation_policy_package_artifact_urn: string;
+                                validation_policy_package_sha256: string;
+                                bound_ontology_version: string;
+                                validated_at: string;
+                                validation_evidence_artifact_urn: string;
+                                validation_evidence_sha256: string;
+                                /** @enum {string} */
+                                binding_source: "exact_validation_report_snapshot";
+                                /** @enum {string} */
+                                assessment: "aligned" | "drift_detected" | "ontology_unreadable" | "evidence_mismatch";
+                                reasons: string[];
+                                drift_ref: {
+                                    bound_ontology_version: string;
+                                    changes_sha256: string | null;
+                                } | null;
+                                reason?: string;
+                                /** @enum {string} */
+                                selection_basis: "latest_strict_report_by_validated_at_then_artifact_urn";
+                                candidate_reports: number;
+                                skipped_reports: number;
+                            }[];
+                            total: number;
+                            limit: number;
+                            offset: number;
+                            scanned_versions: number;
+                            versions_with_selected_report: number;
+                            versions_without_strict_report: number;
+                            candidate_reports: number;
+                            verified_reports: number;
+                            skipped_reports: number;
+                            aligned_versions: number;
+                            drift_detected_versions: number;
+                            evidence_mismatch_versions: number;
+                            ontology_unreadable_versions: number;
+                            selection_sha256: string;
+                            reason?: string;
+                        };
+                    };
+                };
+                /** @description Invalid latest published ontology impact query or explicit target ontology */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Explicit target ontology not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Ontology current declaration conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Published ontology impact evaluation scope is too large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/revalidation-jobs": {
         parameters: {
             query?: never;
