@@ -10526,6 +10526,51 @@
                               "owl-turtle"
                             ]
                           },
+                          "reasoning_profile": {
+                            "type": "string",
+                            "enum": [
+                              "signet-owl-profile-v1",
+                              "signet-owl-profile-v2"
+                            ]
+                          },
+                          "normalized_axiom_counts": {
+                            "type": "object",
+                            "properties": {
+                              "concepts": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "subclass_relationships": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "disjoint_pairs": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "equivalences": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "subclass_expressions": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "concepts",
+                              "subclass_relationships",
+                              "disjoint_pairs",
+                              "equivalences",
+                              "subclass_expressions"
+                            ]
+                          },
+                          "imports": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "canonical_rdf_sha256": {
                             "type": "string"
                           },
@@ -10552,6 +10597,9 @@
                           "superseded_by_ontology_versions",
                           "ontology_kind",
                           "ontology_format",
+                          "reasoning_profile",
+                          "normalized_axiom_counts",
+                          "imports",
                           "canonical_rdf_sha256",
                           "canonical_rdf_artifact_urn",
                           "created_by",
@@ -10637,6 +10685,13 @@
                       "skill_area"
                     ]
                   },
+                  "reasoning_profile": {
+                    "type": "string",
+                    "enum": [
+                      "signet-owl-profile-v1",
+                      "signet-owl-profile-v2"
+                    ]
+                  },
                   "description": {
                     "type": "string",
                     "minLength": 1,
@@ -10694,6 +10749,51 @@
                             "owl-turtle"
                           ]
                         },
+                        "reasoning_profile": {
+                          "type": "string",
+                          "enum": [
+                            "signet-owl-profile-v1",
+                            "signet-owl-profile-v2"
+                          ]
+                        },
+                        "normalized_axiom_counts": {
+                          "type": "object",
+                          "properties": {
+                            "concepts": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "subclass_relationships": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "disjoint_pairs": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "equivalences": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "subclass_expressions": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "concepts",
+                            "subclass_relationships",
+                            "disjoint_pairs",
+                            "equivalences",
+                            "subclass_expressions"
+                          ]
+                        },
+                        "imports": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "canonical_rdf_sha256": {
                           "type": "string"
                         },
@@ -10720,6 +10820,9 @@
                         "superseded_by_ontology_versions",
                         "ontology_kind",
                         "ontology_format",
+                        "reasoning_profile",
+                        "normalized_axiom_counts",
+                        "imports",
                         "canonical_rdf_sha256",
                         "canonical_rdf_artifact_urn",
                         "created_by",
@@ -10780,6 +10883,51 @@
                             "owl-turtle"
                           ]
                         },
+                        "reasoning_profile": {
+                          "type": "string",
+                          "enum": [
+                            "signet-owl-profile-v1",
+                            "signet-owl-profile-v2"
+                          ]
+                        },
+                        "normalized_axiom_counts": {
+                          "type": "object",
+                          "properties": {
+                            "concepts": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "subclass_relationships": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "disjoint_pairs": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "equivalences": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "subclass_expressions": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "concepts",
+                            "subclass_relationships",
+                            "disjoint_pairs",
+                            "equivalences",
+                            "subclass_expressions"
+                          ]
+                        },
+                        "imports": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
                         "canonical_rdf_sha256": {
                           "type": "string"
                         },
@@ -10806,6 +10954,9 @@
                         "superseded_by_ontology_versions",
                         "ontology_kind",
                         "ontology_format",
+                        "reasoning_profile",
+                        "normalized_axiom_counts",
+                        "imports",
                         "canonical_rdf_sha256",
                         "canonical_rdf_artifact_urn",
                         "created_by",
@@ -10999,6 +11150,51 @@
                         "owl-turtle"
                       ]
                     },
+                    "reasoning_profile": {
+                      "type": "string",
+                      "enum": [
+                        "signet-owl-profile-v1",
+                        "signet-owl-profile-v2"
+                      ]
+                    },
+                    "normalized_axiom_counts": {
+                      "type": "object",
+                      "properties": {
+                        "concepts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "subclass_relationships": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "disjoint_pairs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "equivalences": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "subclass_expressions": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "concepts",
+                        "subclass_relationships",
+                        "disjoint_pairs",
+                        "equivalences",
+                        "subclass_expressions"
+                      ]
+                    },
+                    "imports": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "canonical_rdf_sha256": {
                       "type": "string"
                     },
@@ -11025,6 +11221,9 @@
                     "superseded_by_ontology_versions",
                     "ontology_kind",
                     "ontology_format",
+                    "reasoning_profile",
+                    "normalized_axiom_counts",
+                    "imports",
                     "canonical_rdf_sha256",
                     "canonical_rdf_artifact_urn",
                     "created_by",
@@ -12749,6 +12948,9 @@
                       "type": "boolean",
                       "nullable": true
                     },
+                    "reasoning_profile_changed": {
+                      "type": "boolean"
+                    },
                     "semantic_digest_changed": {
                       "type": "boolean",
                       "nullable": true
@@ -12854,6 +13056,394 @@
                             "minItems": 2,
                             "maxItems": 2
                           }
+                        },
+                        "added_equivalences": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "expression": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "class"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "expression"
+                            ]
+                          }
+                        },
+                        "removed_equivalences": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "expression": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "class"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "expression"
+                            ]
+                          }
+                        },
+                        "added_subclass_expressions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "expression": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "class"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "expression"
+                            ]
+                          }
+                        },
+                        "removed_subclass_expressions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "class_id": {
+                                "type": "string"
+                              },
+                              "expression": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "class"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "members": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "members"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "id"
+                                    ]
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "class_id",
+                              "expression"
+                            ]
+                          }
                         }
                       },
                       "required": [
@@ -12898,6 +13488,22 @@
                           "minimum": 0
                         },
                         "removed_disjoint_pairs": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_equivalences": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_equivalences": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_subclass_expressions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_subclass_expressions": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -56201,6 +56807,9 @@
                                 "type": "boolean",
                                 "nullable": true
                               },
+                              "reasoning_profile_changed": {
+                                "type": "boolean"
+                              },
                               "semantic_digest_changed": {
                                 "type": "boolean",
                                 "nullable": true
@@ -56306,6 +56915,394 @@
                                       "minItems": 2,
                                       "maxItems": 2
                                     }
+                                  },
+                                  "added_equivalences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "removed_equivalences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "added_subclass_expressions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "removed_subclass_expressions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
                                   }
                                 },
                                 "required": [
@@ -56350,6 +57347,22 @@
                                     "minimum": 0
                                   },
                                   "removed_disjoint_pairs": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_equivalences": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_equivalences": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_subclass_expressions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_subclass_expressions": {
                                     "type": "integer",
                                     "minimum": 0
                                   }
@@ -57029,6 +58042,9 @@
                                 "type": "boolean",
                                 "nullable": true
                               },
+                              "reasoning_profile_changed": {
+                                "type": "boolean"
+                              },
                               "semantic_digest_changed": {
                                 "type": "boolean",
                                 "nullable": true
@@ -57134,6 +58150,394 @@
                                       "minItems": 2,
                                       "maxItems": 2
                                     }
+                                  },
+                                  "added_equivalences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "removed_equivalences": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "added_subclass_expressions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
+                                  },
+                                  "removed_subclass_expressions": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "class_id": {
+                                          "type": "string"
+                                        },
+                                        "expression": {
+                                          "oneOf": [
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "class"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "members": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "type": "string"
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "members"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "id"
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "class_id",
+                                        "expression"
+                                      ]
+                                    }
                                   }
                                 },
                                 "required": [
@@ -57178,6 +58582,22 @@
                                     "minimum": 0
                                   },
                                   "removed_disjoint_pairs": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_equivalences": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_equivalences": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_subclass_expressions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_subclass_expressions": {
                                     "type": "integer",
                                     "minimum": 0
                                   }

@@ -1,24 +1,34 @@
 /**
- * Deterministic authored-OWL Turtle writer (v1 subset).
+ * Deterministic authored-OWL Turtle writer (profiles v1 and v2).
  *
- * Inverse of `parseOwlOntologyTurtle` for the totally-projected subset:
+ * Inverse of `parseOwlOntologyTurtle` for the totally-projected profiles:
  * emits `owl:Class` declarations with `rdfs:label`, `rdfs:subClassOf`,
  * `owl:disjointWith` (normalized), `urn:sg:property:concept-id` overrides,
- * and an `owl:Ontology` header. Used by de-facto promotion to append a term
- * to a NEW version of an authored-OWL ontology package.
+ * and an `owl:Ontology` header. Profile v2 additionally emits normalized
+ * `owl:equivalentClass` axioms and anonymous union/intersection/complement
+ * class expressions. Used by de-facto promotion to append a term to a NEW
+ * version of an authored-OWL ontology package.
  *
  * Guarantees:
- * - deterministic output (sorted concepts/parents/disjoint, fixed header)
+ * - deterministic output (sorted concepts/parents/disjoint/equivalences)
  * - round-trip checked: the writer re-parses its own output and refuses
- *   (OwlOntologyError) when the document does not survive — e.g. a concept
- *   id that cannot form an IRI-safe local name and has no IRI mapping
+ *   (OwlOntologyError) when the document's normalized model does not
+ *   survive — e.g. a concept id that cannot form an IRI-safe local name and
+ *   has no IRI mapping
  * - existing concepts keep their source IRIs when an `iriById` mapping is
  *   supplied; new concepts default to `urn:sg:concept:{id}`
+ * - v1 output bytes are unchanged
  */
 
-import { owlConceptLocalName, parseOwlOntologyTurtle, OwlOntologyError } from './owl-ontology.js';
+import { owlConceptLocalName, ontologyDocumentFromProjected, OwlOntologyError, parseOwlOntologyTurtle } from './owl-ontology.js';
 import type { ProjectedOwlOntology } from './owl-ontology.js';
-import type { OntologyDocument } from './ontology-validator.js';
+import {
+  normalizeOntologyDocument,
+  normalizedOntologySemanticSignature,
+  OntologyNormalizationError,
+  ontologyHasV2Axioms,
+} from './normalized-ontology.js';
+import type { OntologyClassExpression, OntologyDocument } from './ontology-validator.js';
 
 const OWL_NS = 'http://www.w3.org/2002/07/owl#';
 const CONCEPT_ID_PREDICATE = 'urn:sg:property:concept-id';
@@ -32,11 +42,127 @@ function literal(value: string): string {
   return JSON.stringify(value);
 }
 
+function expressionTurtle(
+  expression: OntologyClassExpression,
+  iriFor: (id: string) => string,
+): string {
+  if (expression.type === 'class') return `<${iriFor(expression.id)}>`;
+  if (expression.type === 'complement') {
+    return `[ owl:complementOf <${iriFor(expression.id)}> ]`;
+  }
+  const predicate = expression.type === 'union' ? 'owl:unionOf' : 'owl:intersectionOf';
+  const members = expression.members.map((member) => `<${iriFor(member)}>`).join(' ');
+  return `[ ${predicate} ( ${members} ) ]`;
+}
+
 export function serializeOwlOntologyTurtle(
   document: OntologyDocument,
   iriById: Record<string, string> = {},
 ): string {
   const iriFor = (id: string): string => iriById[id] ?? owlClassIriForConceptId(id);
+
+  if (ontologyHasV2Axioms(document)) {
+    let normalized;
+    try {
+      normalized = normalizeOntologyDocument(document);
+    } catch (err) {
+      if (err instanceof OntologyNormalizationError) {
+        throw new OwlOntologyError(err.message, err.code);
+      }
+      throw err;
+    }
+    const lines: string[] = [
+      `@prefix owl: <${OWL_NS}> .`,
+      '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
+      '',
+      `<${SG_ONTOLOGY_IRI}> a owl:Ontology .`,
+      '',
+    ];
+    for (const concept of normalized.concepts) {
+      const iri = iriFor(concept.id);
+      const statements: string[] = [];
+      if (owlConceptLocalName(iri) !== concept.id) {
+        statements.push(`    <${CONCEPT_ID_PREDICATE}> ${literal(concept.id)}`);
+      }
+      if (concept.label) {
+        statements.push(`    rdfs:label ${literal(concept.label)}`);
+      }
+      const parents = [...new Set(normalized.direct_parents[concept.id] ?? [])].sort();
+      for (const parent of parents) {
+        statements.push(`    rdfs:subClassOf <${iriFor(parent)}>`);
+      }
+      if (statements.length === 0) {
+        lines.push(`<${iri}> a owl:Class .`);
+      } else {
+        lines.push(`<${iri}> a owl:Class ;`);
+        lines.push(statements.join(' ;\n') + ' .');
+      }
+    }
+    for (const equivalence of normalized.equivalences) {
+      lines.push(
+        `<${iriFor(equivalence.class_id)}> owl:equivalentClass ${expressionTurtle(
+          equivalence.expression,
+          iriFor,
+        )} .`,
+      );
+    }
+    for (const subclassExpression of normalized.subclass_expressions) {
+      lines.push(
+        `<${iriFor(subclassExpression.class_id)}> rdfs:subClassOf ${expressionTurtle(
+          subclassExpression.expression,
+          iriFor,
+        )} .`,
+      );
+    }
+    const disjointKeys = new Set<string>();
+    for (const [left, right] of normalized.disjoint_pairs) {
+      const pair: [string, string] = left < right ? [left, right] : [right, left];
+      disjointKeys.add(JSON.stringify(pair));
+    }
+    for (const key of [...disjointKeys].sort()) {
+      const [left, right] = JSON.parse(key) as [string, string];
+      lines.push(`<${iriFor(left)}> owl:disjointWith <${iriFor(right)}> .`);
+    }
+    const turtle = lines.join('\n') + '\n';
+    let reparsed: ProjectedOwlOntology;
+    try {
+      reparsed = parseOwlOntologyTurtle(turtle, { reasoning_profile: 'signet-owl-profile-v2' });
+    } catch (err) {
+      throw new OwlOntologyError(
+        `serialized ontology does not re-parse: ${err instanceof Error ? err.message : 'unknown error'}`,
+        err instanceof OwlOntologyError ? err.code : 'OWL_ONTOLOGY_INVALID',
+      );
+    }
+    const reparsedDocument = ontologyDocumentFromProjected(reparsed, document.kind);
+    let originalSignature: string;
+    let reparsedSignature: string;
+    try {
+      originalSignature = normalizedOntologySemanticSignature(document);
+      reparsedSignature = normalizedOntologySemanticSignature(reparsedDocument);
+    } catch (err) {
+      throw new OwlOntologyError(
+        `serialized ontology does not round-trip in signet-owl-profile-v2: ${
+          err instanceof Error ? err.message : 'unknown error'
+        }`,
+      );
+    }
+    if (originalSignature !== reparsedSignature) {
+      throw new OwlOntologyError(
+        'serialized ontology does not round-trip in signet-owl-profile-v2 (normalized semantics changed).',
+      );
+    }
+    for (const concept of document.concepts) {
+      const iri = iriFor(concept.id);
+      if (reparsed.iri_by_id[concept.id] !== iri) {
+        throw new OwlOntologyError(
+          `concept id "${concept.id}" cannot round-trip through an authored class IRI (got ${
+            reparsed.iri_by_id[concept.id] ?? 'none'
+          }); use an IRI-safe id.`,
+        );
+      }
+    }
+    return turtle;
+  }
 
   const lines: string[] = [
     `@prefix owl: <${OWL_NS}> .`,
@@ -78,9 +204,6 @@ export function serializeOwlOntologyTurtle(
 
   const turtle = lines.join('\n') + '\n';
 
-  // Round-trip guard: a promoted document must survive re-parsing, with the
-  // exact ids, parents, labels, disjoint pairs, and class IRIs. Anything
-  // else is refused instead of silently changing semantics.
   let reparsed: ProjectedOwlOntology;
   try {
     reparsed = parseOwlOntologyTurtle(turtle);

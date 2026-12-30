@@ -534,6 +534,7 @@ export function buildOntologyPackageSeedPlan(
     ontology_path: resolveSpecPath(specDir, spec.ontology_path),
     ...(spec.ontology_format ? { ontology_format: spec.ontology_format } : {}),
     ...(spec.ontology_kind ? { ontology_kind: spec.ontology_kind } : {}),
+    ...(spec.reasoning_profile ? { reasoning_profile: spec.reasoning_profile } : {}),
     ...(spec.supersedes_ontology_version
       ? { supersedes_ontology_version: spec.supersedes_ontology_version }
       : {}),
@@ -2313,6 +2314,9 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
           : {}),
         ...(ontologyPackage.ontology_kind
           ? { ontology_kind: ontologyPackage.ontology_kind }
+          : {}),
+        ...(ontologyPackage.reasoning_profile
+          ? { reasoning_profile: ontologyPackage.reasoning_profile }
           : {}),
         ...(ontologyPackage.supersedes_ontology_version
           ? { supersedes_ontology_version: ontologyPackage.supersedes_ontology_version }

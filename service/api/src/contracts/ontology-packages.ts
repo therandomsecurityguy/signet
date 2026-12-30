@@ -1,6 +1,18 @@
 import { z } from 'zod';
 
 export const OntologyPackageFormatSchema = z.enum(['legacy-json-v1', 'owl-turtle']);
+export const OntologyReasoningProfileSchema = z.enum([
+  'signet-owl-profile-v1',
+  'signet-owl-profile-v2',
+]);
+
+export const OntologyNormalizedAxiomCountsSchema = z.object({
+  concepts: z.number().int().nonnegative(),
+  subclass_relationships: z.number().int().nonnegative(),
+  disjoint_pairs: z.number().int().nonnegative(),
+  equivalences: z.number().int().nonnegative(),
+  subclass_expressions: z.number().int().nonnegative(),
+});
 
 export const CreateOntologyPackageInputSchema = z
   .object({
@@ -15,6 +27,8 @@ export const CreateOntologyPackageInputSchema = z
      */
     ontology_format: z.literal('owl-turtle').optional(),
     ontology_kind: z.enum(['registry_shape', 'skill_area']).optional(),
+    /** Authored OWL profile version (v1 default; v2 expands class axioms). */
+    reasoning_profile: OntologyReasoningProfileSchema.optional(),
     description: z.string().min(1).max(2_000).optional(),
   })
   .superRefine((value, ctx) => {
@@ -33,12 +47,21 @@ export const CreateOntologyPackageInputSchema = z
           message: 'ontology_kind is required when ontology_format is "owl-turtle".',
         });
       }
-    } else if (value.ontology_kind !== undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['ontology_kind'],
-        message: 'ontology_kind is only accepted with ontology_format "owl-turtle".',
-      });
+    } else {
+      if (value.ontology_kind !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ontology_kind'],
+          message: 'ontology_kind is only accepted with ontology_format "owl-turtle".',
+        });
+      }
+      if (value.reasoning_profile !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['reasoning_profile'],
+          message: 'reasoning_profile is only accepted with ontology_format "owl-turtle".',
+        });
+      }
     }
   });
 
@@ -50,6 +73,10 @@ export const OntologyPackageDetailsSchema = z.object({
   superseded_by_ontology_versions: z.array(z.string()),
   ontology_kind: z.enum(['registry_shape', 'skill_area']),
   ontology_format: OntologyPackageFormatSchema,
+  reasoning_profile: OntologyReasoningProfileSchema,
+  normalized_axiom_counts: OntologyNormalizedAxiomCountsSchema,
+  /** Local package imports (empty in profile v2; imports are not supported). */
+  imports: z.array(z.string()),
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */
   canonical_rdf_sha256: z.string(),
   canonical_rdf_artifact_urn: z.string(),

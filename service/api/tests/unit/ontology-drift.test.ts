@@ -141,7 +141,7 @@ function changeCounts(changes: OntologyDriftChanges | null): OntologyDriftChange
   };
 }
 
-function changesSha256(changes: OntologyDriftChanges) {
+function changesSha256(changes: unknown) {
   return createHash('sha256').update(canonicalJsonString(changes), 'utf8').digest('hex');
 }
 

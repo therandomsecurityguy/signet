@@ -4162,6 +4162,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4207,6 +4217,8 @@ export interface paths {
                         ontology_format?: "owl-turtle";
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
+                        /** @enum {string} */
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2";
                         description?: string;
                     };
                 };
@@ -4229,6 +4241,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4257,6 +4279,16 @@ export interface paths {
                                 ontology_kind: "registry_shape" | "skill_area";
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
+                                /** @enum {string} */
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                normalized_axiom_counts: {
+                                    concepts: number;
+                                    subclass_relationships: number;
+                                    disjoint_pairs: number;
+                                    equivalences: number;
+                                    subclass_expressions: number;
+                                };
+                                imports: string[];
                                 canonical_rdf_sha256: string;
                                 canonical_rdf_artifact_urn: string;
                                 created_by: string;
@@ -4366,6 +4398,16 @@ export interface paths {
                             ontology_kind: "registry_shape" | "skill_area";
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
+                            /** @enum {string} */
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                            normalized_axiom_counts: {
+                                concepts: number;
+                                subclass_relationships: number;
+                                disjoint_pairs: number;
+                                equivalences: number;
+                                subclass_expressions: number;
+                            };
+                            imports: string[];
                             canonical_rdf_sha256: string;
                             canonical_rdf_artifact_urn: string;
                             created_by: string;
@@ -4914,6 +4956,7 @@ export interface paths {
                             target_source: "explicit" | "current" | null;
                             current_declaration_sha256: string | null;
                             authoring_format_changed: boolean | null;
+                            reasoning_profile_changed?: boolean;
                             semantic_digest_changed: boolean | null;
                             drift_detected: boolean | null;
                             changes: {
@@ -4934,6 +4977,86 @@ export interface paths {
                                 }[];
                                 added_disjoint_pairs: string[][];
                                 removed_disjoint_pairs: string[][];
+                                added_equivalences?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                removed_equivalences?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                added_subclass_expressions?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
+                                removed_subclass_expressions?: {
+                                    class_id: string;
+                                    expression: {
+                                        /** @enum {string} */
+                                        type: "class";
+                                        id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "union";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "intersection";
+                                        members: string[];
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        id: string;
+                                    };
+                                }[];
                             } | null;
                             changes_truncated: boolean;
                             change_counts: {
@@ -4944,6 +5067,10 @@ export interface paths {
                                 removed_parent_relationships: number;
                                 added_disjoint_pairs: number;
                                 removed_disjoint_pairs: number;
+                                added_equivalences?: number;
+                                removed_equivalences?: number;
+                                added_subclass_expressions?: number;
+                                removed_subclass_expressions?: number;
                             } | null;
                             changes_sha256: string | null;
                             reason?: string;
@@ -23387,6 +23514,7 @@ export interface paths {
                                     target_source: "explicit" | "current" | null;
                                     current_declaration_sha256: string | null;
                                     authoring_format_changed: boolean | null;
+                                    reasoning_profile_changed?: boolean;
                                     semantic_digest_changed: boolean | null;
                                     drift_detected: boolean | null;
                                     changes: {
@@ -23407,6 +23535,86 @@ export interface paths {
                                         }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
+                                        added_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        added_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -23417,6 +23625,10 @@ export interface paths {
                                         removed_parent_relationships: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
+                                        added_equivalences?: number;
+                                        removed_equivalences?: number;
+                                        added_subclass_expressions?: number;
+                                        removed_subclass_expressions?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;
@@ -23631,6 +23843,7 @@ export interface paths {
                                     target_source: "explicit" | "current" | null;
                                     current_declaration_sha256: string | null;
                                     authoring_format_changed: boolean | null;
+                                    reasoning_profile_changed?: boolean;
                                     semantic_digest_changed: boolean | null;
                                     drift_detected: boolean | null;
                                     changes: {
@@ -23651,6 +23864,86 @@ export interface paths {
                                         }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
+                                        added_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_equivalences?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        added_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
+                                        removed_subclass_expressions?: {
+                                            class_id: string;
+                                            expression: {
+                                                /** @enum {string} */
+                                                type: "class";
+                                                id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "union";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "intersection";
+                                                members: string[];
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                id: string;
+                                            };
+                                        }[];
                                     } | null;
                                     changes_truncated: boolean;
                                     change_counts: {
@@ -23661,6 +23954,10 @@ export interface paths {
                                         removed_parent_relationships: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
+                                        added_equivalences?: number;
+                                        removed_equivalences?: number;
+                                        added_subclass_expressions?: number;
+                                        removed_subclass_expressions?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;

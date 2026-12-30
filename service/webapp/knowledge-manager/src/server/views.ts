@@ -1376,6 +1376,10 @@ const DRIFT_CHANGE_COUNT_ROWS: Array<[keyof OntologyDriftChangeCounts, string]> 
   ['removed_parent_relationships', 'removed_parent_relationships'],
   ['added_disjoint_pairs', 'added_disjoint_pairs'],
   ['removed_disjoint_pairs', 'removed_disjoint_pairs'],
+  ['added_equivalences', 'added_equivalences'],
+  ['removed_equivalences', 'removed_equivalences'],
+  ['added_subclass_expressions', 'added_subclass_expressions'],
+  ['removed_subclass_expressions', 'removed_subclass_expressions'],
 ];
 
 const IMPACT_COUNT_ROWS: Array<[keyof OntologyRecertificationImpact['counts'], string]> = [
@@ -1443,11 +1447,23 @@ function renderDriftChangeCounts(counts: OntologyDriftChangeCounts | null): stri
   if (!counts) return '<p class="muted">No change counts returned.</p>';
   return renderTable(
     ['Change', 'Count'],
-    DRIFT_CHANGE_COUNT_ROWS.map(([key, label]) => [
+    DRIFT_CHANGE_COUNT_ROWS.filter(([key]) => counts[key] !== undefined).map(([key, label]) => [
       escapeHtml(label),
-      escapeHtml(String(counts[key])),
+      escapeHtml(String(counts[key] ?? 0)),
     ]),
   );
+}
+
+function renderDriftExpression(expression: {
+  type: 'class' | 'union' | 'intersection' | 'complement';
+  id?: string;
+  members?: string[];
+}): string {
+  if (expression.type === 'union' || expression.type === 'intersection') {
+    return `${expression.type}(${(expression.members ?? []).join(', ')})`;
+  }
+  if (expression.type === 'complement') return `not ${expression.id ?? ''}`;
+  return expression.id ?? '';
 }
 
 function renderChangeGroupDetails(title: string, itemsHtml: string[]): string {
@@ -1488,8 +1504,26 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
   const removedDisjoint = [...changes.removed_disjoint_pairs]
     .sort((a, b) => `${a[0]}\u0000${a[1]}`.localeCompare(`${b[0]}\u0000${b[1]}`))
     .map(([left, right]) => `${escapeHtml(left)} ⨯ ${escapeHtml(right)}`);
+  const equivalenceItems = (
+    entries: NonNullable<OntologyDriftChanges['added_equivalences']> | undefined,
+  ): string[] =>
+    [...(entries ?? [])]
+      .map(
+        (entry) =>
+          `${escapeHtml(entry.class_id)} ≡ ${escapeHtml(renderDriftExpression(entry.expression))}`,
+      )
+      .sort();
+  const subclassExpressionItems = (
+    entries: NonNullable<OntologyDriftChanges['added_subclass_expressions']> | undefined,
+  ): string[] =>
+    [...(entries ?? [])]
+      .map(
+        (entry) =>
+          `${escapeHtml(entry.class_id)} ⊑ ${escapeHtml(renderDriftExpression(entry.expression))}`,
+      )
+      .sort();
 
-  return [
+  const groups = [
     renderChangeGroupDetails('Added concepts', addedConcepts),
     renderChangeGroupDetails('Removed concepts', removedConcepts),
     renderChangeGroupDetails('Label changes', labelChanges),
@@ -1497,7 +1531,27 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
     renderChangeGroupDetails('Removed parent relationships', removedParents),
     renderChangeGroupDetails('Added disjoint pairs', addedDisjoint),
     renderChangeGroupDetails('Removed disjoint pairs', removedDisjoint),
-  ].join('');
+  ];
+  if (
+    changes.added_equivalences !== undefined ||
+    changes.removed_equivalences !== undefined ||
+    changes.added_subclass_expressions !== undefined ||
+    changes.removed_subclass_expressions !== undefined
+  ) {
+    groups.push(
+      renderChangeGroupDetails('Added equivalences', equivalenceItems(changes.added_equivalences)),
+      renderChangeGroupDetails('Removed equivalences', equivalenceItems(changes.removed_equivalences)),
+      renderChangeGroupDetails(
+        'Added subclass expressions',
+        subclassExpressionItems(changes.added_subclass_expressions),
+      ),
+      renderChangeGroupDetails(
+        'Removed subclass expressions',
+        subclassExpressionItems(changes.removed_subclass_expressions),
+      ),
+    );
+  }
+  return groups.join('');
 }
 
 function renderDriftReportResult(report: OntologyDriftReport): string {
@@ -1516,6 +1570,9 @@ function renderDriftReportResult(report: OntologyDriftReport): string {
     kvRow('drift_detected', renderBooleanValue(report.drift_detected)),
     kvRow('semantic_digest_changed', renderBooleanValue(report.semantic_digest_changed)),
     kvRow('authoring_format_changed', renderBooleanValue(report.authoring_format_changed)),
+    ...(report.reasoning_profile_changed !== undefined
+      ? [kvRow('reasoning_profile_changed', renderBooleanValue(report.reasoning_profile_changed))]
+      : []),
     kvRow('changes_truncated', escapeHtml(String(report.changes_truncated))),
     kvRow('current_declaration_sha256', renderDigestValue(report.current_declaration_sha256)),
     kvRow('changes_sha256', renderDigestValue(report.changes_sha256)),
@@ -4526,6 +4583,22 @@ function renderOntologyPackageDetail(
       )}
       ${kvRow('Ontology kind', `<code>${escapeHtml(selectedOntology.ontology_kind)}</code>`)}
       ${kvRow('Ontology format', `<code>${escapeHtml(selectedOntology.ontology_format)}</code>`)}
+      ${kvRow(
+        'Reasoning profile',
+        `<code>${escapeHtml(selectedOntology.reasoning_profile)}</code>`,
+      )}
+      ${kvRow(
+        'Normalized axiom counts',
+        `<code>${escapeHtml(
+          JSON.stringify(selectedOntology.normalized_axiom_counts),
+        )}</code>`,
+      )}
+      ${kvRow(
+        'Imports',
+        selectedOntology.imports.length > 0
+          ? selectedOntology.imports.map((entry) => `<code>${escapeHtml(entry)}</code>`).join(' ')
+          : '<span class="muted">—</span>',
+      )}
       ${kvRow(
         'Artifact URN',
         `<code>${escapeHtml(selectedOntology.artifact_urn)}</code> ${copyButton(
