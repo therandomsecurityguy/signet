@@ -28541,6 +28541,199 @@
                         ]
                       }
                     },
+                    "observation_provenance": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "source_key": {
+                            "type": "string"
+                          },
+                          "observed_from_type": {
+                            "type": "string",
+                            "enum": [
+                              "log",
+                              "witness",
+                              "distributor",
+                              "peer"
+                            ]
+                          },
+                          "observed_from_id": {
+                            "type": "string"
+                          },
+                          "observations": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "distinct_roots": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "tree_sizes": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "min_tree_size": {
+                            "type": "number"
+                          },
+                          "max_tree_size": {
+                            "type": "number"
+                          },
+                          "latest_tree_size": {
+                            "type": "number"
+                          },
+                          "latest_root_hash": {
+                            "type": "string"
+                          },
+                          "latest_observed_at": {
+                            "type": "string"
+                          },
+                          "latest_observation_artifact_urn": {
+                            "type": "string"
+                          },
+                          "source_channels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "observer_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "observer_types": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "max_relay_hop_count": {
+                            "type": "number"
+                          },
+                          "conflicting_tree_sizes": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          },
+                          "equivocation_detected": {
+                            "type": "boolean"
+                          },
+                          "regression_detected": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "source_key",
+                          "observed_from_type",
+                          "observed_from_id",
+                          "observations",
+                          "distinct_roots",
+                          "tree_sizes",
+                          "min_tree_size",
+                          "max_tree_size",
+                          "latest_tree_size",
+                          "latest_root_hash",
+                          "latest_observed_at",
+                          "latest_observation_artifact_urn",
+                          "source_channels",
+                          "observer_ids",
+                          "observer_types",
+                          "conflicting_tree_sizes",
+                          "equivocation_detected",
+                          "regression_detected"
+                        ]
+                      }
+                    },
+                    "split_view": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "no_evidence",
+                            "consistent",
+                            "conflicting_roots",
+                            "source_regression",
+                            "disagreement_detected"
+                          ]
+                        },
+                        "checkpoints": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "observations": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "evidence_sources": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "observation_sources": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "distinct_roots": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "conflicting_tree_sizes": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "conflicting_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "equivocating_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "regressing_sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "witness_equivocation_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "disagreement_kinds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checkpoints",
+                        "observations",
+                        "evidence_sources",
+                        "observation_sources",
+                        "distinct_roots",
+                        "conflicting_tree_sizes",
+                        "conflicting_sources",
+                        "equivocating_sources",
+                        "regressing_sources",
+                        "witness_equivocation_ids",
+                        "disagreement_kinds"
+                      ]
+                    },
                     "disagreements": {
                       "type": "array",
                       "items": {
@@ -28693,6 +28886,8 @@
                     "witness_checks",
                     "checkpoint_history",
                     "observations",
+                    "observation_provenance",
+                    "split_view",
                     "disagreements",
                     "gossip_events",
                     "verification_status"

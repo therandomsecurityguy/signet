@@ -287,6 +287,12 @@ export async function runTransparencyBackendPack(
   assert.equal(verificationBefore.checkpoint_chain.status, 'verified');
   assert.equal(verificationBefore.checkpoint_chain.total_checkpoints, 2);
   assert.equal(verificationBefore.disagreements.length, 0);
+  assert.deepEqual(verificationBefore.observation_provenance, []);
+  assert.equal(verificationBefore.split_view.status, 'consistent');
+  assert.equal(verificationBefore.split_view.checkpoints, 2);
+  assert.equal(verificationBefore.split_view.observations, 0);
+  assert.equal(verificationBefore.split_view.evidence_sources, 1);
+  assert.deepEqual(verificationBefore.split_view.conflicting_tree_sizes, []);
   const alphaCheckBefore = verificationBefore.witness_checks.find(
     (check) => check.witness_id === alphaWitnessId,
   );
@@ -324,6 +330,26 @@ export async function runTransparencyBackendPack(
     (entry) => entry.kind === 'same_size_different_root',
   );
   assert.ok(disagreement);
+  assert.equal(verificationAfterObservation.split_view.status, 'conflicting_roots');
+  assert.equal(verificationAfterObservation.split_view.observations, 1);
+  assert.equal(verificationAfterObservation.split_view.observation_sources, 1);
+  assert.deepEqual(verificationAfterObservation.split_view.conflicting_tree_sizes, [2]);
+  assert.deepEqual(verificationAfterObservation.split_view.conflicting_sources, [
+    `log:${logId}`,
+    `peer:pack-observer-${suffix}`,
+  ]);
+  assert.deepEqual(verificationAfterObservation.split_view.witness_equivocation_ids, []);
+  const observationProvenance = verificationAfterObservation.observation_provenance[0];
+  assert.ok(observationProvenance);
+  assert.equal(observationProvenance.source_key, `peer:pack-observer-${suffix}`);
+  assert.equal(observationProvenance.observed_from_type, 'peer');
+  assert.equal(observationProvenance.observed_from_id, `pack-observer-${suffix}`);
+  assert.equal(observationProvenance.observations, 1);
+  assert.deepEqual(observationProvenance.tree_sizes, [2]);
+  assert.equal(observationProvenance.latest_root_hash, altRootTwo);
+  assert.deepEqual(observationProvenance.conflicting_tree_sizes, [2]);
+  assert.equal(observationProvenance.equivocation_detected, false);
+  assert.equal(observationProvenance.regression_detected, false);
 
   const revoked = await service.revokeTransparencyWitness({
     log_id: logId,
@@ -483,6 +509,13 @@ export async function runTransparencyBackendPack(
       reopenedVerification.disagreements.some(
         (entry) => entry.kind === 'same_size_different_root',
       ),
+    );
+    assert.equal(reopenedVerification.split_view.status, 'conflicting_roots');
+    assert.deepEqual(reopenedVerification.split_view.conflicting_tree_sizes, [2]);
+    assert.equal(reopenedVerification.observation_provenance[0]?.source_key, `peer:pack-observer-${suffix}`);
+    assert.equal(
+      reopenedVerification.observation_provenance[0]?.latest_observation_artifact_urn,
+      observationProvenance.latest_observation_artifact_urn,
     );
 
     const reopenedCoverage = await reopened.getTransparencyWitnessCoverage();

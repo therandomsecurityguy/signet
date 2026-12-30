@@ -1063,6 +1063,36 @@ describe('transparency log routes', () => {
         occurred_at?: string;
         source_ids?: string[];
       }>;
+      observation_provenance: Array<{
+        source_key: string;
+        observed_from_type: string;
+        observed_from_id: string;
+        observations: number;
+        distinct_roots: number;
+        tree_sizes: number[];
+        min_tree_size: number;
+        max_tree_size: number;
+        latest_tree_size: number;
+        latest_root_hash: string;
+        latest_observed_at: string;
+        conflicting_tree_sizes: number[];
+        equivocation_detected: boolean;
+        regression_detected: boolean;
+      }>;
+      split_view: {
+        status: string;
+        checkpoints: number;
+        observations: number;
+        evidence_sources: number;
+        observation_sources: number;
+        distinct_roots: number;
+        conflicting_tree_sizes: number[];
+        conflicting_sources: string[];
+        equivocating_sources: string[];
+        regressing_sources: string[];
+        witness_equivocation_ids: string[];
+        disagreement_kinds: string[];
+      };
     };
     expect(verification.verification_status).toBe('consistency_failure');
     expect(verification.checkpoint_history).toEqual(
@@ -1100,6 +1130,62 @@ describe('transparency log routes', () => {
         }),
       ]),
     );
+    expect(verification.observation_provenance).toEqual([
+      expect.objectContaining({
+        source_key: 'witness:witness-alpha',
+        observed_from_type: 'witness',
+        observed_from_id: 'witness-alpha',
+        observations: 3,
+        distinct_roots: 3,
+        tree_sizes: [1, 2],
+        min_tree_size: 1,
+        max_tree_size: 2,
+        latest_tree_size: 1,
+        latest_root_hash: rootOne,
+        latest_observed_at: times.witnessAlphaRegression,
+        conflicting_tree_sizes: [2],
+        equivocation_detected: true,
+        regression_detected: true,
+      }),
+      expect.objectContaining({
+        source_key: 'witness:witness-beta',
+        observed_from_type: 'witness',
+        observed_from_id: 'witness-beta',
+        observations: 1,
+        distinct_roots: 1,
+        tree_sizes: [2],
+        latest_tree_size: 2,
+        latest_root_hash: rootTwoAlt,
+        latest_observed_at: times.witnessBetaRootTwoAlt,
+        conflicting_tree_sizes: [2],
+        equivocation_detected: false,
+        regression_detected: false,
+      }),
+    ]);
+    expect(verification.split_view).toEqual({
+      status: 'conflicting_roots',
+      checkpoints: 2,
+      observations: 4,
+      evidence_sources: 3,
+      observation_sources: 2,
+      distinct_roots: 3,
+      conflicting_tree_sizes: [2],
+      conflicting_sources: [
+        'log:sg-temporal-log',
+        'witness:witness-alpha',
+        'witness:witness-beta',
+      ],
+      equivocating_sources: ['witness:witness-alpha'],
+      regressing_sources: ['witness:witness-alpha'],
+      witness_equivocation_ids: ['witness-alpha'],
+      disagreement_kinds: [
+        'checkpoint_regression',
+        'quorum_drift',
+        'same_size_different_root',
+        'witness_disagreement',
+        'witness_equivocation',
+      ],
+    });
 
     const timeline = await app.request('/v1/transparency-logs/sg-temporal-log/timeline');
     expect(timeline.status).toBe(200);
@@ -1267,6 +1353,42 @@ describe('transparency log routes', () => {
           source_checkpoint_occurred_at: '2026-01-02T00:00:00.000Z',
         }),
       ]),
+      observation_provenance: [
+        expect.objectContaining({
+          source_key: 'peer:observer-beta',
+          observed_from_type: 'peer',
+          observed_from_id: 'observer-beta',
+          observations: 1,
+          distinct_roots: 1,
+          tree_sizes: [1],
+          min_tree_size: 1,
+          max_tree_size: 1,
+          latest_tree_size: 1,
+          latest_root_hash: root,
+          latest_observed_at: '2026-01-02T00:10:00.000Z',
+          source_channels: ['https_poll'],
+          observer_ids: ['collector-1'],
+          observer_types: ['system'],
+          max_relay_hop_count: 2,
+          conflicting_tree_sizes: [],
+          equivocation_detected: false,
+          regression_detected: false,
+        }),
+      ],
+      split_view: {
+        status: 'consistent',
+        checkpoints: 1,
+        observations: 1,
+        evidence_sources: 2,
+        observation_sources: 1,
+        distinct_roots: 1,
+        conflicting_tree_sizes: [],
+        conflicting_sources: [],
+        equivocating_sources: [],
+        regressing_sources: [],
+        witness_equivocation_ids: [],
+        disagreement_kinds: [],
+      },
     });
   });
 

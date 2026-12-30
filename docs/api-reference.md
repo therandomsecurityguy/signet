@@ -497,16 +497,29 @@ and `registry.get_transparency_log_timeline`, the TS/Python SDKs, anonymous
 CLI `registry-operator transparency logs|log|log-verification|log-timeline`,
 and the anonymous read-only webapp page `/transparency` (GET-only; local
 `log_id`/`limit`/`offset`/`include_scoring` validation with 400 and no API
-call on invalid input; also renders witness coverage and governance-log
-comparison from their read-only GETs). Missing logs fail explicitly
+call on invalid input; also renders observation provenance, split-view
+forensics, witness coverage, and governance-log comparison from their
+read-only GETs). Missing logs fail explicitly
 (`TRANSPARENCY_LOG_NOT_FOUND`); none of these surfaces writes transparency
 state.
 
 `GET /v1/transparency-logs/{logId}/verification` fails closed on the log's own
 trust posture (`log_revoked` / `log_untrusted` take precedence over the
-checkpoint, chain, witness, and disagreement verdicts) and also performs a
-read-time historical checkpoint-chain analysis (`checkpoint_chain`),
-independent of the stored registration-time `append_only_verified` flags. It
+checkpoint, chain, witness, and disagreement verdicts), reports deterministic
+read-time observation provenance and split-view forensics (`observation_provenance`
+and `split_view`), and also performs a read-time historical checkpoint-chain
+analysis (`checkpoint_chain`), independent of the stored
+registration-time `append_only_verified` flags. `observation_provenance`
+summarizes each observation source (`source_key` as `<type>:<id>`, observation
+count, distinct roots, tree sizes, latest tree size/root/timestamp/artifact,
+source channels, observer IDs/types, optional max relay hop count, conflicting
+tree sizes, and equivocation/regression flags). `split_view` summarizes all
+registered checkpoint and observation evidence (`status`:
+`no_evidence`/`consistent`/`conflicting_roots`/`source_regression`/
+`disagreement_detected`, checkpoints, observations, evidence/observation
+source counts, distinct roots, conflicting tree sizes/sources, equivocating
+sources, regressing sources, witness equivocation IDs, and disagreement
+kinds). Both are derived on read from existing evidence and write nothing. It
 re-parses every
 registered checkpoint body, verifies the body binding to the stored tree
 size/root hash and origin, re-verifies each checkpoint signature against the

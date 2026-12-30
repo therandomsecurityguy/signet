@@ -379,7 +379,8 @@ Its first job is local-first bootstrap:
   — read-only transparency log details (`GET /v1/transparency-logs/{logId}`)
 - `registry-operator transparency log-verification --log-id <id>`
   — read-only transparency log verification verdict including read-time
-  `checkpoint_chain` analysis (`GET /v1/transparency-logs/{logId}/verification`)
+  `checkpoint_chain` analysis, per-source observation provenance, and
+  split-view forensics summary (`GET /v1/transparency-logs/{logId}/verification`)
 - `registry-operator transparency log-timeline --log-id <id>`
   — read-only transparency log timeline
   (`GET /v1/transparency-logs/{logId}/timeline`)

@@ -167,7 +167,7 @@ pinned root before trusting it.
 - `getAttention({ category?, severity?, expiring_within_days? })` — read-only fail-soft attention inbox aggregate
 - `listTransparencyLogs()`
 - `getTransparencyLog(logId)`
-- `getTransparencyLogVerification(logId)` — read-only verification verdict plus read-time historical `checkpoint_chain` analysis (body bindings, checkpoint signatures, adjacent same-size/growth links, and linked CAS consistency-proof verification)
+- `getTransparencyLogVerification(logId)` — read-only verification verdict plus read-time historical `checkpoint_chain` analysis (body bindings, checkpoint signatures, adjacent same-size/growth links, and linked CAS consistency-proof verification), per-source observation provenance, and split-view forensics summary
 - `getTransparencyLogTimeline(logId)`
 - `getWitnessCoverage({ include_scoring? })` — read-only trust-aware cross-log witness coverage from currently-trusted cryptographic evidence (per-log/total checkpoints witnessed, recency, cross-log totals, witness/log trust status; revoked/untrusted entries contribute zero counts); optional boolean `include_scoring` adds advisory deterministic trust scoring never read by gates
 - `listAdvisories({ limit?, offset? })` / `getAdvisory(advisoryId)` — read-only recorded threat-intel advisories with signature verification state and matched publications/outcomes (404 `ADVISORY_NOT_FOUND` for missing records)

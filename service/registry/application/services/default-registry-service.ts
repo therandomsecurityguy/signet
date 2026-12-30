@@ -3492,6 +3492,12 @@ export class DefaultRegistryService implements RegistryService {
       checkpointKey,
     });
     if (!checkpoint) {
+      const emptyForensics = buildTransparencyObservationForensics({
+        log_id: input.log_id,
+        observations: [],
+        checkpoints: log.checkpoints,
+        disagreements: [],
+      });
       return {
         transparency_log: log,
         checkpoint_signature_valid: false,
@@ -3503,6 +3509,7 @@ export class DefaultRegistryService implements RegistryService {
         checkpoint_chain: checkpointChain,
         checkpoint_history: log.checkpoints,
         observations: [],
+        ...emptyForensics,
         disagreements: [],
         gossip_events: log.gossip_events,
         verification_status: logTrustFailure ?? 'missing_checkpoint',
@@ -3531,6 +3538,12 @@ export class DefaultRegistryService implements RegistryService {
         checkpoints: log.checkpoints,
       }),
     );
+    const forensics = buildTransparencyObservationForensics({
+      log_id: input.log_id,
+      observations,
+      checkpoints: log.checkpoints,
+      disagreements,
+    });
     const quorum = numberOrUndefined(log.transparency_log.properties['witness_quorum']) ?? 0;
     const validWitnesses = witnessChecks.filter((check) => check.verification_status === 'verified').length;
     const witnessQuorumMet = validWitnesses >= quorum;
@@ -3545,6 +3558,7 @@ export class DefaultRegistryService implements RegistryService {
       checkpoint_chain: checkpointChain,
       checkpoint_history: log.checkpoints,
       observations,
+      ...forensics,
       disagreements,
       gossip_events: gossipEvents,
       verification_status: logTrustFailure ?? (
@@ -17244,6 +17258,206 @@ function buildTransparencyDisagreements(input: {
   }
 
   return out;
+}
+
+function buildTransparencyObservationForensics(input: {
+  log_id: string;
+  observations: import('../ports/registry-service.js').RegistryTransparencyCheckpointObservation[];
+  checkpoints: import('../ports/registry-service.js').RegistryTransparencyCheckpointDetails[];
+  disagreements: import('../ports/registry-service.js').RegistryTransparencyCheckpointDisagreement[];
+}) {
+  type Evidence = {
+    artifact_urn: string;
+    root_hash: string;
+    tree_size: number;
+    occurred_at: string;
+    source_type: import('../ports/registry-service.js').RegistryTransparencyObservationSourceType;
+    source_id: string;
+  };
+  const evidence: Evidence[] = [
+    ...input.checkpoints.map((checkpoint) => ({
+      artifact_urn: checkpoint.checkpoint_artifact_urn,
+      root_hash: checkpoint.root_hash,
+      tree_size: checkpoint.tree_size,
+      occurred_at: checkpoint.occurred_at ?? '',
+      source_type: 'log' as const,
+      source_id: input.log_id,
+    })),
+    ...input.observations.map((observation) => ({
+      artifact_urn: observation.checkpoint_artifact_urn,
+      root_hash: observation.root_hash,
+      tree_size: observation.tree_size,
+      occurred_at: observation.observed_at,
+      source_type: observation.observed_from_type,
+      source_id: observation.observed_from_id,
+    })),
+  ];
+  const sourceKeyOf = (value: { source_type: string; source_id: string }) =>
+    `${value.source_type}:${value.source_id}`;
+  const evidenceByTreeSize = new Map<number, Evidence[]>();
+  for (const value of evidence) {
+    const bucket = evidenceByTreeSize.get(value.tree_size);
+    if (bucket) bucket.push(value);
+    else evidenceByTreeSize.set(value.tree_size, [value]);
+  }
+  const conflictingTreeSizes = new Set<number>();
+  const conflictingSources = new Set<string>();
+  const conflictSizesBySource = new Map<string, Set<number>>();
+  const equivocatingSources = new Set<string>();
+  const witnessEquivocationIds = new Set<string>();
+  for (const [treeSize, values] of evidenceByTreeSize.entries()) {
+    const distinctRoots = new Set(values.map((value) => value.root_hash));
+    if (distinctRoots.size <= 1) continue;
+    conflictingTreeSizes.add(treeSize);
+    const rootsBySource = new Map<string, Set<string>>();
+    for (const value of values) {
+      const sourceKey = sourceKeyOf(value);
+      const roots = rootsBySource.get(sourceKey) ?? new Set<string>();
+      roots.add(value.root_hash);
+      rootsBySource.set(sourceKey, roots);
+    }
+    for (const [sourceKey, roots] of rootsBySource.entries()) {
+      const otherRoots = new Set(
+        values
+          .filter((value) => sourceKeyOf(value) !== sourceKey)
+          .map((value) => value.root_hash),
+      );
+      const sourceConflicts =
+        roots.size > 1 ||
+        [...roots].some((root) => [...otherRoots].some((otherRoot) => otherRoot !== root));
+      if (sourceConflicts) {
+        conflictingSources.add(sourceKey);
+        const sizes = conflictSizesBySource.get(sourceKey) ?? new Set<number>();
+        sizes.add(treeSize);
+        conflictSizesBySource.set(sourceKey, sizes);
+      }
+      if (roots.size > 1) {
+        equivocatingSources.add(sourceKey);
+        if (sourceKey.startsWith('witness:')) {
+          witnessEquivocationIds.add(sourceKey.slice('witness:'.length));
+        }
+      }
+    }
+  }
+
+  const observationGroups = new Map<
+    string,
+    import('../ports/registry-service.js').RegistryTransparencyCheckpointObservation[]
+  >();
+  for (const observation of input.observations) {
+    const sourceKey = `${observation.observed_from_type}:${observation.observed_from_id}`;
+    const group = observationGroups.get(sourceKey);
+    if (group) group.push(observation);
+    else observationGroups.set(sourceKey, [observation]);
+  }
+  const regressingSources = new Set<string>();
+  const observationProvenance = [...observationGroups.entries()]
+    .map(([sourceKey, group]) => {
+      const first = group[0]!;
+      const orderedByTime = [...group].sort(
+        (left, right) =>
+          left.observed_at.localeCompare(right.observed_at) ||
+          left.tree_size - right.tree_size ||
+          left.observation_artifact_urn.localeCompare(right.observation_artifact_urn),
+      );
+      const latest = orderedByTime[orderedByTime.length - 1]!;
+      const treeSizes = [...new Set(group.map((observation) => observation.tree_size))].sort(
+        (left, right) => left - right,
+      );
+      const regressionDetected =
+        first.observed_from_type !== 'log' &&
+        orderedByTime.some(
+          (entry, index) =>
+            index > 0 && entry.tree_size < orderedByTime[index - 1]!.tree_size,
+        );
+      if (regressionDetected) regressingSources.add(sourceKey);
+      const maxRelayHopCount = group.reduce<number | undefined>((max, observation) => {
+        if (typeof observation.relay_hop_count !== 'number') return max;
+        return max === undefined || observation.relay_hop_count > max
+          ? observation.relay_hop_count
+          : max;
+      }, undefined);
+      return {
+        source_key: sourceKey,
+        observed_from_type: first.observed_from_type,
+        observed_from_id: first.observed_from_id,
+        observations: group.length,
+        distinct_roots: new Set(group.map((observation) => observation.root_hash)).size,
+        tree_sizes: treeSizes,
+        min_tree_size: treeSizes[0]!,
+        max_tree_size: treeSizes[treeSizes.length - 1]!,
+        latest_tree_size: latest.tree_size,
+        latest_root_hash: latest.root_hash,
+        latest_observed_at: latest.observed_at,
+        latest_observation_artifact_urn: latest.observation_artifact_urn,
+        source_channels: [
+          ...new Set(
+            group
+              .map((observation) => observation.source_channel)
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ].sort(),
+        observer_ids: [
+          ...new Set(
+            group
+              .map((observation) => observation.observer_id)
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ].sort(),
+        observer_types: [
+          ...new Set(
+            group
+              .map((observation) => observation.observer_type)
+              .filter((value): value is string => Boolean(value)),
+          ),
+        ].sort(),
+        ...(maxRelayHopCount !== undefined ? { max_relay_hop_count: maxRelayHopCount } : {}),
+        conflicting_tree_sizes: [...(conflictSizesBySource.get(sourceKey) ?? [])].sort(
+          (left, right) => left - right,
+        ),
+        equivocation_detected: equivocatingSources.has(sourceKey),
+        regression_detected: regressionDetected,
+      };
+    })
+    .sort((left, right) => left.source_key.localeCompare(right.source_key));
+
+  const evidenceSourceKeys = new Set(evidence.map((value) => sourceKeyOf(value)));
+  const distinctRoots = new Set(evidence.map((value) => value.root_hash));
+  const sortedConflictingTreeSizes = [...conflictingTreeSizes].sort((left, right) => left - right);
+  const sortedConflictingSources = [...conflictingSources].sort();
+  const sortedEquivocatingSources = [...equivocatingSources].sort();
+  const sortedRegressingSources = [...regressingSources].sort();
+  const sortedWitnessEquivocationIds = [...witnessEquivocationIds].sort();
+  const disagreementKinds = [
+    ...new Set(input.disagreements.map((disagreement) => disagreement.kind)),
+  ].sort();
+  const status =
+    evidence.length === 0
+      ? ('no_evidence' as const)
+      : sortedConflictingTreeSizes.length > 0
+        ? ('conflicting_roots' as const)
+        : sortedRegressingSources.length > 0
+          ? ('source_regression' as const)
+          : disagreementKinds.length > 0
+            ? ('disagreement_detected' as const)
+            : ('consistent' as const);
+  return {
+    observation_provenance: observationProvenance,
+    split_view: {
+      status,
+      checkpoints: input.checkpoints.length,
+      observations: input.observations.length,
+      evidence_sources: evidenceSourceKeys.size,
+      observation_sources: observationGroups.size,
+      distinct_roots: distinctRoots.size,
+      conflicting_tree_sizes: sortedConflictingTreeSizes,
+      conflicting_sources: sortedConflictingSources,
+      equivocating_sources: sortedEquivocatingSources,
+      regressing_sources: sortedRegressingSources,
+      witness_equivocation_ids: sortedWitnessEquivocationIds,
+      disagreement_kinds: disagreementKinds,
+    },
+  };
 }
 
 function latestOccurredAt(values: Array<{ occurred_at: string }>) {

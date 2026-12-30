@@ -191,6 +191,49 @@ export const TransparencyCheckpointChainSchema = z.object({
   links: z.array(TransparencyCheckpointChainLinkSchema),
 });
 
+export const TransparencyObservationSourceProvenanceSchema = z.object({
+  source_key: z.string(),
+  observed_from_type: z.enum(['log', 'witness', 'distributor', 'peer']),
+  observed_from_id: z.string(),
+  observations: z.number().int().nonnegative(),
+  distinct_roots: z.number().int().nonnegative(),
+  tree_sizes: z.array(z.number()),
+  min_tree_size: z.number(),
+  max_tree_size: z.number(),
+  latest_tree_size: z.number(),
+  latest_root_hash: z.string(),
+  latest_observed_at: z.string(),
+  latest_observation_artifact_urn: z.string(),
+  source_channels: z.array(z.string()),
+  observer_ids: z.array(z.string()),
+  observer_types: z.array(z.string()),
+  max_relay_hop_count: z.number().optional(),
+  conflicting_tree_sizes: z.array(z.number()),
+  equivocation_detected: z.boolean(),
+  regression_detected: z.boolean(),
+});
+
+export const TransparencySplitViewForensicsSchema = z.object({
+  status: z.enum([
+    'no_evidence',
+    'consistent',
+    'conflicting_roots',
+    'source_regression',
+    'disagreement_detected',
+  ]),
+  checkpoints: z.number().int().nonnegative(),
+  observations: z.number().int().nonnegative(),
+  evidence_sources: z.number().int().nonnegative(),
+  observation_sources: z.number().int().nonnegative(),
+  distinct_roots: z.number().int().nonnegative(),
+  conflicting_tree_sizes: z.array(z.number()),
+  conflicting_sources: z.array(z.string()),
+  equivocating_sources: z.array(z.string()),
+  regressing_sources: z.array(z.string()),
+  witness_equivocation_ids: z.array(z.string()),
+  disagreement_kinds: z.array(z.string()),
+});
+
 export const TransparencyLogVerificationStatusSchema = z.enum([
   'verified',
   'log_revoked',
@@ -214,6 +257,8 @@ export const TransparencyLogVerificationSchema = z.object({
   verification_status: TransparencyLogVerificationStatusSchema,
   checkpoint_history: z.array(TransparencyCheckpointDetailsSchema),
   observations: z.array(TransparencyCheckpointObservationSchema),
+  observation_provenance: z.array(TransparencyObservationSourceProvenanceSchema),
+  split_view: TransparencySplitViewForensicsSchema,
   disagreements: z.array(TransparencyCheckpointDisagreementSchema),
   gossip_events: z.array(TransparencyGossipEventSchema),
 });
