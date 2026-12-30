@@ -146,27 +146,31 @@ The trustability scenario covers:
    certification window (making the row recertification-due), plus a rejected
    unbound-claim validation recording a de facto vocabulary candidate and
    corpus analysis totals
-3. policy-package dry-run simulation of a valid and malformed publication
+3. bounded runtime de facto observations: idempotent replay, privacy-bucketed
+   distinct-principal analysis merge, per-source counts, explicit dropped
+   counts and persistence across reopen without mutating ontology packages
+4. policy-package dry-run simulation of a valid and malformed publication
    target with zero lifecycle/artifact/task/governance-log side effects
-4. aggregate usage signals (two loads, one artifact fetch, one verify, one
+5. aggregate usage signals (two loads, one artifact fetch, one verify, one
    verify failure) with counts/timestamps only and no identities
-5. consumer reliability feedback: idempotent replay, three distinct adverse
+6. consumer reliability feedback: idempotent replay, three distinct adverse
    reporters triggering `review_recommended`, sub-threshold environment
    suppression (staging hidden), and persisted counts/outcomes
-6. signed threat-intel advisory ingestion in `report` mode matching the
+7. signed threat-intel advisory ingestion in `report` mode matching the
    publication artifact digest and awaiting human action
-7. operator-current ontology declaration of v2, automatic planned
+8. operator-current ontology declaration of v2, automatic planned
    ontology-impact revalidation job creation, current-target drift report,
    and certified-impact assessment (`drift_detected`)
-8. recertification queue enrichment with usage loads, adverse feedback
+9. recertification queue enrichment with usage loads, adverse feedback
    posture, and distinct adverse reporter count
-9. fail-soft attention inbox aggregation over the persisted state (no
-   unavailable categories; recertification reliability/due and advisory
-   action-required items present) with category/severity filtering
-10. optional reopen: a fresh service over a reopened adapter must read the
-    same ontology-current/drift state, de facto terms and analysis, usage
-    signals, usage feedback summary, advisory/matches, recertification queue
-    enrichment, attention items, and governance-log state/root
+10. fail-soft attention inbox aggregation over the persisted state (no
+    unavailable categories; recertification reliability/due and advisory
+    action-required items present) with category/severity filtering
+11. optional reopen: a fresh service over a reopened adapter must read the
+    same ontology-current/drift state, de facto terms (including mixed/runtime
+    origin) and analysis runtime summaries, usage signals, usage feedback
+    summary, advisory/matches, recertification queue enrichment, attention
+    items, and governance-log state/root
 
 ## Backends exercised
 

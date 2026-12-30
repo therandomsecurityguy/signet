@@ -1256,9 +1256,15 @@ class RegistryClient:
         return self._get_json("/v1/de-facto-terms", _without_none({"status": status}))
 
     def get_de_facto_terms_analysis(
-        self, *, ontology_version: Optional[str] = None
+        self,
+        *,
+        ontology_version: Optional[str] = None,
+        origin: Optional[str] = None,
+        since: Optional[str] = None,
+        until: Optional[str] = None,
+        window_days: Optional[int] = None,
     ) -> dict[str, Any]:
-        """Read-only advisory corpus analysis of claims against resolved ontologies."""
+        """Read-only advisory analysis of claims and bounded runtime observations."""
         if ontology_version is not None and (
             not isinstance(ontology_version, str)
             or len(ontology_version) < 1
@@ -1268,9 +1274,44 @@ class RegistryClient:
                 "ontology_version must be a string between 1 and 200 characters.",
                 400,
             )
+        if origin is not None and origin not in (
+            "all",
+            "draft_validation",
+            "runtime_observation",
+        ):
+            raise RegistryClientError(
+                "origin must be one of: all, draft_validation, runtime_observation.",
+                400,
+            )
+        for field_name, value in (("since", since), ("until", until)):
+            if value is not None and (
+                not isinstance(value, str) or len(value) < 1 or len(value) > 100
+            ):
+                raise RegistryClientError(
+                    f"{field_name} must be a string between 1 and 100 characters.",
+                    400,
+                )
+        if window_days is not None and (
+            not isinstance(window_days, int)
+            or isinstance(window_days, bool)
+            or window_days < 1
+            or window_days > 365
+        ):
+            raise RegistryClientError(
+                "window_days must be an integer between 1 and 365.",
+                400,
+            )
         return self._get_json(
             "/v1/de-facto-terms/analysis",
-            _without_none({"ontology_version": ontology_version}),
+            _without_none(
+                {
+                    "ontology_version": ontology_version,
+                    "origin": origin,
+                    "since": since,
+                    "until": until,
+                    "window_days": window_days,
+                }
+            ),
         )
 
     # ---- Ontology governance (read-only, advisory) ----

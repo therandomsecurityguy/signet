@@ -70,7 +70,7 @@ export interface paths {
                     "application/json": {
                         owner_label: string;
                         namespace_id?: string;
-                        scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "tuf:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write" | "usage-feedback:write" | "revalidation:write")[];
+                        scopes?: ("read" | "write" | "lifecycle" | "skills:write" | "agents:write" | "advisories:write" | "attestations:write" | "public-keys:write" | "tuf:write" | "transparency-logs:write" | "time-aware:write" | "ontologies:write" | "policies:write" | "webhooks:write" | "usage-feedback:write" | "revalidation:write" | "de-facto:write")[];
                         ttl_days?: number;
                     };
                 };
@@ -6623,6 +6623,9 @@ export interface paths {
                                 last_seen_at: string;
                                 seen_count: number;
                                 example_publication_urns: string[];
+                                /** @enum {string} */
+                                origin?: "draft_validation" | "runtime_observation" | "mixed";
+                                runtime_observation_count?: number;
                                 reviewed_by?: string;
                                 reviewed_at?: string;
                                 promoted_into_ontology_version?: string;
@@ -6665,6 +6668,10 @@ export interface paths {
             parameters: {
                 query?: {
                     ontology_version?: string;
+                    origin?: "draft_validation" | "runtime_observation" | "all";
+                    since?: string;
+                    until?: string;
+                    window_days?: number;
                 };
                 header?: never;
                 path?: never;
@@ -6672,7 +6679,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description Read-only corpus analysis of capability claims against resolved skill-area ontologies */
+                /** @description Read-only corpus analysis of capability claims and bounded runtime observations against resolved skill-area ontologies */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -6694,6 +6701,19 @@ export interface paths {
                                 bound_in: string[];
                                 unbound_in: string[];
                                 example_version_urns: string[];
+                                /** @enum {string} */
+                                origin?: "draft_validation" | "runtime_observation" | "mixed";
+                                runtime_observations?: number;
+                                runtime_sources?: {
+                                    mcp_search: number;
+                                    api_search: number;
+                                    mcp_load: number;
+                                    custom: number;
+                                };
+                                runtime_first_observed_at?: string | null;
+                                runtime_last_observed_at?: string | null;
+                                /** @enum {string} */
+                                runtime_distinct_principals?: "0" | "1" | "2" | "3-5" | "6-10" | "11+";
                             }[];
                             ontology_versions: {
                                 ontology_version: string;
@@ -6703,6 +6723,38 @@ export interface paths {
                                 unbound_claims: number;
                                 unbound_terms: string[];
                             }[];
+                            runtime_observations?: {
+                                window_days: number | null;
+                                since: string | null;
+                                until: string | null;
+                                total_observations: number;
+                                distinct_terms: number;
+                                sources: {
+                                    mcp_search: number;
+                                    api_search: number;
+                                    mcp_load: number;
+                                    custom: number;
+                                };
+                                first_observed_at: string | null;
+                                last_observed_at: string | null;
+                                /** @enum {string} */
+                                distinct_principals: "0" | "1" | "2" | "3-5" | "6-10" | "11+";
+                                ontology_versions: {
+                                    ontology_version: string;
+                                    observations: number;
+                                    bound_observations: number;
+                                    unbound_observations: number;
+                                    unclassified_observations: number;
+                                    distinct_terms: number;
+                                }[];
+                            };
+                            filters?: {
+                                /** @enum {string} */
+                                origin: "draft_validation" | "runtime_observation" | "all";
+                                since: string | null;
+                                until: string | null;
+                                window_days: number | null;
+                            };
                         };
                     };
                 };
@@ -6720,10 +6772,211 @@ export interface paths {
                         };
                     };
                 };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
             };
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/de-facto-terms/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        request_id?: string;
+                        observations: {
+                            term: string;
+                            /** @enum {string} */
+                            source: "mcp_search" | "api_search" | "mcp_load" | "custom";
+                            ontology_version?: string;
+                            /** @enum {string} */
+                            ontology_kind?: "skill_area" | "registry_shape";
+                            observed_at?: string;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Identical observation batch replay (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            accepted: number;
+                            dropped: number;
+                            terms_recorded: number;
+                            dropped_reasons: {
+                                term_limit: number;
+                                principal_daily_limit: number;
+                            };
+                            received_at: string;
+                            request_id?: string;
+                            created: boolean;
+                            /** @enum {boolean} */
+                            advisory: true;
+                            /** @enum {boolean} */
+                            affects_ontology: false;
+                        };
+                    };
+                };
+                /** @description Bounded runtime vocabulary observations recorded */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            accepted: number;
+                            dropped: number;
+                            terms_recorded: number;
+                            dropped_reasons: {
+                                term_limit: number;
+                                principal_daily_limit: number;
+                            };
+                            received_at: string;
+                            request_id?: string;
+                            created: boolean;
+                            /** @enum {boolean} */
+                            advisory: true;
+                            /** @enum {boolean} */
+                            affects_ontology: false;
+                        };
+                    };
+                };
+                /** @description Invalid observation batch */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description de-facto:write scope or namespace denied */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description request_id conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Observation batch exceeds the byte limit */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Observation rate limit exceeded */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -6777,6 +7030,9 @@ export interface paths {
                             last_seen_at: string;
                             seen_count: number;
                             example_publication_urns: string[];
+                            /** @enum {string} */
+                            origin?: "draft_validation" | "runtime_observation" | "mixed";
+                            runtime_observation_count?: number;
                             reviewed_by?: string;
                             reviewed_at?: string;
                             promoted_into_ontology_version?: string;

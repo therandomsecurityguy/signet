@@ -1053,8 +1053,14 @@ export class RegistryClient {
     );
   }
 
-  /** Read-only advisory corpus analysis of capability claims against resolved ontologies. */
-  async getDeFactoTermsAnalysis(input?: { ontology_version?: string }) {
+  /** Read-only advisory analysis of capability claims and bounded runtime observations. */
+  async getDeFactoTermsAnalysis(input?: {
+    ontology_version?: string;
+    origin?: 'draft_validation' | 'runtime_observation' | 'all';
+    since?: string;
+    until?: string;
+    window_days?: number;
+  }) {
     return this.unwrap(
       await this.client.GET('/v1/de-facto-terms/analysis', {
         params: { query: input ?? {} },

@@ -135,6 +135,28 @@ export function buildRateLimitMiddleware(
       );
     }
 
+    // Runtime de facto observation ingestion gets its own bounded bucket on
+    // top of the general per-credential limit so feedback bursts cannot crowd
+    // out ordinary API traffic or grow unbounded aggregates.
+    if (c.req.path === '/v1/de-facto-terms/observations') {
+      const observation = await store.increment(`defacto-observation:${key}`, windowMs);
+      if (observation.count > env.DE_FACTO_OBSERVATION_RATE_LIMIT_REQUESTS) {
+        c.header(
+          'Retry-After',
+          String(Math.max(1, Math.ceil((observation.resetAt - Date.now()) / 1000))),
+        );
+        return c.json(
+          {
+            error: {
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Too many de facto observation requests. Please retry after the rate limit window resets.',
+            },
+          },
+          429,
+        );
+      }
+    }
+
     await next();
 
     if (c.res.status === 401) {

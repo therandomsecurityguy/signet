@@ -1325,10 +1325,15 @@ export class InMemoryRegistryConnector implements RegistryConnector {
     input: RegistryGetDeFactoTermsAnalysisInput,
     _ctx: ExecutionContext,
   ): Promise<RegistryGetDeFactoTermsAnalysisOutput> {
+    const filters = {
+      ...(input.ontology_version !== undefined ? { ontology_version: input.ontology_version } : {}),
+      ...(input.origin !== undefined ? { origin: input.origin } : {}),
+      ...(input.since !== undefined ? { since: input.since } : {}),
+      ...(input.until !== undefined ? { until: input.until } : {}),
+      ...(input.window_days !== undefined ? { window_days: input.window_days } : {}),
+    };
     return await this.verifier.analyzeDeFactoVocabulary(
-      input.ontology_version !== undefined
-        ? { ontology_version: input.ontology_version }
-        : undefined,
+      Object.keys(filters).length > 0 ? filters : undefined,
     );
   }
 

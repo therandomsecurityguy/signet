@@ -1,0 +1,8 @@
+name: DEFACTO_OBSERVATION_TERM
+doc: Operator-only bounded daily aggregate of runtime de facto vocabulary observations for one normalized term. Holds counts by source and day, bucketed pseudonymous principal references, and bounded ontology-version counts; never raw prompts, tokens, or display identities.
+urn_template: "urn:sg:defacto-observation:term:{term}"
+key_fields:
+  - term
+aspects:
+  - Ownership
+  - Tags

@@ -141,6 +141,14 @@ export function deFactoTermUrn(term: string): DeFactoTermUrn {
   return `urn:sg:defacto-term:${encodeUrnSegment(term)}` as const;
 }
 
+export type DeFactoObservationTermUrn = `urn:sg:defacto-observation:term:${string}`;
+
+export function deFactoObservationTermUrn(term: string): DeFactoObservationTermUrn {
+  return `urn:sg:defacto-observation:term:${encodeUrnSegment(term)}` as const;
+}
+
+export const DEFACTO_OBSERVATION_STATE_URN = 'urn:sg:defacto-observation:state' as const;
+
 export type ProvAgentUrn = `urn:sg:prov-agent:${string}`;
 
 export function provAgentUrn(agent_name: string): ProvAgentUrn {

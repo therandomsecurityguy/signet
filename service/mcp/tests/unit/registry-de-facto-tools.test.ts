@@ -111,13 +111,29 @@ describe('de facto vocabulary tool schemas', () => {
     ]) {
       expect(RegistryListDeFactoTermsInputSchema.safeParse(payload).success).toBe(false);
     }
-    for (const payload of [{}, { ontology_version: 'skill-area/v1' }, { ontology_version: 'x'.repeat(200) }]) {
+    for (const payload of [
+      {},
+      { ontology_version: 'skill-area/v1' },
+      { ontology_version: 'x'.repeat(200) },
+      {
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        window_days: 30,
+      },
+    ]) {
       expect(RegistryGetDeFactoTermsAnalysisInputSchema.safeParse(payload).success).toBe(true);
     }
     for (const payload of [
       { ontology_version: '' },
       { ontology_version: 'x'.repeat(201) },
       { ontology_version: 1 },
+      { origin: 'bogus' },
+      { since: '' },
+      { until: 'x'.repeat(101) },
+      { window_days: 0 },
+      { window_days: 366 },
+      { window_days: 1.5 },
       null,
       [],
     ]) {
@@ -259,6 +275,21 @@ describe('RegistryServiceConnector de facto vocabulary reads', () => {
     expect(analyzeDeFactoVocabulary).toHaveBeenLastCalledWith({
       ontology_version: 'skill-area/v1',
     });
+    await connector.getDeFactoTermsAnalysis(
+      {
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00.000Z',
+        until: '2026-12-31T00:00:00.000Z',
+        window_days: 30,
+      },
+      ctx,
+    );
+    expect(analyzeDeFactoVocabulary).toHaveBeenLastCalledWith({
+      origin: 'runtime_observation',
+      since: '2026-01-01T00:00:00.000Z',
+      until: '2026-12-31T00:00:00.000Z',
+      window_days: 30,
+    });
     await connector.getDeFactoTermsAnalysis({}, ctx);
     expect(analyzeDeFactoVocabulary).toHaveBeenLastCalledWith(undefined);
   });
@@ -311,6 +342,24 @@ describe('InMemoryRegistryConnector de facto vocabulary reads', () => {
       },
       candidates: [],
       ontology_versions: [],
+      filters: {
+        origin: 'all',
+        since: null,
+        until: null,
+        window_days: null,
+      },
+      runtime_observations: {
+        window_days: null,
+        since: null,
+        until: null,
+        total_observations: 0,
+        distinct_terms: 0,
+        sources: { mcp_search: 0, api_search: 0, mcp_load: 0, custom: 0 },
+        first_observed_at: null,
+        last_observed_at: null,
+        distinct_principals: '0',
+        ontology_versions: [],
+      },
     });
   });
 

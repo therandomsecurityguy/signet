@@ -109,6 +109,29 @@ describe('de-facto-terms CLI parsing', () => {
       action: 'analysis',
       args: { 'ontology-version': 'skill-area/v1' },
     });
+    expect(
+      parseArgs([
+        'de-facto-terms',
+        'analysis',
+        '--origin',
+        'runtime_observation',
+        '--since',
+        '2026-01-01T00:00:00Z',
+        '--until',
+        '2026-12-31T00:00:00Z',
+        '--window-days',
+        '30',
+      ]),
+    ).toEqual({
+      group: 'de-facto-terms',
+      action: 'analysis',
+      args: {
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00Z',
+        until: '2026-12-31T00:00:00Z',
+        'window-days': '30',
+      },
+    });
   });
 
   it('rejects unknown actions', () => {
@@ -129,6 +152,7 @@ describe('HttpRegistryOperatorApiClient de facto vocabulary reads', () => {
     const payloads = [
       { terms: [] },
       { terms: [] },
+      { totals: {}, candidates: [], ontology_versions: [] },
       { totals: {}, candidates: [], ontology_versions: [] },
       { totals: {}, candidates: [], ontology_versions: [] },
     ];
@@ -156,11 +180,20 @@ describe('HttpRegistryOperatorApiClient de facto vocabulary reads', () => {
     await expect(
       client.getDeFactoTermsAnalysis({ ontologyVersion: 'skill-area/v1' }),
     ).resolves.toMatchObject({ candidates: [] });
+    await expect(
+      client.getDeFactoTermsAnalysis({
+        origin: 'runtime_observation',
+        since: '2026-01-01T00:00:00Z',
+        until: '2026-12-31T00:00:00Z',
+        windowDays: 30,
+      }),
+    ).resolves.toMatchObject({ candidates: [] });
     expect(calls.map((call) => call.url)).toEqual([
       'https://api.example.test/v1/de-facto-terms',
       'https://api.example.test/v1/de-facto-terms?status=promoted',
       'https://api.example.test/v1/de-facto-terms/analysis',
       'https://api.example.test/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1',
+      'https://api.example.test/v1/de-facto-terms/analysis?origin=runtime_observation&since=2026-01-01T00%3A00%3A00Z&until=2026-12-31T00%3A00%3A00Z&window_days=30',
     ]);
     for (const call of calls) {
       expect(call.method).toBe('GET');
@@ -182,6 +215,16 @@ describe('runDeFactoTermsCommand', () => {
       [
         'analysis',
         { 'ontology-version': 'skill-area/v1' },
+        { totals: {}, candidates: [], ontology_versions: [] },
+      ],
+      [
+        'analysis',
+        {
+          origin: 'runtime_observation',
+          since: '2026-01-01T00:00:00Z',
+          until: '2026-12-31T00:00:00Z',
+          'window-days': '30',
+        },
         { totals: {}, candidates: [], ontology_versions: [] },
       ],
     ] as const) {
@@ -219,6 +262,28 @@ describe('runDeFactoTermsCommand', () => {
       [
         'analysis',
         { 'ontology-version': ['a', 'b'] },
+        DE_FACTO_TERMS_USAGE.analysis,
+      ],
+      ['analysis', { origin: '' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { origin: 'bogus' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { origin: true }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { since: '' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { since: 'not-a-date' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { since: 'x'.repeat(101) }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { until: 'not-a-date' }, DE_FACTO_TERMS_USAGE.analysis],
+      [
+        'analysis',
+        { since: '2026-12-31T00:00:00Z', until: '2026-01-01T00:00:00Z' },
+        DE_FACTO_TERMS_USAGE.analysis,
+      ],
+      ['analysis', { 'window-days': '0' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { 'window-days': '366' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { 'window-days': 'abc' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { 'window-days': '30.5' }, DE_FACTO_TERMS_USAGE.analysis],
+      ['analysis', { 'window-days': true }, DE_FACTO_TERMS_USAGE.analysis],
+      [
+        'analysis',
+        { 'window-days': ['30'] },
         DE_FACTO_TERMS_USAGE.analysis,
       ],
     ] as const) {
@@ -265,6 +330,18 @@ describe('runCli de-facto-terms dispatch', () => {
       [
         ['de-facto-terms', 'analysis', '--ontology-version', 'skill-area/v1'],
         'https://api.example.test/v1/de-facto-terms/analysis?ontology_version=skill-area%2Fv1',
+        { totals: {}, candidates: [], ontology_versions: [] },
+      ],
+      [
+        [
+          'de-facto-terms',
+          'analysis',
+          '--origin',
+          'runtime_observation',
+          '--window-days',
+          '30',
+        ],
+        'https://api.example.test/v1/de-facto-terms/analysis?origin=runtime_observation&window_days=30',
         { totals: {}, candidates: [], ontology_versions: [] },
       ],
     ] as const) {

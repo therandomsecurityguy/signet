@@ -159,6 +159,10 @@ export type RegistryOperatorApiClient = {
   }): Promise<Record<string, unknown>>;
   getDeFactoTermsAnalysis(options?: {
     ontologyVersion?: string;
+    origin?: 'draft_validation' | 'runtime_observation' | 'all';
+    since?: string;
+    until?: string;
+    windowDays?: number;
   }): Promise<Record<string, unknown>>;
   getUsageSignal(options: {
     publicationUrn?: string;
@@ -946,10 +950,20 @@ export class HttpRegistryOperatorApiClient implements RegistryOperatorApiClient 
   }
 
   async getDeFactoTermsAnalysis(
-    options: { ontologyVersion?: string } = {},
+    options: {
+      ontologyVersion?: string;
+      origin?: 'draft_validation' | 'runtime_observation' | 'all';
+      since?: string;
+      until?: string;
+      windowDays?: number;
+    } = {},
   ): Promise<Record<string, unknown>> {
     const query = new URLSearchParams();
     if (options.ontologyVersion) query.set('ontology_version', options.ontologyVersion);
+    if (options.origin) query.set('origin', options.origin);
+    if (options.since) query.set('since', options.since);
+    if (options.until) query.set('until', options.until);
+    if (options.windowDays !== undefined) query.set('window_days', String(options.windowDays));
     const search = query.toString();
     return await this.fetchJson(`/v1/de-facto-terms/analysis${search ? `?${search}` : ''}`);
   }

@@ -1711,10 +1711,21 @@ export type DeFactoTermDetails = {
   last_seen_at: string;
   seen_count: number;
   example_publication_urns: string[];
+  origin?: 'draft_validation' | 'runtime_observation' | 'mixed';
+  runtime_observation_count?: number;
   reviewed_by?: string;
   reviewed_at?: string;
   promoted_into_ontology_version?: string;
 };
+
+export type DeFactoSourceCounts = {
+  mcp_search: number;
+  api_search: number;
+  mcp_load: number;
+  custom: number;
+};
+
+export type DeFactoPrincipalBucket = '0' | '1' | '2' | '3-5' | '6-10' | '11+';
 
 export type DeFactoVocabularyTotals = {
   versions_analyzed: number;
@@ -1732,6 +1743,34 @@ export type DeFactoTermCandidateAnalysis = {
   bound_in: string[];
   unbound_in: string[];
   example_version_urns: string[];
+  origin?: 'draft_validation' | 'runtime_observation' | 'mixed';
+  runtime_observations?: number;
+  runtime_sources?: DeFactoSourceCounts;
+  runtime_first_observed_at?: string | null;
+  runtime_last_observed_at?: string | null;
+  runtime_distinct_principals?: DeFactoPrincipalBucket;
+};
+
+export type DeFactoRuntimeOntologyAnalysis = {
+  ontology_version: string;
+  observations: number;
+  bound_observations: number;
+  unbound_observations: number;
+  unclassified_observations: number;
+  distinct_terms: number;
+};
+
+export type DeFactoRuntimeObservationSummary = {
+  window_days: number | null;
+  since: string | null;
+  until: string | null;
+  total_observations: number;
+  distinct_terms: number;
+  sources: DeFactoSourceCounts;
+  first_observed_at: string | null;
+  last_observed_at: string | null;
+  distinct_principals: DeFactoPrincipalBucket;
+  ontology_versions: DeFactoRuntimeOntologyAnalysis[];
 };
 
 export type DeFactoOntologyAnalysis = {
@@ -1747,6 +1786,13 @@ export type DeFactoVocabularyAnalysis = {
   totals: DeFactoVocabularyTotals;
   candidates: DeFactoTermCandidateAnalysis[];
   ontology_versions: DeFactoOntologyAnalysis[];
+  runtime_observations?: DeFactoRuntimeObservationSummary;
+  filters?: {
+    origin: 'draft_validation' | 'runtime_observation' | 'all';
+    since: string | null;
+    until: string | null;
+    window_days: number | null;
+  };
 };
 
 export type ReviewDeFactoTermInput = {
@@ -2058,6 +2104,10 @@ export interface RegistryApiClient {
   listDeFactoTerms(opts?: { status?: DeFactoTermDetails['status'] }): Promise<{ terms: DeFactoTermDetails[] }>;
   getDeFactoTermsAnalysis(opts?: {
     ontologyVersion?: string;
+    origin?: 'draft_validation' | 'runtime_observation' | 'all';
+    since?: string;
+    until?: string;
+    windowDays?: number;
   }): Promise<DeFactoVocabularyAnalysis>;
   reviewDeFactoTerm(
     term: string,
@@ -3064,9 +3114,17 @@ export class HttpRegistryApiClient implements RegistryApiClient {
 
   async getDeFactoTermsAnalysis(opts?: {
     ontologyVersion?: string;
+    origin?: 'draft_validation' | 'runtime_observation' | 'all';
+    since?: string;
+    until?: string;
+    windowDays?: number;
   }): Promise<DeFactoVocabularyAnalysis> {
     const query = new URLSearchParams();
     if (opts?.ontologyVersion) query.set('ontology_version', opts.ontologyVersion);
+    if (opts?.origin) query.set('origin', opts.origin);
+    if (opts?.since) query.set('since', opts.since);
+    if (opts?.until) query.set('until', opts.until);
+    if (opts?.windowDays !== undefined) query.set('window_days', String(opts.windowDays));
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
     return await this.fetchJson(`/v1/de-facto-terms/analysis${suffix}`);
   }

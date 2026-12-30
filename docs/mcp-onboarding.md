@@ -75,8 +75,9 @@ All tools are read-only. The canonical list is the source of truth
   `root_urn` (optional `depth` 1..5, default 3): deterministic sorted nodes
   (`id`, `urn`, `entity_type`, `label`, `properties`) and outbound edges (`id`,
   `from_urn`, `to_urn`, `predicate`, `label`); operator-only webhook
-  configuration/delivery, usage-feedback, and TUF client-state custody entities
-  and relation edges are excluded; missing or operator-only roots return
+  configuration/delivery, usage-feedback, runtime de facto observation
+  aggregate/state, and TUF client-state custody entities and relation edges are
+  excluded; missing or operator-only roots return
   `GRAPH_ROOT_NOT_FOUND`; no writes
 - `registry.list_commits` — read-only time-aware commit summaries with optional
   ISO-like `valid_at` and `transaction_as_of` temporal filters; no writes
@@ -287,15 +288,20 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   recertification
 - `registry.list_de_facto_terms` — read-only list of de facto vocabulary terms
   sorted by term: URN, term, status (candidate/promoted/rejected), first/last
-  seen timestamps, seen_count, example publication URNs, and optional
-  review/promotion metadata; optional exact `status` filter; no writes,
-  candidate recording, or promotion
-- `registry.get_de_facto_terms_analysis` — read-only advisory corpus analysis
-  over skill/agent version snapshots: totals, per-term occurrences with
-  bound/unbound ontology versions and example version URNs (occurrences desc,
-  then term asc), and per-ontology statistics; optional exact
-  `ontology_version` filter; no writes, candidate recording, promotion, or
-  ontology mutation
+  seen timestamps, seen_count, example publication URNs, optional
+  origin/runtime_observation_count, and optional review/promotion metadata;
+  optional exact `status` filter; no writes, candidate recording, or promotion
+- `registry.get_de_facto_terms_analysis` — read-only advisory analysis over
+  skill/agent version snapshots and bounded runtime de facto observation
+  aggregates: validation totals, per-term occurrences plus additive runtime
+  totals/sources/first-last/privacy-bucketed distinct principals with
+  bound/unbound ontology versions and example version URNs, per-ontology
+  validation statistics, and an additive `runtime_observations` summary plus
+  `filters`; optional exact `ontology_version`, `origin`
+  (all/draft_validation/runtime_observation), inclusive `since`/`until`, and
+  `window_days` 1..365 filters; no writes, candidate recording, promotion,
+  ontology mutation, raw runtime content, or actor identities (runtime
+  ingestion itself is API-only and not exposed as an MCP write tool)
 - `registry.get_usage_signal` — read-only aggregate deployment-local usage
   counts for exactly one target (`publication_urn` or `artifact_sha256`):
   kind, load/artifact-fetch/verify/verify-failure counts, last-* timestamps,

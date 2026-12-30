@@ -195,6 +195,12 @@ const EnvSchema = z.object({
   // bucket, which cannot see guessing attempts (each guess is a new key).
   AUTH_FAILURE_LIMIT: z.coerce.number().int().positive().default(20),
   AUTH_FAILURE_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60_000),
+  // Runtime de facto observation feed limits: bounded daily aggregates,
+  // per-principal quota, and a dedicated per-credential rate bucket.
+  DE_FACTO_OBSERVATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  DE_FACTO_OBSERVATION_MAX_TERMS: z.coerce.number().int().min(1).max(10_000).default(2_000),
+  DE_FACTO_OBSERVATION_PRINCIPAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(100_000).default(1_000),
+  DE_FACTO_OBSERVATION_RATE_LIMIT_REQUESTS: z.coerce.number().int().positive().max(1_000).default(60),
   REDIS_URL: z.string().optional(),
   // Trust event feed: the SSE stream polls the shared governance log for new
   // events on this cadence (cross-replica safe; delivery latency = cadence).

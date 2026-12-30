@@ -7,6 +7,8 @@ import {
   agentUrn,
   agentVersionUrn,
   artifactUrn,
+  DEFACTO_OBSERVATION_STATE_URN,
+  deFactoObservationTermUrn,
   deFactoTermUrn,
   harnessUrn,
   ontologyPackageVersionUrn,
@@ -124,6 +126,35 @@ import {
   usageFeedbackAttention,
   validateFeedbackOccurredAt,
 } from './usage-feedback.js';
+import {
+  DE_FACTO_OBSERVATION_MAX_DAILY_PRINCIPALS,
+  DE_FACTO_OBSERVATION_MAX_LEDGER_ENTRIES,
+  DE_FACTO_OBSERVATION_SCHEMA,
+  DE_FACTO_OBSERVATION_TERM_SCHEMA,
+  aggregateDeFactoObservationBuckets,
+  deFactoObservationDay,
+  deFactoObservationRequestKey,
+  deFactoPrincipalBucket,
+  emptyDeFactoSourceCounts,
+  makeDeFactoObservationReceipt,
+  mergeDeFactoObservationBuckets,
+  normalizeDeFactoObservationBatch,
+  parseDeFactoAnalysisFilters,
+  parseDeFactoObservationState,
+  pruneDeFactoObservationState,
+  resolveDeFactoObservationLimits,
+  totalObservedFromBuckets,
+  type DeFactoObservationLedgerEntry,
+  type DeFactoObservationLimits,
+  type NormalizedDeFactoObservation,
+} from './de-facto-observations.js';
+
+class DeFactoObservationReplaySignal extends Error {
+  constructor(readonly entry: DeFactoObservationLedgerEntry) {
+    super('de facto observation request already recorded');
+    this.name = 'DeFactoObservationReplaySignal';
+  }
+}
 import type {
   CreateSkillDraftInput,
   CreateAgentDraftInput,
@@ -259,6 +290,8 @@ export class DefaultRegistryService implements RegistryService {
        * never silently skips unexecuted semantics.
        */
       shaclRuntime?: { url: string; token?: string };
+      /** Bounded runtime de facto observation feed limits. */
+      deFactoObservations?: Partial<DeFactoObservationLimits>;
     },
   ) {
     this.ontologyCurrent = new OntologyCurrentDeclarations({
@@ -11980,31 +12013,326 @@ export class DefaultRegistryService implements RegistryService {
     }
   }
 
+  private async replaceNodeAtomically(
+    urn: string,
+    entityType: 'DEFACTO_OBSERVATION_TERM' | 'DEFACTO_OBSERVATION_STATE',
+    buildNext: (existingProperties: Record<string, unknown> | null) => Record<string, unknown>,
+  ): Promise<GraphNode> {
+    let observed = await this.deps.graph.getNode(urn);
+    const attempts = 16;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      if (observed && observed.entity_type !== entityType) {
+        throw new RegistryCoreError('DEFACTO_OBSERVATION_CONFLICT', 'De facto observation node has an unexpected type.');
+      }
+      if (!observed) {
+        const inserted = await this.deps.graph.insertNodeIfAbsent({
+          urn,
+          entity_type: entityType,
+          properties: buildNext(null),
+        });
+        if (inserted.created) return inserted.node;
+        observed = inserted.node;
+        continue;
+      }
+      const next: GraphNode = {
+        urn,
+        entity_type: entityType,
+        properties: buildNext(observed.properties),
+      };
+      const result = await this.deps.graph.replaceNodeIfUnchanged(next, {
+        entity_type: observed.entity_type,
+        properties: observed.properties,
+      });
+      if (result.updated && result.node) return result.node;
+      observed = result.node ?? (await this.deps.graph.getNode(urn));
+    }
+    throw new RegistryCoreError(
+      'DEFACTO_OBSERVATION_CONFLICT',
+      'De facto observation aggregation conflicted with a concurrent writer.',
+    );
+  }
+
+  async recordDeFactoObservations(input: {
+    actor_type: string;
+    actor_ref: string;
+    request_id?: string;
+    observations: import('../ports/registry-service.js').RegistryDeFactoObservationInput[];
+  }): Promise<import('../ports/registry-service.js').RegistryDeFactoObservationReceipt> {
+    const limits = resolveDeFactoObservationLimits(this.deps.deFactoObservations);
+    const now = new Date();
+    const nowMs = now.getTime();
+    const receivedAt = now.toISOString();
+    const today = deFactoObservationDay(nowMs);
+    const normalized = normalizeDeFactoObservationBatch(input, nowMs, limits);
+
+    const existingStateNode = await this.deps.graph.getNode(DEFACTO_OBSERVATION_STATE_URN);
+    if (existingStateNode && existingStateNode.entity_type !== 'DEFACTO_OBSERVATION_STATE') {
+      throw new RegistryCoreError('DEFACTO_OBSERVATION_CONFLICT', 'De facto observation state node has an unexpected type.');
+    }
+    const parsedState = pruneDeFactoObservationState(
+      parseDeFactoObservationState(existingStateNode?.properties, receivedAt),
+      nowMs,
+      today,
+    );
+    const requestKey = normalized.request_id
+      ? deFactoObservationRequestKey(input.actor_ref, normalized.request_id)
+      : undefined;
+    if (requestKey) {
+      const replay = parsedState.request_ledger.find((entry) => entry.key === requestKey);
+      if (replay) {
+        if (replay.digest !== normalized.digest) {
+          throw new RegistryCoreError(
+            'DEFACTO_OBSERVATION_CONFLICT',
+            'request_id already recorded a different de facto observation batch.',
+          );
+        }
+        return makeDeFactoObservationReceipt({
+          accepted: replay.accepted,
+          dropped: replay.dropped,
+          dropped_term_limit: replay.dropped_term_limit,
+          dropped_principal_daily_limit: replay.dropped_principal_daily_limit,
+          terms_recorded: replay.terms_recorded,
+          received_at: replay.received_at,
+          ...(normalized.request_id ? { request_id: normalized.request_id } : {}),
+          created: false,
+        });
+      }
+    }
+
+    const observationNodes = await this.deps.graph.listNodesByType('DEFACTO_OBSERVATION_TERM');
+    const existingTerms = new Set<string>();
+    for (const node of observationNodes) {
+      const term = stringOrUndefined(node.properties['term']);
+      if (term) existingTerms.add(term);
+    }
+    const initialTrackedTerms = observationNodes.length;
+
+    let accepted = 0;
+    let dropped = 0;
+    let droppedTermLimit = 0;
+    let droppedPrincipalDailyLimit = 0;
+    let acceptedByTerm = new Map<string, NormalizedDeFactoObservation[]>();
+    let receiptRecord: DeFactoObservationLedgerEntry | null = null;
+    try {
+      // Reserve quota/idempotency/term cardinality atomically in the singleton
+      // state before touching per-term aggregates, so concurrent batches cannot
+      // bypass the per-principal daily cap or tracked-term cap through stale reads.
+      await this.replaceNodeAtomically(
+        DEFACTO_OBSERVATION_STATE_URN,
+        'DEFACTO_OBSERVATION_STATE',
+        (existingProperties) => {
+          const current = pruneDeFactoObservationState(
+            parseDeFactoObservationState(existingProperties, receivedAt),
+            nowMs,
+            today,
+          );
+          if (requestKey) {
+            const replay = current.request_ledger.find((entry) => entry.key === requestKey);
+            if (replay) {
+              if (replay.digest !== normalized.digest) {
+                throw new RegistryCoreError(
+                  'DEFACTO_OBSERVATION_CONFLICT',
+                  'request_id already recorded a different de facto observation batch.',
+                );
+              }
+              throw new DeFactoObservationReplaySignal(replay);
+            }
+          }
+          const nextCounts = { ...current.daily_principal_counts };
+          const alreadyTrackedPrincipal = Object.prototype.hasOwnProperty.call(
+            nextCounts,
+            input.actor_ref,
+          );
+          let remainingPrincipal =
+            alreadyTrackedPrincipal ||
+            Object.keys(nextCounts).length < DE_FACTO_OBSERVATION_MAX_DAILY_PRINCIPALS
+              ? Math.max(0, limits.principal_daily_limit - (nextCounts[input.actor_ref] ?? 0))
+              : 0;
+          let trackedTerms = Math.max(current.tracked_terms, initialTrackedTerms);
+          accepted = 0;
+          dropped = 0;
+          droppedTermLimit = 0;
+          droppedPrincipalDailyLimit = 0;
+          acceptedByTerm = new Map();
+          const newTermsInBatch = new Set<string>();
+          for (const observation of normalized.observations) {
+            if (remainingPrincipal <= 0) {
+              dropped += 1;
+              droppedPrincipalDailyLimit += 1;
+              continue;
+            }
+            const knownTerm =
+              existingTerms.has(observation.term) || newTermsInBatch.has(observation.term);
+            if (!knownTerm && trackedTerms >= limits.max_terms) {
+              dropped += 1;
+              droppedTermLimit += 1;
+              continue;
+            }
+            if (!knownTerm) {
+              newTermsInBatch.add(observation.term);
+              trackedTerms += 1;
+            }
+            const group = acceptedByTerm.get(observation.term) ?? [];
+            group.push(observation);
+            acceptedByTerm.set(observation.term, group);
+            accepted += 1;
+            remainingPrincipal -= 1;
+          }
+          if (accepted > 0) {
+            nextCounts[input.actor_ref] = (nextCounts[input.actor_ref] ?? 0) + accepted;
+          }
+          const ledger = [...current.request_ledger];
+          if (requestKey) {
+            ledger.push({
+              key: requestKey,
+              digest: normalized.digest,
+              accepted,
+              dropped,
+              dropped_term_limit: droppedTermLimit,
+              dropped_principal_daily_limit: droppedPrincipalDailyLimit,
+              terms_recorded: acceptedByTerm.size,
+              received_at: receivedAt,
+              created_at: receivedAt,
+            });
+          }
+          return {
+            schema: DE_FACTO_OBSERVATION_SCHEMA,
+            total_batches: current.total_batches + 1,
+            total_accepted: current.total_accepted + accepted,
+            total_dropped: current.total_dropped + dropped,
+            tracked_terms: trackedTerms,
+            daily_date: today,
+            daily_principal_counts: nextCounts,
+            request_ledger: ledger.slice(-DE_FACTO_OBSERVATION_MAX_LEDGER_ENTRIES),
+            updated_at: receivedAt,
+          };
+        },
+      );
+    } catch (err) {
+      if (err instanceof DeFactoObservationReplaySignal) {
+        receiptRecord = err.entry;
+      } else {
+        throw err;
+      }
+    }
+    if (receiptRecord) {
+      return makeDeFactoObservationReceipt({
+        accepted: receiptRecord.accepted,
+        dropped: receiptRecord.dropped,
+        dropped_term_limit: receiptRecord.dropped_term_limit,
+        dropped_principal_daily_limit: receiptRecord.dropped_principal_daily_limit,
+        terms_recorded: receiptRecord.terms_recorded,
+        received_at: receiptRecord.received_at,
+        ...(normalized.request_id ? { request_id: normalized.request_id } : {}),
+        created: false,
+      });
+    }
+
+    // State quota/idempotency committed: now merge the accepted observations
+    // into the bounded per-term daily aggregates (same CAS retry discipline).
+    for (const [term, observations] of acceptedByTerm) {
+      await this.replaceNodeAtomically(
+        deFactoObservationTermUrn(term),
+        'DEFACTO_OBSERVATION_TERM',
+        (existingProperties) => ({
+          schema: DE_FACTO_OBSERVATION_TERM_SCHEMA,
+          term,
+          buckets: mergeDeFactoObservationBuckets({
+            existing: existingProperties?.['buckets'],
+            observations,
+            actorRef: input.actor_ref,
+            nowMs,
+            retentionDays: limits.retention_days,
+          }),
+          updated_at: receivedAt,
+        }),
+      );
+      const observedTimes = observations.map((entry) => entry.observed_at).sort();
+      const firstObserved = observedTimes[0] ?? receivedAt;
+      const lastObserved = observedTimes.at(-1) ?? receivedAt;
+      await this.deps.graph.insertNodeIfAbsent({
+        urn: deFactoTermUrn(term),
+        entity_type: 'DEFACTO_TERM',
+        properties: {
+          term,
+          status: 'candidate',
+          origin: 'runtime_observation',
+          first_seen_at: firstObserved,
+          last_seen_at: lastObserved,
+          seen_count: 0,
+          example_publication_urns: [],
+        },
+      });
+    }
+
+    return makeDeFactoObservationReceipt({
+      accepted,
+      dropped,
+      dropped_term_limit: droppedTermLimit,
+      dropped_principal_daily_limit: droppedPrincipalDailyLimit,
+      terms_recorded: acceptedByTerm.size,
+      received_at: receivedAt,
+      ...(normalized.request_id ? { request_id: normalized.request_id } : {}),
+      created: true,
+    });
+  }
+
   async listDeFactoTerms(input?: { status?: 'candidate' | 'promoted' | 'rejected' }): Promise<{ terms: import('../ports/registry-service.js').RegistryDeFactoTermDetails[] }> {
     const nodes = await this.deps.graph.listNodesByType('DEFACTO_TERM');
+    const runtimeByTerm = new Map<string, number>();
+    for (const node of await this.deps.graph.listNodesByType('DEFACTO_OBSERVATION_TERM')) {
+      const term = stringOrUndefined(node.properties['term']);
+      if (!term) continue;
+      runtimeByTerm.set(term, totalObservedFromBuckets(node.properties['buckets']));
+    }
     const terms = nodes
-      .map((node) => this.toDeFactoTermDetails(node))
+      .map((node) => {
+        const details = this.toDeFactoTermDetails(node);
+        const runtimeCount = runtimeByTerm.get(details.term) ?? 0;
+        const hasValidation =
+          details.seen_count > 0 || details.example_publication_urns.length > 0;
+        const origin: 'draft_validation' | 'runtime_observation' | 'mixed' = hasValidation
+          ? runtimeCount > 0
+            ? 'mixed'
+            : 'draft_validation'
+          : runtimeCount > 0 || stringOrUndefined(node.properties['origin']) === 'runtime_observation'
+            ? 'runtime_observation'
+            : 'draft_validation';
+        return {
+          ...details,
+          origin,
+          runtime_observation_count: runtimeCount,
+        };
+      })
       .filter((term) => !input?.status || term.status === input.status);
     terms.sort((left, right) => left.term.localeCompare(right.term));
     return { terms };
   }
 
   /**
-   * Read-only corpus analysis for ontology curation: every capability claim
-   * across skill/agent version snapshots is classified as bound or unbound
-   * against the version's resolved skill-area ontology (exact concept-id
-   * binding — the rule validation enforces). Versions without a resolvable
-   * ontology contribute to the totals but cannot be classified. No writes:
-   * de facto candidates are still recorded at validation time and promotion
-   * remains human-reviewed.
+   * Read-only advisory analysis for ontology curation. Validation-origin
+   * evidence classifies every capability claim across skill/agent version
+   * snapshots against its resolved skill-area ontology (exact concept-id
+   * binding — the rule validation enforces). Runtime-origin evidence merges
+   * bounded daily observation aggregates recorded through the API-only feed,
+   * with optional origin and time-window filters. No writes, no automatic
+   * ontology mutation; promotion stays human-reviewed.
    */
   async analyzeDeFactoVocabulary(
-    input?: { ontology_version?: string },
+    input?: {
+      ontology_version?: string;
+      origin?: 'draft_validation' | 'runtime_observation' | 'all';
+      since?: string;
+      until?: string;
+      window_days?: number;
+    },
   ): Promise<import('../ports/registry-service.js').RegistryDeFactoVocabularyAnalysis> {
-    const versionNodes = [
-      ...(await this.deps.graph.listNodesByType('SKILL_VERSION')),
-      ...(await this.deps.graph.listNodesByType('AGENT_VERSION')),
-    ].sort((left, right) => left.urn.localeCompare(right.urn));
+    const limits = resolveDeFactoObservationLimits(this.deps.deFactoObservations);
+    const now = new Date();
+    const nowMs = now.getTime();
+    const filters = parseDeFactoAnalysisFilters(input, nowMs, limits);
+    const includeValidation = filters.origin !== 'runtime_observation';
+    const includeRuntime = filters.origin !== 'draft_validation';
 
     const ontologyCache = new Map<string, OntologyDocument | null>();
     const resolveOntologyDocument = async (ontologyVersion: string): Promise<OntologyDocument | null> => {
@@ -12025,7 +12353,7 @@ export class DefaultRegistryService implements RegistryService {
       unbound_claims: 0,
     };
     const distinctClaims = new Set<string>();
-    const candidates = new Map<
+    const validationCandidates = new Map<
       string,
       { occurrences: number; bound: Set<string>; unbound: Set<string>; examples: string[] }
     >();
@@ -12034,69 +12362,256 @@ export class DefaultRegistryService implements RegistryService {
       { versions: number; claims_total: number; distinct: Set<string>; unbound_claims: number; unbound_terms: Set<string> }
     >();
 
-    for (const node of versionNodes) {
-      const ontologyVersion = stringOrUndefined(node.properties['ontology_version']);
-      if (input?.ontology_version && ontologyVersion !== input.ontology_version) continue;
-      totals.versions_analyzed += 1;
-      const ontologyStats = ontologyVersion
-        ? (perOntology.get(ontologyVersion) ?? {
-            versions: 0,
-            claims_total: 0,
-            distinct: new Set<string>(),
-            unbound_claims: 0,
-            unbound_terms: new Set<string>(),
-          })
-        : null;
-      if (ontologyVersion && ontologyStats) {
-        ontologyStats.versions += 1;
-        perOntology.set(ontologyVersion, ontologyStats);
-      }
-      const claims = Array.isArray(node.properties['capability_claims'])
-        ? (node.properties['capability_claims'] as unknown[]).filter((claim): claim is string => typeof claim === 'string')
-        : [];
-      if (claims.length === 0) continue;
-      totals.versions_with_claims += 1;
-      const document = ontologyVersion ? await resolveOntologyDocument(ontologyVersion) : null;
-      if (!document) totals.versions_without_ontology += 1;
-      const known = document ? new Set(document.concepts.map((concept) => concept.id)) : null;
-      for (const claim of [...claims].sort()) {
-        totals.claims_total += 1;
-        distinctClaims.add(claim);
-        const entry = candidates.get(claim) ?? { occurrences: 0, bound: new Set<string>(), unbound: new Set<string>(), examples: [] };
-        entry.occurrences += 1;
-        if (entry.examples.length < 3) entry.examples.push(node.urn);
-        if (known && ontologyVersion) {
-          if (known.has(claim)) {
-            totals.bound_claims += 1;
-            entry.bound.add(ontologyVersion);
-          } else {
-            totals.unbound_claims += 1;
-            entry.unbound.add(ontologyVersion);
-          }
+    if (includeValidation) {
+      const versionNodes = [
+        ...(await this.deps.graph.listNodesByType('SKILL_VERSION')),
+        ...(await this.deps.graph.listNodesByType('AGENT_VERSION')),
+      ].sort((left, right) => left.urn.localeCompare(right.urn));
+      for (const node of versionNodes) {
+        const ontologyVersion = stringOrUndefined(node.properties['ontology_version']);
+        if (input?.ontology_version && ontologyVersion !== input.ontology_version) continue;
+        totals.versions_analyzed += 1;
+        const ontologyStats = ontologyVersion
+          ? (perOntology.get(ontologyVersion) ?? {
+              versions: 0,
+              claims_total: 0,
+              distinct: new Set<string>(),
+              unbound_claims: 0,
+              unbound_terms: new Set<string>(),
+            })
+          : null;
+        if (ontologyVersion && ontologyStats) {
+          ontologyStats.versions += 1;
+          perOntology.set(ontologyVersion, ontologyStats);
         }
-        candidates.set(claim, entry);
-        if (ontologyStats) {
-          ontologyStats.claims_total += 1;
-          ontologyStats.distinct.add(claim);
-          if (known && !known.has(claim)) {
-            ontologyStats.unbound_claims += 1;
-            ontologyStats.unbound_terms.add(claim);
+        const claims = Array.isArray(node.properties['capability_claims'])
+          ? (node.properties['capability_claims'] as unknown[]).filter((claim): claim is string => typeof claim === 'string')
+          : [];
+        if (claims.length === 0) continue;
+        totals.versions_with_claims += 1;
+        const document = ontologyVersion ? await resolveOntologyDocument(ontologyVersion) : null;
+        if (!document) totals.versions_without_ontology += 1;
+        const known = document ? new Set(document.concepts.map((concept) => concept.id)) : null;
+        for (const claim of [...claims].sort()) {
+          totals.claims_total += 1;
+          distinctClaims.add(claim);
+          const entry = validationCandidates.get(claim) ?? {
+            occurrences: 0,
+            bound: new Set<string>(),
+            unbound: new Set<string>(),
+            examples: [],
+          };
+          entry.occurrences += 1;
+          if (entry.examples.length < 3) entry.examples.push(node.urn);
+          if (known && ontologyVersion) {
+            if (known.has(claim)) {
+              totals.bound_claims += 1;
+              entry.bound.add(ontologyVersion);
+            } else {
+              totals.unbound_claims += 1;
+              entry.unbound.add(ontologyVersion);
+            }
+          }
+          validationCandidates.set(claim, entry);
+          if (ontologyStats) {
+            ontologyStats.claims_total += 1;
+            ontologyStats.distinct.add(claim);
+            if (known && !known.has(claim)) {
+              ontologyStats.unbound_claims += 1;
+              ontologyStats.unbound_terms.add(claim);
+            }
           }
         }
       }
     }
 
+    const runtimeCandidates = new Map<
+      string,
+      {
+        observations: number;
+        sources: import('../ports/registry-service.js').RegistryDeFactoSourceCounts;
+        first: string | null;
+        last: string | null;
+        principal_refs: Set<string>;
+        principal_overflow: boolean;
+        bound: Set<string>;
+        unbound: Set<string>;
+      }
+    >();
+    const runtimeSummary: import('../ports/registry-service.js').RegistryDeFactoRuntimeObservationSummary = {
+      window_days: filters.window_days,
+      since: filters.since,
+      until: filters.until,
+      total_observations: 0,
+      distinct_terms: 0,
+      sources: emptyDeFactoSourceCounts(),
+      first_observed_at: null,
+      last_observed_at: null,
+      distinct_principals: '0',
+      ontology_versions: [],
+    };
+    const runtimeOntologyStats = new Map<
+      string,
+      {
+        observations: number;
+        bound: number;
+        unbound: number;
+        unclassified: number;
+        terms: Set<string>;
+      }
+    >();
+
+    if (includeRuntime) {
+      const allRuntimePrincipalRefs = new Set<string>();
+      let anyPrimaryOverflow = false;
+      const observationNodes = (await this.deps.graph.listNodesByType('DEFACTO_OBSERVATION_TERM')).sort(
+        (left, right) => {
+          const leftTerm = stringOrUndefined(left.properties['term']) ?? left.urn;
+          const rightTerm = stringOrUndefined(right.properties['term']) ?? right.urn;
+          return leftTerm.localeCompare(rightTerm);
+        },
+      );
+      for (const node of observationNodes) {
+        const term = stringOrUndefined(node.properties['term']);
+        if (!term) continue;
+        const aggregate = aggregateDeFactoObservationBuckets(node.properties['buckets'], {
+          minDay: filters.minDay,
+          maxDay: filters.maxDay,
+          ...(input?.ontology_version ? { ontologyVersion: input.ontology_version } : {}),
+        });
+        if (aggregate.count === 0) continue;
+        const bound = new Set<string>();
+        const unbound = new Set<string>();
+        const versions = Object.entries(aggregate.ontology_versions).sort(([left], [right]) =>
+          left.localeCompare(right),
+        );
+        for (const [version, count] of versions) {
+          if (input?.ontology_version && version !== input.ontology_version) continue;
+          const document = await resolveOntologyDocument(version);
+          const stats = runtimeOntologyStats.get(version) ?? {
+            observations: 0,
+            bound: 0,
+            unbound: 0,
+            unclassified: 0,
+            terms: new Set<string>(),
+          };
+          stats.observations += count;
+          stats.terms.add(term);
+          if (!document) {
+            stats.unclassified += count;
+          } else if (document.concepts.some((concept) => concept.id === term)) {
+            stats.bound += count;
+            bound.add(version);
+          } else {
+            stats.unbound += count;
+            unbound.add(version);
+          }
+          runtimeOntologyStats.set(version, stats);
+        }
+        runtimeCandidates.set(term, {
+          observations: aggregate.count,
+          sources: aggregate.sources,
+          first: aggregate.first_observed_at,
+          last: aggregate.last_observed_at,
+          principal_refs: aggregate.principal_refs,
+          principal_overflow: aggregate.principal_overflow,
+          bound,
+          unbound,
+        });
+        runtimeSummary.total_observations += aggregate.count;
+        runtimeSummary.distinct_terms += 1;
+        for (const source of Object.keys(runtimeSummary.sources) as Array<
+          keyof typeof runtimeSummary.sources
+        >) {
+          runtimeSummary.sources[source] += aggregate.sources[source];
+        }
+        if (
+          aggregate.first_observed_at &&
+          (runtimeSummary.first_observed_at === null ||
+            aggregate.first_observed_at < runtimeSummary.first_observed_at)
+        ) {
+          runtimeSummary.first_observed_at = aggregate.first_observed_at;
+        }
+        if (
+          aggregate.last_observed_at &&
+          (runtimeSummary.last_observed_at === null ||
+            aggregate.last_observed_at > runtimeSummary.last_observed_at)
+        ) {
+          runtimeSummary.last_observed_at = aggregate.last_observed_at;
+        }
+        for (const ref of aggregate.principal_refs) allRuntimePrincipalRefs.add(ref);
+        if (aggregate.principal_overflow) anyPrimaryOverflow = true;
+      }
+      runtimeSummary.distinct_principals = deFactoPrincipalBucket(
+        allRuntimePrincipalRefs,
+        anyPrimaryOverflow,
+      );
+      runtimeSummary.ontology_versions = [...runtimeOntologyStats.entries()]
+        .map(([ontology_version, stats]) => ({
+          ontology_version,
+          observations: stats.observations,
+          bound_observations: stats.bound,
+          unbound_observations: stats.unbound,
+          unclassified_observations: stats.unclassified,
+          distinct_terms: stats.terms.size,
+        }))
+        .sort((left, right) => left.ontology_version.localeCompare(right.ontology_version));
+    }
+
+    const mergedTerms = new Set<string>([
+      ...validationCandidates.keys(),
+      ...runtimeCandidates.keys(),
+    ]);
+    const candidates = [...mergedTerms]
+      .map((term) => {
+        const validation = validationCandidates.get(term);
+        const runtime = runtimeCandidates.get(term);
+        const occurrences = validation?.occurrences ?? 0;
+        const runtimeObservations = runtime?.observations ?? 0;
+        const origin: 'draft_validation' | 'runtime_observation' | 'mixed' =
+          occurrences > 0 && runtimeObservations > 0
+            ? 'mixed'
+            : runtimeObservations > 0 && occurrences === 0
+              ? 'runtime_observation'
+              : 'draft_validation';
+        const bound = new Set<string>(validation?.bound ?? []);
+        const unbound = new Set<string>(validation?.unbound ?? []);
+        if (runtime) {
+          for (const version of runtime.bound) bound.add(version);
+          for (const version of runtime.unbound) unbound.add(version);
+        }
+        return {
+          term,
+          occurrences,
+          bound_in: [...bound].sort(),
+          unbound_in: [...unbound].sort(),
+          example_version_urns: validation?.examples ?? [],
+          origin,
+          runtime_observations: runtimeObservations,
+          runtime_sources: runtime?.sources ?? emptyDeFactoSourceCounts(),
+          runtime_first_observed_at: runtime?.first ?? null,
+          runtime_last_observed_at: runtime?.last ?? null,
+          runtime_distinct_principals: runtime
+            ? deFactoPrincipalBucket(runtime.principal_refs, runtime.principal_overflow)
+            : '0',
+        };
+      })
+      .filter((candidate) => {
+        if (filters.origin === 'draft_validation') return candidate.occurrences > 0;
+        if (filters.origin === 'runtime_observation') return candidate.runtime_observations > 0;
+        return candidate.occurrences > 0 || candidate.runtime_observations > 0;
+      })
+      .sort(
+        (left, right) =>
+          right.occurrences +
+            right.runtime_observations -
+            (left.occurrences + left.runtime_observations) ||
+          left.term.localeCompare(right.term),
+      );
+
     return {
       totals: { ...totals, distinct_claims: distinctClaims.size },
-      candidates: [...candidates.entries()]
-        .map(([term, entry]) => ({
-          term,
-          occurrences: entry.occurrences,
-          bound_in: [...entry.bound].sort(),
-          unbound_in: [...entry.unbound].sort(),
-          example_version_urns: entry.examples,
-        }))
-        .sort((left, right) => right.occurrences - left.occurrences || left.term.localeCompare(right.term)),
+      candidates,
       ontology_versions: [...perOntology.entries()]
         .map(([ontology_version, stats]) => ({
           ontology_version,
@@ -12107,6 +12622,13 @@ export class DefaultRegistryService implements RegistryService {
           unbound_terms: [...stats.unbound_terms].sort(),
         }))
         .sort((left, right) => left.ontology_version.localeCompare(right.ontology_version)),
+      runtime_observations: runtimeSummary,
+      filters: {
+        origin: filters.origin,
+        since: filters.since,
+        until: filters.until,
+        window_days: filters.window_days,
+      },
     };
   }
 
