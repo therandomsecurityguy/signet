@@ -221,6 +221,7 @@ describe('MCP transport blackbox e2e', () => {
           'registry.get_ontology_drift',
           'registry.get_ontology_impact',
           'registry.get_published_ontology_impact',
+      'registry.get_latest_published_ontology_impact',
           'registry.list_pending_reviews',
           'registry.get_attention',
           'registry.list_public_keys',

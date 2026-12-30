@@ -234,6 +234,11 @@ Its first job is local-first bootstrap:
   — read-only advisory impact of operator-current (or an explicit target
   ontology of the requested kind, default `skill_area`) on one selected
   published or lifecycle-deprecated validation report
+- `registry-operator ontology report-impact --latest [--ontology-kind skill_area|registry_shape] [--target-ontology-version <v>] [--entity-type skill|agent|all] [--limit 1..200] [--offset >=0]`
+  — read-only deterministic latest strict validation-report selection per
+  lifecycle-published version (explicit `complete`/`truncated`/`concurrent_modification`/`not_evaluated`
+  status with truncation metadata and no partial latest claims; `--latest`
+  cannot be combined with explicit URN flags)
 - `registry-operator attention [--category trust_roots|recertification|ontology|reviews|advisories|transparency] [--severity critical|warning|info] [--expiring-within-days 1..365]`
   — read-only operator attention inbox (`GET /v1/attention`)
 - `registry-operator recertification queue [--state due|approaching|all] [--entity-type skill|agent|all] [--limit 1..200] [--offset >=0]`
@@ -442,6 +447,9 @@ registry-operator ontology impact \
 registry-operator ontology report-impact \
   --publication-urn urn:sg:skill-version:skill:demo@v2 \
   --validation-report-artifact-urn urn:sg:artifact:sha256:<64-hex>
+
+registry-operator ontology report-impact --latest \
+  --ontology-kind registry_shape --entity-type skill --limit 25 --offset 0
 ```
 
 ### Operator attention inbox

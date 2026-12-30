@@ -337,6 +337,8 @@ def test_read_surface_parity_and_auth_headers():
         f"{base}/v1/ontology-drift/skill-area%2Fv1?target_ontology_version=skill-area%2Fv2": {"advisory": True},
         f"{base}/v1/recertification/ontology-impact?ontology_kind=registry_shape&lifecycle=deprecated&entity_type=agent&base_ontology_version=skill-area%2Fv1&limit=25&offset=50": {"advisory": True},
         f"{base}/v1/recertification/published-ontology-impact?ontology_kind=skill_area&publication_urn=urn%3Asg%3Askill-version%3Askill%3Afoo%40v1&validation_report_artifact_urn=urn%3Asg%3Aartifact%3Asha256%3A{'a' * 64}&target_ontology_version=skill-area%2Fv2": {"advisory": True},
+        f"{base}/v1/recertification/published-ontology-impact/latest": {"advisory": True},
+        f"{base}/v1/recertification/published-ontology-impact/latest?ontology_kind=registry_shape&target_ontology_version=shape%2Fv2&entity_type=agent&limit=25&offset=10": {"advisory": True},
     }
     opener = RecordingOpener(routes)
     client = RegistryClient(
@@ -495,6 +497,13 @@ def test_read_surface_parity_and_auth_headers():
             "urn:sg:skill-version:skill:foo@v1",
             f"urn:sg:artifact:sha256:{'a' * 64}",
         ), {"target_ontology_version": "skill-area/v2"}),
+        ("get_latest_published_ontology_impact", (), {
+            "ontology_kind": "registry_shape",
+            "target_ontology_version": "shape/v2",
+            "entity_type": "agent",
+            "limit": 25,
+            "offset": 10,
+        }),
         ("get_recertification_queue", (), {}),
         ("get_recertification_queue", (), {
             "state": "due",
@@ -687,6 +696,44 @@ def test_ontology_governance_optional_defaults():
     for request in opener.requests:
         assert request.get_header("Authorization") is None
         assert request.get_header("Cf-access-client-id") == "cf-id"
+
+
+def test_latest_published_ontology_impact_validation_and_query():
+    base = "https://registry.test"
+    routes = {
+        f"{base}/v1/recertification/published-ontology-impact/latest": {"advisory": True},
+        f"{base}/v1/recertification/published-ontology-impact/latest?ontology_kind=skill_area": {"advisory": True},
+        f"{base}/v1/recertification/published-ontology-impact/latest?ontology_kind=registry_shape&target_ontology_version=shape%2Fv2&entity_type=agent&limit=25&offset=10": {"advisory": True},
+    }
+    opener = RecordingOpener(routes)
+    client = RegistryClient(base, opener=opener)
+    assert client.get_latest_published_ontology_impact() == {"advisory": True}
+    assert client.get_latest_published_ontology_impact(ontology_kind="skill_area") == {"advisory": True}
+    assert client.get_latest_published_ontology_impact(
+        ontology_kind="registry_shape",
+        target_ontology_version="shape/v2",
+        entity_type="agent",
+        limit=25,
+        offset=10,
+    ) == {"advisory": True}
+    assert [request.full_url for request in opener.requests] == list(routes.keys())
+    for invalid_kwargs in [
+        {"ontology_kind": "domain"},
+        {"target_ontology_version": ""},
+        {"target_ontology_version": "x" * 201},
+        {"entity_type": "workspace"},
+        {"limit": 0},
+        {"limit": 201},
+        {"limit": True},
+        {"offset": -1},
+        {"offset": 100_001},
+    ]:
+        try:
+            client.get_latest_published_ontology_impact(**invalid_kwargs)
+        except RegistryClientError as exc:
+            assert exc.status == 400
+        else:
+            raise AssertionError(f"expected RegistryClientError for {invalid_kwargs}")
 
 
 def test_trust_root_posture_optional_defaults():

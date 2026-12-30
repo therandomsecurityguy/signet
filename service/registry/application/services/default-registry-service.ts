@@ -1646,6 +1646,12 @@ export class DefaultRegistryService implements RegistryService {
     return await this.publishedOntologyImpact.get(input);
   }
 
+  async getLatestPublishedOntologyImpact(
+    input?: import('../ports/registry-service.js').RegistryPublishedOntologyImpactLatestQuery,
+  ): Promise<import('../ports/registry-service.js').RegistryPublishedOntologyImpactLatest> {
+    return await this.publishedOntologyImpact.latest(input);
+  }
+
   async getPublishedOntologyImpactAttention(
     input?: {
       limit?: number;

@@ -333,6 +333,18 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   ontology for the requested kind (`skill_area` default or `registry_shape`);
   never infers the latest report and never triggers validation, certification,
   recertification, or writes
+- `registry.get_latest_published_ontology_impact` — read-only advisory
+  corpus-wide deterministic selection of the latest strict validation report
+  per lifecycle-published skill/agent version (verified `validated_at` desc,
+  then artifact URN tie-break) against operator-current or an optional explicit
+  target for the requested kind (`skill_area` default or `registry_shape`),
+  with optional `entity_type`, `limit` 1..200 (default 50), and `offset`;
+  non-strict/legacy/advisory/unreadable linked artifacts are counted, bounded
+  budgets and optimistic consistency rechecks return explicit
+  `truncated`/`concurrent_modification`/`not_evaluated` statuses with no
+  partial latest claims and no mixed snapshot, and `selection_sha256` binds the
+  full result; best-effort read guards do not bound out-of-band writers; never
+  writes, gates, or triggers validation, certification, or recertification
 - `registry.list_pending_reviews` — read-only pending human-review queue sorted
   by `publication_urn`: publication URN, entity type (SKILL_VERSION/
   AGENT_VERSION), logical key, lifecycle status, review status, and optional

@@ -21,7 +21,7 @@ const USAGE = {
   impact:
     'registry-operator ontology impact [--ontology-kind skill_area|registry_shape] [--lifecycle certified|deprecated|all] [--entity-type skill|agent|all] [--base-ontology-version <v>] [--limit 1..200] [--offset >=0]',
   'report-impact':
-    'registry-operator ontology report-impact [--ontology-kind skill_area|registry_shape] --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
+    'registry-operator ontology report-impact --latest [--ontology-kind skill_area|registry_shape] [--target-ontology-version <v>] [--entity-type skill|agent|all] [--limit 1..200] [--offset >=0] | --publication-urn <urn> --validation-report-artifact-urn <urn> [--target-ontology-version <v>]',
 } as const;
 
 function readOptionalStringArg(
@@ -126,20 +126,51 @@ export async function runOntologyCommand(
     });
   } else if (action === 'report-impact') {
     const usage = USAGE['report-impact'];
+    const latestFlag = args['latest'];
+    if (latestFlag !== undefined && latestFlag !== true) {
+      throw new Error(`Usage: ${usage} (--latest is a flag)`);
+    }
     const ontologyKind = readOptionalEnumArg(args, 'ontology-kind', ONTOLOGY_IMPACT_KINDS, usage);
-    const publicationUrn = requireStringArg(args, 'publication-urn', usage);
-    const validationReportArtifactUrn = requireStringArg(
-      args,
-      'validation-report-artifact-urn',
-      usage,
-    );
     const targetOntologyVersion = readOptionalStringArg(args, 'target-ontology-version', usage);
-    result = await api.getPublishedOntologyImpact({
-      ...(ontologyKind ? { ontologyKind } : {}),
-      publicationUrn,
-      validationReportArtifactUrn,
-      ...(targetOntologyVersion ? { targetOntologyVersion } : {}),
-    });
+    if (latestFlag === true) {
+      if (args['publication-urn'] !== undefined || args['validation-report-artifact-urn'] !== undefined) {
+        throw new Error(
+          `Usage: ${usage} (--latest cannot be combined with --publication-urn or --validation-report-artifact-urn)`,
+        );
+      }
+      const entityType = readOptionalEnumArg(args, 'entity-type', ONTOLOGY_ENTITY_TYPES, usage);
+      const limit = readOptionalIntegerArg(args, 'limit', usage, { min: 1, max: 200 });
+      const offset = readOptionalIntegerArg(args, 'offset', usage, { min: 0, max: 100_000 });
+      result = await api.getLatestPublishedOntologyImpact({
+        ...(ontologyKind ? { ontologyKind } : {}),
+        ...(targetOntologyVersion ? { targetOntologyVersion } : {}),
+        ...(entityType ? { entityType } : {}),
+        ...(limit !== undefined ? { limit } : {}),
+        ...(offset !== undefined ? { offset } : {}),
+      });
+    } else {
+      if (
+        args['entity-type'] !== undefined ||
+        args['limit'] !== undefined ||
+        args['offset'] !== undefined
+      ) {
+        throw new Error(
+          `Usage: ${usage} (--entity-type, --limit, and --offset require --latest)`,
+        );
+      }
+      const publicationUrn = requireStringArg(args, 'publication-urn', usage);
+      const validationReportArtifactUrn = requireStringArg(
+        args,
+        'validation-report-artifact-urn',
+        usage,
+      );
+      result = await api.getPublishedOntologyImpact({
+        ...(ontologyKind ? { ontologyKind } : {}),
+        publicationUrn,
+        validationReportArtifactUrn,
+        ...(targetOntologyVersion ? { targetOntologyVersion } : {}),
+      });
+    }
   } else {
     throw new Error(`Unknown ontology action: ${String(action)}`);
   }

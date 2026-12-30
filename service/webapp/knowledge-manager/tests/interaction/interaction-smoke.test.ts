@@ -241,6 +241,9 @@ function makeRegistryApiClient(): RegistryApiClient {
     getPublishedOntologyImpact: async () => {
       throw new Error('getPublishedOntologyImpact not stubbed');
     },
+    getLatestPublishedOntologyImpact: async () => {
+      throw new Error('getLatestPublishedOntologyImpact not stubbed');
+    },
     listPolicyPackages: async () => ({ policy_packages: [] }),
     getPolicyPackage: async (policyVersion) => {
       throw new Error(`getPolicyPackage(${policyVersion}) not stubbed`);

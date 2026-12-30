@@ -272,6 +272,10 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryGetLatestPublishedOntologyImpactInput,
+  RegistryGetLatestPublishedOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-latest-published-ontology-impact.js';
+import type {
   RegistryListPendingReviewsInput,
   RegistryListPendingReviewsOutput,
 } from '../../contracts/tools/registry-list-pending-reviews.js';
@@ -1337,6 +1341,28 @@ export class RegistryServiceConnector implements RegistryConnector {
           ? { target_ontology_version: input.target_ontology_version }
           : {}),
       });
+    } catch (err) {
+      throw mapOntologyGovernanceError(err) ?? err;
+    }
+  }
+
+  async getLatestPublishedOntologyImpact(
+    input: RegistryGetLatestPublishedOntologyImpactInput,
+    _ctx: ExecutionContext,
+  ): Promise<RegistryGetLatestPublishedOntologyImpactOutput> {
+    try {
+      const filters = {
+        ...(input.ontology_kind !== undefined ? { ontology_kind: input.ontology_kind } : {}),
+        ...(input.target_ontology_version !== undefined
+          ? { target_ontology_version: input.target_ontology_version }
+          : {}),
+        ...(input.entity_type !== undefined ? { entity_type: input.entity_type } : {}),
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        ...(input.offset !== undefined ? { offset: input.offset } : {}),
+      };
+      return await this.service.getLatestPublishedOntologyImpact(
+        Object.keys(filters).length > 0 ? filters : undefined,
+      );
     } catch (err) {
       throw mapOntologyGovernanceError(err) ?? err;
     }

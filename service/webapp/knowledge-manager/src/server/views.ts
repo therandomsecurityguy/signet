@@ -35,6 +35,7 @@ import type {
   PublicationGateHints,
   PublishedOntologyImpact,
   PublishedOntologyImpactItem,
+  LatestPublishedOntologyImpact,
   RecertificationQueue,
   RegistryArtifactRetention,
   RegistryTask,
@@ -1854,6 +1855,126 @@ function renderPublishedOntologyImpactResult(impact: PublishedOntologyImpact): s
   </div>`;
 }
 
+function renderLatestPublishedOntologyImpactResult(
+  impact: LatestPublishedOntologyImpact,
+): string {
+  const current = impact.current;
+  const target = impact.target_ontology;
+  const chips = `<div class="graph-meta">
+    <span class="chip">advisory</span>
+    <span class="chip">read-only</span>
+    <span class="chip">${escapeHtml(impact.assessment_scope)}</span>
+    <span class="chip">${escapeHtml(impact.evidence_kind)}</span>
+    <span class="chip">${escapeHtml(impact.selection)}</span>
+  </div>`;
+  const summaryRows = [
+    kvRow('status', `<span class="chip">${escapeHtml(impact.status)}</span>`),
+    kvRow('evaluated', escapeHtml(String(impact.evaluated))),
+    kvRow('truncated', escapeHtml(String(impact.truncated))),
+    kvRow(
+      'truncation',
+      impact.truncation
+        ? `${escapeHtml(impact.truncation.reason)} · budget=${escapeHtml(
+            String(impact.truncation.budget ?? '—'),
+          )} · observed=${escapeHtml(String(impact.truncation.observed ?? '—'))}`
+        : '<span class="muted">—</span>',
+    ),
+    kvRow('ontology_kind', escapeHtml(impact.ontology_kind)),
+    kvRow('target_source', escapeHtml(impact.target_source)),
+    kvRow(
+      'target_ontology.version',
+      target ? `<code>${escapeHtml(target.ontology_version)}</code>` : '<span class="muted">—</span>',
+    ),
+    kvRow('target_ontology.sha256', renderDigestValue(target?.sha256)),
+    kvRow('current.status', escapeHtml(current.status)),
+    kvRow('current.reason', current.reason ? escapeHtml(current.reason) : '<span class="muted">—</span>'),
+    kvRow('declaration_sha256', renderDigestValue(current.declaration_sha256)),
+    kvRow(
+      'current_ontology.version',
+      current.ontology_package
+        ? `<code>${escapeHtml(current.ontology_package.ontology_version)}</code>`
+        : '<span class="muted">—</span>',
+    ),
+    kvRow('scanned_versions', escapeHtml(String(impact.scanned_versions))),
+    kvRow('versions_with_selected_report', escapeHtml(String(impact.versions_with_selected_report))),
+    kvRow('versions_without_strict_report', escapeHtml(String(impact.versions_without_strict_report))),
+    kvRow('candidate_reports', escapeHtml(String(impact.candidate_reports))),
+    kvRow('verified_reports', escapeHtml(String(impact.verified_reports))),
+    kvRow('skipped_reports', escapeHtml(String(impact.skipped_reports))),
+    kvRow('aligned_versions', escapeHtml(String(impact.aligned_versions))),
+    kvRow('drift_detected_versions', escapeHtml(String(impact.drift_detected_versions))),
+    kvRow('evidence_mismatch_versions', escapeHtml(String(impact.evidence_mismatch_versions))),
+    kvRow('ontology_unreadable_versions', escapeHtml(String(impact.ontology_unreadable_versions))),
+    kvRow('total', escapeHtml(String(impact.total))),
+    kvRow('limit', escapeHtml(String(impact.limit))),
+    kvRow('offset', escapeHtml(String(impact.offset))),
+    kvRow('selection_sha256', renderDigestValue(impact.selection_sha256)),
+    ...(impact.reason ? [kvRow('reason', escapeHtml(impact.reason))] : []),
+  ].join('');
+
+  let evaluation: string;
+  if (impact.status !== 'complete') {
+    evaluation = `<div class="empty"><p>Latest-report selection status: ${escapeHtml(
+      impact.status,
+    )}. No partial latest claims were returned${impact.reason ? `: ${escapeHtml(impact.reason)}` : '.'}</p></div>`;
+  } else if (impact.items.length === 0) {
+    evaluation = '<div class="empty"><p>No lifecycle-published versions with strict validation reports in scope.</p></div>';
+  } else {
+    evaluation = renderTable(
+      [
+        'Entity',
+        'Publication URN',
+        'Bound ontology',
+        'Validated at',
+        'Assessment',
+        'Selection basis',
+        'Candidate reports',
+        'Skipped reports',
+        'Reasons',
+        'Selected report',
+        'Drift ref',
+      ],
+      impact.items.map((item) => {
+        const href = `/ontology-governance?report_run=1&report_ontology_kind=${encodeURIComponent(
+          impact.ontology_kind,
+        )}&report_publication_urn=${encodeURIComponent(
+          item.publication_urn,
+        )}&report_artifact_urn=${encodeURIComponent(item.validation_evidence_artifact_urn)}`;
+        const reasonText = [...item.reasons, ...(item.reason ? [item.reason] : [])].join('; ');
+        return [
+          `<a href="${escapeHtml(entityDetailHref(item.entity_type, item.logical_key))}"><code>${escapeHtml(
+            item.logical_key,
+          )}@v${escapeHtml(String(item.version))}</code></a>`,
+          `<code>${escapeHtml(item.publication_urn)}</code>`,
+          `<code>${escapeHtml(item.bound_ontology_version)}</code>`,
+          escapeHtml(item.validated_at),
+          `<span class="chip">${escapeHtml(item.assessment)}</span>`,
+          `<code>${escapeHtml(item.selection_basis)}</code>`,
+          `<code>${escapeHtml(String(item.candidate_reports))}</code>`,
+          `<code>${escapeHtml(String(item.skipped_reports))}</code>`,
+          reasonText ? escapeHtml(reasonText) : '<span class="muted">—</span>',
+          `<a href="${escapeHtml(href)}"><code>${escapeHtml(
+            item.validation_evidence_artifact_urn,
+          )}</code></a>`,
+          item.drift_ref
+            ? `<code>${escapeHtml(item.drift_ref.bound_ontology_version)}</code> · ${renderDigestValue(
+                item.drift_ref.changes_sha256,
+              )}`
+            : '<span class="muted">—</span>',
+        ];
+      }),
+      '',
+      'ontology-latest-impact-table',
+    );
+  }
+  return `<div class="ontology-latest-impact-result">
+    ${chips}
+    <div class="kv-list">${summaryRows}</div>
+    <h3>Per-version latest strict report selection</h3>
+    ${evaluation}
+  </div>`;
+}
+
 export function renderOntologyGovernance(input: {
   current?: OntologyCurrent;
   currentError?: string;
@@ -1873,11 +1994,29 @@ export function renderOntologyGovernance(input: {
   publishedImpact?: PublishedOntologyImpact;
   reportError?: string;
   reportValues?: { ontologyKind?: string; publicationUrn?: string; artifactUrn?: string; target?: string };
+  latestImpact?: LatestPublishedOntologyImpact;
+  latestError?: string;
+  latestValues?: {
+    ontologyKind?: string;
+    target?: string;
+    entityType?: string;
+    limit?: string;
+    offset?: string;
+  };
   page?: PageChromeInput;
 }) {
   const driftValues = input.driftValues ?? {};
   const impactValues = input.impactValues ?? {};
   const reportValues = input.reportValues ?? {};
+  const latestValues = input.latestValues ?? {};
+  const latestOntologyKindValue =
+    latestValues.ontologyKind && ['skill_area', 'registry_shape'].includes(latestValues.ontologyKind)
+      ? latestValues.ontologyKind
+      : 'skill_area';
+  const latestEntityTypeValue =
+    latestValues.entityType && ['all', 'skill', 'agent'].includes(latestValues.entityType)
+      ? latestValues.entityType
+      : 'all';
   const reportOntologyKindValue =
     reportValues.ontologyKind &&
     ['skill_area', 'registry_shape'].includes(reportValues.ontologyKind)
@@ -2037,6 +2176,56 @@ export function renderOntologyGovernance(input: {
           ? `<section class="panel">
               <h2>Published-report impact result</h2>
               ${renderPublishedOntologyImpactResult(input.publishedImpact)}
+            </section>`
+          : ''
+      }
+      <section class="panel">
+        <h2>Latest strict report per published version</h2>
+        <p class="muted">Read-only corpus-wide selection of the latest strict validation report per lifecycle-published skill/agent version for verified operator-current or an optional explicit target ontology. Explicitly reports truncation and concurrent_modification without partial latest claims; never writes, validates, certifies, or recertifies.</p>
+        <form method="get" action="/ontology-governance">
+          <input type="hidden" name="latest_run" value="1" />
+          <label for="latest_ontology_kind">Ontology kind</label>
+          <select id="latest_ontology_kind" name="latest_ontology_kind">
+            ${renderSelectOptions(
+              [
+                ['skill_area', 'skill_area'],
+                ['registry_shape', 'registry_shape'],
+              ],
+              latestOntologyKindValue,
+            )}
+          </select>
+          <label for="latest_target">Target ontology version (optional)</label>
+          <input id="latest_target" name="latest_target" type="text" maxlength="200" value="${escapeHtml(
+            latestValues.target ?? '',
+          )}" placeholder="operator-current when omitted" />
+          <label for="latest_entity_type">Entity type</label>
+          <select id="latest_entity_type" name="latest_entity_type">
+            ${renderSelectOptions(
+              [
+                ['all', 'all'],
+                ['skill', 'skill'],
+                ['agent', 'agent'],
+              ],
+              latestEntityTypeValue,
+            )}
+          </select>
+          <label for="latest_limit">Limit (1–200, optional)</label>
+          <input id="latest_limit" name="latest_limit" type="number" min="1" max="200" step="1" value="${escapeHtml(
+            latestValues.limit ?? '',
+          )}" placeholder="50" />
+          <label for="latest_offset">Offset (optional)</label>
+          <input id="latest_offset" name="latest_offset" type="number" min="0" max="100000" step="1" value="${escapeHtml(
+            latestValues.offset ?? '',
+          )}" placeholder="0" />
+          <button type="submit">Run latest-report selection</button>
+        </form>
+        ${renderError(input.latestError)}
+      </section>
+      ${
+        input.latestImpact
+          ? `<section class="panel">
+              <h2>Latest-report selection result</h2>
+              ${renderLatestPublishedOntologyImpactResult(input.latestImpact)}
             </section>`
           : ''
       }

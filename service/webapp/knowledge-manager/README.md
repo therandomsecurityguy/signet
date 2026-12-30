@@ -452,7 +452,7 @@ Current lightweight graph UI:
 - `GET /governance-log` (anonymous read-only governance Merkle log state, replay consistency, and optional per-leaf inclusion proof inspection; GET query parameter `leaf_index` (integer ≥0) validated locally with 400 and no API call on invalid input; no append/write controls)
 - `GET /webhooks` (authenticated read-only webhook subscription/cursor and delivery-history inspection; GET query parameters `subscription_id`, `limit`, `offset` validated locally and forwarded to the authenticated webhook GETs with the session bearer token)
 - `GET /ontology-projects`
-- `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report views; GET query forms only)
+- `GET /ontology-governance` (read-only advisory ontology current/drift/impact/published-report and corpus-wide latest strict-report selection views; GET query forms only; latest form `latest_run=1` with `latest_ontology_kind`/`latest_target`/`latest_entity_type`/`latest_limit`/`latest_offset` validated locally and non-complete statuses rendered without partial rows; no writes, gates, or automatic recertification/certification/validation)
 - `POST /ontology-projects/terms/:term/review` (de facto promotion)
 - `GET /activity`
 - `GET /activity/:taskUrn`

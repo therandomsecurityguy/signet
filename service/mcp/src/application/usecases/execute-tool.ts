@@ -94,6 +94,7 @@ import type { RegistryVerifyTufTargetInput } from '../../contracts/tools/registr
 import type { RegistryGetOntologyDriftInput } from '../../contracts/tools/registry-get-ontology-drift.js';
 import type { RegistryGetOntologyImpactInput } from '../../contracts/tools/registry-get-ontology-impact.js';
 import type { RegistryGetPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-published-ontology-impact.js';
+import type { RegistryGetLatestPublishedOntologyImpactInput } from '../../contracts/tools/registry-get-latest-published-ontology-impact.js';
 import type { RegistryListPendingReviewsInput } from '../../contracts/tools/registry-list-pending-reviews.js';
 import type { RegistryGetSkillInput } from '../../contracts/tools/registry-get-skill.js';
 import type { RegistryGetAgentGateHintsInput } from '../../contracts/tools/registry-get-agent-gate-hints.js';
@@ -564,6 +565,11 @@ async function executeToolByName(
     case ToolName.RegistryGetPublishedOntologyImpact:
       return await connectors.registry.getPublishedOntologyImpact(
         parsedInput as RegistryGetPublishedOntologyImpactInput,
+        ctx,
+      );
+    case ToolName.RegistryGetLatestPublishedOntologyImpact:
+      return await connectors.registry.getLatestPublishedOntologyImpact(
+        parsedInput as RegistryGetLatestPublishedOntologyImpactInput,
         ctx,
       );
     case ToolName.RegistryListPendingReviews:

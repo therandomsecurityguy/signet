@@ -514,15 +514,17 @@ recertified, revoked, or written by the read. The operator CLI
 `/ontology-governance` page, the typed TS/Python SDK convenience methods
 (`getOntologyCurrent`/`get_ontology_current`,
 `getOntologyDrift`/`get_ontology_drift`,
-`getOntologyImpact`/`get_ontology_impact`, and
-`getPublishedOntologyImpact`/`get_published_ontology_impact`), and the
-read-only MCP tools (`registry.get_ontology_current`,
-`registry.get_ontology_drift`, `registry.get_ontology_impact`, and
-`registry.get_published_ontology_impact`) wrap the four ontology governance
-GETs (current, drift, impact, and published validation-report impact) as
-read-only advisory surfaces; both impact wrappers default to `skill_area` and
-accept `registry_shape` (CLI `--ontology-kind`, SDK `ontology_kind`, MCP input,
-and webapp kind selectors). The operator attention inbox (`GET /v1/attention`)
+`getOntologyImpact`/`get_ontology_impact`,
+`getPublishedOntologyImpact`/`get_published_ontology_impact`, and
+`getLatestPublishedOntologyImpact`/`get_latest_published_ontology_impact`), and
+the read-only MCP tools (`registry.get_ontology_current`,
+`registry.get_ontology_drift`, `registry.get_ontology_impact`,
+`registry.get_published_ontology_impact`, and
+`registry.get_latest_published_ontology_impact`) wrap the ontology governance
+GETs (current, drift, impact, explicit published validation-report impact, and
+corpus-wide latest strict-report selection) as read-only advisory surfaces; all
+impact wrappers default to `skill_area` and accept `registry_shape` (CLI
+`--ontology-kind`, SDK `ontology_kind`, MCP input, and webapp kind selectors). The operator attention inbox (`GET /v1/attention`)
 now includes an `ontology` category surfacing invalid operator-current
 declarations (critical), undeclared/cleared `skill_area` current posture
 (warning), and certified impact rows for each declared `skill_area` and/or
@@ -555,8 +557,10 @@ aggregation (no writes, gates, or automatic recertification/certification/
 validation). Accepted current-head ontology declarations automatically create a
 deterministic planned non-destructive ontology-impact revalidation job
 (executed explicitly or by the opt-in bounded scheduled current-head drain),
-while automatic recertification and corpus-wide latest-report inference remain
-deferred (opt-in scheduled recertification jobs are delivered separately).
+while automatic recertification remains deferred (opt-in scheduled
+recertification jobs are delivered separately). Corpus-wide latest strict-report
+selection is delivered as the separate read-only
+`GET /v1/recertification/published-ontology-impact/latest` route below.
 
 ## Advisory published validation-report impact (delivered)
 
@@ -589,12 +593,45 @@ operator CLI (`registry-operator ontology report-impact`), the webapp
 operator attention inbox also evaluates every strict validation report linked
 to a lifecycle-published version against verified operator-current ontology for
 each declared `skill_area` and/or `registry_shape` current within per-kind
-bounded scan budgets (no latest-report inference; cross-kind legal evidence
-hidden when both kinds are declared and unreadable reports emitted once;
-legacy/advisory/invalid reports skipped; truncation/not-evaluated/unavailable
-warnings preserve other ontology items). Corpus-wide latest-report inference across backend-specific
-concurrency gaps and mutable report pointers remain deferred; the GET never
-runs validation, certification, or lifecycle mutations.
+bounded scan budgets (no latest-report inference in attention; cross-kind legal
+evidence hidden when both kinds are declared and unreadable reports emitted
+once; legacy/advisory/invalid reports skipped;
+truncation/not-evaluated/unavailable warnings preserve other ontology items).
+Mutable report pointers remain deferred; the GET never runs validation,
+certification, or lifecycle mutations.
+
+## Advisory latest strict validation-report selection (delivered)
+
+`GET /v1/recertification/published-ontology-impact/latest` provides the
+corpus-wide deterministic latest strict report per lifecycle-published
+skill/agent version for verified operator-current or an optional explicit target
+of the requested `ontology_kind` (default `skill_area`; optional `entity_type`,
+`limit` 1..200 default 50, `offset` 0..100000). Each linked `sg:validatedBy`
+artifact is verified through the shared strict report/policy/graph/RDF helper;
+non-strict, legacy, advisory, unreadable, or non-report artifacts are skipped
+and counted. Selection sorts strict reports by verified `validated_at` and then
+artifact URN (greatest wins) without consulting mutable report pointers or link
+order. Rows expose exact selected-report evidence, `assessment`
+(`aligned`/`drift_detected`/`evidence_mismatch`/`ontology_unreadable`),
+`candidate_reports`, `skipped_reports`, and `drift_ref`; the response exposes
+explicit `status` (`complete`/`truncated`/`concurrent_modification`/
+`not_evaluated`), `truncation {reason,budget,observed}`, global counts, and a
+deterministic unpaginated `selection_sha256`. Per-request budgets (500
+published versions, 2,000 candidate report links, 100 distinct bound ontology
+versions, 16 MiB verification bytes, 1 MiB deduplicated drift-report bytes,
+10 seconds) and up-to-three optimistic scope/target consistency rechecks fail
+closed with `evaluated: false`, `items: []`, and no partial latest claims;
+these guards are best-effort snapshot protection rather than a linearizable
+cross-writer boundary. Operator-current undeclared/cleared/invalid postures
+return `not_evaluated` unless an explicit target is supplied; other-kind bound
+ontology evidence is a soft `evidence_mismatch`; missing/unreadable bound
+packages return `ontology_unreadable`. Exposed read-only via MCP
+`registry.get_latest_published_ontology_impact`, TS/Python SDK
+`getLatestPublishedOntologyImpact`/`get_latest_published_ontology_impact`, CLI
+`registry-operator ontology report-impact --latest`, and the webapp
+`/ontology-governance` latest-report panel (`latest_run=1`; local filter
+validation, status/truncation rendering, no partial rows). No validation,
+certification, recertification, lifecycle, trust, gate, or write action occurs.
 
 ## Recommended future worksessions
 

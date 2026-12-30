@@ -84,6 +84,12 @@ published = client.get_published_ontology_impact(
     ontology_kind="skill_area",  # or "registry_shape"
     target_ontology_version="skill-area/v2",
 )
+latest_published = client.get_latest_published_ontology_impact(
+    ontology_kind="skill_area",
+    entity_type="skill",
+    limit=25,
+    offset=0,
+)
 
 # Read-only TUF metadata inspection (local Content-Digest verification)
 tuf_status = client.get_tuf_status("signet")
@@ -681,9 +687,11 @@ What you get:
   task lineage, public keys, transparency logs/history, graph subgraphs,
   attention inbox, usage signals, advisory usage feedback, and read-only
   advisory ontology governance reads (`get_ontology_current`,
-  `get_ontology_drift`, `get_ontology_impact`, and
-  `get_published_ontology_impact` — both impact reads default to `skill_area`
-  and accept `registry_shape`; fail-closed, no writes or automatic
+  `get_ontology_drift`, `get_ontology_impact`,
+  `get_published_ontology_impact`, and
+  `get_latest_published_ontology_impact` — impact and latest reads default to
+  `skill_area` and accept `registry_shape`; fail-closed, explicit
+  truncation/concurrency statuses on latest selection, no writes or automatic
   recertification). Path segments and query filters are encoded correctly;
   `api_token` and custom headers are propagated, and HTTP error envelopes
   become `RegistryClientError`.

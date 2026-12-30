@@ -55703,6 +55703,676 @@
         }
       }
     },
+    "/v1/recertification/published-ontology-impact/latest": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "registry_shape",
+                "skill_area"
+              ]
+            },
+            "required": false,
+            "name": "ontology_kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "target_ontology_version",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "skill",
+                "agent",
+                "all"
+              ]
+            },
+            "required": false,
+            "name": "entity_type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "maximum": 100000
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read-only corpus-wide selection of the latest strict validation report per lifecycle-published version against operator-current or an explicit target ontology (explicit truncation/concurrency status; no writes)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "advisory": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "read_only": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "automatic_recertification": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "automatic_certification": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "assessment_scope": {
+                      "type": "string",
+                      "enum": [
+                        "published_validation_report"
+                      ]
+                    },
+                    "evidence_kind": {
+                      "type": "string",
+                      "enum": [
+                        "validation_report"
+                      ]
+                    },
+                    "evaluated": {
+                      "type": "boolean"
+                    },
+                    "selection": {
+                      "type": "string",
+                      "enum": [
+                        "latest_strict_report_per_published_version"
+                      ]
+                    },
+                    "ontology_kind": {
+                      "type": "string",
+                      "enum": [
+                        "registry_shape",
+                        "skill_area"
+                      ]
+                    },
+                    "target_source": {
+                      "type": "string",
+                      "enum": [
+                        "current",
+                        "explicit"
+                      ]
+                    },
+                    "target_ontology": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "artifact_urn": {
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "type": "string"
+                        },
+                        "ontology_version": {
+                          "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        },
+                        "ontology_format": {
+                          "type": "string",
+                          "enum": [
+                            "legacy-json-v1",
+                            "owl-turtle"
+                          ]
+                        },
+                        "canonical_rdf_sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "artifact_urn",
+                        "sha256",
+                        "ontology_version",
+                        "ontology_kind",
+                        "ontology_format",
+                        "canonical_rdf_sha256"
+                      ]
+                    },
+                    "current": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "undeclared",
+                            "declared",
+                            "cleared",
+                            "invalid"
+                          ]
+                        },
+                        "declaration_sha256": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "ontology_package": {
+                          "type": "object",
+                          "nullable": true,
+                          "properties": {
+                            "artifact_urn": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            },
+                            "ontology_version": {
+                              "type": "string"
+                            },
+                            "ontology_kind": {
+                              "type": "string",
+                              "enum": [
+                                "registry_shape",
+                                "skill_area"
+                              ]
+                            },
+                            "ontology_format": {
+                              "type": "string",
+                              "enum": [
+                                "legacy-json-v1",
+                                "owl-turtle"
+                              ]
+                            },
+                            "canonical_rdf_sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifact_urn",
+                            "sha256",
+                            "ontology_version",
+                            "ontology_kind",
+                            "ontology_format",
+                            "canonical_rdf_sha256"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "ontology_kind": {
+                          "type": "string",
+                          "enum": [
+                            "registry_shape",
+                            "skill_area"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "declaration_sha256",
+                        "ontology_package",
+                        "ontology_kind"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "complete",
+                        "truncated",
+                        "concurrent_modification",
+                        "not_evaluated"
+                      ]
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "truncation": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "reason": {
+                          "type": "string"
+                        },
+                        "budget": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 0
+                        },
+                        "observed": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "reason",
+                        "budget",
+                        "observed"
+                      ]
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "publication_urn": {
+                            "type": "string"
+                          },
+                          "entity_type": {
+                            "type": "string",
+                            "enum": [
+                              "SKILL_VERSION",
+                              "AGENT_VERSION"
+                            ]
+                          },
+                          "logical_key": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer"
+                          },
+                          "lifecycle_status": {
+                            "type": "string",
+                            "enum": [
+                              "published",
+                              "deprecated"
+                            ]
+                          },
+                          "published_at": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "version_ontology_version": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "version_policy_version": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "validation_policy_version": {
+                            "type": "string"
+                          },
+                          "validation_policy_package_artifact_urn": {
+                            "type": "string"
+                          },
+                          "validation_policy_package_sha256": {
+                            "type": "string"
+                          },
+                          "bound_ontology_version": {
+                            "type": "string"
+                          },
+                          "validated_at": {
+                            "type": "string"
+                          },
+                          "validation_evidence_artifact_urn": {
+                            "type": "string"
+                          },
+                          "validation_evidence_sha256": {
+                            "type": "string"
+                          },
+                          "binding_source": {
+                            "type": "string",
+                            "enum": [
+                              "exact_validation_report_snapshot"
+                            ]
+                          },
+                          "assessment": {
+                            "type": "string",
+                            "enum": [
+                              "aligned",
+                              "drift_detected",
+                              "ontology_unreadable",
+                              "evidence_mismatch"
+                            ]
+                          },
+                          "reasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "drift_ref": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "bound_ontology_version": {
+                                "type": "string"
+                              },
+                              "changes_sha256": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            },
+                            "required": [
+                              "bound_ontology_version",
+                              "changes_sha256"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "selection_basis": {
+                            "type": "string",
+                            "enum": [
+                              "latest_strict_report_by_validated_at_then_artifact_urn"
+                            ]
+                          },
+                          "candidate_reports": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skipped_reports": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "publication_urn",
+                          "entity_type",
+                          "logical_key",
+                          "version",
+                          "lifecycle_status",
+                          "published_at",
+                          "version_ontology_version",
+                          "version_policy_version",
+                          "validation_policy_version",
+                          "validation_policy_package_artifact_urn",
+                          "validation_policy_package_sha256",
+                          "bound_ontology_version",
+                          "validated_at",
+                          "validation_evidence_artifact_urn",
+                          "validation_evidence_sha256",
+                          "binding_source",
+                          "assessment",
+                          "reasons",
+                          "drift_ref",
+                          "selection_basis",
+                          "candidate_reports",
+                          "skipped_reports"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 200
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "scanned_versions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "versions_with_selected_report": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "versions_without_strict_report": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "candidate_reports": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "verified_reports": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "skipped_reports": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "aligned_versions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "drift_detected_versions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "evidence_mismatch_versions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "ontology_unreadable_versions": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "selection_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "advisory",
+                    "read_only",
+                    "automatic_recertification",
+                    "automatic_certification",
+                    "assessment_scope",
+                    "evidence_kind",
+                    "evaluated",
+                    "selection",
+                    "ontology_kind",
+                    "target_source",
+                    "target_ontology",
+                    "current",
+                    "status",
+                    "truncated",
+                    "truncation",
+                    "items",
+                    "total",
+                    "limit",
+                    "offset",
+                    "scanned_versions",
+                    "versions_with_selected_report",
+                    "versions_without_strict_report",
+                    "candidate_reports",
+                    "verified_reports",
+                    "skipped_reports",
+                    "aligned_versions",
+                    "drift_detected_versions",
+                    "evidence_mismatch_versions",
+                    "ontology_unreadable_versions",
+                    "selection_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid latest published ontology impact query or explicit target ontology",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Explicit target ontology not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ontology current declaration conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Published ontology impact evaluation scope is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/revalidation-jobs": {
       "post": {
         "requestBody": {

@@ -1586,6 +1586,54 @@ export type PublishedOntologyImpact = {
   drift_reports: OntologyRecertificationImpactDriftReport[];
 };
 
+export type LatestPublishedOntologyImpactItem = Omit<
+  PublishedOntologyImpactItem,
+  'assessment'
+> & {
+  assessment: PublishedOntologyImpactItem['assessment'] | 'aligned';
+  selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn';
+  candidate_reports: number;
+  skipped_reports: number;
+};
+
+export type LatestPublishedOntologyImpact = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  automatic_certification: false;
+  assessment_scope: 'published_validation_report';
+  evidence_kind: 'validation_report';
+  evaluated: boolean;
+  selection: 'latest_strict_report_per_published_version';
+  ontology_kind: OntologyKind;
+  target_source: 'current' | 'explicit';
+  target_ontology: OntologyDriftPackage | null;
+  current: OntologyRecertificationImpactCurrent;
+  status: 'complete' | 'truncated' | 'concurrent_modification' | 'not_evaluated';
+  truncated: boolean;
+  truncation: {
+    reason: string;
+    budget: number | null;
+    observed: number | null;
+  } | null;
+  items: LatestPublishedOntologyImpactItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  scanned_versions: number;
+  versions_with_selected_report: number;
+  versions_without_strict_report: number;
+  candidate_reports: number;
+  verified_reports: number;
+  skipped_reports: number;
+  aligned_versions: number;
+  drift_detected_versions: number;
+  evidence_mismatch_versions: number;
+  ontology_unreadable_versions: number;
+  selection_sha256: string;
+  reason?: string;
+};
+
 export type PolicyPackageGates = {
   require_human_review: boolean;
   require_validation: boolean;
@@ -2092,6 +2140,13 @@ export interface RegistryApiClient {
     validationReportArtifactUrn: string;
     targetOntologyVersion?: string;
   }): Promise<PublishedOntologyImpact>;
+  getLatestPublishedOntologyImpact(opts?: {
+    ontologyKind?: OntologyKind;
+    targetOntologyVersion?: string;
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }): Promise<LatestPublishedOntologyImpact>;
   listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }>;
   getPolicyPackage(policyVersion: string): Promise<PolicyPackageDetails>;
   simulatePolicyPackage(
@@ -3075,6 +3130,27 @@ export class HttpRegistryApiClient implements RegistryApiClient {
       query.set('target_ontology_version', input.targetOntologyVersion);
     }
     return await this.fetchJson(`/v1/recertification/published-ontology-impact?${query.toString()}`);
+  }
+
+  async getLatestPublishedOntologyImpact(opts?: {
+    ontologyKind?: OntologyKind;
+    targetOntologyVersion?: string;
+    entityType?: 'skill' | 'agent' | 'all';
+    limit?: number;
+    offset?: number;
+  }): Promise<LatestPublishedOntologyImpact> {
+    const query = new URLSearchParams({
+      ontology_kind: opts?.ontologyKind ?? 'skill_area',
+    });
+    if (opts?.targetOntologyVersion) {
+      query.set('target_ontology_version', opts.targetOntologyVersion);
+    }
+    if (opts?.entityType) query.set('entity_type', opts.entityType);
+    if (typeof opts?.limit === 'number') query.set('limit', String(opts.limit));
+    if (typeof opts?.offset === 'number') query.set('offset', String(opts.offset));
+    return await this.fetchJson(
+      `/v1/recertification/published-ontology-impact/latest?${query.toString()}`,
+    );
   }
 
   async listPolicyPackages(): Promise<{ policy_packages: PolicyPackageDetails[] }> {

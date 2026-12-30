@@ -1374,6 +1374,65 @@ class RegistryClient:
             ),
         )
 
+    def get_latest_published_ontology_impact(
+        self,
+        *,
+        ontology_kind: Optional[str] = None,
+        target_ontology_version: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Read-only corpus-wide latest strict validation-report selection."""
+        if ontology_kind is not None and ontology_kind not in (
+            "skill_area",
+            "registry_shape",
+        ):
+            raise RegistryClientError(
+                "ontology_kind must be one of: skill_area, registry_shape.", 400
+            )
+        if target_ontology_version is not None and (
+            not isinstance(target_ontology_version, str)
+            or len(target_ontology_version) < 1
+            or len(target_ontology_version) > 200
+        ):
+            raise RegistryClientError(
+                "target_ontology_version must be a string between 1 and 200 characters.",
+                400,
+            )
+        if entity_type is not None and entity_type not in ("skill", "agent", "all"):
+            raise RegistryClientError(
+                "entity_type must be one of: skill, agent, all.", 400
+            )
+        if limit is not None and (
+            not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or limit < 1
+            or limit > 200
+        ):
+            raise RegistryClientError("limit must be an integer between 1 and 200.", 400)
+        if offset is not None and (
+            not isinstance(offset, int)
+            or isinstance(offset, bool)
+            or offset < 0
+            or offset > 100_000
+        ):
+            raise RegistryClientError(
+                "offset must be an integer between 0 and 100000.", 400
+            )
+        return self._get_json(
+            "/v1/recertification/published-ontology-impact/latest",
+            _without_none(
+                {
+                    "ontology_kind": ontology_kind,
+                    "target_ontology_version": target_ontology_version,
+                    "entity_type": entity_type,
+                    "limit": limit,
+                    "offset": offset,
+                }
+            ),
+        )
+
     # ---- Recertification queue + revalidation jobs (read-only) ----
 
     def get_recertification_queue(

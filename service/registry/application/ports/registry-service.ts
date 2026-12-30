@@ -2265,6 +2265,64 @@ export type PublishedOntologyImpactItem = {
   reason?: string;
 };
 
+export type RegistryPublishedOntologyImpactLatestQuery = {
+  ontology_kind?: 'skill_area' | 'registry_shape';
+  target_ontology_version?: string;
+  entity_type?: 'skill' | 'agent' | 'all';
+  limit?: number;
+  offset?: number;
+};
+
+export type RegistryPublishedOntologyImpactLatestItem = Omit<
+  PublishedOntologyImpactItem,
+  'assessment'
+> & {
+  assessment: PublishedOntologyImpactItem['assessment'] | 'aligned';
+  selection_basis: 'latest_strict_report_by_validated_at_then_artifact_urn';
+  candidate_reports: number;
+  skipped_reports: number;
+};
+
+export type RegistryPublishedOntologyImpactLatestTruncation = {
+  reason: string;
+  budget: number | null;
+  observed: number | null;
+};
+
+export type RegistryPublishedOntologyImpactLatest = {
+  advisory: true;
+  read_only: true;
+  automatic_recertification: false;
+  automatic_certification: false;
+  assessment_scope: 'published_validation_report';
+  evidence_kind: 'validation_report';
+  evaluated: boolean;
+  selection: 'latest_strict_report_per_published_version';
+  ontology_kind: 'skill_area' | 'registry_shape';
+  target_source: 'current' | 'explicit';
+  target_ontology: OntologyDriftPackage | null;
+  current: OntologyRecertificationImpactCurrent;
+  status: 'complete' | 'truncated' | 'concurrent_modification' | 'not_evaluated';
+  truncated: boolean;
+  truncation: RegistryPublishedOntologyImpactLatestTruncation | null;
+  items: RegistryPublishedOntologyImpactLatestItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  scanned_versions: number;
+  versions_with_selected_report: number;
+  versions_without_strict_report: number;
+  candidate_reports: number;
+  verified_reports: number;
+  skipped_reports: number;
+  aligned_versions: number;
+  drift_detected_versions: number;
+  evidence_mismatch_versions: number;
+  ontology_unreadable_versions: number;
+  selection_sha256: string;
+  reason?: string;
+};
+
 export type RegistryPublishedOntologyImpact = {
   advisory: true;
   read_only: true;
@@ -2521,6 +2579,9 @@ export interface RegistryService {
   }): Promise<RegistryOntologyDriftReport>;
   getOntologyRecertificationImpact(input: OntologyRecertificationImpactQuery): Promise<RegistryOntologyRecertificationImpact>;
   getPublishedOntologyImpact(input: RegistryValidationReportSelection): Promise<RegistryPublishedOntologyImpact>;
+  getLatestPublishedOntologyImpact(
+    input?: RegistryPublishedOntologyImpactLatestQuery,
+  ): Promise<RegistryPublishedOntologyImpactLatest>;
   getPublishedOntologyImpactAttention(options?: {
     limit?: number;
     ontology_kind?: 'skill_area' | 'registry_shape';

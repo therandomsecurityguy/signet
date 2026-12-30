@@ -200,6 +200,10 @@ import type {
   RegistryGetPublishedOntologyImpactOutput,
 } from '../../contracts/tools/registry-get-published-ontology-impact.js';
 import type {
+  RegistryGetLatestPublishedOntologyImpactInput,
+  RegistryGetLatestPublishedOntologyImpactOutput,
+} from '../../contracts/tools/registry-get-latest-published-ontology-impact.js';
+import type {
   RegistryListPendingReviewsInput,
   RegistryListPendingReviewsOutput,
 } from '../../contracts/tools/registry-list-pending-reviews.js';
@@ -559,6 +563,10 @@ export interface RegistryConnector {
     input: RegistryGetPublishedOntologyImpactInput,
     ctx: ExecutionContext,
   ): Promise<RegistryGetPublishedOntologyImpactOutput>;
+  getLatestPublishedOntologyImpact(
+    input: RegistryGetLatestPublishedOntologyImpactInput,
+    ctx: ExecutionContext,
+  ): Promise<RegistryGetLatestPublishedOntologyImpactOutput>;
   listPendingReviews(
     input: RegistryListPendingReviewsInput,
     ctx: ExecutionContext,
