@@ -77,6 +77,7 @@ const policyPackage = {
     required_ontology_version: null,
   },
   reclamation_approval: null,
+  recertification_renewal: null,
 };
 
 const simulation = {
@@ -258,6 +259,18 @@ describe('governance package tool schemas', () => {
               allowed_approver_key_refs: ['kms://gc/bob'],
             },
           },
+          {
+            ...policyPackage,
+            recertification_renewal: {
+              auto_renew: true,
+              max_certifications_per_run: 10,
+              minimum_days_since_certified: 30,
+              require_review: true,
+              allowed_entities: ['skill'],
+              expiry_window_days: 14,
+              allow_ontology_drift: false,
+            },
+          },
         ],
       }).success,
     ).toBe(true);
@@ -280,6 +293,29 @@ describe('governance package tool schemas', () => {
       { ...policyPackage, policy_version: 1 },
       { ...policyPackage, reclamation_approval: { quorum: 0, require_signed_approvals: true } },
       { ...policyPackage, reclamation_approval: { quorum: 1, require_signed_approvals: 'yes' } },
+      {
+        ...policyPackage,
+        recertification_renewal: {
+          ...{
+            auto_renew: true,
+            minimum_days_since_certified: 0,
+            require_review: false,
+            allowed_entities: ['skill'],
+            allow_ontology_drift: false,
+          },
+          auto_renew: 'yes',
+        },
+      },
+      {
+        ...policyPackage,
+        recertification_renewal: {
+          auto_renew: true,
+          minimum_days_since_certified: 0,
+          require_review: false,
+          allowed_entities: ['workspace'],
+          allow_ontology_drift: false,
+        },
+      },
     ]) {
       expect(RegistryGetPolicyPackageOutputSchema.safeParse(payload).success).toBe(false);
     }

@@ -132,7 +132,10 @@ For the readiness battery and safe-to-use read surfaces, see
   additive privacy-bucketed analysis merge without automatic ontology
   mutation), advisory LLM validation, human review workflow, pending-review
   queue, tags, freshness signals, and recertification/revalidation jobs
-  (opt-in automatic recertification via job `mode=recertify`).
+  (opt-in automatic recertification via job `mode=recertify`, plus separately
+  opt-in policy-controlled scheduled `auto_recertify` renewal with
+  deterministic UTC-day jobs, verified policy snapshots, bounded drain, and
+  readiness attention warnings).
 - Read-only operator attention inbox (`GET /v1/attention`) aggregating trust
   posture, recertification, ontology governance, reviews, advisories, and
   transparency signals.
@@ -285,10 +288,13 @@ for the AWS/EKS path. Deploy runbook:
   runners can opt in to a bounded drain of current-head planned automatic
   `revalidate` jobs (`revalidation.executePlannedOntologyImpact` /
   `REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT`, default false; requires full
-  configured namespace span under namespace enforcement). Automatic
-  recertification (`mode=recertify` remains explicit), mutable report
-  pointers, legacy Trillian backend support, and full TUF updater
-  interoperability remain deferred; corpus-wide latest strict-report selection
+  configured namespace span under namespace enforcement). Policy-controlled
+  scheduled automatic recertification renewal is separately opt-in
+  (`REVALIDATION_AUTO_RECERTIFY` + policy `recertification_renewal` metadata;
+  default disabled, deterministic UTC-day jobs, verified snapshot drain), while
+  explicit `mode=recertify` remains separate; mutable report pointers, legacy
+  Trillian backend support, and full TUF updater interoperability remain
+  deferred; corpus-wide latest strict-report selection
   is delivered as a separate bounded read-only surface (local TUF
   client state can be
   re-authenticated offline against a pinned root and stored through

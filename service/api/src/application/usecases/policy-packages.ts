@@ -30,6 +30,39 @@ export class PolicyPackageUseCase {
             },
           }
         : {}),
+      ...(input.recertification_renewal !== undefined
+        ? {
+            recertification_renewal: {
+              ...(input.recertification_renewal.auto_renew !== undefined
+                ? { auto_renew: input.recertification_renewal.auto_renew }
+                : {}),
+              ...(input.recertification_renewal.max_certifications_per_run !== undefined
+                ? {
+                    max_certifications_per_run:
+                      input.recertification_renewal.max_certifications_per_run,
+                  }
+                : {}),
+              ...(input.recertification_renewal.minimum_days_since_certified !== undefined
+                ? {
+                    minimum_days_since_certified:
+                      input.recertification_renewal.minimum_days_since_certified,
+                  }
+                : {}),
+              ...(input.recertification_renewal.require_review !== undefined
+                ? { require_review: input.recertification_renewal.require_review }
+                : {}),
+              ...(input.recertification_renewal.allowed_entities !== undefined
+                ? { allowed_entities: input.recertification_renewal.allowed_entities }
+                : {}),
+              ...(input.recertification_renewal.expiry_window_days !== undefined
+                ? { expiry_window_days: input.recertification_renewal.expiry_window_days }
+                : {}),
+              ...(input.recertification_renewal.allow_ontology_drift !== undefined
+                ? { allow_ontology_drift: input.recertification_renewal.allow_ontology_drift }
+                : {}),
+            },
+          }
+        : {}),
       ...(input.require_human_review !== undefined ? { require_human_review: input.require_human_review } : {}),
       ...(input.require_validation !== undefined ? { require_validation: input.require_validation } : {}),
       ...(input.require_signature !== undefined ? { require_signature: input.require_signature } : {}),

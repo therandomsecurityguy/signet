@@ -260,12 +260,12 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   packages sorted by `policy_version` (artifact URN/digest, created_by/at,
   optional description, `shapes_format`, shapes document, normalized `gates`
   — `null` when the envelope is unreadable — and optional normalized
-  `reclamation_approval` rule metadata — `null` when absent/unreadable;
-  configuration only, never gate execution); no writes
+  `reclamation_approval` and `recertification_renewal` rule metadata — `null`
+  when absent/unreadable; configuration only, never gate execution); no writes
 - `registry.get_policy_package` — read-only inspection of one policy package
   by exact `policy_version` including normalized `gates` and optional
-  `reclamation_approval` rule metadata; missing packages return
-  `POLICY_PACKAGE_NOT_FOUND`; no writes or gate execution
+  `reclamation_approval`/`recertification_renewal` rule metadata; missing
+  packages return `POLICY_PACKAGE_NOT_FOUND`; no writes or gate execution
 - `registry.simulate_policy_package` — read-only dry-run of one exact
   `policy_version` against 1..25 `publication_urns`: per-target `found`,
   `conforms`, `failures`, SHACL `violations`, and resolved policy layer
@@ -354,7 +354,8 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
 - `registry.get_attention` — authenticated read-only, fail-soft operator/AI
   attention inbox sharing the same registry-core aggregation as API
   `GET /v1/attention`: trust-root posture, recertification queue and reliability
-  feedback, ontology governance (operator-current posture, certified
+  feedback (plus readiness warnings when the API enables opt-in automatic
+  recertification), ontology governance (operator-current posture, certified
   `skill_area`/`registry_shape` impact per declared current, and per declared
   current a bounded exact scan of strict validation reports linked to
   lifecycle-published versions, never inferring a latest report), pending
@@ -410,12 +411,16 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
 - `registry.list_events` — read-only governance lifecycle event feed from the
   internal Merkle log, newest-first (ascending when `after_position` is set):
   event position, artifact URN/digest, `event_type`, `occurred_at`, `actor`,
-  logical/publication/task URNs, optional policy/ontology/envelope fields, and
+  logical/publication/task URNs, optional policy/ontology/envelope fields
+  (including auto-recertify job provenance `job_origin`/`job_id`/
+  `job_window_key`/`policy_snapshot_sha256` when present), and
   `latest_position`; optional exact `event_type`/`publication_urn`/
   `logical_key` filters, inclusive `since`/`until` timestamps on newest-first
   reads (not applied with `after_position`), exclusive ascending
   `after_position` cursor, and `limit` (1..200); no writes and no SSE stream
   (the `/v1/events/stream` SSE feed remains API-only)
+  Optional auto-recertify job provenance fields (`job_origin`, `job_id`,
+  `job_window_key`, `policy_snapshot_sha256`) are exposed when present.
 - `registry.list_transparency_logs` — read-only list of registered
   transparency logs (log URN, log_id, origin, checkpoint_key_ref, optional
   trust_status) with optional `limit` (1..500) and `offset` pagination; no

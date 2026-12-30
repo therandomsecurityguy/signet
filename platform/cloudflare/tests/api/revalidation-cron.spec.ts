@@ -14,7 +14,9 @@ import { createD1BindingClient } from '../../adapters/d1-binding.js';
 const api = (path: string, init?: RequestInit) =>
   exports.default.fetch(`http://api-poc.local${path}`, init);
 
-async function seedApiToken(): Promise<string> {
+async function seedApiToken(
+  scopes: string[] = ['ontologies:write', 'revalidation:write'],
+): Promise<string> {
   const db = openD1Db(createD1BindingClient(env.DB));
   const store = new SqliteApiKeyStore(
     { getDb: async () => db },
@@ -22,7 +24,7 @@ async function seedApiToken(): Promise<string> {
   );
   const { token } = await store.create({
     owner_label: 'cf-revalidation-drain',
-    scopes: ['ontologies:write', 'revalidation:write'],
+    scopes,
   });
   return token;
 }
@@ -273,6 +275,131 @@ it('fails closed on an invalid scheduled revalidation mode', async () => {
   await expect(
     runScheduledRevalidation({ ...env, REVALIDATION_MODE: 'bad' } as never),
   ).rejects.toThrow('invalid REVALIDATION_MODE: bad');
+});
+
+it('fails closed on an invalid or conflicting auto-recertify flag before creating a job', async () => {
+  const graph = await resetGraph();
+  const before = await graph.listNodesByType('REVALIDATION_JOB');
+  await expect(
+    runScheduledRevalidation({ ...env, REVALIDATION_AUTO_RECERTIFY: 'yes' } as never),
+  ).rejects.toThrow('invalid REVALIDATION_AUTO_RECERTIFY: yes');
+  await expect(
+    runScheduledRevalidation({
+      ...env,
+      REVALIDATION_MODE: 'recertify',
+      REVALIDATION_AUTO_RECERTIFY: 'true',
+    } as never),
+  ).rejects.toThrow('REVALIDATION_AUTO_RECERTIFY cannot be combined with REVALIDATION_MODE=recertify');
+  const after = await graph.listNodesByType('REVALIDATION_JOB');
+  expect(after).toHaveLength(before.length);
+});
+
+it('runs policy-controlled automatic recertification in-process over D1 when enabled', async () => {
+  const graph = await resetGraph();
+  const token = await seedApiToken([
+    'policies:write',
+    'skills:write',
+    'agents:write',
+    'revalidation:write',
+  ]);
+  const headers = {
+    authorization: `Bearer ${token}`,
+    'content-type': 'application/json',
+  };
+  const policy = await api('/v1/policy-packages', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      policy_version: 'cf-auto-recertify/v1',
+      author: 'cf-cron',
+      shapes: {
+        shapes: [
+          {
+            id: 'cf-auto-recertify/skill',
+            target: { entity_type: 'SKILL_VERSION' },
+          },
+        ],
+      },
+      recertification_renewal: {
+        auto_renew: true,
+        expiry_window_days: 30,
+        minimum_days_since_certified: 0,
+        require_review: false,
+        allowed_entities: ['skill'],
+      },
+    }),
+  });
+  expect(policy.status, await policy.clone().text()).toBe(201);
+  const draft = await api('/v1/skills/skill%3Acf-auto-recertify/drafts', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      author: 'author',
+      artifact: {
+        content: '# cf auto recertify\n',
+        original_path: 'skills/cf-auto-recertify.md',
+      },
+      governance: { policy_version: 'cf-auto-recertify/v1' },
+    }),
+  });
+  expect(draft.status, await draft.clone().text()).toBe(200);
+  for (const action of ['validate', 'publish']) {
+    const step = await api(`/v1/skills/skill%3Acf-auto-recertify/versions/1/${action}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ author: 'author' }),
+    });
+    expect(step.status, await step.clone().text()).toBe(200);
+  }
+  const expiresAt = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
+  const certify = await api('/v1/skills/skill%3Acf-auto-recertify/versions/1/certify', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      author: 'author',
+      governance: { certification_expires_at: expiresAt },
+    }),
+  });
+  expect(certify.status, await certify.clone().text()).toBe(200);
+  const before = await graph.getNode('urn:sg:skill-version:skill:cf-auto-recertify@v1');
+  expect(before?.properties['certification_expires_at']).toBe(expiresAt);
+
+  const result = await runScheduledRevalidation({
+    ...env,
+    REVALIDATION_AUTO_RECERTIFY: 'true',
+  } as never);
+  expect(result.auto_recertify_job_id).toBe(
+    `auto-recertify-${new Date().toISOString().slice(0, 10)}`,
+  );
+  expect(result.auto_recertify_drain).toMatchObject({
+    planned_auto_count: 1,
+    eligible_count: 1,
+    attempted_count: 1,
+    completed_count: 1,
+    failed_count: 0,
+    skipped_count: 0,
+    results: [
+      {
+        job_id: result.auto_recertify_job_id,
+        outcome: 'completed',
+        candidate_count: 1,
+        passed_count: 1,
+      },
+    ],
+  });
+  const job = await graph.getNode(`urn:sg:revalidation-job:${result.auto_recertify_job_id}`);
+  expect(job?.properties).toMatchObject({
+    origin: 'auto_recertify',
+    scope: 'auto_recertify',
+    mode: 'recertify',
+    execution_mode: 'recertify',
+    status: 'completed',
+    passed_count: 1,
+  });
+  const after = await graph.getNode('urn:sg:skill-version:skill:cf-auto-recertify@v1');
+  expect(after?.properties['lifecycle_status']).toBe('certified');
+  expect(after?.properties['certification_expires_at']).toBeUndefined();
+  expect(after?.properties['certified_at']).not.toBe(before?.properties['certified_at']);
 });
 
 it('runs the scheduled webhook drain in-process over D1 (disabled by default)', async () => {

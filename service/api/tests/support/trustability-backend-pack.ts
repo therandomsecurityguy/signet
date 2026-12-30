@@ -46,6 +46,7 @@ export type TrustabilityBackendPackSummary = {
   feedback_report_count: number;
   feedback_distinct_reporters: number;
   recertification_state: string;
+  auto_recertify_job_id: string;
   published_impact_selection_sha256: string;
   attention_item_count: number;
   governance_log_tree_size: number;
@@ -151,6 +152,14 @@ export async function runTrustabilityBackendPack(
       require_signature: true,
       require_trusted_publisher: true,
       required_ontology_version: ontologyVersion,
+    },
+    recertification_renewal: {
+      auto_renew: true,
+      expiry_window_days: 3650,
+      minimum_days_since_certified: 0,
+      require_review: false,
+      allowed_entities: ['skill', 'agent'],
+      allow_ontology_drift: true,
     },
   });
   assert.equal(policy.value.gates?.required_ontology_version, ontologyVersion);
@@ -624,6 +633,37 @@ export async function runTrustabilityBackendPack(
   const governanceLog = await service.getGovernanceLogState();
   assert.ok(governanceLog.tree_size > 0);
 
+  const autoRecertifyJob = await service.createAutoRecertifyJob({
+    author: 'pack-scheduler',
+  });
+  assert.equal(autoRecertifyJob.created, true);
+  assert.equal(autoRecertifyJob.value.properties['origin'], 'auto_recertify');
+  assert.equal(autoRecertifyJob.value.properties['scope'], 'auto_recertify');
+  assert.match(String(autoRecertifyJob.value.properties['renewal_policy_snapshot_sha256'] ?? ''), /^[0-9a-f]{64}$/);
+  const autoRecertifyJobId = String(autoRecertifyJob.value.properties['job_id']);
+
+  const verifyAutoRecertifyDrain = async (registry: RegistryService) => {
+    const drain = await registry.drainPlannedAutoRecertifyJobs({ author: 'pack-scheduler' });
+    assert.equal(drain.planned_auto_count, 1);
+    assert.equal(drain.eligible_count, 1);
+    assert.equal(drain.completed_count, 1);
+    assert.equal(drain.failed_count, 0);
+    assert.equal(drain.results[0]?.outcome, 'completed');
+    const job = await registry.getRevalidationJob({ job_id: autoRecertifyJobId });
+    assert.equal(job?.properties['status'], 'completed');
+    assert.equal(job?.properties['execution_mode'], 'recertify');
+    assert.equal(job?.properties['passed_count'], 1);
+    const renewed = await registry.getSkillVersion({ skill_key: skillKey, version });
+    assert.ok(renewed);
+    assert.equal(renewed.skill_version.properties['lifecycle_status'], 'certified');
+    assert.equal(renewed.skill_version.properties['revalidation_status'], 'passed');
+    assert.equal(renewed.skill_version.properties['certification_expires_at'], undefined);
+    assert.notEqual(
+      renewed.skill_version.properties['certified_at'],
+      certified.result.skill_version.properties['certified_at'],
+    );
+  };
+
   if (options.reopen) {
     const reopenedGraph = await options.reopen();
     const reopened = buildService(reopenedGraph);
@@ -751,6 +791,9 @@ export async function runTrustabilityBackendPack(
     const reopenedLog = await reopened.getGovernanceLogState();
     assert.equal(reopenedLog.tree_size, governanceLog.tree_size);
     assert.equal(reopenedLog.root_hash, governanceLog.root_hash);
+    await verifyAutoRecertifyDrain(reopened);
+  } else {
+    await verifyAutoRecertifyDrain(service);
   }
 
   return {
@@ -768,6 +811,7 @@ export async function runTrustabilityBackendPack(
     feedback_report_count: feedbackSummary.report_count,
     feedback_distinct_reporters: feedbackSummary.distinct_reporters,
     recertification_state: queueRow.recertification_state,
+    auto_recertify_job_id: autoRecertifyJobId,
     published_impact_selection_sha256: latestPublishedImpact.selection_sha256,
     attention_item_count: attention.items.length,
     governance_log_tree_size: governanceLog.tree_size,

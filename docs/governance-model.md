@@ -597,6 +597,25 @@ current-head automatic `revalidate` jobs, skips stale/recertify/claim-conflict
 jobs, fails closed on invalid current posture, and requires full configured
 namespace span under namespace enforcement. It never executes explicit
 recertify jobs.
+Policy-controlled scheduled automatic recertification is separately opt-in
+(`REVALIDATION_AUTO_RECERTIFY` / Helm `revalidation.autoRecertify` / Cloudflare
+`REVALIDATION_AUTO_RECERTIFY`, default false, strict boolean, conflicting with
+scheduled `mode=recertify`): only policy packages whose digest-verified
+`recertification_renewal` metadata has `auto_renew: true` are snapshotted into
+one deterministic UTC-day job (`auto-recertify-<YYYY-MM-DD>`, origin/scope
+`auto_recertify`, mode `recertify`) with a bounded policy snapshot and digest.
+Candidate selection excludes non-certified/unauthorized/recently renewed/
+unreviewed/out-of-window/drifted versions unless the policy allows ontology
+drift, caps per-policy and overall limits deterministically, preserves each
+version's bound policy/ontology through all existing validation/review/trust
+gates, leaves lifecycle unchanged on validation or gate failure, records
+per-candidate policy/window evidence, and writes governance-event job provenance
+(`job_origin`/`job_id`/`job_window_key`/`policy_snapshot_sha256`). The bounded
+drain executes only current-window planned jobs with freshly re-verified policy
+snapshots (stale/tampered/unreadable snapshots are skipped fail-closed), and
+attention readiness surfaces misconfiguration, policy-unreadable, failure, and
+budget-saturation warnings when enabled. Policy reads expose normalized
+`recertification_renewal` metadata or null; unreadable envelopes fail closed.
 The webapp drives the whole path from the queue page and version cards. Queue and
 job records are also inspectable read-only via API
 (`/v1/recertification/queue`, `/v1/revalidation-jobs`), MCP

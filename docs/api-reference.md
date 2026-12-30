@@ -797,8 +797,18 @@ Policy packages:
   and is normalized sorted. Reads expose normalized `reclamation_approval`
   (`{ quorum, require_signed_approvals, allowed_approver_key_refs? }`) or
   `null` when absent/unreadable; unreadable policy rules fail closed for GC job
-  binding. This is declared policy configuration for audit/readiness only; it
-  does not execute publication gates or replace per-version `gate-hints`.
+  binding. Policy registration also accepts optional top-level
+  `recertification_renewal` metadata for both formats: `auto_renew` (boolean,
+  default false), optional `max_certifications_per_run` (1..200), optional
+  `minimum_days_since_certified` (0..3650, default 0), optional `require_review`
+  (boolean, default false), optional `allowed_entities` (`["skill"|"agent"]`,
+  1 or 2 unique entries, normalized sorted, default both), optional
+  `expiry_window_days` (1..3650), and optional `allow_ontology_drift` (boolean,
+  default false). Reads expose normalized `recertification_renewal` or `null`
+  when absent/unreadable; unreadable/digest-unverified policy envelopes never
+  contribute an automatic-renewal snapshot. This is declared policy
+  configuration for audit/readiness only; it does not execute publication gates
+  or replace per-version `gate-hints`.
 
 Policy dry-run and publish-time hints:
 
@@ -1160,8 +1170,8 @@ Policy packages come in two authoring formats, selected with
   `require_signature`, `require_trusted_publisher`,
   `require_build_provenance`, `require_sbom`, `require_pqc_signature`,
   `required_ontology_version`) live inside the shapes document; optional
-  `reclamation_approval` rule metadata is top-level envelope metadata for both
-  formats. The gate
+  `reclamation_approval` and `recertification_renewal` rule metadata are
+  top-level envelope metadata for both formats. The gate
   declaration is mirrored onto the policy's graph artifact node so later CAS
   corruption cannot silently remove the gate. Replaying an identical
   registration is idempotent and repairs that mirror on an artifact node that
@@ -1558,7 +1568,9 @@ CAS + graph data and is excluded from canonical publication/RDF signatures.
 | GET | `/v1/recertification/published-ontology-impact` | Read-only impact for an operator-selected exact published or deprecated validation report |
 | GET | `/v1/recertification/published-ontology-impact/latest` | Read-only deterministic latest strict validation-report selection per lifecycle-published version (explicit truncation/concurrency status) |
 | GET | `/v1/revalidation-jobs` | List scheduled revalidation/recertification jobs |
-| POST | `/v1/revalidation-jobs` | Create a bounded job (`revalidation:write`; `scope=due|approaching|all|ontology_impact`, `mode=revalidate|recertify`) |
+| POST | `/v1/revalidation-jobs` | Create a bounded job (`revalidation:write`; `scope=due|approaching|all|ontology_impact`, `mode=revalidate|recertify`; `ontology-impact-`/`auto-recertify-` job-id prefixes reserved) |
+| POST | `/v1/revalidation-jobs/auto-recertify` | Create or confirm the deterministic policy-controlled automatic recertification job for the current UTC window (`revalidation:write`; requires `REVALIDATION_AUTO_RECERTIFY=true` and full namespace authority) |
+| POST | `/v1/revalidation-jobs/drain-planned-auto-recertify` | Drain up to `limit` (1–100, default 25) planned automatic recertification jobs for the current UTC window (`revalidation:write`; requires `REVALIDATION_AUTO_RECERTIFY=true`, full namespace authority, and fresh verified policy snapshots) |
 | GET | `/v1/revalidation-jobs/{jobId}` | Get a revalidation/recertification job |
 | POST | `/v1/revalidation-jobs/drain-planned-ontology-impact` | Drain up to `limit` (1–100, default 25) eligible planned automatic ontology-impact `revalidate` jobs (`revalidation:write`; full namespace span required under namespace enforcement) |
 | POST | `/v1/revalidation-jobs/{jobId}/execute` | Execute a job (`revalidation:write`; idempotent on replay) |
@@ -1728,8 +1740,9 @@ so the caller/scheduler can decide how to surface them, while a hard process
 abort during execution can still leave a job `running` (no stale-lease
 recovery is implemented) and legacy non-revisioned jobs have no revision to
 release and remain `running` with their one-way claim node after a post-claim
-failure. The endpoint performs no other job execution, and automatic
-recertification remains explicit.
+failure. The endpoint performs no other job execution; policy-controlled
+automatic recertification is the separate opt-in surfaces described next,
+while manual `mode: "recertify"` jobs remain explicit.
 
 Job idempotency/conflict checks include `mode`, the ontology-impact target
 fields, internal origin/source-declaration provenance when present, and the
@@ -1755,8 +1768,109 @@ if the drain reports failed jobs or encounters an error (stale/claim-conflict
 CronJob's API key has one immutable namespace and must therefore cover the
 configured namespace set (e.g. a `global`-only deployment); otherwise its drain
 call fails closed with `403 REVALIDATION_JOB_NAMESPACE_FORBIDDEN` and the
-scheduled job exits non-zero. Read job records remain read-only and never
-execute or renew anything.
+scheduled job exits non-zero. Both scheduled runners also support the separate
+policy-controlled automatic recertification opt-in described below
+(`revalidation.autoRecertify: true` / `REVALIDATION_AUTO_RECERTIFY=true`,
+default false, strict boolean, invalid values fail closed before creating a
+job, cannot be combined with an explicit scheduled `mode=recertify` run). Read
+job records remain read-only and never execute or renew anything.
+
+#### Policy-controlled automatic recertification renewal
+
+Automatic renewal beyond the explicit `mode: "recertify"` job request is
+deployment opt-in and policy-gated:
+
+- **Deployment flag:** API `REVALIDATION_AUTO_RECERTIFY`, Helm
+  `revalidation.autoRecertify`, and Cloudflare `REVALIDATION_AUTO_RECERTIFY`
+  default false; invalid boolean strings fail boot (API/loadEnv) or the
+  scheduled invocation before a job is created. The API passes the flag into
+  attention readiness; the dedicated API routes fail closed with
+  `403 REVALIDATION_AUTO_RECERTIFY_DISABLED` when disabled. Enabling it with
+  `revalidation.mode`/`REVALIDATION_MODE=recertify` in the scheduler is
+  rejected as a conflicting configuration.
+- **Policy rule:** only versions bound to a registered policy package whose
+  digest-verified envelope declares `recertification_renewal.auto_renew: true`
+  are candidates. Invalid policy metadata is rejected at registration; an
+  unreadable/digest-unverified policy package is skipped and fails closed (never
+  auto-renewed), and automatic job execution re-verifies every snapshotted
+  policy package's artifact URN, SHA-256, normalized rule, and
+  `require_human_review` gate against the digest-verified resolution before
+  touching any version (otherwise `409 AUTO_RECERTIFY_POLICY_STALE` with the
+  claim released back to `planned`).
+- **Deterministic window job:** `POST /v1/revalidation-jobs/auto-recertify`
+  accepts `{ author, limit? }` (`limit` 1..200, default 25) and creates or
+  confirms the single planned job for the current UTC day:
+  `job_id: "auto-recertify-<YYYY-MM-DD>"`, `origin: "auto_recertify"`,
+  `scope: "auto_recertify"`, `mode: "recertify"`, `window_key`,
+  `window_started_at`/`window_ends_at`, and a bounded (max 200 policies)
+  snapshot `renewal_policies` of all currently verified `auto_renew` policy
+  rules (each with `policy_version`, artifact URN/SHA-256, normalized rule
+  fields, and `require_human_review_gate`) plus its deterministic
+  `renewal_policy_snapshot_sha256 = SHA-256(JCS(snapshot))`. Replays for the
+  same window return the existing job with `created: false` (including a
+  completed job; 200 vs 201), so retries/crash recovery never mint duplicate
+  renewals. The `auto-recertify-` job-id prefix and `auto_recertify` scope/origin
+  are reserved for these internal jobs (manual `POST /v1/revalidation-jobs`
+  rejects the prefix/scope). Requires `revalidation:write` and full configured
+  namespace span under namespace enforcement (`403
+  REVALIDATION_JOB_NAMESPACE_FORBIDDEN` otherwise).
+- **Candidate selection:** execution recomputes eligible candidates at
+  execution time: lifecycle-`certified` skill/agent versions only (published,
+  draft, deprecated, revoked, etc. excluded), whose certification policy
+  matches a snapshotted policy, whose entity kind is listed in
+  `allowed_entities`, whose namespace is authorized (filtered before limits),
+  whose `certified_at` is at least `minimum_days_since_certified` days old
+  (missing/unparseable excluded), whose `review_status` is `approved` when the
+  renewal rule or bound policy requires human review, and whose
+  `certification_expires_at` is already expired or within
+  `expiry_window_days` when configured (when omitted, the version must be in
+  the recertification queue as `due` or `approaching`). Versions bound to a
+  different ontology version than the declared operator-current package of
+  their ontology kind are excluded when `allow_ontology_drift` is false
+  (unresolvable bound package fails closed; when true the renewal preserves
+  the existing bound ontology). Candidates are ordered earliest
+  `certification_expires_at`, then oldest `certified_at`, then publication URN;
+  each policy's `max_certifications_per_run` and the overall job `limit` cap
+  selections.
+- **Execution and safety:** selected versions run the normal `recertify`
+  operation with the job's actor attribution, preserving the snapshotted
+  policy version and existing bound ontology (so certification evidence
+  fingerprints persist) through all existing validation, human-review,
+  publication-trust, signature/PQC, and ontology gates. Validation failures
+  record failure evidence and leave lifecycle/certification unchanged (job
+  result `failed`); gate errors skip the candidate without partial renewal
+  (`skipped`). Results/evidence include per-candidate `origin: "auto_recertify"`,
+  `window_key`, `policy_version`, `policy_package_sha256`, and
+  `policy_snapshot_sha256`; governance events for renewed versions include
+  optional `job_origin`, `job_id`, `job_window_key`, and
+  `policy_snapshot_sha256` alongside `policy_version`. Job detail remains
+  read-only and exposes the snapshot, window, execution mode, counts, and
+  result artifact digest.
+- **Drain:** `POST /v1/revalidation-jobs/drain-planned-auto-recertify` accepts
+  `{ author, limit? }` (`limit` 1..100, default 25), requires
+  `revalidation:write`/full namespace span and the deployment flag, scans at
+  most 5,000 job records in pages of 200
+  (`413 REVALIDATION_JOB_DRAIN_SCAN_LIMIT` beyond that), selects only planned
+  `origin: "auto_recertify"`/`scope: "auto_recertify"`/`mode: "recertify"`
+  jobs for the current UTC window (`window_key` mismatch is counted stale and
+  skipped), re-verifies the job's policy snapshot digest and current verified
+  policy packages before each batch (malformed/tampered/stale/unreadable
+  snapshots are counted `stale_skipped_count` and left planned, never
+  executed), executes up to `limit` eligible jobs oldest `created_at` first,
+  and returns `{ max_jobs, planned_auto_count, eligible_count,
+  stale_skipped_count, attempted_count, completed_count, failed_count,
+  skipped_count, deferred_count, results }` with per-job
+  `job_id`/`window_key`/`outcome` plus completion counts or structured
+  `error_code`/`error`. Concurrent-executor conflicts and policy-stale races
+  are `skipped`; other execution errors are `failed` (job claim released to
+  planned) and reported with HTTP 200 so the scheduler decides fail behavior.
+- **Attention readiness:** when the API deployment enables
+  `REVALIDATION_AUTO_RECERTIFY`, the `recertification` attention category adds
+  warnings for unreadable policy envelopes, enabled-but-misconfigured state
+  (no verified `auto_renew` policy), latest completed auto job failures, and a
+  latest completed auto job that hit its `limit` budget; read failures for the
+  policy/job readiness inputs degrade to warning items rather than hiding
+  existing recertification items. Nothing in attention writes state.
 
 #### Advisory ontology recertification impact
 
@@ -1830,9 +1944,10 @@ revalidation/recertification jobs (`POST /v1/revalidation-jobs` with
 rebinding ontology; accepted current-head declarations automatically create a
 deterministic planned revalidation job for their kind (executed explicitly or
 by the opt-in bounded scheduled current-head drain; scheduled recertification
-stays explicit), while automatic recertification remains deferred (queue- and
-impact-scoped scheduled recertification jobs are delivered separately;
-corpus-wide latest strict-report selection is the separate read-only
+stays explicit; policy-controlled scheduled automatic recertification renewal
+is separately opt-in via `REVALIDATION_AUTO_RECERTIFY` and
+`recertification_renewal` policy metadata as documented above; corpus-wide
+latest strict-report selection is the separate read-only
 `/v1/recertification/published-ontology-impact/latest` surface documented
 below); the attention inbox surfaces
 operator-current posture, certified impact rows for every declared current

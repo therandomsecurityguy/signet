@@ -43,6 +43,9 @@ new_sqlite_classes = ["RateLimiterDO"]
 # validation/review/trust gates. Set
 # REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT=true to also drain up to 25
 # planned automatic current-head ontology-impact revalidation jobs.
+# REVALIDATION_AUTO_RECERTIFY=true opts into policy-controlled scheduled
+# automatic recertification (deterministic per-UTC-day auto_recertify job;
+# cannot be combined with REVALIDATION_MODE=recertify; strict boolean).
 # WORKSPACE_EXPIRY_ENABLED=true opts into the bounded workspace expiry sweep
 # (author "workspace-expiry-cron"; WORKSPACE_EXPIRY_LIMIT 1..200 default 50).
 # Remove this block to disable the trigger.
@@ -74,6 +77,7 @@ API_KEY_PEPPER = "poc-local-pepper"
 # Re-validation scope/limit for the cron run (chart defaults: due / 25).
 REVALIDATION_SCOPE = "due"
 REVALIDATION_LIMIT = "25"
+REVALIDATION_AUTO_RECERTIFY = "false"
 # Serialize wrapped graph/CAS writes and guarded reclamation deletion across
 # Worker isolates through the shared D1 database lease table.
 WRITE_GATE_LEASE_ENABLED = "true"

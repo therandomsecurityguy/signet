@@ -94,8 +94,16 @@ function publishedValidationImpactSearchHref(
  * and never fails the whole request. Nothing is written; items always point
  * at the canonical surface that produced them.
  */
+export type AttentionInboxOptions = {
+  /** Deployment opt-in for policy-controlled automatic recertification. */
+  auto_recertify_enabled?: boolean;
+};
+
 export class AttentionInboxService {
-  constructor(private readonly registry: RegistryService) {}
+  constructor(
+    private readonly registry: RegistryService,
+    private readonly options: AttentionInboxOptions = {},
+  ) {}
 
   async execute(input?: AttentionInput): Promise<AttentionOutput> {
     const selected = input?.category ? [input.category] : CATEGORY_ORDER;
@@ -193,6 +201,7 @@ export class AttentionInboxService {
       this.registry.getRecertificationQueue({ limit: 200 }),
       this.registry.listUsageFeedbackAttention(),
     ]);
+    const autoRecertifyItems = await this.autoRecertifyItems();
     return [
       ...queue.items.map((item) => ({
         item_id: `recertification:${item.recertification_state}:${item.publication_urn}`,
@@ -217,7 +226,138 @@ export class AttentionInboxService {
         detail: `${item.distinct_adverse_reporters_30d} distinct reporters submitted recent failure/blocked outcomes; last adverse report ${item.last_adverse_at}. Advisory only — trust score and queue membership are unchanged.`,
         href: `/v1/usage-feedback?publication_urn=${encodeURIComponent(item.publication_urn)}&window_days=30`,
       })),
+      ...autoRecertifyItems,
     ];
+  }
+
+  private async autoRecertifyItems(): Promise<AttentionItem[]> {
+    if (!this.options.auto_recertify_enabled) return [];
+    const items: AttentionItem[] = [];
+    try {
+      const { policy_packages: policies } = await this.registry.listPolicyPackages();
+      const unreadable = policies.filter((pkg) => pkg.gates === null);
+      if (unreadable.length > 0) {
+        items.push({
+          item_id: 'recertification:auto_recertify_policy_unreadable',
+          category: 'recertification',
+          severity: 'warning',
+          reason: 'auto_recertify_policy_unreadable',
+          subject: unreadable
+            .map((pkg) => pkg.policy_version)
+            .sort()
+            .join(','),
+          title: 'Auto-recertify policy metadata unreadable',
+          detail: `${unreadable.length} policy package(s) have unreadable or digest-unverified envelopes; versions bound to them are never auto-renewed until repaired.`,
+          href: '/v1/policy-packages',
+        });
+      }
+      const autoRenewPolicies = policies.filter(
+        (pkg) =>
+          pkg.gates !== null && pkg.recertification_renewal?.auto_renew === true,
+      );
+      if (autoRenewPolicies.length === 0) {
+        items.push({
+          item_id: 'recertification:auto_recertify_misconfigured',
+          category: 'recertification',
+          severity: 'warning',
+          reason: 'auto_recertify_misconfigured',
+          subject: 'auto_recertify',
+          title: 'Automatic recertification enabled without an auto-renew policy',
+          detail:
+            'REVALIDATION_AUTO_RECERTIFY is enabled, but no verified policy package declares recertification_renewal.auto_renew=true; scheduled auto-recertify jobs complete with zero candidates until a policy opts in.',
+          href: '/v1/policy-packages',
+        });
+      }
+    } catch (err) {
+      items.push({
+        item_id: 'recertification:auto_recertify_readiness_unavailable',
+        category: 'recertification',
+        severity: 'warning',
+        reason: 'auto_recertify_readiness_unavailable',
+        subject: 'auto_recertify',
+        title: 'Auto-recertify readiness unavailable',
+        detail: `Policy packages could not be read for auto-recertify readiness (${
+          err instanceof Error ? err.message : 'source unavailable'
+        }).`,
+        href: '/v1/policy-packages',
+      });
+    }
+    try {
+      const { jobs } = await this.registry.listRevalidationJobs({ limit: 200 });
+      const autoJobs = jobs
+        .filter((job) => job.properties['origin'] === 'auto_recertify')
+        .sort((left, right) => {
+          const leftCreated = String(left.properties['created_at'] ?? '');
+          const rightCreated = String(right.properties['created_at'] ?? '');
+          return leftCreated < rightCreated
+            ? 1
+            : leftCreated > rightCreated
+              ? -1
+              : left.urn.localeCompare(right.urn);
+        });
+      const latest = autoJobs[0];
+      if (latest && latest.properties['status'] === 'completed') {
+        const jobId = String(latest.properties['job_id'] ?? latest.urn);
+        const failed =
+          typeof latest.properties['failed_count'] === 'number'
+            ? (latest.properties['failed_count'] as number)
+            : 0;
+        const candidateCount =
+          typeof latest.properties['candidate_count'] === 'number'
+            ? (latest.properties['candidate_count'] as number)
+            : 0;
+        const limit =
+          typeof latest.properties['limit'] === 'number'
+            ? (latest.properties['limit'] as number)
+            : 0;
+        if (failed > 0) {
+          items.push({
+            item_id: `recertification:auto_recertify_failures:${jobId}`,
+            category: 'recertification',
+            severity: 'warning',
+            reason: 'auto_recertify_failures_accumulated',
+            subject: jobId,
+            title: 'Automatic recertification job recorded failures',
+            detail: `Latest auto-recertify job ${jobId} completed with ${failed} failed candidate(s) (${String(
+              latest.properties['passed_count'] ?? 0,
+            )} passed, ${String(latest.properties['skipped_count'] ?? 0)} skipped). Failed candidates keep their prior lifecycle state.`,
+            href: `/v1/revalidation-jobs/${encodeURIComponent(jobId)}`,
+            ...(typeof latest.properties['executed_at'] === 'string'
+              ? { occurred_at: latest.properties['executed_at'] as string }
+              : {}),
+          });
+        }
+        if (limit > 0 && candidateCount >= limit) {
+          items.push({
+            item_id: `recertification:auto_recertify_budget:${jobId}`,
+            category: 'recertification',
+            severity: 'warning',
+            reason: 'auto_recertify_budget_reached',
+            subject: jobId,
+            title: 'Automatic recertification hit its per-run budget',
+            detail: `Latest auto-recertify job ${jobId} processed ${candidateCount} candidate(s), reaching its limit ${limit}; remaining eligible versions wait for the next window.`,
+            href: `/v1/revalidation-jobs/${encodeURIComponent(jobId)}`,
+            ...(typeof latest.properties['executed_at'] === 'string'
+              ? { occurred_at: latest.properties['executed_at'] as string }
+              : {}),
+          });
+        }
+      }
+    } catch (err) {
+      items.push({
+        item_id: 'recertification:auto_recertify_jobs_unavailable',
+        category: 'recertification',
+        severity: 'warning',
+        reason: 'auto_recertify_jobs_unavailable',
+        subject: 'auto_recertify',
+        title: 'Auto-recertify job history unavailable',
+        detail: `Revalidation jobs could not be read for auto-recertify readiness (${
+          err instanceof Error ? err.message : 'source unavailable'
+        }).`,
+        href: '/v1/revalidation-jobs',
+      });
+    }
+    return items;
   }
 
   private async ontologyItems(): Promise<AttentionItem[]> {

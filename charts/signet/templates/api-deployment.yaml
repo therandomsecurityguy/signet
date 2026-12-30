@@ -91,6 +91,8 @@ spec:
               value: {{ .Values.tuf.requirePqc | quote }}
             - name: TUF_ROOT_BOOTSTRAP
               value: {{ .Values.tuf.bootstrapRoots | toJson | quote }}
+            - name: REVALIDATION_AUTO_RECERTIFY
+              value: {{ .Values.revalidation.autoRecertify | quote }}
             {{- if eq .Values.registryGraph.backend "d1" }}
             - name: REGISTRY_GRAPH_BACKEND
               value: d1

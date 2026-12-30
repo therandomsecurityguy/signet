@@ -19,6 +19,16 @@ export const PolicyReclamationApprovalRuleSchema = z.object({
   allowed_approver_key_refs: z.array(z.string().min(1).max(500)).optional(),
 });
 
+export const PolicyRecertificationRenewalRuleSchema = z.object({
+  auto_renew: z.boolean(),
+  max_certifications_per_run: z.number().int().min(1).max(200).optional(),
+  minimum_days_since_certified: z.number().int().min(0).max(3650),
+  require_review: z.boolean(),
+  allowed_entities: z.array(z.enum(['skill', 'agent'])).min(1).max(2),
+  expiry_window_days: z.number().int().min(1).max(3650).optional(),
+  allow_ontology_drift: z.boolean(),
+});
+
 export const PolicyPackageDetailsSchema = z.object({
   artifact_urn: z.string(),
   sha256: z.string(),
@@ -30,6 +40,7 @@ export const PolicyPackageDetailsSchema = z.object({
   shapes: z.unknown(),
   gates: PolicyPackageGatesSchema.nullable(),
   reclamation_approval: PolicyReclamationApprovalRuleSchema.nullable(),
+  recertification_renewal: PolicyRecertificationRenewalRuleSchema.nullable(),
 });
 
 export type PolicyPackageDetails = z.infer<typeof PolicyPackageDetailsSchema>;

@@ -23,6 +23,10 @@ import {
   parseGcReclamationApprovalRule,
   type GcReclamationApprovalRule,
 } from './gc-reclamation-approval-rule.js';
+import {
+  parseRecertificationRenewalRule,
+  type RecertificationRenewalRule,
+} from './recertification-renewal-rule.js';
 
 export type PolicyShapesFormat = 'legacy-json-v1' | 'shacl-turtle';
 
@@ -63,6 +67,8 @@ export type ParsedPolicyPackageEnvelope = {
   gates: PolicyGateFields;
   /** Optional GC reclamation approval rule (envelope metadata for both formats). */
   reclamation_approval: GcReclamationApprovalRule | null;
+  /** Optional automatic recertification renewal rule (envelope metadata for both formats). */
+  recertification_renewal: RecertificationRenewalRule | null;
 };
 
 export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnvelope {
@@ -75,6 +81,10 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
     record['reclamation_approval'] === undefined
       ? null
       : parseGcReclamationApprovalRule(record['reclamation_approval']);
+  const recertificationRenewal =
+    record['recertification_renewal'] === undefined
+      ? null
+      : parseRecertificationRenewalRule(record['recertification_renewal']);
 
   if (format === 'shacl-turtle') {
     const shapes = record['shapes'];
@@ -114,6 +124,7 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
       shapes_turtle: shapes,
       gates,
       reclamation_approval: reclamationApproval,
+      recertification_renewal: recertificationRenewal,
     };
   }
 
@@ -138,5 +149,6 @@ export function parsePolicyPackageEnvelope(raw: unknown): ParsedPolicyPackageEnv
     shapes_turtle: null,
     gates,
     reclamation_approval: reclamationApproval,
+    recertification_renewal: recertificationRenewal,
   };
 }

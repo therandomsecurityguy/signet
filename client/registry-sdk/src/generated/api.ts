@@ -3762,6 +3762,15 @@ export interface paths {
                                     require_signed_approvals: boolean;
                                     allowed_approver_key_refs?: string[];
                                 } | null;
+                                recertification_renewal: {
+                                    auto_renew: boolean;
+                                    max_certifications_per_run?: number;
+                                    minimum_days_since_certified: number;
+                                    require_review: boolean;
+                                    allowed_entities: ("skill" | "agent")[];
+                                    expiry_window_days?: number;
+                                    allow_ontology_drift: boolean;
+                                } | null;
                             }[];
                         };
                     };
@@ -3803,6 +3812,15 @@ export interface paths {
                             quorum: number;
                             require_signed_approvals?: boolean;
                             allowed_approver_key_refs?: string[];
+                        };
+                        recertification_renewal?: {
+                            auto_renew?: boolean;
+                            max_certifications_per_run?: number;
+                            minimum_days_since_certified?: number;
+                            require_review?: boolean;
+                            allowed_entities?: ("skill" | "agent")[];
+                            expiry_window_days?: number;
+                            allow_ontology_drift?: boolean;
                         };
                         require_human_review?: boolean;
                         require_validation?: boolean;
@@ -3946,6 +3964,15 @@ export interface paths {
                                 quorum: number;
                                 require_signed_approvals: boolean;
                                 allowed_approver_key_refs?: string[];
+                            } | null;
+                            recertification_renewal: {
+                                auto_renew: boolean;
+                                max_certifications_per_run?: number;
+                                minimum_days_since_certified: number;
+                                require_review: boolean;
+                                allowed_entities: ("skill" | "agent")[];
+                                expiry_window_days?: number;
+                                allow_ontology_drift: boolean;
                             } | null;
                         };
                     };
@@ -5261,6 +5288,10 @@ export interface paths {
                                 policy_version?: string;
                                 ontology_version?: string;
                                 envelope_sha256?: string;
+                                job_origin?: string;
+                                job_id?: string;
+                                job_window_key?: string;
+                                policy_snapshot_sha256?: string;
                             }[];
                             latest_position: number | null;
                         };
@@ -5931,6 +5962,10 @@ export interface paths {
                                     policy_version?: string;
                                     ontology_version?: string;
                                     envelope_sha256?: string;
+                                    job_origin?: string;
+                                    job_id?: string;
+                                    job_window_key?: string;
+                                    policy_snapshot_sha256?: string;
                                 };
                                 /** @enum {string} */
                                 status: "pending" | "retrying" | "succeeded" | "dead";
@@ -6143,6 +6178,10 @@ export interface paths {
                                 policy_version?: string;
                                 ontology_version?: string;
                                 envelope_sha256?: string;
+                                job_origin?: string;
+                                job_id?: string;
+                                job_window_key?: string;
+                                policy_snapshot_sha256?: string;
                             };
                             /** @enum {string} */
                             status: "pending" | "retrying" | "succeeded" | "dead";
@@ -23716,6 +23755,263 @@ export interface paths {
                     };
                 };
                 /** @description Ontology impact evaluation scope or drain job scan bound exceeded */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/revalidation-jobs/auto-recertify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        author: string;
+                        limit?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Auto-recertify job for this window already exists (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revalidation_job: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Auto-recertify job created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            revalidation_job: {
+                                urn: string;
+                                properties: {
+                                    [key: string]: unknown;
+                                };
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid auto-recertify job payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Auto-recertify disabled or forbidden by namespace authority */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/revalidation-jobs/drain-planned-auto-recertify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        author: string;
+                        limit?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Drain bounded planned automatic recertification jobs for the current window */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            max_jobs: number;
+                            planned_auto_count: number;
+                            eligible_count: number;
+                            stale_skipped_count: number;
+                            attempted_count: number;
+                            completed_count: number;
+                            failed_count: number;
+                            skipped_count: number;
+                            deferred_count: number;
+                            results: {
+                                job_id: string;
+                                window_key: string | null;
+                                /** @enum {string} */
+                                outcome: "completed" | "failed" | "skipped";
+                                candidate_count?: number;
+                                passed_count?: number;
+                                failed_count?: number;
+                                skipped_count?: number;
+                                error_code?: string;
+                                error?: string;
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid drain payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Auto-recertify disabled or forbidden by namespace authority */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Revalidation job drain scan bound exceeded */
                 413: {
                     headers: {
                         [name: string]: unknown;

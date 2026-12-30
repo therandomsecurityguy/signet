@@ -114,6 +114,12 @@ const EnvSchema = z.object({
   // {"<policy-id>": {"quorum": 2, "description": "optional"}}. Jobs can bind
   // a policy id to snapshot its quorum into immutable job properties.
   GC_RECLAMATION_APPROVAL_POLICIES: z.string().default('{}'),
+  // Explicit deployment opt-in for policy-controlled scheduled automatic
+  // recertification jobs. Default false; invalid values fail boot closed.
+  REVALIDATION_AUTO_RECERTIFY: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
   KEYLESS_TRUSTED_ROOTS: z.string().optional(),
   KEYLESS_ALLOWED_ISSUERS: z.string().optional(),
   KEYLESS_ALLOWED_SUBJECTS: z.string().optional(),

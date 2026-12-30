@@ -51,9 +51,14 @@ export const CreateRevalidationJobInputSchema = z
       .string()
       .min(1)
       .max(200)
-      .refine((value) => !value.startsWith('ontology-impact-'), {
-        message: 'job_id prefix ontology-impact- is reserved for automatic ontology-impact jobs.',
-      }),
+      .refine(
+        (value) =>
+          !value.startsWith('ontology-impact-') && !value.startsWith('auto-recertify-'),
+        {
+          message:
+            'job_id prefixes ontology-impact- and auto-recertify- are reserved for automatic jobs.',
+        },
+      ),
     author: z.string().min(1).max(200),
     /**
      * Queue states `due`/`approaching`/`all`, or `ontology_impact` to target
@@ -101,6 +106,16 @@ export const ExecuteRevalidationJobInputSchema = z.object({
 });
 
 export const DrainPlannedOntologyImpactJobsInputSchema = z.object({
+  author: z.string().min(1).max(200),
+  limit: z.number().int().positive().max(100).optional(),
+});
+
+export const AutoRecertifyJobInputSchema = z.object({
+  author: z.string().min(1).max(200),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+export const DrainPlannedAutoRecertifyJobsInputSchema = z.object({
   author: z.string().min(1).max(200),
   limit: z.number().int().positive().max(100).optional(),
 });
@@ -153,6 +168,36 @@ export const OntologyImpactJobDrainResultSchema = z.object({
   results: z.array(OntologyImpactJobDrainResultEntrySchema),
 });
 
+export const AutoRecertifyJobOutputSchema = z.object({
+  revalidation_job: RevalidationJobSummarySchema,
+  created: z.boolean(),
+});
+
+export const AutoRecertifyJobDrainResultEntrySchema = z.object({
+  job_id: z.string(),
+  window_key: z.string().nullable(),
+  outcome: z.enum(['completed', 'failed', 'skipped']),
+  candidate_count: z.number().int().nonnegative().optional(),
+  passed_count: z.number().int().nonnegative().optional(),
+  failed_count: z.number().int().nonnegative().optional(),
+  skipped_count: z.number().int().nonnegative().optional(),
+  error_code: z.string().optional(),
+  error: z.string().optional(),
+});
+
+export const AutoRecertifyJobDrainResultSchema = z.object({
+  max_jobs: z.number().int().positive(),
+  planned_auto_count: z.number().int().nonnegative(),
+  eligible_count: z.number().int().nonnegative(),
+  stale_skipped_count: z.number().int().nonnegative(),
+  attempted_count: z.number().int().nonnegative(),
+  completed_count: z.number().int().nonnegative(),
+  failed_count: z.number().int().nonnegative(),
+  skipped_count: z.number().int().nonnegative(),
+  deferred_count: z.number().int().nonnegative(),
+  results: z.array(AutoRecertifyJobDrainResultEntrySchema),
+});
+
 export type RecertificationQueueItem = z.infer<typeof RecertificationQueueItemSchema>;
 export type RecertificationQueueOutput = z.infer<typeof RecertificationQueueOutputSchema>;
 export type CreateRevalidationJobInput = z.infer<typeof CreateRevalidationJobInputSchema>;
@@ -162,3 +207,8 @@ export type DrainPlannedOntologyImpactJobsInput = z.infer<
   typeof DrainPlannedOntologyImpactJobsInputSchema
 >;
 export type OntologyImpactJobDrainResult = z.infer<typeof OntologyImpactJobDrainResultSchema>;
+export type AutoRecertifyJobInput = z.infer<typeof AutoRecertifyJobInputSchema>;
+export type DrainPlannedAutoRecertifyJobsInput = z.infer<
+  typeof DrainPlannedAutoRecertifyJobsInputSchema
+>;
+export type AutoRecertifyJobDrainResult = z.infer<typeof AutoRecertifyJobDrainResultSchema>;

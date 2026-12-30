@@ -63,7 +63,11 @@ Secrets** named by their `apiKeySecretRef` values (keys
 `time-aware:write` (legacy `write`/`lifecycle` keys also work); the revalidation key must carry
 `revalidation:write` (legacy `write`/`lifecycle` keys also work, and
 `revalidation.mode: recertify` should use a key you intend to have lifecycle
-renewal authority; when namespace enforcement is enabled, candidates are
+renewal authority; `revalidation.autoRecertify: true` (policy-controlled
+scheduled renewal, cannot be combined with `revalidation.mode: recertify`)
+also requires this key to have global/full configured namespace span because
+the deterministic auto-recertify job and drain endpoints are global
+governance triggers; when namespace enforcement is enabled, candidates are
 restricted to the key's namespace; `revalidation.executePlannedOntologyImpact:
 true` reuses this same key to drain only current-head automatic `revalidate`
 jobs, which requires full configured namespace span — because an API key has
