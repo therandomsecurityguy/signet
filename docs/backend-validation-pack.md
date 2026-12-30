@@ -109,9 +109,12 @@ The transparency scenario covers:
    signed note with a verified waxing-style cosignature plus one attestation
    (distinct-witness quorum 2 satisfied across both channels)
 4. gossip event with verified provenance, trust-aware cross-log witness
-   coverage totals (trusted log/witness status fields), and verified log
+   coverage totals (trusted log/witness status fields), observation
+   provenance/split-view baseline (`consistent`), and verified log
    posture before revocation (`verification_status: "verified"`,
-   `checkpoint_chain.status: "verified"`)
+   `checkpoint_chain.status: "verified"`); the conflicting observation then
+   records `split_view.status: "conflicting_roots"` with the conflicting source
+   and tree size
 5. conflicting same-size peer observation producing
    `same_size_different_root` disagreement evidence and
    `verification_status: "consistency_failure"`
@@ -128,8 +131,8 @@ The transparency scenario covers:
    trusted-log coverage counts to zero (`log_trust_status: "revoked"`)
 9. optional reopen: a fresh service over a reopened adapter must read the
    same log, checkpoint/gossip history, witness/log revocation metadata,
-   current-trust verification verdict and disagreements, coverage totals,
-   and timeline
+   current-trust verification verdict, observation provenance/split-view
+   summary, disagreements, coverage totals, and timeline
 
 ## Backends exercised
 

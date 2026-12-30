@@ -2310,6 +2310,54 @@ export type CreateTransparencyCheckpointInput = {
   transparency_log_ref?: string;
 };
 
+export type RegistryTransparencyObservationSourceType =
+  | 'log'
+  | 'witness'
+  | 'distributor'
+  | 'peer';
+
+export type RegistryTransparencyObservationSourceProvenance = {
+  source_key: string;
+  observed_from_type: RegistryTransparencyObservationSourceType;
+  observed_from_id: string;
+  observations: number;
+  distinct_roots: number;
+  tree_sizes: number[];
+  min_tree_size: number;
+  max_tree_size: number;
+  latest_tree_size: number;
+  latest_root_hash: string;
+  latest_observed_at: string;
+  latest_observation_artifact_urn: string;
+  source_channels: string[];
+  observer_ids: string[];
+  observer_types: string[];
+  max_relay_hop_count?: number;
+  conflicting_tree_sizes: number[];
+  equivocation_detected: boolean;
+  regression_detected: boolean;
+};
+
+export type RegistryTransparencySplitViewForensics = {
+  status:
+    | 'no_evidence'
+    | 'consistent'
+    | 'conflicting_roots'
+    | 'source_regression'
+    | 'disagreement_detected';
+  checkpoints: number;
+  observations: number;
+  evidence_sources: number;
+  observation_sources: number;
+  distinct_roots: number;
+  conflicting_tree_sizes: number[];
+  conflicting_sources: string[];
+  equivocating_sources: string[];
+  regressing_sources: string[];
+  witness_equivocation_ids: string[];
+  disagreement_kinds: string[];
+};
+
 export type RegistryTransparencyLogVerification = {
   transparency_log: RegistryTransparencyLogDetails;
   checkpoint_signature_valid: boolean;
@@ -2338,6 +2386,8 @@ export type RegistryTransparencyLogVerification = {
   checkpoint_chain: RegistryTransparencyCheckpointChain;
   checkpoint_history: RegistryTransparencyCheckpointDetails[];
   observations: RegistryTransparencyCheckpointObservation[];
+  observation_provenance: RegistryTransparencyObservationSourceProvenance[];
+  split_view: RegistryTransparencySplitViewForensics;
   disagreements: RegistryTransparencyCheckpointDisagreement[];
   gossip_events: RegistryTransparencyGossipEvent[];
 };

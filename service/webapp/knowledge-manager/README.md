@@ -205,8 +205,8 @@ It is intentionally thin:
   checkpoint/witnesses (including trust status and revocation metadata),
   verification verdict (including fail-closed `log_revoked`/`log_untrusted`
   statuses, flags, witness
-  checks, historical checkpoint chain analysis,
-  checkpoint history, disagreements,
+  checks, historical checkpoint chain analysis, checkpoint history,
+  split-view forensics, observation provenance, disagreements,
   observation/gossip counts), and chronological timeline, plus governance-log
   comparison verdict/anchors/mismatches and trust-aware cross-log witness
   coverage (witness trust/revocation status and per-log trust status shown;

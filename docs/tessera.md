@@ -127,6 +127,7 @@ Implemented since (transparency hardening):
 - registry-side reconciliation (`POST /v1/transparency-logs/reconcile`): every recorded append intent is re-fetched, its leaf hash re-derived, its inclusion proof validated against the signed checkpoint, and per-intent outcomes stored as CAS evidence
 - read-time historical `checkpoint_chain` analysis in `GET /v1/transparency-logs/{logId}/verification`: re-parses checkpoint bodies, re-verifies checkpoint signatures, checks same-size root agreement, and loads linked CAS consistency-proof artifacts to cryptographically verify growth transitions between adjacent checkpoints (read-only; `verified`/`empty`/`missing_checkpoint_key`/`checkpoint_invalid`/`consistency_failure`)
 - witness attestations, cosignature verification (fail-closed), quorum with distinct-witness counting, key-independence enforcement, gossip provenance chains, and trust-aware cross-log coverage reporting (revoked/untrusted logs and witnesses stay visible but contribute zero coverage or scoring evidence; log/witness validity windows validated at creation)
+- per-source observation provenance and split-view forensics in `GET /v1/transparency-logs/{logId}/verification` (deterministic read-time per-source counts/tree sizes/latest root/channels/observers/relay hops/conflicts/equivocation/regression plus a split-view summary over registered checkpoints and observations; surfaced read-only in MCP, SDK/CLI JSON, and the webapp `/transparency` page; no writes)
 
 Implemented since (gossip transport):
 - external witness gossip dialer (`service/tessera-sidecar/src/gossip.ts`,
@@ -138,6 +139,9 @@ Implemented since (gossip transport):
 Not implemented yet:
 - scheduled gossip to a broader external monitor network beyond configured peers
 - first-class external Tessera witness policy integration
+- split-view forensics beyond the registered checkpoint/observation evidence
+  set (per-log deterministic observation provenance and split-view summary are
+  implemented; cross-network discovery/monitoring remains proposed)
 
 ### AWS deployment shape now supported
 

@@ -2870,6 +2870,50 @@ function renderTransparencyVerificationPanel(verification: TransparencyLogVerifi
           '',
           'transparency-disagreements-table',
         );
+  const renderNumberList = (values: number[]) =>
+    values.length === 0
+      ? '<span class="muted">—</span>'
+      : values.map((value) => `<code>${escapeHtml(String(value))}</code>`).join(', ');
+  const renderTextList = (values: string[]) =>
+    values.length === 0
+      ? '<span class="muted">—</span>'
+      : values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ');
+  const observationProvenance =
+    verification.observation_provenance.length === 0
+      ? '<p class="muted">No observation sources recorded.</p>'
+      : renderTable(
+          [
+            'Source',
+            'Observations',
+            'Distinct roots',
+            'Tree sizes',
+            'Latest',
+            'Source channels',
+            'Observer IDs',
+            'Observer types',
+            'Conflict tree sizes',
+            'Equivocation',
+            'Regression',
+          ],
+          verification.observation_provenance.map((source) => [
+            `<code>${escapeHtml(source.source_key)}</code>`,
+            `<code>${escapeHtml(String(source.observations))}</code>`,
+            `<code>${escapeHtml(String(source.distinct_roots))}</code>`,
+            renderNumberList(source.tree_sizes),
+            `<code>${escapeHtml(String(source.latest_tree_size))}</code> <span class="muted">${escapeHtml(source.latest_observed_at)}</span><div>${renderDigestValue(source.latest_root_hash)}</div><div class="muted"><code>${escapeHtml(source.latest_observation_artifact_urn)}</code></div>`,
+            renderTextList(source.source_channels),
+            renderTextList(source.observer_ids),
+            renderTextList(source.observer_types),
+            renderNumberList(source.conflicting_tree_sizes),
+            renderTransparencyOptionalBoolean(source.equivocation_detected),
+            renderTransparencyOptionalBoolean(source.regression_detected),
+          ]),
+          '',
+          'transparency-observation-provenance-table',
+        );
+  const splitView = verification.split_view;
+  const splitViewList = (values: Array<string | number>) =>
+    renderTextList(values.map((value) => String(value)));
   return `
     <section class="panel">
       <div class="version-head">
@@ -2903,6 +2947,21 @@ function renderTransparencyVerificationPanel(verification: TransparencyLogVerifi
       ${checkpointChainLinks}
       <h3>Checkpoint history</h3>
       ${checkpointHistory}
+      <h3>Split-view forensics</h3>
+      <div class="kv">
+        ${kvRow('split_view_status', `<span class="chip">${escapeHtml(splitView.status)}</span>`)}
+        ${kvRow('Checkpoints / observations', `<code>${escapeHtml(String(splitView.checkpoints))}</code> / <code>${escapeHtml(String(splitView.observations))}</code>`)}
+        ${kvRow('Evidence sources / observation sources', `<code>${escapeHtml(String(splitView.evidence_sources))}</code> / <code>${escapeHtml(String(splitView.observation_sources))}</code>`)}
+        ${kvRow('Distinct roots', `<code>${escapeHtml(String(splitView.distinct_roots))}</code>`)}
+        ${kvRow('Conflicting tree sizes', splitViewList(splitView.conflicting_tree_sizes))}
+        ${kvRow('Conflicting sources', splitViewList(splitView.conflicting_sources))}
+        ${kvRow('Equivocating sources', splitViewList(splitView.equivocating_sources))}
+        ${kvRow('Regressing sources', splitViewList(splitView.regressing_sources))}
+        ${kvRow('Witness equivocation IDs', splitViewList(splitView.witness_equivocation_ids))}
+        ${kvRow('Disagreement kinds', splitViewList(splitView.disagreement_kinds))}
+      </div>
+      <h3>Observation provenance</h3>
+      ${observationProvenance}
       <h3>Disagreements</h3>
       ${disagreements}
     </section>`;

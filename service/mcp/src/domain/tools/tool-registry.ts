@@ -1072,7 +1072,7 @@ export class ToolRegistry {
         name: ToolName.RegistryGetTransparencyLogVerification,
         version: '1.0.0',
         description:
-          'Read-only verification verdict for one transparency log: current checkpoint signature and consistency checks, trusted checkpoint key resolution, distinct-witness quorum and per-witness checks, checkpoint history, observations, deduped disagreements, gossip events, and verification_status. Missing logs return TRANSPARENCY_LOG_NOT_FOUND; no writes.',
+          'Read-only verification verdict for one transparency log: current checkpoint signature and consistency checks, trusted checkpoint key resolution, distinct-witness quorum and per-witness checks, checkpoint history, observations, per-source observation provenance, split-view forensics summary, deduped disagreements, gossip events, and verification_status. Missing logs return TRANSPARENCY_LOG_NOT_FOUND; no writes.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryGetTransparencyLogVerificationInputSchema,
         outputSchema: RegistryGetTransparencyLogVerificationOutputSchema,

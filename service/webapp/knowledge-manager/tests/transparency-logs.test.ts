@@ -143,6 +143,43 @@ const verificationFixture: TransparencyLogVerification = {
   checkpoint_chain: verifiedCheckpointChain,
   checkpoint_history: [currentCheckpoint],
   observations: [{ observation_artifact_urn: 'urn:sg:artifact:sha256:observation' }],
+  observation_provenance: [
+    {
+      source_key: 'peer:peer-beta',
+      observed_from_type: 'peer',
+      observed_from_id: 'peer-beta',
+      observations: 2,
+      distinct_roots: 1,
+      tree_sizes: [1, 2],
+      min_tree_size: 1,
+      max_tree_size: 2,
+      latest_tree_size: 2,
+      latest_root_hash: 'base64:root-alt',
+      latest_observed_at: '2026-12-21T01:00:00.000Z',
+      latest_observation_artifact_urn: 'urn:sg:artifact:sha256:observation',
+      source_channels: ['peer-fetch'],
+      observer_ids: ['collector-1'],
+      observer_types: ['system'],
+      max_relay_hop_count: 1,
+      conflicting_tree_sizes: [2],
+      equivocation_detected: false,
+      regression_detected: false,
+    },
+  ],
+  split_view: {
+    status: 'conflicting_roots',
+    checkpoints: 1,
+    observations: 2,
+    evidence_sources: 2,
+    observation_sources: 1,
+    distinct_roots: 2,
+    conflicting_tree_sizes: [2],
+    conflicting_sources: ['log:sg-main-log', 'peer:peer-beta'],
+    equivocating_sources: [],
+    regressing_sources: [],
+    witness_equivocation_ids: [],
+    disagreement_kinds: ['same_size_different_root'],
+  },
   disagreements: [
     {
       disagreement_id: 'disagreement-1',
@@ -580,6 +617,16 @@ describe('GET /transparency', () => {
     expect(html).toContain('No checkpoint transitions recorded.');
     expect(html).toContain('id="transparency-checkpoint-history-table"');
     expect(html).toContain('Append-only');
+    expect(html).toContain('Split-view forensics');
+    expect(html).toContain('split_view_status');
+    expect(html).toContain('<span class="chip">conflicting_roots</span>');
+    expect(html).toContain('id="transparency-observation-provenance-table"');
+    expect(html).toContain('peer:peer-beta');
+    expect(html).toContain('peer-fetch');
+    expect(html).toContain('collector-1');
+    expect(html).toContain('log:sg-main-log');
+    expect(html).toContain('Witness equivocation IDs');
+    expect(html).toContain('Disagreement kinds');
     expect(html).toContain('id="transparency-disagreements-table"');
     expect(html).toContain('same_size_different_root');
     expect(html).toContain('Same tree size with different root hashes.');
@@ -699,6 +746,22 @@ describe('GET /transparency', () => {
           links: [],
         },
         checkpoint_history: [],
+        observations: [],
+        observation_provenance: [],
+        split_view: {
+          status: 'consistent',
+          checkpoints: 0,
+          observations: 0,
+          evidence_sources: 0,
+          observation_sources: 0,
+          distinct_roots: 0,
+          conflicting_tree_sizes: [],
+          conflicting_sources: [],
+          equivocating_sources: [],
+          regressing_sources: [],
+          witness_equivocation_ids: [],
+          disagreement_kinds: [],
+        },
         disagreements: [],
       }),
     });
@@ -718,6 +781,8 @@ describe('GET /transparency', () => {
     expect(html).toContain('No checkpoints in chain.');
     expect(html).toContain('No checkpoint transitions recorded.');
     expect(html).toContain('No checkpoint history recorded.');
+    expect(html).toContain('No observation sources recorded.');
+    expect(html).toContain('<span class="chip">consistent</span>');
     expect(html).toContain('No disagreements recorded.');
   });
 
@@ -749,6 +814,21 @@ describe('GET /transparency', () => {
         checkpoint_chain: emptyCheckpointChain,
         checkpoint_history: [],
         observations: [],
+        observation_provenance: [],
+        split_view: {
+          status: 'no_evidence',
+          checkpoints: 0,
+          observations: 0,
+          evidence_sources: 0,
+          observation_sources: 0,
+          distinct_roots: 0,
+          conflicting_tree_sizes: [],
+          conflicting_sources: [],
+          equivocating_sources: [],
+          regressing_sources: [],
+          witness_equivocation_ids: [],
+          disagreement_kinds: [],
+        },
         disagreements: [],
         gossip_events: [],
         verification_status: 'missing_checkpoint',
@@ -768,6 +848,8 @@ describe('GET /transparency', () => {
     expect(emptySelectedHtml).toContain('No current checkpoint recorded.');
     expect(emptySelectedHtml).toContain('No witnesses attached.');
     expect(emptySelectedHtml).toContain('No witness checks recorded.');
+    expect(emptySelectedHtml).toContain('<span class="chip">no_evidence</span>');
+    expect(emptySelectedHtml).toContain('No observation sources recorded.');
     expect(emptySelectedHtml).toContain('No checkpoints in chain.');
     expect(emptySelectedHtml).toContain('No checkpoint history recorded.');
     expect(emptySelectedHtml).toContain('No disagreements recorded.');

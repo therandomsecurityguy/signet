@@ -415,7 +415,8 @@ ref-move, GC-execution, and GC-replan routes remain API-only.
   re-resolved against current witness/key trust, read-time `checkpoint_chain`
   analysis (body bindings, per-checkpoint signature verification, adjacent
   same-size root checks, and linked CAS consistency-proof verification for
-  growth links), checkpoint history, observations, deduped disagreements,
+  growth links), checkpoint history, observations, per-source observation
+  provenance, split-view forensics summary, deduped disagreements,
   gossip events, and `verification_status` (including fail-closed
   `log_revoked`/`log_untrusted` precedence and optional log/witness revocation
   metadata on reads); missing logs return `TRANSPARENCY_LOG_NOT_FOUND`; no writes
