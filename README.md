@@ -108,8 +108,9 @@ For the readiness battery and safe-to-use read surfaces, see
 - W3C SHACL Core validation in-process, SPARQL constraints/targets on a
   hybrid `shacl-engine` adapter, and SHACL-AF rules, SPARQL functions, custom
   components, and bounded `sh:expression` constraints (including
-  `sh:filterShape`/`sh:nodes`) through the optional fail-closed pyshacl
-  runtime sidecar (`service/shacl-runtime`).
+  `sh:filterShape`/`sh:nodes` and bounded property-path node expressions)
+  through the optional fail-closed pyshacl runtime sidecar
+  (`service/shacl-runtime`).
 - Policy-driven publish/certify gates, non-throwing gate hints, zero-side-effect
   dry-run policy simulation, and registration-time refusal of unexecuted
   semantics (`sh:js`, other unsupported node-expression operators, unsafe

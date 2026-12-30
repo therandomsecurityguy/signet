@@ -32,6 +32,18 @@ const TARGET_NODE = `${SHACL_NS}targetNode`;
 const TARGET_OBJECTS_OF = `${SHACL_NS}targetObjectsOf`;
 const TARGET_SUBJECTS_OF = `${SHACL_NS}targetSubjectsOf`;
 const PATH = `${SHACL_NS}path`;
+const INVERSE_PATH = `${SHACL_NS}inversePath`;
+const ALTERNATIVE_PATH = `${SHACL_NS}alternativePath`;
+const ZERO_OR_MORE_PATH = `${SHACL_NS}zeroOrMorePath`;
+const ONE_OR_MORE_PATH = `${SHACL_NS}oneOrMorePath`;
+const ZERO_OR_ONE_PATH = `${SHACL_NS}zeroOrOnePath`;
+const NODE_EXPRESSION_PATH_OPERATORS = new Set([
+  INVERSE_PATH,
+  ALTERNATIVE_PATH,
+  ZERO_OR_MORE_PATH,
+  ONE_OR_MORE_PATH,
+  ZERO_OR_ONE_PATH,
+]);
 const EXPRESSION = `${SHACL_NS}expression`;
 const UNION = `${SHACL_NS}union`;
 const INTERSECTION = `${SHACL_NS}intersection`;
@@ -96,6 +108,7 @@ const UNEXECUTED_FEATURES: Array<{ predicate: string; label: string }> = [
 
 const MAX_NODE_EXPRESSION_DEPTH = 16;
 const MAX_NODE_EXPRESSION_UNION_DEPTH = 8;
+const MAX_NODE_EXPRESSION_PATH_DEPTH = 8;
 const MAX_NODE_EXPRESSION_LIST_ITEMS = 64;
 const MAX_NODE_EXPRESSION_FUNCTION_ARGS = 32;
 const MAX_NODE_EXPRESSION_VISITS = 1024;
@@ -369,6 +382,104 @@ function validateFilterShape(
   }
 }
 
+function validateNodeExpressionPath(
+  store: Store,
+  path: Term,
+  context: string,
+  budget: { visits: number },
+  depth: number,
+): void {
+  budget.visits += 1;
+  if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
+    throw new TurtlePolicyError(
+      `${context} node-expression graph exceeds the ${MAX_NODE_EXPRESSION_VISITS}-node validation budget.`,
+    );
+  }
+  if (depth > MAX_NODE_EXPRESSION_PATH_DEPTH) {
+    throw new TurtlePolicyError(
+      `${context} sh:path node-expression path nesting exceeds the depth-${MAX_NODE_EXPRESSION_PATH_DEPTH} evaluation limit.`,
+    );
+  }
+  if (path.termType === 'NamedNode') {
+    if (
+      !path.value.startsWith(SG_PROPERTY_PREFIX) &&
+      !path.value.startsWith(SG_PREDICATE_PREFIX)
+    ) {
+      throw new TurtlePolicyError(
+        `${context} sh:path node-expression path IRIs must use ${SG_PROPERTY_PREFIX} or ${SG_PREDICATE_PREFIX} (got ${path.value}).`,
+      );
+    }
+    return;
+  }
+  if (path.termType === 'Literal') {
+    throw new TurtlePolicyError(`${context} sh:path node-expression paths must not be literals.`);
+  }
+  if (path.termType !== 'BlankNode') {
+    throw new TurtlePolicyError(`${context} sh:path node-expression path is not a supported RDF term.`);
+  }
+  const pathQuads = store.getQuads(path, null, null, null);
+  const hasListHead = pathQuads.some(
+    (quad) => quad.predicate.value === RDF_FIRST || quad.predicate.value === RDF_REST,
+  );
+  if (hasListHead) {
+    if (
+      pathQuads.some(
+        (quad) => quad.predicate.value !== RDF_FIRST && quad.predicate.value !== RDF_REST,
+      )
+    ) {
+      throw new TurtlePolicyError(
+        `${context} sh:path sequence list node must declare only rdf:first/rdf:rest.`,
+      );
+    }
+    const items = readNodeExpressionList(
+      store,
+      path,
+      context,
+      'sh:path sequence list',
+      MAX_NODE_EXPRESSION_LIST_ITEMS,
+    );
+    if (items.length < 2) {
+      throw new TurtlePolicyError(
+        `${context} sh:path sequence list must contain between 2 and ${MAX_NODE_EXPRESSION_LIST_ITEMS} paths.`,
+      );
+    }
+    for (const item of items) {
+      validateNodeExpressionPath(store, item, context, budget, depth + 1);
+    }
+    return;
+  }
+  if (pathQuads.length !== 1) {
+    throw new TurtlePolicyError(
+      `${context} sh:path node-expression path must declare one supported property path: an sg IRI, sequence list, sh:inversePath, sh:alternativePath, sh:zeroOrMorePath, sh:oneOrMorePath, or sh:zeroOrOnePath.`,
+    );
+  }
+  const operatorQuad = pathQuads[0]!;
+  if (!NODE_EXPRESSION_PATH_OPERATORS.has(operatorQuad.predicate.value)) {
+    throw new TurtlePolicyError(
+      `${context} sh:path node-expression path uses unsupported predicate ${operatorQuad.predicate.value}.`,
+    );
+  }
+  if (operatorQuad.predicate.value === ALTERNATIVE_PATH) {
+    const items = readNodeExpressionList(
+      store,
+      operatorQuad.object,
+      context,
+      'sh:alternativePath list',
+      MAX_NODE_EXPRESSION_LIST_ITEMS,
+    );
+    if (items.length < 2) {
+      throw new TurtlePolicyError(
+        `${context} sh:alternativePath list must contain between 2 and ${MAX_NODE_EXPRESSION_LIST_ITEMS} paths.`,
+      );
+    }
+    for (const item of items) {
+      validateNodeExpressionPath(store, item, context, budget, depth + 1);
+    }
+    return;
+  }
+  validateNodeExpressionPath(store, operatorQuad.object, context, budget, depth + 1);
+}
+
 function validateNodeExpression(
   store: Store,
   expression: Term,
@@ -376,6 +487,7 @@ function validateNodeExpression(
   context: string,
   budget: { visits: number },
   depth: number,
+  expressionPathSubjects: Set<string>,
 ): void {
   budget.visits += 1;
   if (budget.visits > MAX_NODE_EXPRESSION_VISITS) {
@@ -429,7 +541,15 @@ function validateNodeExpression(
       );
     }
     validateFilterShape(store, filterShapes[0]!.object, context, budget);
-    validateNodeExpression(store, nodesExpressions[0]!.object, functionIris, context, budget, depth + 1);
+    validateNodeExpression(
+      store,
+      nodesExpressions[0]!.object,
+      functionIris,
+      context,
+      budget,
+      depth + 1,
+      expressionPathSubjects,
+    );
     return;
   }
 
@@ -463,7 +583,15 @@ function validateNodeExpression(
       throw new TurtlePolicyError(`${context} ${label} must contain at least one node expression.`);
     }
     for (const item of items) {
-      validateNodeExpression(store, item, functionIris, context, budget, depth + 1);
+      validateNodeExpression(
+        store,
+        item,
+        functionIris,
+        context,
+        budget,
+        depth + 1,
+        expressionPathSubjects,
+      );
     }
     return;
   }
@@ -474,21 +602,14 @@ function validateNodeExpression(
         `${context} sh:path node expression must declare exactly one sh:path and no other expression predicates.`,
       );
     }
-    const target = paths[0]!.object;
-    if (
-      target.termType !== 'NamedNode' ||
-      (!target.value.startsWith(SG_PROPERTY_PREFIX) && !target.value.startsWith(SG_PREDICATE_PREFIX))
-    ) {
-      throw new TurtlePolicyError(
-        `${context} sh:path node expression must use a simple IRI under ${SG_PROPERTY_PREFIX} or ${SG_PREDICATE_PREFIX}.`,
-      );
-    }
+    expressionPathSubjects.add(expression.value);
+    validateNodeExpressionPath(store, paths[0]!.object, context, budget, 0);
     return;
   }
 
   if (quads.length !== 1) {
     throw new TurtlePolicyError(
-      `${context} node expression must use one supported form: a constant, sh:path, sh:union/intersection, sh:filterShape/sh:nodes, or a declared sh:SPARQLFunction call.`,
+      `${context} node expression must use one supported form: a constant, sh:path property path expression, sh:union/intersection, sh:filterShape/sh:nodes, or a declared sh:SPARQLFunction call.`,
     );
   }
   const fnQuad = quads[0]!;
@@ -510,17 +631,26 @@ function validateNodeExpression(
     );
   }
   for (const arg of args) {
-    validateNodeExpression(store, arg, functionIris, context, budget, depth + 1);
+    validateNodeExpression(
+      store,
+      arg,
+      functionIris,
+      context,
+      budget,
+      depth + 1,
+      expressionPathSubjects,
+    );
   }
 }
 
-function validateNodeExpressions(store: Store): void {
+function validateNodeExpressions(store: Store): Set<string> {
   const functionIris = new Set(
     store
       .getQuads(null, RDF_TYPE_PREDICATE, SPARQL_FUNCTION, null)
       .map((quad) => quad.subject.value),
   );
   const budget = { visits: 0 };
+  const expressionPathSubjects = new Set<string>();
   for (const expressionQuad of store.getQuads(null, EXPRESSION, null, null)) {
     validateNodeExpression(
       store,
@@ -529,6 +659,7 @@ function validateNodeExpressions(store: Store): void {
       `Shape ${expressionQuad.subject.value} sh:expression`,
       budget,
       0,
+      expressionPathSubjects,
     );
   }
   for (const ruleQuad of store.getQuads(null, RULE, null, null)) {
@@ -547,9 +678,11 @@ function validateNodeExpressions(store: Store): void {
         `Rule on shape ${ruleQuad.subject.value} ${predicate.replace(SHACL_NS, 'sh:')}`,
         budget,
         0,
+        expressionPathSubjects,
       );
     }
   }
+  return expressionPathSubjects;
 }
 
 function validateConstraintComponents(store: Store): void {
@@ -629,7 +762,7 @@ export function parseTurtlePolicyShapes(turtle: string): ParsedTurtlePolicy {
   validateRules(store);
   validateFunctions(store);
   validateConstraintComponents(store);
-  validateNodeExpressions(store);
+  const expressionPathSubjects = validateNodeExpressions(store);
 
   // Property shapes are the objects of sh:property: their SPARQL semantics
   // in the registry's SPARQL-capable engine differ from the W3C prebinding
@@ -693,6 +826,7 @@ export function parseTurtlePolicyShapes(turtle: string): ParsedTurtlePolicy {
   );
   for (const quad of store.getQuads(null, PATH, null, null)) {
     if (parameterNodes.has(quad.subject.value)) continue;
+    if (expressionPathSubjects.has(quad.subject.value)) continue;
     const target = quad.object;
     const valid =
       target.termType === 'NamedNode' &&
