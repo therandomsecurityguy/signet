@@ -62,6 +62,11 @@ import {
   parsePolicyPackageEnvelope,
   type ParsedPolicyPackageEnvelope,
 } from './policy-package-envelope.js';
+import {
+  isRecertificationRenewalWindowKey,
+  parseRecertificationRenewalRule,
+  type RecertificationRenewalRule,
+} from './recertification-renewal-rule.js';
 import { canonicalizeProvenance } from './provenance-export.js';
 import {
   keyMatchesAlgorithm,
@@ -579,6 +584,9 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.reclamation_approval !== undefined
           ? { reclamation_approval: input.reclamation_approval }
           : {}),
+        ...(input.recertification_renewal !== undefined
+          ? { recertification_renewal: input.recertification_renewal }
+          : {}),
       });
       requiredOntologyVersion = parsed.gates.required_ontology_version;
       envelope =
@@ -591,12 +599,18 @@ export class DefaultRegistryService implements RegistryService {
               ...(parsed.reclamation_approval
                 ? { reclamation_approval: parsed.reclamation_approval }
                 : {}),
+              ...(parsed.recertification_renewal
+                ? { recertification_renewal: parsed.recertification_renewal }
+                : {}),
             }
           : {
               policy_version: input.policy_version,
               shapes: parsed.document,
               ...(parsed.reclamation_approval
                 ? { reclamation_approval: parsed.reclamation_approval }
+                : {}),
+              ...(parsed.recertification_renewal
+                ? { recertification_renewal: parsed.recertification_renewal }
                 : {}),
             };
     } catch (err) {
@@ -775,6 +789,9 @@ export class DefaultRegistryService implements RegistryService {
     let reclamation_approval:
       | import('../ports/registry-service.js').RegistryPolicyReclamationApprovalRule
       | null = null;
+    let recertification_renewal:
+      | import('../ports/registry-service.js').RegistryPolicyRecertificationRenewal
+      | null = null;
     const stored = await this.deps.cas.getBySha256(sha256);
     if (stored) {
       try {
@@ -807,6 +824,9 @@ export class DefaultRegistryService implements RegistryService {
                 : {}),
             };
           }
+          if (parsed.recertification_renewal) {
+            recertification_renewal = parsed.recertification_renewal;
+          }
         }
       } catch {
         shapes = null;
@@ -826,6 +846,7 @@ export class DefaultRegistryService implements RegistryService {
       shapes,
       gates,
       reclamation_approval,
+      recertification_renewal,
     };
   }
 
@@ -6949,6 +6970,7 @@ export class DefaultRegistryService implements RegistryService {
         validation_failures: failures.join(','),
         prov_used_urns: validationUsedUrns,
         ...(input.note ? { note: input.note } : {}),
+        ...(input.auto_recertify_job ? { auto_recertify_job: input.auto_recertify_job } : {}),
       });
       return { task, result: failed };
     }
@@ -7101,6 +7123,7 @@ export class DefaultRegistryService implements RegistryService {
         ? { prov_associated_agents: [{ agent: approver, role: input.governance?.approver_role ?? 'certifier' }] }
         : {}),
       ...(input.note ? { note: input.note } : {}),
+      ...(input.auto_recertify_job ? { auto_recertify_job: input.auto_recertify_job } : {}),
     });
     return { task, result: updated };
   }
@@ -7609,7 +7632,23 @@ export class DefaultRegistryService implements RegistryService {
         'Revalidation job_id prefix ontology-impact- is reserved for automatic ontology-impact jobs.',
       );
     }
+    if (
+      (input.job_id.startsWith(AUTO_RECERTIFY_JOB_PREFIX) &&
+        input.origin !== 'auto_recertify') ||
+      input.origin === 'auto_recertify'
+    ) {
+      throw new RegistryCoreError(
+        'REVALIDATION_JOB_ID_RESERVED',
+        'Revalidation job prefix auto-recertify- and origin auto_recertify are reserved for scheduled automatic recertification jobs.',
+      );
+    }
     const scope = normalizeRevalidationJobScope(input.scope);
+    if (scope === 'auto_recertify') {
+      throw new RegistryCoreError(
+        'REVALIDATION_JOB_SCOPE_INVALID',
+        'Revalidation job scope auto_recertify is reserved for scheduled automatic recertification jobs.',
+      );
+    }
     const ontologyTarget = normalizeRevalidationJobOntologyTarget({
       scope,
       ontology_kind: input.ontology_kind,
@@ -7708,6 +7747,520 @@ export class DefaultRegistryService implements RegistryService {
     );
   }
 
+  async createAutoRecertifyJob(input: {
+    author: string;
+    created_by?: string;
+    limit?: number;
+    window_key?: string;
+  }): Promise<CreateResult<import('../ports/registry-service.js').RegistryRevalidationJobSummary>> {
+    const now = new Date();
+    const windowKey = input.window_key ?? now.toISOString().slice(0, 10);
+    if (!isRecertificationRenewalWindowKey(windowKey)) {
+      throw new RegistryCoreError(
+        'REVALIDATION_JOB_SCOPE_INVALID',
+        'Auto-recertify window_key must be a YYYY-MM-DD UTC date.',
+      );
+    }
+    const job_id = `${AUTO_RECERTIFY_JOB_PREFIX}${windowKey}`;
+    const urn = revalidationJobUrn(job_id);
+    const createdBy = input.created_by ?? input.author;
+    const matchesAutoJob = (properties: Record<string, unknown>): boolean =>
+      properties['origin'] === 'auto_recertify' &&
+      properties['scope'] === 'auto_recertify' &&
+      properties['mode'] === 'recertify' &&
+      properties['window_key'] === windowKey;
+    const existing = await this.deps.graph.getNode(urn);
+    if (existing) {
+      if (existing.entity_type !== 'REVALIDATION_JOB' || !matchesAutoJob(existing.properties)) {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_CREATE_CONFLICT',
+          'Auto-recertify job exists with different parameters.',
+        );
+      }
+      return { value: { urn: existing.urn, properties: existing.properties }, created: false };
+    }
+    const limit = clampRevalidationLimit(input.limit);
+    const { policy_packages: policyPackages } = await this.listPolicyPackages();
+    const renewalPolicies: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot[] = [];
+    for (const pkg of policyPackages) {
+      // Unreadable/digest-unverified policy packages are fail-closed: never
+      // auto-renew a version whose policy metadata cannot be verified.
+      if (pkg.gates === null) continue;
+      const rule = pkg.recertification_renewal;
+      if (!rule || rule.auto_renew !== true) continue;
+      renewalPolicies.push({
+        policy_version: pkg.policy_version,
+        policy_package_artifact_urn: pkg.artifact_urn,
+        policy_package_sha256: pkg.sha256,
+        auto_renew: true,
+        ...(rule.max_certifications_per_run !== undefined
+          ? { max_certifications_per_run: rule.max_certifications_per_run }
+          : {}),
+        minimum_days_since_certified: rule.minimum_days_since_certified,
+        require_review: rule.require_review,
+        allowed_entities: [...rule.allowed_entities],
+        ...(rule.expiry_window_days !== undefined
+          ? { expiry_window_days: rule.expiry_window_days }
+          : {}),
+        allow_ontology_drift: rule.allow_ontology_drift,
+        require_human_review_gate: pkg.gates.require_human_review,
+      });
+    }
+    if (renewalPolicies.length > MAX_AUTO_RECERTIFY_POLICIES) {
+      throw new RegistryCoreError(
+        'REVALIDATION_JOB_SCOPE_INVALID',
+        `Auto-recertify policy snapshot exceeds the ${MAX_AUTO_RECERTIFY_POLICIES}-policy bound.`,
+      );
+    }
+    renewalPolicies.sort((left, right) => compareLogicalKeys(left.policy_version, right.policy_version));
+    const snapshotSha256 = sha256Hex(
+      Buffer.from(canonicalJsonString(renewalPolicies), 'utf8'),
+    );
+    const windowStartedAt = `${windowKey}T00:00:00.000Z`;
+    const windowEndsAt = new Date(
+      Date.parse(windowStartedAt) + RECERTIFICATION_RENEWAL_DAY_MS,
+    ).toISOString();
+    const properties = {
+      job_id,
+      author: input.author,
+      created_by: createdBy,
+      status: 'planned',
+      mode: 'recertify',
+      scope: 'auto_recertify',
+      entity_type: 'all',
+      limit,
+      origin: 'auto_recertify',
+      window_key: windowKey,
+      window_started_at: windowStartedAt,
+      window_ends_at: windowEndsAt,
+      renewal_policies: renewalPolicies,
+      renewal_policy_snapshot_sha256: snapshotSha256,
+      revision: 1,
+      created_at: nowIso(),
+    };
+    const allocation = await this.deps.graph.insertNodeIfAbsent({
+      urn,
+      entity_type: 'REVALIDATION_JOB',
+      properties,
+    });
+    if (allocation.created) {
+      return {
+        value: { urn: allocation.node.urn, properties: allocation.node.properties },
+        created: true,
+      };
+    }
+    if (allocation.node.entity_type === 'REVALIDATION_JOB' && matchesAutoJob(allocation.node.properties)) {
+      return {
+        value: { urn: allocation.node.urn, properties: allocation.node.properties },
+        created: false,
+      };
+    }
+    throw new RegistryCoreError(
+      'REVALIDATION_JOB_CREATE_CONFLICT',
+      'Auto-recertify job exists with different parameters.',
+    );
+  }
+
+  private parseAutoRecertifyPolicySnapshot(
+    raw: unknown,
+  ): import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot[] {
+    if (!Array.isArray(raw) || raw.length > MAX_AUTO_RECERTIFY_POLICIES) {
+      throw new RegistryCoreError(
+        'AUTO_RECERTIFY_POLICY_STALE',
+        'Auto-recertify policy snapshot is malformed or exceeds the bounded policy limit.',
+      );
+    }
+    const allowedKeys = new Set([
+      'policy_version',
+      'policy_package_artifact_urn',
+      'policy_package_sha256',
+      'auto_renew',
+      'max_certifications_per_run',
+      'minimum_days_since_certified',
+      'require_review',
+      'allowed_entities',
+      'expiry_window_days',
+      'allow_ontology_drift',
+      'require_human_review_gate',
+    ]);
+    const parsed: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot[] = [];
+    const seen = new Set<string>();
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          'Auto-recertify policy snapshot entry is malformed.',
+        );
+      }
+      const record = entry as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (!allowedKeys.has(key)) {
+          throw new RegistryCoreError(
+            'AUTO_RECERTIFY_POLICY_STALE',
+            `Auto-recertify policy snapshot has an unexpected field: ${key}.`,
+          );
+        }
+      }
+      const policyVersion = record['policy_version'];
+      const artifact = record['policy_package_artifact_urn'];
+      const sha256 = record['policy_package_sha256'];
+      const gate = record['require_human_review_gate'];
+      if (
+        typeof policyVersion !== 'string' ||
+        policyVersion.length < 1 ||
+        policyVersion.length > 200 ||
+        typeof artifact !== 'string' ||
+        !/^urn:sg:artifact:sha256:[0-9a-f]{64}$/.test(artifact) ||
+        typeof sha256 !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(sha256) ||
+        typeof gate !== 'boolean'
+      ) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          'Auto-recertify policy snapshot identity fields are invalid.',
+        );
+      }
+      if (seen.has(policyVersion)) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          'Auto-recertify policy snapshot contains duplicate policy versions.',
+        );
+      }
+      let rule: RecertificationRenewalRule;
+      try {
+        rule = parseRecertificationRenewalRule({
+          auto_renew: record['auto_renew'],
+          ...(record['max_certifications_per_run'] !== undefined
+            ? { max_certifications_per_run: record['max_certifications_per_run'] }
+            : {}),
+          minimum_days_since_certified: record['minimum_days_since_certified'],
+          require_review: record['require_review'],
+          allowed_entities: record['allowed_entities'],
+          ...(record['expiry_window_days'] !== undefined
+            ? { expiry_window_days: record['expiry_window_days'] }
+            : {}),
+          allow_ontology_drift: record['allow_ontology_drift'],
+        });
+      } catch (err) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          err instanceof Error ? err.message : 'Auto-recertify policy snapshot is invalid.',
+        );
+      }
+      if (rule.auto_renew !== true) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          'Auto-recertify policy snapshot entry does not enable auto_renew.',
+        );
+      }
+      seen.add(policyVersion);
+      parsed.push({
+        policy_version: policyVersion,
+        policy_package_artifact_urn: artifact,
+        policy_package_sha256: sha256,
+        auto_renew: true,
+        ...(rule.max_certifications_per_run !== undefined
+          ? { max_certifications_per_run: rule.max_certifications_per_run }
+          : {}),
+        minimum_days_since_certified: rule.minimum_days_since_certified,
+        require_review: rule.require_review,
+        allowed_entities: rule.allowed_entities,
+        ...(rule.expiry_window_days !== undefined
+          ? { expiry_window_days: rule.expiry_window_days }
+          : {}),
+        allow_ontology_drift: rule.allow_ontology_drift,
+        require_human_review_gate: gate,
+      });
+    }
+    return parsed;
+  }
+
+  private ruleFromAutoRecertifySnapshot(
+    snapshot: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot,
+  ): RecertificationRenewalRule {
+    return {
+      auto_renew: true,
+      ...(snapshot.max_certifications_per_run !== undefined
+        ? { max_certifications_per_run: snapshot.max_certifications_per_run }
+        : {}),
+      minimum_days_since_certified: snapshot.minimum_days_since_certified,
+      require_review: snapshot.require_review,
+      allowed_entities: snapshot.allowed_entities,
+      ...(snapshot.expiry_window_days !== undefined
+        ? { expiry_window_days: snapshot.expiry_window_days }
+        : {}),
+      allow_ontology_drift: snapshot.allow_ontology_drift,
+    };
+  }
+
+  private async verifyAutoRecertifyPolicySnapshot(node: GraphNode): Promise<{
+    window_key: string;
+    policy_snapshot_sha256: string;
+    policies: Map<
+      string,
+      {
+        snapshot: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot;
+        rule: RecertificationRenewalRule;
+        gates: import('../ports/registry-service.js').RegistryPolicyPackageGates;
+      }
+    >;
+  }> {
+    const windowKey = stringOrUndefined(node.properties['window_key']);
+    const snapshotSha = stringOrUndefined(node.properties['renewal_policy_snapshot_sha256']);
+    const raw = node.properties['renewal_policies'];
+    if (
+      !windowKey ||
+      !isRecertificationRenewalWindowKey(windowKey) ||
+      !snapshotSha ||
+      !/^[0-9a-f]{64}$/.test(snapshotSha) ||
+      !Array.isArray(raw)
+    ) {
+      throw new RegistryCoreError(
+        'AUTO_RECERTIFY_POLICY_STALE',
+        'Auto-recertify job policy snapshot is missing or malformed.',
+      );
+    }
+    const computedSnapshotSha = sha256Hex(Buffer.from(canonicalJsonString(raw), 'utf8'));
+    if (computedSnapshotSha !== snapshotSha) {
+      throw new RegistryCoreError(
+        'AUTO_RECERTIFY_POLICY_STALE',
+        'Auto-recertify job policy snapshot digest does not match its contents.',
+      );
+    }
+    const snapshots = this.parseAutoRecertifyPolicySnapshot(raw);
+    const policies = new Map<
+      string,
+      {
+        snapshot: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot;
+        rule: RecertificationRenewalRule;
+        gates: import('../ports/registry-service.js').RegistryPolicyPackageGates;
+      }
+    >();
+    for (const snapshot of snapshots) {
+      let current: import('../ports/registry-service.js').RegistryPolicyPackageDetails | null;
+      try {
+        current = await this.getPolicyPackage({ policy_version: snapshot.policy_version });
+      } catch {
+        current = null;
+      }
+      if (
+        !current ||
+        current.gates === null ||
+        current.sha256 !== snapshot.policy_package_sha256 ||
+        current.artifact_urn !== snapshot.policy_package_artifact_urn ||
+        !current.recertification_renewal ||
+        current.recertification_renewal.auto_renew !== true
+      ) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          `Auto-recertify policy snapshot for ${snapshot.policy_version} no longer matches a verified policy package.`,
+        );
+      }
+      const expectedRule = this.ruleFromAutoRecertifySnapshot(snapshot);
+      if (
+        canonicalJsonString(current.recertification_renewal) !==
+          canonicalJsonString(expectedRule) ||
+        current.gates.require_human_review !== snapshot.require_human_review_gate
+      ) {
+        throw new RegistryCoreError(
+          'AUTO_RECERTIFY_POLICY_STALE',
+          `Auto-recertify policy snapshot for ${snapshot.policy_version} no longer matches verified renewal metadata.`,
+        );
+      }
+      policies.set(snapshot.policy_version, {
+        snapshot,
+        rule: expectedRule,
+        gates: current.gates,
+      });
+    }
+    return { window_key: windowKey, policy_snapshot_sha256: snapshotSha, policies };
+  }
+
+  private async selectAutoRecertifyJobCandidates(input: {
+    node: GraphNode;
+    limit: number;
+    allowedNamespaces: Set<string> | null;
+  }): Promise<{
+    candidates: AutoRecertifyJobCandidate[];
+    window_key: string;
+    policy_snapshot_sha256: string;
+  }> {
+    const verified = await this.verifyAutoRecertifyPolicySnapshot(input.node);
+    let currentByKindPromise: Promise<
+      Map<
+        import('../ports/registry-service.js').OntologyCurrentKind,
+        import('../ports/registry-service.js').RegistryOntologyCurrentStatus
+      >
+    > | null = null;
+    const currentByKind = () => {
+      currentByKindPromise ??= this.currentOntologyStatusByKind();
+      return currentByKindPromise;
+    };
+    const ontologyKindCache = new Map<string, 'skill_area' | 'registry_shape' | null>();
+    const resolveOntologyKind = async (
+      ontologyVersion: string,
+    ): Promise<'skill_area' | 'registry_shape' | null> => {
+      if (ontologyKindCache.has(ontologyVersion)) {
+        return ontologyKindCache.get(ontologyVersion) ?? null;
+      }
+      let kind: 'skill_area' | 'registry_shape' | null = null;
+      try {
+        const pkg = await this.getOntologyPackage({ ontology_version: ontologyVersion });
+        kind = pkg?.ontology_kind ?? null;
+      } catch {
+        kind = null;
+      }
+      ontologyKindCache.set(ontologyVersion, kind);
+      return kind;
+    };
+    const namespaceByRootUrn = new Map<string, string>();
+    const now = new Date();
+    const nowMs = now.getTime();
+    const eligible: Array<{
+      candidate: AutoRecertifyJobCandidate;
+      policy: import('../ports/registry-service.js').RegistryAutoRecertifyPolicySnapshot;
+      expiryMs: number;
+      certifiedAtMs: number;
+    }> = [];
+    const scanned: Array<{ entityType: 'SKILL_VERSION' | 'AGENT_VERSION'; node: GraphNode }> = [];
+    for (const entityType of ['SKILL_VERSION', 'AGENT_VERSION'] as const) {
+      for (const node of await this.deps.graph.listNodesByType(entityType)) {
+        scanned.push({ entityType, node });
+      }
+    }
+    for (const { entityType, node } of scanned) {
+      if (lifecycleStatus(node.properties) !== 'certified') continue;
+      const properties = node.properties;
+      const policyVersion =
+        stringOrUndefined(properties['certification_policy_version']) ??
+        stringOrUndefined(properties['policy_version']);
+      if (!policyVersion) continue;
+      const policy = verified.policies.get(policyVersion);
+      if (!policy) continue;
+      const entityKind: 'skill' | 'agent' =
+        entityType === 'SKILL_VERSION' ? 'skill' : 'agent';
+      if (!policy.snapshot.allowed_entities.includes(entityKind)) continue;
+
+      const logicalKey =
+        (entityType === 'SKILL_VERSION'
+          ? stringOrUndefined(properties['skill_key'])
+          : stringOrUndefined(properties['agent_key'])) ??
+        extractLogicalKeyFromPublicationUrn(node.urn);
+      if (!logicalKey) continue;
+
+      if (input.allowedNamespaces) {
+        const rootUrn = entityType === 'SKILL_VERSION' ? skillUrn(logicalKey) : agentUrn(logicalKey);
+        let namespace = namespaceByRootUrn.get(rootUrn);
+        if (namespace === undefined) {
+          const root = await this.deps.graph.getNode(rootUrn);
+          namespace = root ? effectiveNamespaceId(root.properties) : '';
+          namespaceByRootUrn.set(rootUrn, namespace);
+        }
+        if (!namespace || !input.allowedNamespaces.has(namespace)) continue;
+      }
+
+      const certifiedAtRaw = stringOrUndefined(properties['certified_at']);
+      const certifiedAtMs = certifiedAtRaw ? Date.parse(certifiedAtRaw) : Number.NaN;
+      if (!Number.isFinite(certifiedAtMs)) continue;
+      if (
+        nowMs - certifiedAtMs <
+        policy.snapshot.minimum_days_since_certified * RECERTIFICATION_RENEWAL_DAY_MS
+      ) {
+        continue;
+      }
+
+      const requireReview =
+        policy.snapshot.require_review ||
+        policy.snapshot.require_human_review_gate ||
+        policy.gates.require_human_review;
+      if (requireReview && properties['review_status'] !== 'approved') continue;
+
+      const expiresRaw = stringOrUndefined(properties['certification_expires_at']);
+      const expiresMs = expiresRaw ? Date.parse(expiresRaw) : Number.NaN;
+      if (policy.snapshot.expiry_window_days !== undefined) {
+        if (
+          !Number.isFinite(expiresMs) ||
+          expiresMs >
+            nowMs +
+              policy.snapshot.expiry_window_days * RECERTIFICATION_RENEWAL_DAY_MS
+        ) {
+          continue;
+        }
+      } else {
+        const freshness = computeFreshness(freshnessInputFromProperties(properties), now);
+        if (!freshness) continue;
+        const revalidationStatus = stringOrUndefined(properties['revalidation_status']);
+        const due =
+          freshness.certification_expired ||
+          freshness.freshness === 'stale' ||
+          revalidationStatus === 'failed';
+        const approaching = freshness.freshness === 'aging';
+        if (!due && !approaching) continue;
+      }
+
+      const boundOntologyVersion =
+        stringOrUndefined(properties['certification_ontology_version']) ??
+        stringOrUndefined(properties['ontology_version']) ??
+        null;
+      if (!policy.snapshot.allow_ontology_drift && boundOntologyVersion) {
+        const kind = await resolveOntologyKind(boundOntologyVersion);
+        if (!kind) continue;
+        const statuses = await currentByKind();
+        const status = statuses.get(kind);
+        if (
+          status?.status === 'declared' &&
+          status.current_ontology?.ontology_version &&
+          status.current_ontology.ontology_version !== boundOntologyVersion
+        ) {
+          continue;
+        }
+      }
+
+      eligible.push({
+        candidate: {
+          publication_urn: node.urn,
+          entity_type: entityType,
+          logical_key: logicalKey,
+          version: getVersionNumber(properties),
+          lifecycle_status: 'certified',
+          auto_recertify: {
+            window_key: verified.window_key,
+            policy_version: policy.snapshot.policy_version,
+            policy_package_artifact_urn: policy.snapshot.policy_package_artifact_urn,
+            policy_package_sha256: policy.snapshot.policy_package_sha256,
+            policy_snapshot_sha256: verified.policy_snapshot_sha256,
+            bound_ontology_version: boundOntologyVersion,
+          },
+        },
+        policy: policy.snapshot,
+        expiryMs: Number.isFinite(expiresMs) ? expiresMs : Number.MAX_SAFE_INTEGER,
+        certifiedAtMs,
+      });
+    }
+    eligible.sort(
+      (left, right) =>
+        left.expiryMs - right.expiryMs ||
+        left.certifiedAtMs - right.certifiedAtMs ||
+        compareLogicalKeys(left.candidate.publication_urn, right.candidate.publication_urn),
+    );
+    const remainingByPolicy = new Map<string, number>();
+    const candidates: AutoRecertifyJobCandidate[] = [];
+    for (const entry of eligible) {
+      if (candidates.length >= input.limit) break;
+      const policyVersion = entry.policy.policy_version;
+      const cap = entry.policy.max_certifications_per_run ?? input.limit;
+      const used = remainingByPolicy.get(policyVersion) ?? 0;
+      if (used >= cap) continue;
+      remainingByPolicy.set(policyVersion, used + 1);
+      candidates.push(entry.candidate);
+    }
+    return {
+      candidates,
+      window_key: verified.window_key,
+      policy_snapshot_sha256: verified.policy_snapshot_sha256,
+    };
+  }
+
   async executeRevalidationJob(input: {
     job_id: string;
     author: string;
@@ -7737,17 +8290,14 @@ export class DefaultRegistryService implements RegistryService {
     const scope = normalizeRevalidationJobScope(
       stringOrUndefined(node.properties['scope']),
     );
-    if (
-      scope === 'ontology_impact' &&
-      !(
-        typeof node.properties['revision'] === 'number' &&
-        Number.isSafeInteger(node.properties['revision']) &&
-        node.properties['revision'] >= 0
-      )
-    ) {
+    const revisioned =
+      typeof node.properties['revision'] === 'number' &&
+      Number.isSafeInteger(node.properties['revision']) &&
+      node.properties['revision'] >= 0;
+    if ((scope === 'ontology_impact' || scope === 'auto_recertify') && !revisioned) {
       throw new RegistryCoreError(
         'REVALIDATION_JOB_EXECUTE_CONFLICT',
-        'Ontology-impact revalidation jobs require a revisioned job record.',
+        'Automatic revalidation jobs require a revisioned job record.',
       );
     }
     const ontologyTarget = normalizeRevalidationJobOntologyTarget({
@@ -7755,9 +8305,29 @@ export class DefaultRegistryService implements RegistryService {
       ontology_kind: node.properties['ontology_kind'],
       base_ontology_version: node.properties['base_ontology_version'],
     });
-    const automaticOrigin =
-      stringOrUndefined(node.properties['origin']) === 'ontology_current_declaration';
-    if (automaticOrigin) {
+    const origin = stringOrUndefined(node.properties['origin']);
+    const automaticOrigin = origin === 'ontology_current_declaration';
+    const autoRecertifyOrigin = origin === 'auto_recertify';
+    if (autoRecertifyOrigin || scope === 'auto_recertify') {
+      if (!autoRecertifyOrigin) {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_EXECUTE_CONFLICT',
+          'Auto-recertify scope requires an auto_recertify origin.',
+        );
+      }
+      if (input.authority?.namespace_enforcement && !input.authority.all_namespaces) {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
+          'Automatic recertification jobs require global namespace authority.',
+        );
+      }
+      if (scope !== 'auto_recertify' || mode !== 'recertify') {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_EXECUTE_CONFLICT',
+          'Automatic recertification jobs must be recertify auto_recertify jobs.',
+        );
+      }
+    } else if (automaticOrigin) {
       if (input.authority?.namespace_enforcement && !input.authority.all_namespaces) {
         throw new RegistryCoreError(
           'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
@@ -7858,6 +8428,7 @@ export class DefaultRegistryService implements RegistryService {
         ontologyTarget,
         actor,
         automaticOrigin,
+        autoRecertifyOrigin,
       });
     } catch (err) {
       await this.releaseRevalidationJobClaimAfterFailure(node);
@@ -7879,8 +8450,18 @@ export class DefaultRegistryService implements RegistryService {
     };
     actor: string;
     automaticOrigin: boolean;
+    autoRecertifyOrigin: boolean;
   }): Promise<import('../ports/registry-service.js').RegistryRevalidationJobSummary> {
-    const { urn, node, mode, scope, ontologyTarget, actor, automaticOrigin } = input;
+    const {
+      urn,
+      node,
+      mode,
+      scope,
+      ontologyTarget,
+      actor,
+      automaticOrigin,
+      autoRecertifyOrigin,
+    } = input;
     const entityType =
       (stringOrUndefined(node.properties['entity_type']) as 'skill' | 'agent' | 'all' | undefined) ?? 'all';
     const limit = clampRevalidationLimit(
@@ -7897,8 +8478,26 @@ export class DefaultRegistryService implements RegistryService {
       candidates: OntologyImpactJobCandidate[];
       snapshot: { declaration_sha256: string | null; ontology_version: string | null };
     } | null = null;
+    let autoRecertifySelection: {
+      candidates: AutoRecertifyJobCandidate[];
+      window_key: string;
+      policy_snapshot_sha256: string;
+    } | null = null;
     let candidates: RevalidationJobCandidate[];
-    if (scope === 'ontology_impact') {
+    if (scope === 'auto_recertify') {
+      if (!autoRecertifyOrigin) {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_EXECUTE_CONFLICT',
+          'Auto-recertify scope requires an auto_recertify origin.',
+        );
+      }
+      autoRecertifySelection = await this.selectAutoRecertifyJobCandidates({
+        node,
+        limit,
+        allowedNamespaces,
+      });
+      candidates = autoRecertifySelection.candidates;
+    } else if (scope === 'ontology_impact') {
       ontologySelection = await this.selectOntologyImpactJobCandidates({
         ontology_kind: ontologyTarget.ontology_kind!,
         ...(ontologyTarget.base_ontology_version !== undefined
@@ -7958,17 +8557,40 @@ export class DefaultRegistryService implements RegistryService {
         });
       }
     }
-    const jobNote = `${mode === 'recertify' ? 'recertification' : 'revalidation'} job ${input.job_id}`;
+    const jobNote = `${mode === 'recertify' ? 'recertification' : 'revalidation'} job ${input.job_id}${
+      autoRecertifySelection
+        ? ` (auto_recertify window ${autoRecertifySelection.window_key})`
+        : ''
+    }`;
 
     const results: Array<Record<string, unknown>> = [];
     for (const item of candidates) {
       try {
-        // Ontology-impact recertification pins the version's exact existing
-        // bound certification ontology so evidence fingerprints are preserved
-        // (rather than dropped on a policy without a required-ontology gate);
-        // policy gates still reject a different bound version.
-        const ontologyPin = item.ontology_impact
+        // Ontology-impact and automatic recertification pin the version's
+        // exact existing bound certification ontology and policy so evidence
+        // fingerprints are preserved (rather than dropped on a policy without
+        // a required-ontology gate); policy gates still reject a mismatch.
+        const governancePin = item.ontology_impact
           ? { governance: { ontology_version: item.ontology_impact.bound_ontology_version } }
+          : item.auto_recertify
+            ? {
+                governance: {
+                  policy_version: item.auto_recertify.policy_version,
+                  ...(item.auto_recertify.bound_ontology_version
+                    ? { ontology_version: item.auto_recertify.bound_ontology_version }
+                    : {}),
+                },
+              }
+            : {};
+        const operationContext = item.auto_recertify
+          ? {
+              auto_recertify_job: {
+                job_id: input.job_id,
+                window_key: item.auto_recertify.window_key,
+                policy_version: item.auto_recertify.policy_version,
+                policy_snapshot_sha256: item.auto_recertify.policy_snapshot_sha256,
+              },
+            }
           : {};
         const outcome =
           mode === 'recertify'
@@ -7978,14 +8600,16 @@ export class DefaultRegistryService implements RegistryService {
                   version: item.version,
                   author: actor,
                   note: jobNote,
-                  ...ontologyPin,
+                  ...governancePin,
+                  ...operationContext,
                 })
               : await this.recertifyAgentVersion({
                   agent_key: item.logical_key,
                   version: item.version,
                   author: actor,
                   note: jobNote,
-                  ...ontologyPin,
+                  ...governancePin,
+                  ...operationContext,
                 })
             : item.entity_type === 'SKILL_VERSION'
               ? await this.revalidateSkillVersion({
@@ -8020,6 +8644,15 @@ export class DefaultRegistryService implements RegistryService {
                 drift_changes_sha256: item.ontology_impact.drift_changes_sha256,
               }
             : {}),
+          ...(item.auto_recertify
+            ? {
+                origin: 'auto_recertify',
+                window_key: item.auto_recertify.window_key,
+                policy_version: item.auto_recertify.policy_version,
+                policy_package_sha256: item.auto_recertify.policy_package_sha256,
+                policy_snapshot_sha256: item.auto_recertify.policy_snapshot_sha256,
+              }
+            : {}),
         });
       } catch (err) {
         results.push({
@@ -8037,6 +8670,15 @@ export class DefaultRegistryService implements RegistryService {
                 drift_changes_sha256: item.ontology_impact.drift_changes_sha256,
               }
             : {}),
+          ...(item.auto_recertify
+            ? {
+                origin: 'auto_recertify',
+                window_key: item.auto_recertify.window_key,
+                policy_version: item.auto_recertify.policy_version,
+                policy_package_sha256: item.auto_recertify.policy_package_sha256,
+                policy_snapshot_sha256: item.auto_recertify.policy_snapshot_sha256,
+              }
+            : {}),
         });
       }
     }
@@ -8048,6 +8690,13 @@ export class DefaultRegistryService implements RegistryService {
       scope,
       entity_type: entityType,
       limit,
+      ...(autoRecertifySelection
+        ? {
+            origin: 'auto_recertify',
+            window_key: autoRecertifySelection.window_key,
+            renewal_policy_snapshot_sha256: autoRecertifySelection.policy_snapshot_sha256,
+          }
+        : {}),
       ...(scope === 'ontology_impact'
         ? {
             ontology_kind: ontologyTarget.ontology_kind,
@@ -8540,6 +9189,150 @@ export class DefaultRegistryService implements RegistryService {
             job_id: jobId,
             ontology_kind: ontologyKind,
             source_declaration_sha256: sourceDeclarationSha256,
+            outcome: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+            ...(errorCode ? { error_code: errorCode } : {}),
+          });
+        }
+      }
+    }
+    const completedCount = results.filter((entry) => entry.outcome === 'completed').length;
+    const skippedCount = results.filter((entry) => entry.outcome === 'skipped').length;
+    const failedCount = results.filter((entry) => entry.outcome === 'failed').length;
+    return {
+      max_jobs: maxJobs,
+      planned_auto_count: jobs.length,
+      eligible_count: eligible.length,
+      stale_skipped_count: jobs.length - eligible.length,
+      attempted_count: attempted.length,
+      completed_count: completedCount,
+      failed_count: failedCount,
+      skipped_count: skippedCount,
+      deferred_count: eligible.length - attempted.length,
+      results,
+    };
+  }
+
+  async drainPlannedAutoRecertifyJobs(input: {
+    author: string;
+    authority?: import('../ports/registry-service.js').RegistryRevalidationJobAuthority;
+    limit?: number;
+  }): Promise<import('../ports/registry-service.js').RegistryAutoRecertifyJobDrainResult> {
+    if (input.authority?.namespace_enforcement && !input.authority.all_namespaces) {
+      throw new RegistryCoreError(
+        'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
+        'Auto-recertify drain requires global namespace authority.',
+      );
+    }
+    const requestedLimit = input.limit;
+    const maxJobs =
+      typeof requestedLimit === 'number' && Number.isFinite(requestedLimit)
+        ? Math.min(Math.max(Math.trunc(requestedLimit), 1), 100)
+        : 25;
+    const jobs: Array<{ urn: string; properties: Record<string, unknown> }> = [];
+    let scannedJobs = 0;
+    for (let offset = 0; ; ) {
+      const page = await this.listRevalidationJobs({
+        limit: REVALIDATION_DRAIN_SCAN_PAGE_SIZE,
+        offset,
+      });
+      if (page.jobs.length === 0) break;
+      scannedJobs += page.jobs.length;
+      if (scannedJobs > MAX_REVALIDATION_DRAIN_SCAN_JOBS) {
+        throw new RegistryCoreError(
+          'REVALIDATION_JOB_DRAIN_SCAN_LIMIT',
+          `Revalidation job scan exceeded the bounded drain limit of ${MAX_REVALIDATION_DRAIN_SCAN_JOBS} records.`,
+        );
+      }
+      for (const job of page.jobs) {
+        const properties = job.properties;
+        if (
+          properties['status'] === 'planned' &&
+          properties['scope'] === 'auto_recertify' &&
+          properties['mode'] === 'recertify' &&
+          properties['origin'] === 'auto_recertify'
+        ) {
+          jobs.push(job);
+        }
+      }
+      if (page.jobs.length < REVALIDATION_DRAIN_SCAN_PAGE_SIZE) break;
+      offset += page.jobs.length;
+    }
+    jobs.sort(
+      (left, right) =>
+        compareLogicalKeys(
+          String(left.properties['created_at'] ?? ''),
+          String(right.properties['created_at'] ?? ''),
+        ) || compareLogicalKeys(left.urn, right.urn),
+    );
+    const currentWindowKey = new Date().toISOString().slice(0, 10);
+    const eligible: Array<{ urn: string; properties: Record<string, unknown> }> = [];
+    for (const job of jobs) {
+      if (job.properties['window_key'] !== currentWindowKey) continue;
+      try {
+        await this.verifyAutoRecertifyPolicySnapshot({
+          urn: job.urn,
+          entity_type: 'REVALIDATION_JOB',
+          properties: job.properties,
+        });
+        eligible.push(job);
+      } catch {
+        // Stale/malformed policy snapshots or window mismatch are skipped,
+        // never executed with weakened assumptions.
+      }
+    }
+    const attempted = eligible.slice(0, maxJobs);
+    const results: import('../ports/registry-service.js').RegistryAutoRecertifyJobDrainResultEntry[] = [];
+    for (const job of attempted) {
+      const jobId = String(job.properties['job_id'] ?? '');
+      const windowKey =
+        typeof job.properties['window_key'] === 'string'
+          ? (job.properties['window_key'] as string)
+          : null;
+      try {
+        const summary = await this.executeRevalidationJob({
+          job_id: jobId,
+          author: input.author,
+          ...(input.authority ? { authority: input.authority } : {}),
+        });
+        results.push({
+          job_id: jobId,
+          window_key: windowKey,
+          outcome: 'completed',
+          candidate_count:
+            typeof summary.properties['candidate_count'] === 'number'
+              ? (summary.properties['candidate_count'] as number)
+              : 0,
+          passed_count:
+            typeof summary.properties['passed_count'] === 'number'
+              ? (summary.properties['passed_count'] as number)
+              : 0,
+          failed_count:
+            typeof summary.properties['failed_count'] === 'number'
+              ? (summary.properties['failed_count'] as number)
+              : 0,
+          skipped_count:
+            typeof summary.properties['skipped_count'] === 'number'
+              ? (summary.properties['skipped_count'] as number)
+              : 0,
+        });
+      } catch (err) {
+        const errorCode = err instanceof RegistryCoreError ? err.code : undefined;
+        if (
+          errorCode === 'REVALIDATION_JOB_EXECUTE_CONFLICT' ||
+          errorCode === 'AUTO_RECERTIFY_POLICY_STALE'
+        ) {
+          results.push({
+            job_id: jobId,
+            window_key: windowKey,
+            outcome: 'skipped',
+            ...(errorCode ? { error_code: errorCode } : {}),
+            error: err instanceof Error ? err.message : String(err),
+          });
+        } else {
+          results.push({
+            job_id: jobId,
+            window_key: windowKey,
             outcome: 'failed',
             error: err instanceof Error ? err.message : String(err),
             ...(errorCode ? { error_code: errorCode } : {}),
@@ -9324,6 +10117,7 @@ export class DefaultRegistryService implements RegistryService {
         validation_failures: failures.join(','),
         prov_used_urns: validationUsedUrns,
         ...(input.note ? { note: input.note } : {}),
+        ...(input.auto_recertify_job ? { auto_recertify_job: input.auto_recertify_job } : {}),
       });
       return { task, result: failed };
     }
@@ -9473,6 +10267,7 @@ export class DefaultRegistryService implements RegistryService {
         ? { prov_associated_agents: [{ agent: approver, role: input.governance?.approver_role ?? 'certifier' }] }
         : {}),
       ...(input.note ? { note: input.note } : {}),
+      ...(input.auto_recertify_job ? { auto_recertify_job: input.auto_recertify_job } : {}),
     });
     return { task, result: updated };
   }
@@ -11506,10 +12301,21 @@ export class DefaultRegistryService implements RegistryService {
     approved_role?: string;
     prov_used_urns?: string[];
     prov_associated_agents?: Array<{ agent: string; role: string }>;
+    auto_recertify_job?: import('../ports/registry-service.js').RegistryAutoRecertifyOperationContext;
   }): Promise<RegistryTaskDetails> {
     const task_id = randomUUID();
     const urn = taskUrn(task_id);
     const occurredAt = nowIso();
+    const autoJob = input.auto_recertify_job;
+    const taskPolicyVersion = input.policy_version ?? autoJob?.policy_version;
+    const autoJobProperties = autoJob
+      ? {
+          job_origin: 'auto_recertify',
+          job_id: autoJob.job_id,
+          job_window_key: autoJob.window_key,
+          policy_snapshot_sha256: autoJob.policy_snapshot_sha256,
+        }
+      : {};
     await this.deps.graph.upsertNode({
       urn,
       entity_type: 'TASK',
@@ -11528,7 +12334,8 @@ export class DefaultRegistryService implements RegistryService {
         ...(input.artifact_sha256 ? { artifact_sha256: input.artifact_sha256 } : {}),
         ...(input.note ? { note: input.note } : {}),
         ...(input.publisher ? { publisher: input.publisher } : {}),
-        ...(input.policy_version ? { policy_version: input.policy_version } : {}),
+        ...(taskPolicyVersion ? { policy_version: taskPolicyVersion } : {}),
+        ...autoJobProperties,
         ...(input.validation_status ? { validation_status: input.validation_status } : {}),
         ...(input.validation_report ? { validation_report: input.validation_report } : {}),
         ...(input.validation_failures ? { validation_failures: input.validation_failures } : {}),
@@ -11594,8 +12401,9 @@ export class DefaultRegistryService implements RegistryService {
         target_urn: input.target_urn,
         ...(input.skill_key ? { skill_key: input.skill_key } : {}),
         ...(input.agent_key ? { agent_key: input.agent_key } : {}),
-        ...(input.policy_version ? { policy_version: input.policy_version } : {}),
+        ...(taskPolicyVersion ? { policy_version: taskPolicyVersion } : {}),
         ...(input.canonical_json_sha256 ? { envelope_sha256: input.canonical_json_sha256 } : {}),
+        ...(autoJob ? { auto_recertify_job: autoJob } : {}),
       });
     }
 
@@ -11617,7 +12425,8 @@ export class DefaultRegistryService implements RegistryService {
           ...(input.artifact_sha256 ? { artifact_sha256: input.artifact_sha256 } : {}),
           ...(input.note ? { note: input.note } : {}),
           ...(input.publisher ? { publisher: input.publisher } : {}),
-          ...(input.policy_version ? { policy_version: input.policy_version } : {}),
+          ...(taskPolicyVersion ? { policy_version: taskPolicyVersion } : {}),
+          ...autoJobProperties,
           ...(input.validation_status ? { validation_status: input.validation_status } : {}),
           ...(input.validation_report ? { validation_report: input.validation_report } : {}),
           ...(input.validation_failures ? { validation_failures: input.validation_failures } : {}),
@@ -11641,6 +12450,7 @@ export class DefaultRegistryService implements RegistryService {
     agent_key?: string;
     policy_version?: string;
     envelope_sha256?: string;
+    auto_recertify_job?: import('../ports/registry-service.js').RegistryAutoRecertifyOperationContext;
   }) {
     const targetNode = await this.deps.graph.getNode(input.target_urn);
     if (!targetNode || (targetNode.entity_type !== 'SKILL_VERSION' && targetNode.entity_type !== 'AGENT_VERSION')) {
@@ -11652,9 +12462,13 @@ export class DefaultRegistryService implements RegistryService {
         ? agentUrn(input.agent_key)
         : undefined;
     if (!logicalUrn) return;
-    const policyVersion = input.policy_version ?? stringOrUndefined(targetNode.properties['policy_version']);
+    const policyVersion =
+      input.auto_recertify_job?.policy_version ??
+      input.policy_version ??
+      stringOrUndefined(targetNode.properties['policy_version']);
     const ontologyVersion = stringOrUndefined(targetNode.properties['ontology_version']);
     const envelopeSha = input.envelope_sha256 ?? stringOrUndefined(targetNode.properties['canonical_json_sha256']);
+    const autoJob = input.auto_recertify_job;
 
     // Canonical (RFC 8785 JCS) governance event JSON + SHA-256 digest.
     const canonical = canonicalJsonString({
@@ -11668,6 +12482,14 @@ export class DefaultRegistryService implements RegistryService {
       ...(policyVersion ? { policy_version: policyVersion } : {}),
       ...(ontologyVersion ? { ontology_version: ontologyVersion } : {}),
       ...(envelopeSha ? { envelope_sha256: envelopeSha } : {}),
+      ...(autoJob
+        ? {
+            job_origin: 'auto_recertify',
+            job_id: autoJob.job_id,
+            job_window_key: autoJob.window_key,
+            policy_snapshot_sha256: autoJob.policy_snapshot_sha256,
+          }
+        : {}),
     });
     const eventSha = sha256Hex(Buffer.from(canonical, 'utf8'));
 
@@ -12882,6 +13704,12 @@ export class DefaultRegistryService implements RegistryService {
         ...(stringOrUndefined(parsed['policy_version']) ? { policy_version: String(parsed['policy_version']) } : {}),
         ...(stringOrUndefined(parsed['ontology_version']) ? { ontology_version: String(parsed['ontology_version']) } : {}),
         ...(stringOrUndefined(parsed['envelope_sha256']) ? { envelope_sha256: String(parsed['envelope_sha256']) } : {}),
+        ...(stringOrUndefined(parsed['job_origin']) ? { job_origin: String(parsed['job_origin']) } : {}),
+        ...(stringOrUndefined(parsed['job_id']) ? { job_id: String(parsed['job_id']) } : {}),
+        ...(stringOrUndefined(parsed['job_window_key']) ? { job_window_key: String(parsed['job_window_key']) } : {}),
+        ...(stringOrUndefined(parsed['policy_snapshot_sha256'])
+          ? { policy_snapshot_sha256: String(parsed['policy_snapshot_sha256']) }
+          : {}),
       };
     };
 
@@ -15844,6 +16672,9 @@ const DEFAULT_REVALIDATION_LIMIT = 25;
 const MAX_REVALIDATION_LIMIT = 200;
 const REVALIDATION_DRAIN_SCAN_PAGE_SIZE = 200;
 const MAX_REVALIDATION_DRAIN_SCAN_JOBS = 5000;
+const RECERTIFICATION_RENEWAL_DAY_MS = 24 * 60 * 60 * 1000;
+const AUTO_RECERTIFY_JOB_PREFIX = 'auto-recertify-';
+const MAX_AUTO_RECERTIFY_POLICIES = 200;
 
 function ontologyImpactJobIdForDeclaration(
   declaration: import('../ports/registry-service.js').OntologyCurrentDeclaration,
@@ -15871,12 +16702,18 @@ function normalizeRevalidationJobScope(
   value: unknown,
 ): import('../ports/registry-service.js').RegistryRevalidationJobScope {
   if (value === undefined) return 'due';
-  if (value === 'due' || value === 'approaching' || value === 'all' || value === 'ontology_impact') {
+  if (
+    value === 'due' ||
+    value === 'approaching' ||
+    value === 'all' ||
+    value === 'ontology_impact' ||
+    value === 'auto_recertify'
+  ) {
     return value;
   }
   throw new RegistryCoreError(
     'REVALIDATION_JOB_SCOPE_INVALID',
-    'Revalidation job scope must be due, approaching, all, or ontology_impact.',
+    'Revalidation job scope must be due, approaching, all, ontology_impact, or auto_recertify.',
   );
 }
 
@@ -15935,6 +16772,14 @@ type RevalidationJobCandidate = {
     bound_ontology_version: string;
     drift_changes_sha256: string | null;
   };
+  auto_recertify?: {
+    window_key: string;
+    policy_version: string;
+    policy_package_artifact_urn: string;
+    policy_package_sha256: string;
+    policy_snapshot_sha256: string;
+    bound_ontology_version: string | null;
+  };
 };
 
 type OntologyImpactJobCandidate = RevalidationJobCandidate & {
@@ -15942,6 +16787,17 @@ type OntologyImpactJobCandidate = RevalidationJobCandidate & {
     assessment: 'drift_detected';
     bound_ontology_version: string;
     drift_changes_sha256: string | null;
+  };
+};
+
+type AutoRecertifyJobCandidate = RevalidationJobCandidate & {
+  auto_recertify: {
+    window_key: string;
+    policy_version: string;
+    policy_package_artifact_urn: string;
+    policy_package_sha256: string;
+    policy_snapshot_sha256: string;
+    bound_ontology_version: string | null;
   };
 };
 

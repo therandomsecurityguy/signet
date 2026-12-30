@@ -17,8 +17,12 @@ import type { Env } from '../../infrastructure/config/env.js';
 import type { RegistryRevalidationJobAuthority } from '../../../../registry/application/ports/registry-service.js';
 import { RegistryCoreError } from '../../../../registry/application/errors/registry-core-error.js';
 import {
+  AutoRecertifyJobDrainResultSchema,
+  AutoRecertifyJobInputSchema,
+  AutoRecertifyJobOutputSchema,
   CreateRevalidationJobInputSchema,
   CreateRevalidationJobOutputSchema,
+  DrainPlannedAutoRecertifyJobsInputSchema,
   DrainPlannedOntologyImpactJobsInputSchema,
   ExecuteRevalidationJobInputSchema,
   ExecuteRevalidationJobOutputSchema,
@@ -156,6 +160,45 @@ const drainPlannedOntologyImpactJobsRoute = createRoute({
     403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Forbidden by namespace authority' },
     409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
     413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Ontology impact evaluation scope or drain job scan bound exceeded' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const createAutoRecertifyJobRoute = createRoute({
+  method: 'post',
+  path: '/v1/revalidation-jobs/auto-recertify',
+  request: {
+    body: { content: { 'application/json': { schema: AutoRecertifyJobInputSchema } } },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: AutoRecertifyJobOutputSchema } }, description: 'Auto-recertify job for this window already exists (idempotent)' },
+    201: { content: { 'application/json': { schema: AutoRecertifyJobOutputSchema } }, description: 'Auto-recertify job created' },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid auto-recertify job payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Auto-recertify disabled or forbidden by namespace authority' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
+  },
+});
+
+const drainPlannedAutoRecertifyJobsRoute = createRoute({
+  method: 'post',
+  path: '/v1/revalidation-jobs/drain-planned-auto-recertify',
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: DrainPlannedAutoRecertifyJobsInputSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: AutoRecertifyJobDrainResultSchema } },
+      description: 'Drain bounded planned automatic recertification jobs for the current window',
+    },
+    400: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Invalid drain payload' },
+    403: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Auto-recertify disabled or forbidden by namespace authority' },
+    409: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Conflict' },
+    413: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Revalidation job drain scan bound exceeded' },
     500: { content: { 'application/json': { schema: ErrorResponseSchema } }, description: 'Internal error' },
   },
 });
@@ -474,6 +517,216 @@ export function registerRevalidationRoutes(
     }
   });
 
+  app.openapi(createAutoRecertifyJobRoute, async (c) => {
+    const raw = await parseJsonBody(c);
+    const parsed = AutoRecertifyJobInputSchema.safeParse(raw);
+    const principal = c.get('principal');
+    if (!parsed.success) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: raw,
+          policy_effect: 'deny',
+          policy_reason: 'validation_error',
+          error_code: 'VALIDATION_ERROR',
+        });
+      }
+      return c.json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid auto-recertify job payload.' } }, 400);
+    }
+    if (!deps.env.REVALIDATION_AUTO_RECERTIFY) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+          error_code: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+        });
+      }
+      return c.json(
+        {
+          error: {
+            code: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+            message: 'Automatic recertification is disabled in this deployment.',
+          },
+        },
+        403,
+      );
+    }
+    if (principal) {
+      const authority = revalidationJobAuthorityFor(principal, deps.env);
+      if (authority.namespace_enforcement && !authority.all_namespaces) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: 'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
+          error_code: 'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
+        });
+        return c.json(
+          {
+            error: {
+              code: 'REVALIDATION_JOB_NAMESPACE_FORBIDDEN',
+              message: 'Automatic recertification jobs require global namespace authority.',
+            },
+          },
+          403,
+        );
+      }
+    }
+    try {
+      const created = await deps.revalidation.createAutoRecertifyJob({
+        author: parsed.data.author,
+        ...(principal ? { created_by: principalActor(principal) } : {}),
+        ...(parsed.data.limit !== undefined ? { limit: parsed.data.limit } : {}),
+      });
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'allow',
+          policy_reason: created.created ? 'created' : 'idempotent',
+        });
+      }
+      return c.json(
+        { revalidation_job: created.value, created: created.created },
+        created.created ? 201 : 200,
+      );
+    } catch (err) {
+      const mapped = toRevalidationApiError(err);
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: mapped.code,
+          error_code: mapped.code,
+        });
+      }
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 403 | 409 | 500,
+      );
+    }
+  });
+
+  app.openapi(drainPlannedAutoRecertifyJobsRoute, async (c) => {
+    const raw = await parseJsonBody(c);
+    const parsed = DrainPlannedAutoRecertifyJobsInputSchema.safeParse(raw);
+    const principal = c.get('principal');
+    if (!parsed.success) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: raw,
+          policy_effect: 'deny',
+          policy_reason: 'validation_error',
+          error_code: 'VALIDATION_ERROR',
+        });
+      }
+      return c.json(
+        { error: { code: 'VALIDATION_ERROR', message: 'Invalid auto-recertify drain payload.' } },
+        400,
+      );
+    }
+    if (!deps.env.REVALIDATION_AUTO_RECERTIFY) {
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+          error_code: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+        });
+      }
+      return c.json(
+        {
+          error: {
+            code: 'REVALIDATION_AUTO_RECERTIFY_DISABLED',
+            message: 'Automatic recertification is disabled in this deployment.',
+          },
+        },
+        403,
+      );
+    }
+    try {
+      const result = await deps.revalidation.drainPlannedAutoRecertifyJobs({
+        author: parsed.data.author,
+        ...(principal ? { authority: revalidationJobAuthorityFor(principal, deps.env) } : {}),
+        ...(parsed.data.limit !== undefined ? { limit: parsed.data.limit } : {}),
+      });
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'allow',
+          policy_reason: 'operation_completed',
+        });
+      }
+      return c.json(result, 200);
+    } catch (err) {
+      const mapped = toRevalidationApiError(err);
+      if (principal) {
+        await auditApiWrite({
+          audit: deps.audit,
+          request_id: c.get('requestId'),
+          client_name: c.req.header('X-Agent-Client') ?? 'unknown',
+          principal,
+          path: c.req.path,
+          method: 'POST',
+          raw_input: parsed.data,
+          policy_effect: 'deny',
+          policy_reason: mapped.code,
+          error_code: mapped.code,
+        });
+      }
+      return c.json(
+        { error: { code: mapped.code, message: mapped.message } },
+        mapped.httpStatus as 400 | 403 | 413 | 500,
+      );
+    }
+  });
+
   app.openapi(listRevalidationJobsRoute, async (c) => c.json(await deps.revalidation.listJobs(), 200));
 
   app.openapi(getRevalidationJobRoute, async (c) => {
@@ -539,6 +792,7 @@ function toRevalidationApiError(err: unknown): ApiError {
       case 'REVALIDATION_JOB_CREATE_CONFLICT':
       case 'REVALIDATION_JOB_EXECUTE_CONFLICT':
       case 'ONTOLOGY_IMPACT_SOURCE_DECLARATION_STALE':
+      case 'AUTO_RECERTIFY_POLICY_STALE':
         return new ApiError(err.code, 409, err.message);
       case 'REVALIDATION_JOB_NAMESPACE_FORBIDDEN':
         return new ApiError(err.code, 403, err.message);

@@ -530,6 +530,8 @@ export function buildApp(deps: AppDependencies) {
         'GET /v1/revalidation-jobs',
         'GET /v1/revalidation-jobs/:jobId',
         'POST /v1/revalidation-jobs',
+        'POST /v1/revalidation-jobs/auto-recertify',
+        'POST /v1/revalidation-jobs/drain-planned-auto-recertify',
         'POST /v1/revalidation-jobs/drain-planned-ontology-impact',
         'POST /v1/revalidation-jobs/:jobId/execute',
         'GET /v1/time-aware/commits',

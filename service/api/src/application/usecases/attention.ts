@@ -1,5 +1,8 @@
 import type { RegistryService } from '../../../../registry/application/ports/registry-service.js';
-import { AttentionInboxService } from '../../../../registry/application/services/attention-inbox.js';
+import {
+  AttentionInboxService,
+  type AttentionInboxOptions,
+} from '../../../../registry/application/services/attention-inbox.js';
 import type {
   AttentionCategory,
   AttentionOutput,
@@ -14,8 +17,8 @@ import type {
 export class AttentionUseCase {
   private readonly inbox: AttentionInboxService;
 
-  constructor(registry: RegistryService) {
-    this.inbox = new AttentionInboxService(registry);
+  constructor(registry: RegistryService, options?: AttentionInboxOptions) {
+    this.inbox = new AttentionInboxService(registry, options);
   }
 
   async execute(input?: {

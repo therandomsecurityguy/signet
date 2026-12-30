@@ -3682,7 +3682,9 @@ function renderGovernanceEventRow(event: GovernanceEvent): string[] {
      }</div>
      ${event.policy_version ? `<div class="muted">policy <code>${escapeHtml(event.policy_version)}</code></div>` : ''}
      ${event.ontology_version ? `<div class="muted">ontology <code>${escapeHtml(event.ontology_version)}</code></div>` : ''}
-     ${event.envelope_sha256 ? `<div class="muted">envelope ${renderDigestValue(event.envelope_sha256)}</div>` : ''}`,
+     ${event.envelope_sha256 ? `<div class="muted">envelope ${renderDigestValue(event.envelope_sha256)}</div>` : ''}
+     ${event.job_origin ? `<div class="muted">job origin <code>${escapeHtml(event.job_origin)}</code>${event.job_id ? ` · <code>${escapeHtml(event.job_id)}</code>` : ''}${event.job_window_key ? ` · window <code>${escapeHtml(event.job_window_key)}</code>` : ''}</div>` : ''}
+     ${event.policy_snapshot_sha256 ? `<div class="muted">policy snapshot ${renderDigestValue(event.policy_snapshot_sha256)}</div>` : ''}`,
   ];
 }
 
@@ -4368,6 +4370,41 @@ function renderPolicyPackageDetail(
   const version = selectedPolicy.policy_version || requestedVersion;
   const gates = selectedPolicy.gates;
   const reclamationApproval = selectedPolicy.reclamation_approval ?? null;
+  const renewalRule = selectedPolicy.recertification_renewal ?? null;
+  const renewalSection = renewalRule
+    ? `<div class="kv">
+        ${kvRow('auto_renew', `<code>${escapeHtml(String(renewalRule.auto_renew))}</code>`)}
+        ${kvRow(
+          'max_certifications_per_run',
+          renewalRule.max_certifications_per_run !== undefined
+            ? `<code>${escapeHtml(String(renewalRule.max_certifications_per_run))}</code>`
+            : '<span class="muted">—</span>',
+        )}
+        ${kvRow(
+          'minimum_days_since_certified',
+          `<code>${escapeHtml(String(renewalRule.minimum_days_since_certified))}</code>`,
+        )}
+        ${kvRow('require_review', `<code>${escapeHtml(String(renewalRule.require_review))}</code>`)}
+        ${kvRow(
+          'allowed_entities',
+          renewalRule.allowed_entities.length > 0
+            ? renewalRule.allowed_entities
+                .map((entity) => `<code>${escapeHtml(entity)}</code>`)
+                .join(', ')
+            : '<span class="muted">—</span>',
+        )}
+        ${kvRow(
+          'expiry_window_days',
+          renewalRule.expiry_window_days !== undefined
+            ? `<code>${escapeHtml(String(renewalRule.expiry_window_days))}</code>`
+            : '<span class="muted">—</span>',
+        )}
+        ${kvRow(
+          'allow_ontology_drift',
+          `<code>${escapeHtml(String(renewalRule.allow_ontology_drift))}</code>`,
+        )}
+      </div>`
+    : '<p class="muted">No automatic recertification renewal rule declared.</p>';
   const reclamationApprovalSection = reclamationApproval
     ? `<div class="kv">
         ${kvRow('Quorum', escapeHtml(String(reclamationApproval.quorum)))}
@@ -4432,6 +4469,8 @@ function renderPolicyPackageDetail(
     ${gatesSection}
     <h3>GC reclamation approval rule</h3>
     ${reclamationApprovalSection}
+    <h3>Automatic recertification renewal rule</h3>
+    ${renewalSection}
     ${renderPackageDocument('Shapes document', selectedPolicy.shapes, 'No shapes document recorded.')}
     <p class="button-row">
       <a role="button" class="secondary" href="${escapeHtml(clearHref)}">Clear selection</a>

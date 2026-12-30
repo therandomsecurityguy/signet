@@ -34,6 +34,37 @@ export const ReclamationApprovalRuleDetailsSchema = z.object({
   allowed_approver_key_refs: z.array(z.string().min(1).max(500)).optional(),
 });
 
+export const RecertificationRenewalRuleInputSchema = z
+  .object({
+    auto_renew: z.boolean().optional(),
+    max_certifications_per_run: z.number().int().min(1).max(200).optional(),
+    minimum_days_since_certified: z.number().int().min(0).max(3650).optional(),
+    require_review: z.boolean().optional(),
+    allowed_entities: z.array(z.enum(['skill', 'agent'])).min(1).max(2).optional(),
+    expiry_window_days: z.number().int().min(1).max(3650).optional(),
+    allow_ontology_drift: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.allowed_entities && new Set(value.allowed_entities).size !== value.allowed_entities.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['allowed_entities'],
+        message: 'allowed_entities must not contain duplicates.',
+      });
+    }
+  });
+
+export const RecertificationRenewalRuleDetailsSchema = z.object({
+  auto_renew: z.boolean(),
+  max_certifications_per_run: z.number().int().min(1).max(200).optional(),
+  minimum_days_since_certified: z.number().int().min(0).max(3650),
+  require_review: z.boolean(),
+  allowed_entities: z.array(z.enum(['skill', 'agent'])).min(1).max(2),
+  expiry_window_days: z.number().int().min(1).max(3650).optional(),
+  allow_ontology_drift: z.boolean(),
+});
+
 const CreateGateFieldsSchema = {
   require_human_review: z.boolean().optional(),
   require_validation: z.boolean().optional(),
@@ -58,6 +89,7 @@ export const CreatePolicyPackageInputSchema = z
     shapes_format: z.literal('shacl-turtle').optional(),
     description: z.string().min(1).max(2_000).optional(),
     reclamation_approval: ReclamationApprovalRuleInputSchema.optional(),
+    recertification_renewal: RecertificationRenewalRuleInputSchema.optional(),
     ...CreateGateFieldsSchema,
   })
   .superRefine((value, ctx) => {
@@ -103,6 +135,7 @@ export const PolicyPackageDetailsSchema = z.object({
   shapes: z.unknown(),
   gates: PolicyPackageGatesSchema.nullable(),
   reclamation_approval: ReclamationApprovalRuleDetailsSchema.nullable(),
+  recertification_renewal: RecertificationRenewalRuleDetailsSchema.nullable(),
 });
 
 export const ListPolicyPackagesOutputSchema = z.object({

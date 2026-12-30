@@ -269,6 +269,16 @@ loopback request:
   drain job rejects the invocation. The in-process runner has full configured
   namespace span. Invalid flag values fail closed before dependency
   initialization or creating the scheduled queue job.
+- Opt-in `REVALIDATION_AUTO_RECERTIFY=true` (default false, strict boolean,
+  invalid values fail closed before job creation, cannot be combined with
+  `REVALIDATION_MODE=recertify`) creates the deterministic UTC-day
+  `auto-recertify-<YYYY-MM-DD>` job from verified policy
+  `recertification_renewal.auto_renew` metadata and drains current-window
+  planned auto-recertify jobs in-process; policy snapshots are re-verified
+  fail-closed, stale windows/snapshots are skipped, and drain failures reject
+  the scheduled invocation. Helm `revalidation.autoRecertify` and API
+  `REVALIDATION_AUTO_RECERTIFY` mirror this opt-in and pass the flag to API
+  attention readiness.
 - Opt-in `WORKSPACE_EXPIRY_ENABLED=true` (default false; invalid values fail
   closed) also runs the bounded workspace expiry sweep in-process on the
   scheduled handler with `author: "workspace-expiry-cron"` and

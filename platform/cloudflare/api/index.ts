@@ -76,6 +76,10 @@ export type RevalidationRunResult = {
   ontology_impact_drain?: Awaited<
     ReturnType<ReturnType<typeof buildAppDependencies>['registryCore']['drainPlannedOntologyImpactJobs']>
   >;
+  auto_recertify_job_id?: string;
+  auto_recertify_drain?: Awaited<
+    ReturnType<ReturnType<typeof buildAppDependencies>['registryCore']['drainPlannedAutoRecertifyJobs']>
+  >;
 };
 
 function parseRevalidationBooleanFlag(value: unknown, name: string): boolean {
@@ -134,6 +138,13 @@ export async function runScheduledRevalidation(env: Bindings): Promise<Revalidat
     env.REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT,
     'REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT',
   );
+  const autoRecertify = parseRevalidationBooleanFlag(
+    env.REVALIDATION_AUTO_RECERTIFY,
+    'REVALIDATION_AUTO_RECERTIFY',
+  );
+  if (autoRecertify && rawMode === 'recertify') {
+    throw new Error('REVALIDATION_AUTO_RECERTIFY cannot be combined with REVALIDATION_MODE=recertify');
+  }
   const deps = await getDeps(env);
   const mode = rawMode;
   const jobId = `${mode === 'recertify' ? 'recertify-cron' : 'revalidate-cron'}-${new Date()
@@ -165,6 +176,26 @@ export async function runScheduledRevalidation(env: Bindings): Promise<Revalidat
     author: 'revalidation-cron',
     authority,
   });
+  let autoRecertifyJobId: string | undefined;
+  let autoRecertifyDrain: RevalidationRunResult['auto_recertify_drain'];
+  if (autoRecertify) {
+    const createdAuto = await deps.revalidation.createAutoRecertifyJob({
+      author: 'revalidation-cron',
+      created_by: 'revalidation-cron',
+      limit,
+    });
+    autoRecertifyJobId = String(createdAuto.value.properties['job_id'] ?? '');
+    autoRecertifyDrain = await deps.revalidation.drainPlannedAutoRecertifyJobs({
+      author: 'revalidation-cron',
+      authority,
+      limit: 25,
+    });
+    if (autoRecertifyDrain.failed_count > 0) {
+      throw new Error(
+        `scheduled auto-recertify drain failed for ${autoRecertifyDrain.failed_count} job(s)`,
+      );
+    }
+  }
   let ontologyImpactDrain: RevalidationRunResult['ontology_impact_drain'];
   if (executePlannedOntologyImpact) {
     ontologyImpactDrain = await deps.revalidation.drainPlannedOntologyImpactJobs({
@@ -183,6 +214,8 @@ export async function runScheduledRevalidation(env: Bindings): Promise<Revalidat
     created,
     status: typeof summary.properties['status'] === 'string' ? summary.properties['status'] : 'unknown',
     ...(ontologyImpactDrain ? { ontology_impact_drain: ontologyImpactDrain } : {}),
+    ...(autoRecertifyJobId ? { auto_recertify_job_id: autoRecertifyJobId } : {}),
+    ...(autoRecertifyDrain ? { auto_recertify_drain: autoRecertifyDrain } : {}),
   };
 }
 

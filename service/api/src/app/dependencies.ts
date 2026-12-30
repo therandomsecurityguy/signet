@@ -358,7 +358,9 @@ export function buildAppDependencies(env: Env, overrides: AppDependencyOverrides
     deFactoTerms: new DeFactoTermsUseCase(registryCore.service),
     reviews: new ReviewsUseCase(registryCore.service),
     revalidation: new RevalidationUseCase(registryCore.service),
-    attention: new AttentionUseCase(registryCore.service),
+    attention: new AttentionUseCase(registryCore.service, {
+      auto_recertify_enabled: env.REVALIDATION_AUTO_RECERTIFY,
+    }),
     usageFeedback: new UsageFeedbackUseCase(registryCore.service),
     tasks: new TaskUseCase(registryCore.service),
     listPublicKeys: new ListPublicKeysUseCase(registryCore.service),

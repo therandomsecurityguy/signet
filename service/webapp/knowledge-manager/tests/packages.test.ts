@@ -53,6 +53,15 @@ const policyFixture: PolicyPackageDetails = {
     require_signed_approvals: true,
     allowed_approver_key_refs: ['kms://gc/bob', 'kms://gc/carol'],
   },
+  recertification_renewal: {
+    auto_renew: true,
+    max_certifications_per_run: 10,
+    minimum_days_since_certified: 30,
+    require_review: true,
+    allowed_entities: ['agent', 'skill'],
+    expiry_window_days: 14,
+    allow_ontology_drift: false,
+  },
 };
 
 const legacyPolicyFixture: PolicyPackageDetails = {
@@ -324,6 +333,16 @@ describe('GET /packages', () => {
     expect(html).toContain('Signed approvals required');
     expect(html).toContain('kms://gc/bob');
     expect(html).toContain('kms://gc/carol');
+    expect(html).toContain('Automatic recertification renewal rule');
+    expect(html).toContain('auto_renew');
+    expect(html).toContain('max_certifications_per_run');
+    expect(html).toContain('minimum_days_since_certified');
+    expect(html).toContain('require_review');
+    expect(html).toContain('allowed_entities');
+    expect(html).toContain('expiry_window_days');
+    expect(html).toContain('allow_ontology_drift');
+    expect(html).toContain('<code>agent</code>, <code>skill</code>');
+    expect(html).toContain('<code>14</code>');
     expect(html).toContain(
       '<a role="button" class="secondary" href="/packages">Clear selection</a>',
     );

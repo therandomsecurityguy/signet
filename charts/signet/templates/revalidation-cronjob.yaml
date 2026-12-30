@@ -1,4 +1,10 @@
+{{- if and .Values.revalidation.autoRecertify (not .Values.revalidation.enabled) }}
+{{- fail "revalidation.autoRecertify requires revalidation.enabled" }}
+{{- end }}
 {{- if .Values.revalidation.enabled }}
+{{- if and .Values.revalidation.autoRecertify (eq .Values.revalidation.mode "recertify") }}
+{{- fail "revalidation.autoRecertify cannot be combined with revalidation.mode=recertify" }}
+{{- end }}
 {{- if not .Values.revalidation.apiKeySecretRef }}
 {{- fail "revalidation.enabled requires revalidation.apiKeySecretRef (Secret name holding key 'revalidation-api-key')" }}
 {{- end }}
@@ -61,6 +67,16 @@ spec:
                     process.exit(1);
                   }
                   const mode = process.env.REVALIDATION_MODE || 'revalidate';
+                  const autoRecertifyRaw = process.env.REVALIDATION_AUTO_RECERTIFY || 'false';
+                  if (autoRecertifyRaw !== 'true' && autoRecertifyRaw !== 'false') {
+                    console.error('invalid REVALIDATION_AUTO_RECERTIFY', autoRecertifyRaw);
+                    process.exit(1);
+                  }
+                  const autoRecertify = autoRecertifyRaw === 'true';
+                  if (autoRecertify && mode === 'recertify') {
+                    console.error('REVALIDATION_AUTO_RECERTIFY cannot be combined with REVALIDATION_MODE=recertify');
+                    process.exit(1);
+                  }
                   const executePlannedOntologyImpactRaw =
                     process.env.REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT || 'false';
                   if (executePlannedOntologyImpactRaw !== 'true' && executePlannedOntologyImpactRaw !== 'false') {
@@ -100,6 +116,36 @@ spec:
                     process.exit(1);
                   }
                   console.log(await execute.text());
+                  if (autoRecertify) {
+                    const autoCreate = await fetch(base + '/v1/revalidation-jobs/auto-recertify', {
+                      method: 'POST',
+                      headers,
+                      body: JSON.stringify({
+                        author: 'revalidation-cron',
+                        limit: Number(process.env.REVALIDATION_LIMIT || '25'),
+                      }),
+                    });
+                    if (!autoCreate.ok) {
+                      console.error('auto-recertify create failed', autoCreate.status, await autoCreate.text());
+                      process.exit(1);
+                    }
+                    console.log(await autoCreate.text());
+                    const autoDrain = await fetch(base + '/v1/revalidation-jobs/drain-planned-auto-recertify', {
+                      method: 'POST',
+                      headers,
+                      body: JSON.stringify({ author: 'revalidation-cron', limit: 25 }),
+                    });
+                    if (!autoDrain.ok) {
+                      console.error('auto-recertify drain failed', autoDrain.status, await autoDrain.text());
+                      process.exit(1);
+                    }
+                    const autoDrainBody = await autoDrain.json();
+                    console.log(JSON.stringify(autoDrainBody));
+                    if (Number(autoDrainBody.failed_count || 0) > 0) {
+                      console.error('auto-recertify drain had failed jobs');
+                      process.exit(1);
+                    }
+                  }
                   if (executePlannedOntologyImpact) {
                     const drain = await fetch(base + '/v1/revalidation-jobs/drain-planned-ontology-impact', {
                       method: 'POST',
@@ -135,6 +181,8 @@ spec:
                   value: {{ .Values.revalidation.limit | quote }}
                 - name: REVALIDATION_EXECUTE_PLANNED_ONTOLOGY_IMPACT
                   value: {{ .Values.revalidation.executePlannedOntologyImpact | quote }}
+                - name: REVALIDATION_AUTO_RECERTIFY
+                  value: {{ .Values.revalidation.autoRecertify | quote }}
               resources:
                 requests:
                   cpu: 50m

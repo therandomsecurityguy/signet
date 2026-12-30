@@ -273,6 +273,7 @@ describe('GC reclamation governance', () => {
           require_signed_approvals: true,
           allowed_approver_key_refs: ['kms://gc/bob'],
         },
+        recertification_renewal: null,
       }).success,
     ).toBe(true);
 

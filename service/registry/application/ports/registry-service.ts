@@ -565,9 +565,13 @@ export type RegistryRecertificationQueue = {
 
 export type RegistryRevalidationJobMode = 'revalidate' | 'recertify';
 
-export type RegistryRevalidationJobScope = RegistryRecertificationState | 'all' | 'ontology_impact';
+export type RegistryRevalidationJobScope =
+  | RegistryRecertificationState
+  | 'all'
+  | 'ontology_impact'
+  | 'auto_recertify';
 
-export type RegistryRevalidationJobOrigin = 'ontology_current_declaration';
+export type RegistryRevalidationJobOrigin = 'ontology_current_declaration' | 'auto_recertify';
 
 export type RegistryRevalidationJobAuthority = {
   actor: string;
@@ -611,6 +615,45 @@ export type RegistryOntologyImpactJobDrainResult = {
   skipped_count: number;
   deferred_count: number;
   results: RegistryOntologyImpactJobDrainResultEntry[];
+};
+
+export type RegistryAutoRecertifyPolicySnapshot = {
+  policy_version: string;
+  policy_package_artifact_urn: string;
+  policy_package_sha256: string;
+  auto_renew: true;
+  max_certifications_per_run?: number;
+  minimum_days_since_certified: number;
+  require_review: boolean;
+  allowed_entities: Array<'skill' | 'agent'>;
+  expiry_window_days?: number;
+  allow_ontology_drift: boolean;
+  require_human_review_gate: boolean;
+};
+
+export type RegistryAutoRecertifyJobDrainResultEntry = {
+  job_id: string;
+  window_key: string | null;
+  outcome: 'completed' | 'failed' | 'skipped';
+  candidate_count?: number;
+  passed_count?: number;
+  failed_count?: number;
+  skipped_count?: number;
+  error_code?: string;
+  error?: string;
+};
+
+export type RegistryAutoRecertifyJobDrainResult = {
+  max_jobs: number;
+  planned_auto_count: number;
+  eligible_count: number;
+  stale_skipped_count: number;
+  attempted_count: number;
+  completed_count: number;
+  failed_count: number;
+  skipped_count: number;
+  deferred_count: number;
+  results: RegistryAutoRecertifyJobDrainResultEntry[];
 };
 
 // MCP trust summary (build plan 2.2c): the questions a consumer asks about
@@ -1427,6 +1470,10 @@ export type RegistryGovernanceEvent = {
   policy_version?: string;
   ontology_version?: string;
   envelope_sha256?: string;
+  job_origin?: string;
+  job_id?: string;
+  job_window_key?: string;
+  policy_snapshot_sha256?: string;
 };
 
 export type RegistryGovernanceEventPage = {
@@ -1750,12 +1797,21 @@ export type CreateSkillDraftInput = {
   governance?: RegistryGovernanceInput;
 };
 
+export type RegistryAutoRecertifyOperationContext = {
+  job_id: string;
+  window_key: string;
+  policy_version: string;
+  policy_snapshot_sha256: string;
+};
+
 export type SkillVersionOperationInput = {
   skill_key: string;
   version: number;
   author: string;
   note?: string;
   governance?: RegistryGovernanceInput;
+  /** Internal provenance for versions renewed by a scheduled auto-recertify job. */
+  auto_recertify_job?: RegistryAutoRecertifyOperationContext;
   // Single-request sign-then-publish: publish against the candidate envelope
   // pinned by prepareSkillPublication, optionally attaching client signatures
   // that must verify over exactly that envelope. Signatures are only accepted
@@ -1787,6 +1843,8 @@ export type AgentVersionOperationInput = {
   author: string;
   note?: string;
   governance?: RegistryGovernanceInput;
+  /** Internal provenance for versions renewed by a scheduled auto-recertify job. */
+  auto_recertify_job?: RegistryAutoRecertifyOperationContext;
   // Single-request sign-then-publish (see SkillVersionOperationInput).
   prepared_publication_urn?: string;
   signatures?: RegistryDetachedSignatureInput[];
@@ -1896,6 +1954,32 @@ export type CreatePolicyPackageInput = {
    * bind this policy version to snapshot the quorum/signature requirements.
    */
   reclamation_approval?: RegistryPolicyReclamationApprovalRuleInput;
+  /**
+   * Optional automatic recertification renewal rule stored as policy-package
+   * envelope metadata. Automatic jobs only renew versions whose bound policy
+   * enables it and the deployment explicitly opts in.
+   */
+  recertification_renewal?: RegistryPolicyRecertificationRenewalInput;
+};
+
+export type RegistryPolicyRecertificationRenewalInput = {
+  auto_renew?: boolean;
+  max_certifications_per_run?: number;
+  minimum_days_since_certified?: number;
+  require_review?: boolean;
+  allowed_entities?: Array<'skill' | 'agent'>;
+  expiry_window_days?: number;
+  allow_ontology_drift?: boolean;
+};
+
+export type RegistryPolicyRecertificationRenewal = {
+  auto_renew: boolean;
+  max_certifications_per_run?: number;
+  minimum_days_since_certified: number;
+  require_review: boolean;
+  allowed_entities: Array<'skill' | 'agent'>;
+  expiry_window_days?: number;
+  allow_ontology_drift: boolean;
 };
 
 export type RegistryPolicyReclamationApprovalRuleInput = {
@@ -2001,6 +2085,8 @@ export type RegistryPolicyPackageDetails = {
   gates: RegistryPolicyPackageGates | null;
   /** Normalized GC reclamation approval rule from the digest-verified envelope; null when absent/unreadable. */
   reclamation_approval: RegistryPolicyReclamationApprovalRule | null;
+  /** Normalized automatic recertification renewal rule from the digest-verified envelope; null when absent/unreadable. */
+  recertification_renewal: RegistryPolicyRecertificationRenewal | null;
 };
 
 export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
@@ -2858,6 +2944,17 @@ export interface RegistryService {
     author: string;
     authority?: RegistryRevalidationJobAuthority;
   }): Promise<RegistryRevalidationJobSummary>;
+  createAutoRecertifyJob(input: {
+    author: string;
+    created_by?: string;
+    limit?: number;
+    window_key?: string;
+  }): Promise<CreateResult<RegistryRevalidationJobSummary>>;
+  drainPlannedAutoRecertifyJobs(input: {
+    author: string;
+    authority?: RegistryRevalidationJobAuthority;
+    limit?: number;
+  }): Promise<RegistryAutoRecertifyJobDrainResult>;
   drainPlannedOntologyImpactJobs(input: {
     author: string;
     authority?: RegistryRevalidationJobAuthority;

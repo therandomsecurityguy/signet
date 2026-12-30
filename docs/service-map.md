@@ -289,7 +289,7 @@ Current responsibilities:
   - transparency checkpoint observations and gossip events
   - transparency verification and timeline inspection
 - expose the semantic-governance management-plane operations:
-  - policy packages — legacy JSON and authored W3C SHACL Turtle (`/v1/policy-packages`)
+  - policy packages — legacy JSON and authored W3C SHACL Turtle (`/v1/policy-packages`) with optional GC reclamation approval and automatic recertification renewal (`recertification_renewal`) metadata; opt-in policy-controlled automatic recertification jobs and bounded drain (`/v1/revalidation-jobs/auto-recertify`, `/v1/revalidation-jobs/drain-planned-auto-recertify`)
   - dual ontology packages (`/v1/ontology-packages`) with immutable supersession lineage and atomic per-version claims, plus operator-approved current declarations (`/v1/ontology-current`) with immutable CAS history and a compare-and-swap head per kind (accepted current-head declarations also auto-create or confirm a deterministic planned non-destructive ontology-impact revalidation job, returned as `auto_revalidation_job`), plus read-only advisory structural drift against an exact target or operator-current (`/v1/ontology-drift/{baseOntologyVersion}`) and bounded exact-evidence inspection queues for certified or opt-in deprecated versions (`/v1/recertification/ontology-impact`) and an operator-selected exact published or deprecated validation report compared for the requested `skill_area` or `registry_shape` ontology (`/v1/recertification/published-ontology-impact`)
   - semantic compiler ingestion (`POST /v1/compile/skill`)
   - de facto vocabulary queue (`/v1/de-facto-terms*`)

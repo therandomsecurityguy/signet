@@ -14,6 +14,10 @@ export const GovernanceEventSchema = z.object({
   policy_version: z.string().optional(),
   ontology_version: z.string().optional(),
   envelope_sha256: z.string().optional(),
+  job_origin: z.string().optional(),
+  job_id: z.string().optional(),
+  job_window_key: z.string().optional(),
+  policy_snapshot_sha256: z.string().optional(),
 });
 
 export const RegistryListEventsInputSchema = z.object({

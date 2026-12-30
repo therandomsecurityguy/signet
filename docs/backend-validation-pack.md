@@ -160,10 +160,12 @@ The trustability scenario covers:
    publication artifact digest and awaiting human action
 8. operator-current ontology declaration of v2, automatic planned
    ontology-impact revalidation job creation, current-target drift report,
-   certified-impact assessment (`drift_detected`), and corpus-wide latest
+   certified-impact assessment (`drift_detected`), corpus-wide latest
    strict-report selection over a lifecycle-published fixture (deterministic
    `selection_sha256`, drift assessment, exact linked-report candidate/skipped
-   counts)
+   counts), and a deterministic policy-controlled `auto_recertify` job
+   (verified `recertification_renewal` snapshot) drained to renew the expired
+   certification through all gates with job/candidate evidence
 9. recertification queue enrichment with usage loads, adverse feedback
    posture, and distinct adverse reporter count
 10. fail-soft attention inbox aggregation over the persisted state (no
@@ -171,10 +173,11 @@ The trustability scenario covers:
     action-required items present) with category/severity filtering
 11. optional reopen: a fresh service over a reopened adapter must read the
     same ontology-current/drift state, latest strict-report selection
-    (`selection_sha256` and selected-item assessment), de facto terms (including
-    mixed/runtime origin) and analysis runtime summaries, usage signals, usage
-    feedback summary, advisory/matches, recertification queue enrichment,
-    attention items, and governance-log state/root
+    (`selection_sha256` and selected-item assessment), auto-recertify job
+    persistence plus post-reopen drain/renewal evidence, de facto terms
+    (including mixed/runtime origin) and analysis runtime summaries, usage
+    signals, usage feedback summary, advisory/matches, recertification queue
+    enrichment, attention items, and governance-log state/root
 
 ## Backends exercised
 

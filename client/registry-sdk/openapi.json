@@ -9593,6 +9593,55 @@
                               "quorum",
                               "require_signed_approvals"
                             ]
+                          },
+                          "recertification_renewal": {
+                            "type": "object",
+                            "nullable": true,
+                            "properties": {
+                              "auto_renew": {
+                                "type": "boolean"
+                              },
+                              "max_certifications_per_run": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 200
+                              },
+                              "minimum_days_since_certified": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 3650
+                              },
+                              "require_review": {
+                                "type": "boolean"
+                              },
+                              "allowed_entities": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "skill",
+                                    "agent"
+                                  ]
+                                },
+                                "minItems": 1,
+                                "maxItems": 2
+                              },
+                              "expiry_window_days": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 3650
+                              },
+                              "allow_ontology_drift": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "auto_renew",
+                              "minimum_days_since_certified",
+                              "require_review",
+                              "allowed_entities",
+                              "allow_ontology_drift"
+                            ]
                           }
                         },
                         "required": [
@@ -9603,7 +9652,8 @@
                           "created_at",
                           "shapes_format",
                           "gates",
-                          "reclamation_approval"
+                          "reclamation_approval",
+                          "recertification_renewal"
                         ]
                       }
                     }
@@ -9703,6 +9753,48 @@
                     "required": [
                       "quorum"
                     ],
+                    "additionalProperties": false
+                  },
+                  "recertification_renewal": {
+                    "type": "object",
+                    "properties": {
+                      "auto_renew": {
+                        "type": "boolean"
+                      },
+                      "max_certifications_per_run": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200
+                      },
+                      "minimum_days_since_certified": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 3650
+                      },
+                      "require_review": {
+                        "type": "boolean"
+                      },
+                      "allowed_entities": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "skill",
+                            "agent"
+                          ]
+                        },
+                        "minItems": 1,
+                        "maxItems": 2
+                      },
+                      "expiry_window_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650
+                      },
+                      "allow_ontology_drift": {
+                        "type": "boolean"
+                      }
+                    },
                     "additionalProperties": false
                   },
                   "require_human_review": {
@@ -9998,6 +10090,55 @@
                         "quorum",
                         "require_signed_approvals"
                       ]
+                    },
+                    "recertification_renewal": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "auto_renew": {
+                          "type": "boolean"
+                        },
+                        "max_certifications_per_run": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        },
+                        "minimum_days_since_certified": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 3650
+                        },
+                        "require_review": {
+                          "type": "boolean"
+                        },
+                        "allowed_entities": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "skill",
+                              "agent"
+                            ]
+                          },
+                          "minItems": 1,
+                          "maxItems": 2
+                        },
+                        "expiry_window_days": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 3650
+                        },
+                        "allow_ontology_drift": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "auto_renew",
+                        "minimum_days_since_certified",
+                        "require_review",
+                        "allowed_entities",
+                        "allow_ontology_drift"
+                      ]
                     }
                   },
                   "required": [
@@ -10008,7 +10149,8 @@
                     "created_at",
                     "shapes_format",
                     "gates",
-                    "reclamation_approval"
+                    "reclamation_approval",
+                    "recertification_renewal"
                   ]
                 }
               }
@@ -13409,6 +13551,18 @@
                           },
                           "envelope_sha256": {
                             "type": "string"
+                          },
+                          "job_origin": {
+                            "type": "string"
+                          },
+                          "job_id": {
+                            "type": "string"
+                          },
+                          "job_window_key": {
+                            "type": "string"
+                          },
+                          "policy_snapshot_sha256": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -14948,6 +15102,18 @@
                               },
                               "envelope_sha256": {
                                 "type": "string"
+                              },
+                              "job_origin": {
+                                "type": "string"
+                              },
+                              "job_id": {
+                                "type": "string"
+                              },
+                              "job_window_key": {
+                                "type": "string"
+                              },
+                              "policy_snapshot_sha256": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -15379,6 +15545,18 @@
                           "type": "string"
                         },
                         "envelope_sha256": {
+                          "type": "string"
+                        },
+                        "job_origin": {
+                          "type": "string"
+                        },
+                        "job_id": {
+                          "type": "string"
+                        },
+                        "job_window_key": {
+                          "type": "string"
+                        },
+                        "policy_snapshot_sha256": {
                           "type": "string"
                         }
                       },
@@ -57167,6 +57345,522 @@
           },
           "413": {
             "description": "Ontology impact evaluation scope or drain job scan bound exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/revalidation-jobs/auto-recertify": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "author": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  }
+                },
+                "required": [
+                  "author"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Auto-recertify job for this window already exists (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revalidation_job": {
+                      "type": "object",
+                      "properties": {
+                        "urn": {
+                          "type": "string"
+                        },
+                        "properties": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "nullable": true
+                          }
+                        }
+                      },
+                      "required": [
+                        "urn",
+                        "properties"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "revalidation_job",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Auto-recertify job created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revalidation_job": {
+                      "type": "object",
+                      "properties": {
+                        "urn": {
+                          "type": "string"
+                        },
+                        "properties": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "nullable": true
+                          }
+                        }
+                      },
+                      "required": [
+                        "urn",
+                        "properties"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "revalidation_job",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid auto-recertify job payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Auto-recertify disabled or forbidden by namespace authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/revalidation-jobs/drain-planned-auto-recertify": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "author": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "author"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Drain bounded planned automatic recertification jobs for the current window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "max_jobs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "exclusiveMinimum": true
+                    },
+                    "planned_auto_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "eligible_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "stale_skipped_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "attempted_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "completed_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "failed_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "skipped_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "deferred_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "job_id": {
+                            "type": "string"
+                          },
+                          "window_key": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "enum": [
+                              "completed",
+                              "failed",
+                              "skipped"
+                            ]
+                          },
+                          "candidate_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "passed_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "skipped_count": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "error_code": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "job_id",
+                          "window_key",
+                          "outcome"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "max_jobs",
+                    "planned_auto_count",
+                    "eligible_count",
+                    "stale_skipped_count",
+                    "attempted_count",
+                    "completed_count",
+                    "failed_count",
+                    "skipped_count",
+                    "deferred_count",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid drain payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Auto-recertify disabled or forbidden by namespace authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Revalidation job drain scan bound exceeded",
             "content": {
               "application/json": {
                 "schema": {

@@ -181,11 +181,21 @@ revalidation:
   # Opt-in: after the normal queue-scoped run, drain up to 25 planned
   # automatic ontology-impact revalidation jobs whose source declaration is
   # still the current head. Auto-created jobs are non-destructive `revalidate`
-  # mode only; scheduled recertification remains explicit via `mode: recertify`.
+  # mode only; explicit scheduled `mode: recertify` remains separate from the
+  # policy-controlled `autoRecertify` opt-in below.
   # Under registryNamespaces.enabled, the API key must span every configured
   # namespace (global-only deployments, since `global` is always configured)
   # or the drain fails closed with 403.
   executePlannedOntologyImpact: false
+  # Opt-in: policy-controlled scheduled automatic recertification. When true
+  # the CronJob creates/reuses a deterministic per-UTC-day auto_recertify job
+  # and drains it; only currently certified versions whose bound policy
+  # declares recertification_renewal.auto_renew=true are renewed through the
+  # normal validation/review/trust gates. Cannot be combined with
+  # `mode: recertify`. Disabled by default; the API deployment also receives
+  # REVALIDATION_AUTO_RECERTIFY so the dedicated endpoints fail closed unless
+  # this flag is explicitly true.
+  autoRecertify: false
   apiKeySecretRef: ""
 
 # Scheduled workspace lifecycle expiry sweeps: calls the bounded

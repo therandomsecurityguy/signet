@@ -475,6 +475,10 @@ export type WebhookGovernanceEvent = {
   policy_version?: string;
   ontology_version?: string;
   envelope_sha256?: string;
+  job_origin?: string;
+  job_id?: string;
+  job_window_key?: string;
+  policy_snapshot_sha256?: string;
 };
 
 export type WebhookDelivery = {
@@ -840,6 +844,10 @@ export type GovernanceEvent = {
   policy_version?: string;
   ontology_version?: string;
   envelope_sha256?: string;
+  job_origin?: string;
+  job_id?: string;
+  job_window_key?: string;
+  policy_snapshot_sha256?: string;
 };
 
 export type GovernanceEventPage = {
@@ -1651,6 +1659,16 @@ export type PolicyReclamationApprovalRule = {
   allowed_approver_key_refs?: string[];
 };
 
+export type PolicyRecertificationRenewalRule = {
+  auto_renew: boolean;
+  max_certifications_per_run?: number;
+  minimum_days_since_certified: number;
+  require_review: boolean;
+  allowed_entities: Array<'skill' | 'agent'>;
+  expiry_window_days?: number;
+  allow_ontology_drift: boolean;
+};
+
 export type PolicyPackageDetails = {
   artifact_urn: string;
   sha256: string;
@@ -1662,6 +1680,7 @@ export type PolicyPackageDetails = {
   shapes: unknown;
   gates: PolicyPackageGates | null;
   reclamation_approval?: PolicyReclamationApprovalRule | null;
+  recertification_renewal?: PolicyRecertificationRenewalRule | null;
 };
 
 // Publication gate hints (build plan 3.3c): the read-only mirror of the

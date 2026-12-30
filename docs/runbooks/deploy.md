@@ -51,11 +51,20 @@ that owns Terraform state and applies them.
 - Scheduled jobs: `revalidation.mode` is `revalidate` (default, validation-only)
   or `recertify` (opt-in automatic renewal through the same validation, review,
   and publication trust gates; failures never renew and non-certified queue
-  rows are excluded before the limit). The `revalidation-api-key` secret should
-  carry `revalidation:write` (legacy `write`/`lifecycle` keys also work) and is
+  rows are excluded before the limit). Separately opt-in
+  `revalidation.autoRecertify` (default false, strict boolean; conflicts with
+  `mode: recertify`; also passed to the API as `REVALIDATION_AUTO_RECERTIFY`)
+  creates/reuses one deterministic UTC-day policy-controlled `auto-recertify`
+  job from verified policy `recertification_renewal.auto_renew` metadata and
+  drains it; stale/tampered/unreadable policy snapshots or window mismatches
+  are skipped fail-closed, and the flag/API endpoints fail closed when
+  disabled or invalid. The `revalidation-api-key` secret should carry
+  `revalidation:write` (legacy `write`/`lifecycle` keys also work) and is
   namespace-scoped when namespace enforcement is enabled; API execution records
   the principal-derived actor on recertification evidence and claims each job
-  atomically.
+  atomically. Automation drains require an API key spanning every configured
+  namespace when namespace enforcement is enabled (for example a `global`-only
+  deployment; use a platform credential for multi-namespace deployments).
 - MCP read gates: `mcp.readGates.denyRevoked` (**true by default**: revoked
   publications are refused on the MCP read path; set false only for legacy
   fail-open) and `mcp.readGates.requireVerified` (opt-in: also refuse
