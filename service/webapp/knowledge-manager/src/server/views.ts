@@ -3035,6 +3035,10 @@ function renderWitnessCoveragePanel(input: {
                   log.last_witnessed_at
                     ? ` <span class="muted">last ${escapeHtml(log.last_witnessed_at)}</span>`
                     : ''
+                }${
+                  log.log_trust_status && log.log_trust_status !== 'trusted'
+                    ? ` <span class="state-badge revoked">log ${escapeHtml(log.log_trust_status)}</span>`
+                    : ''
                 }</div>`,
             )
             .join('');
@@ -3051,8 +3055,26 @@ function renderWitnessCoveragePanel(input: {
              : ''
          }</div>`
       : '<span class="muted">—</span>';
+    const trustStatus = `${
+      witness.trust_status
+        ? renderTrustStatusBadge(witness.trust_status)
+        : '<span class="muted">—</span>'
+    }${
+      witness.revoked_at || witness.revoked_by || witness.revoked_reason
+        ? `<div class="muted">${
+            [
+              witness.revoked_at ? `revoked ${escapeHtml(witness.revoked_at)}` : null,
+              witness.revoked_by ? `by ${escapeHtml(witness.revoked_by)}` : null,
+              witness.revoked_reason ? escapeHtml(witness.revoked_reason) : null,
+            ]
+              .filter((part): part is string => Boolean(part))
+              .join(' · ')
+          }</div>`
+        : ''
+    }`;
     return [
       `<code>${escapeHtml(witness.witness_id)}</code>`,
+      trustStatus,
       `<code>${escapeHtml(String(witness.logs_witnessed))}</code>`,
       `<code>${escapeHtml(String(witness.checkpoints_witnessed))}</code>`,
       renderNullableText(witness.last_witnessed_at),
@@ -3062,7 +3084,7 @@ function renderWitnessCoveragePanel(input: {
   });
   return `<section class="panel">
     <h2>Witness coverage</h2>
-    <p class="muted">Read-only cross-log witness coverage from cryptographic evidence (<code>GET /v1/transparency-logs/witness/coverage</code>). Advisory deterministic scoring is opt-in, derived only from this evidence, and never read by gates.</p>
+    <p class="muted">Read-only cross-log witness coverage from currently-trusted cryptographic evidence (<code>GET /v1/transparency-logs/witness/coverage</code>); revoked/untrusted witnesses and logs are listed with their status but do not contribute counts. Advisory deterministic scoring is opt-in, derived only from this evidence, and never read by gates.</p>
     ${totals}
     ${
       coverage.witnesses.length === 0
@@ -3070,6 +3092,7 @@ function renderWitnessCoveragePanel(input: {
         : renderTable(
             [
               'Witness',
+              'Trust status',
               'Logs witnessed',
               'Checkpoints witnessed',
               'Last witnessed',

@@ -847,6 +847,8 @@ function mapTransparencyLogError(err: unknown) {
       case 'TRANSPARENCY_RECONCILIATION_INVALID':
       case 'PUBLICATION_NOT_FOUND':
         return new ApiError(err.code, 404, err.message);
+      case 'TRANSPARENCY_WINDOW_INVALID':
+        return new ApiError(err.code, 400, err.message);
       case 'TRANSPARENCY_WITNESS_INVALID_KEY':
       case 'TRANSPARENCY_WITNESS_CREATE_CONFLICT':
       case 'TRANSPARENCY_WITNESS_DUPLICATE_KEY':

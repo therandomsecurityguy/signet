@@ -2343,6 +2343,7 @@ export class DefaultRegistryService implements RegistryService {
       }
       throw new RegistryCoreError('TRANSPARENCY_LOG_CREATE_CONFLICT', 'Transparency log already exists with different state.');
     }
+    this.assertTransparencyWindowValid(input);
     const checkpointKey = await this.resolveTrustedPublicKeyMaterial(input.checkpoint_key_ref);
     if (!checkpointKey) {
       throw new RegistryCoreError('TRANSPARENCY_LOG_INVALID_CHECKPOINT_KEY', 'Checkpoint verification key must exist and be trusted.');
@@ -2405,6 +2406,34 @@ export class DefaultRegistryService implements RegistryService {
     return updated;
   }
 
+  private assertTransparencyWindowValid(input: {
+    valid_from?: string | undefined;
+    valid_to?: string | undefined;
+  }): void {
+    if (input.valid_from !== undefined && Number.isNaN(Date.parse(input.valid_from))) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WINDOW_INVALID',
+        'valid_from must be an ISO-8601 timestamp.',
+      );
+    }
+    if (input.valid_to !== undefined && Number.isNaN(Date.parse(input.valid_to))) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WINDOW_INVALID',
+        'valid_to must be an ISO-8601 timestamp.',
+      );
+    }
+    if (
+      input.valid_from !== undefined &&
+      input.valid_to !== undefined &&
+      Date.parse(input.valid_from) >= Date.parse(input.valid_to)
+    ) {
+      throw new RegistryCoreError(
+        'TRANSPARENCY_WINDOW_INVALID',
+        'valid_from must be before valid_to.',
+      );
+    }
+  }
+
   private assertTransparencyLogTrusted(
     log: import('../ports/registry-service.js').RegistryTransparencyLogDetails,
   ): void {
@@ -2428,6 +2457,7 @@ export class DefaultRegistryService implements RegistryService {
     const log = await this.getTransparencyLog({ log_id: input.log_id });
     if (!log) throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
     this.assertTransparencyLogTrusted(log);
+    this.assertTransparencyWindowValid(input);
     const key = await this.resolveTrustedPublicKeyMaterial(input.key_ref);
     if (!key) {
       throw new RegistryCoreError('TRANSPARENCY_WITNESS_INVALID_KEY', 'Witness verification key must exist and be trusted.');
@@ -3318,38 +3348,80 @@ export class DefaultRegistryService implements RegistryService {
     const coverage = new Map<
       string,
       {
-        logs: Array<{ log_id: string; checkpoints_witnessed: number; last_witnessed_at?: string }>;
+        trust_status?: string;
+        revoked_at?: string;
+        revoked_by?: string;
+        revoked_reason?: string;
+        logs: Array<{
+          log_id: string;
+          log_trust_status?: string;
+          checkpoints_witnessed: number;
+          last_witnessed_at?: string;
+        }>;
         checkpoints: number;
         last?: string;
       }
     >();
+    const witnessTrustCache = new Map<string, boolean>();
     const perLogCheckpointCounts = new Map<string, number>();
     let newestCheckpointAt: string | undefined;
     for (const logId of logIds) {
       const log = await this.getTransparencyLog({ log_id: logId });
       if (!log) continue;
+      const logProperties = log.transparency_log.properties;
+      const logTrustStatus = stringOrUndefined(logProperties['trust_status']) ?? 'unknown';
+      const logCurrentlyTrusted =
+        logTrustStatus === 'trusted' && isWithinTrustWindow(logProperties, nowIso());
       const checkpoints = [...log.checkpoints].sort((left, right) =>
         left.checkpoint_artifact_urn.localeCompare(right.checkpoint_artifact_urn),
       );
-      perLogCheckpointCounts.set(logId, checkpoints.length);
-      for (const checkpoint of checkpoints) {
-        const occurredAt = checkpoint.occurred_at;
-        if (occurredAt && (!newestCheckpointAt || occurredAt > newestCheckpointAt)) newestCheckpointAt = occurredAt;
+      perLogCheckpointCounts.set(logId, logCurrentlyTrusted ? checkpoints.length : 0);
+      if (logCurrentlyTrusted) {
+        for (const checkpoint of checkpoints) {
+          const occurredAt = checkpoint.occurred_at;
+          if (occurredAt && (!newestCheckpointAt || occurredAt > newestCheckpointAt)) {
+            newestCheckpointAt = occurredAt;
+          }
+        }
       }
-      const witnesses = [...log.witnesses].sort((left, right) => left.witness_id.localeCompare(right.witness_id));
+      const witnesses = [...log.witnesses].sort((left, right) =>
+        left.witness_id.localeCompare(right.witness_id),
+      );
       for (const witness of witnesses) {
-        const entry = coverage.get(witness.witness_id) ?? { logs: [], checkpoints: 0 };
+        const entry = coverage.get(witness.witness_id) ?? {
+          logs: [],
+          checkpoints: 0,
+          ...(witness.trust_status ? { trust_status: witness.trust_status } : {}),
+          ...(witness.revoked_at ? { revoked_at: witness.revoked_at } : {}),
+          ...(witness.revoked_by ? { revoked_by: witness.revoked_by } : {}),
+          ...(witness.revoked_reason ? { revoked_reason: witness.revoked_reason } : {}),
+        };
+        let witnessTrusted = witnessTrustCache.get(witness.witness_id);
+        if (witnessTrusted === undefined) {
+          witnessTrusted =
+            witness.trust_status === 'trusted' &&
+            (await this.isTrustedTransparencyWitness(witness.witness_id));
+          witnessTrustCache.set(witness.witness_id, witnessTrusted);
+        }
         let witnessed = 0;
         let last: string | undefined;
-        for (const checkpoint of checkpoints) {
-          if (await this.witnessHasCheckpointEvidence(witness.witness_id, checkpoint.checkpoint_artifact_urn)) {
-            witnessed += 1;
-            const occurredAt = checkpoint.occurred_at;
-            if (occurredAt && (!last || occurredAt > last)) last = occurredAt;
+        if (logCurrentlyTrusted && witnessTrusted) {
+          for (const checkpoint of checkpoints) {
+            if (
+              await this.witnessHasCheckpointEvidence(
+                witness.witness_id,
+                checkpoint.checkpoint_artifact_urn,
+              )
+            ) {
+              witnessed += 1;
+              const occurredAt = checkpoint.occurred_at;
+              if (occurredAt && (!last || occurredAt > last)) last = occurredAt;
+            }
           }
         }
         entry.logs.push({
           log_id: logId,
+          log_trust_status: logTrustStatus,
           checkpoints_witnessed: witnessed,
           ...(last ? { last_witnessed_at: last } : {}),
         });
@@ -3361,6 +3433,10 @@ export class DefaultRegistryService implements RegistryService {
     const witnesses = [...coverage.entries()]
       .map(([witness_id, entry]) => ({
         witness_id,
+        ...(entry.trust_status ? { trust_status: entry.trust_status } : {}),
+        ...(entry.revoked_at ? { revoked_at: entry.revoked_at } : {}),
+        ...(entry.revoked_by ? { revoked_by: entry.revoked_by } : {}),
+        ...(entry.revoked_reason ? { revoked_reason: entry.revoked_reason } : {}),
         logs: entry.logs,
         logs_witnessed: entry.logs.filter((log) => log.checkpoints_witnessed > 0).length,
         checkpoints_witnessed: entry.checkpoints,

@@ -708,6 +708,7 @@ export type AdvisoryRecord = {
 
 export type TransparencyWitnessLogCoverage = {
   log_id: string;
+  log_trust_status?: string;
   checkpoints_witnessed: number;
   last_witnessed_at?: string;
 };
@@ -737,6 +738,10 @@ export type TransparencyWitnessScoring = {
 
 export type TransparencyWitnessCoverageEntry = {
   witness_id: string;
+  trust_status?: string;
+  revoked_at?: string;
+  revoked_by?: string;
+  revoked_reason?: string;
   logs: TransparencyWitnessLogCoverage[];
   logs_witnessed: number;
   checkpoints_witnessed: number;

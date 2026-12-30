@@ -2066,6 +2066,250 @@ describe('transparency log routes', () => {
     });
   });
 
+  it('validates transparency trust windows and reports trust-aware witness coverage', async () => {
+    const { app, token } = await buildTestApp();
+    const header = { 'content-type': 'application/json', Authorization: `Bearer ${token}` };
+    const checkpointKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/checkpoint-trust-coverage',
+      owner: 'security-team',
+    });
+    const alphaKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-trust-coverage-alpha',
+      owner: 'witness-ops',
+    });
+    const betaKey = await createTrustedKey(app, token, {
+      keyRef: 'kms://registry/witness-trust-coverage-beta',
+      owner: 'witness-ops',
+    });
+
+    for (const window of [
+      { valid_from: 'not-a-date' },
+      { valid_to: 'not-a-date' },
+      { valid_from: '2027-01-02T00:00:00.000Z', valid_to: '2027-01-01T00:00:00.000Z' },
+    ]) {
+      const invalidLog = await app.request('/v1/transparency-logs', {
+        method: 'POST',
+        headers: header,
+        body: JSON.stringify({
+          log_id: 'sg-invalid-window-log',
+          origin: 'sg-invalid-window-log',
+          checkpoint_key_ref: 'kms://registry/checkpoint-trust-coverage',
+          ...window,
+        }),
+      });
+      expect(invalidLog.status).toBe(400);
+      await expect(invalidLog.json()).resolves.toMatchObject({
+        error: { code: 'TRANSPARENCY_WINDOW_INVALID' },
+      });
+    }
+
+    const createLog = await app.request('/v1/transparency-logs', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({
+        log_id: 'sg-trust-coverage-log',
+        origin: 'sg-trust-coverage-log',
+        checkpoint_key_ref: 'kms://registry/checkpoint-trust-coverage',
+      }),
+    });
+    expect(createLog.status).toBe(201);
+
+    for (const window of [
+      { valid_from: 'not-a-date' },
+      { valid_from: '2027-01-02T00:00:00.000Z', valid_to: '2027-01-01T00:00:00.000Z' },
+    ]) {
+      const invalidWitness = await app.request('/v1/transparency-logs/sg-trust-coverage-log/witnesses', {
+        method: 'POST',
+        headers: header,
+        body: JSON.stringify({
+          witness_id: 'witness-trust-invalid-window',
+          key_ref: 'kms://registry/witness-trust-coverage-alpha',
+          ...window,
+        }),
+      });
+      expect(invalidWitness.status).toBe(400);
+      await expect(invalidWitness.json()).resolves.toMatchObject({
+        error: { code: 'TRANSPARENCY_WINDOW_INVALID' },
+      });
+    }
+
+    for (const [witnessId, keyRef] of [
+      ['witness-trust-coverage-alpha', 'kms://registry/witness-trust-coverage-alpha'],
+      ['witness-trust-coverage-beta', 'kms://registry/witness-trust-coverage-beta'],
+    ] as const) {
+      const attach = await app.request('/v1/transparency-logs/sg-trust-coverage-log/witnesses', {
+        method: 'POST',
+        headers: header,
+        body: JSON.stringify({ witness_id: witnessId, key_ref: keyRef }),
+      });
+      expect(attach.status).toBe(201);
+    }
+
+    const root = `base64:${leafHash('entry-trust-coverage').toString('base64')}`;
+    const body = checkpointBody('sg-trust-coverage-log', 1, root);
+    const checkpoint = await app.request('/v1/transparency-logs/sg-trust-coverage-log/checkpoints', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({
+        checkpoint_body: body,
+        checkpoint_signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), checkpointKey).toString('base64')}`,
+        witness_attestations: [
+          {
+            witness_id: 'witness-trust-coverage-alpha',
+            signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), alphaKey).toString('base64')}`,
+          },
+          {
+            witness_id: 'witness-trust-coverage-beta',
+            signature: `base64:${signBytes(null, Buffer.from(body, 'utf8'), betaKey).toString('base64')}`,
+          },
+        ],
+      }),
+    });
+    expect(checkpoint.status).toBe(200);
+
+    const initial = await app.request('/v1/transparency-logs/witness/coverage');
+    expect(initial.status).toBe(200);
+    const initialBody = (await initial.json()) as {
+      witnesses: Array<{
+        witness_id: string;
+        trust_status?: string;
+        logs: Array<{ log_id: string; log_trust_status?: string; checkpoints_witnessed: number }>;
+        logs_witnessed: number;
+        checkpoints_witnessed: number;
+      }>;
+    };
+    for (const witnessId of ['witness-trust-coverage-alpha', 'witness-trust-coverage-beta']) {
+      const entry = initialBody.witnesses.find((witness) => witness.witness_id === witnessId);
+      expect(entry).toMatchObject({
+        trust_status: 'trusted',
+        logs: [
+          {
+            log_id: 'sg-trust-coverage-log',
+            log_trust_status: 'trusted',
+            checkpoints_witnessed: 1,
+          },
+        ],
+        logs_witnessed: 1,
+        checkpoints_witnessed: 1,
+      });
+    }
+
+    const revokeWitness = await app.request(
+      '/v1/transparency-logs/sg-trust-coverage-log/witnesses/witness-trust-coverage-alpha/revoke',
+      {
+        method: 'POST',
+        headers: header,
+        body: JSON.stringify({ author: 'security', reason: 'witness rotated' }),
+      },
+    );
+    expect(revokeWitness.status).toBe(200);
+    const afterWitnessRevoke = await app.request('/v1/transparency-logs/witness/coverage');
+    const afterWitnessRevokeBody = (await afterWitnessRevoke.json()) as typeof initialBody;
+    const revokedAlpha = afterWitnessRevokeBody.witnesses.find(
+      (witness) => witness.witness_id === 'witness-trust-coverage-alpha',
+    );
+    expect(revokedAlpha).toMatchObject({
+      trust_status: 'revoked',
+      logs: [
+        {
+          log_id: 'sg-trust-coverage-log',
+          log_trust_status: 'trusted',
+          checkpoints_witnessed: 0,
+        },
+      ],
+      logs_witnessed: 0,
+      checkpoints_witnessed: 0,
+    });
+    const remainingBeta = afterWitnessRevokeBody.witnesses.find(
+      (witness) => witness.witness_id === 'witness-trust-coverage-beta',
+    );
+    expect(remainingBeta).toMatchObject({
+      trust_status: 'trusted',
+      logs_witnessed: 1,
+      checkpoints_witnessed: 1,
+    });
+
+    const afterWitnessRevokeScored = await app.request(
+      '/v1/transparency-logs/witness/coverage?include_scoring=true',
+    );
+    const afterWitnessRevokeScoredBody = (await afterWitnessRevokeScored.json()) as {
+      witnesses: Array<{
+        witness_id: string;
+        scoring?: { score: number; evidence: Record<string, unknown> };
+      }>;
+    };
+    const revokedAlphaScored = afterWitnessRevokeScoredBody.witnesses.find(
+      (witness) => witness.witness_id === 'witness-trust-coverage-alpha',
+    );
+    expect(revokedAlphaScored?.scoring).toMatchObject({
+      score: 0,
+      evidence: {
+        logs_attached: 1,
+        logs_total: 1,
+        logs_witnessed: 0,
+        checkpoints_witnessed: 0,
+        checkpoints_available: 1,
+      },
+    });
+    const trustedBetaScored = afterWitnessRevokeScoredBody.witnesses.find(
+      (witness) => witness.witness_id === 'witness-trust-coverage-beta',
+    );
+    expect(trustedBetaScored?.scoring).toMatchObject({
+      score: 100,
+      evidence: {
+        logs_attached: 1,
+        logs_total: 1,
+        logs_witnessed: 1,
+        checkpoints_witnessed: 1,
+        checkpoints_available: 1,
+      },
+    });
+
+    const revokeLog = await app.request('/v1/transparency-logs/sg-trust-coverage-log/revoke', {
+      method: 'POST',
+      headers: header,
+      body: JSON.stringify({ author: 'security', reason: 'log retired' }),
+    });
+    expect(revokeLog.status).toBe(200);
+    const afterLogRevoke = await app.request('/v1/transparency-logs/witness/coverage');
+    const afterLogRevokeBody = (await afterLogRevoke.json()) as typeof initialBody;
+    for (const witnessId of ['witness-trust-coverage-alpha', 'witness-trust-coverage-beta']) {
+      const entry = afterLogRevokeBody.witnesses.find((witness) => witness.witness_id === witnessId);
+      expect(entry).toMatchObject({
+        logs: [
+          {
+            log_id: 'sg-trust-coverage-log',
+            log_trust_status: 'revoked',
+            checkpoints_witnessed: 0,
+          },
+        ],
+        logs_witnessed: 0,
+        checkpoints_witnessed: 0,
+      });
+    }
+    const afterLogRevokeScored = await app.request(
+      '/v1/transparency-logs/witness/coverage?include_scoring=true',
+    );
+    const afterLogRevokeScoredBody = (await afterLogRevokeScored.json()) as {
+      witnesses: Array<{ witness_id: string; scoring?: { score: number; evidence: Record<string, unknown> } }>;
+    };
+    for (const witnessId of ['witness-trust-coverage-alpha', 'witness-trust-coverage-beta']) {
+      const entry = afterLogRevokeScoredBody.witnesses.find(
+        (witness) => witness.witness_id === witnessId,
+      );
+      expect(entry?.scoring).toMatchObject({
+        score: 0,
+        evidence: {
+          logs_attached: 1,
+          logs_total: 1,
+          logs_witnessed: 0,
+          checkpoints_witnessed: 0,
+          checkpoints_available: 0,
+        },
+      });
+    }
+  });
+
   it('does not count witness attestations from witnesses not attached to the log', async () => {
     const { app, token } = await buildTestApp();
     const checkpointKey = await createTrustedKey(app, token, {
@@ -2470,7 +2714,13 @@ describe('transparency log routes', () => {
       totals: { logs: number; witnesses: number; cross_log_witnesses: number };
       witnesses: Array<{
         witness_id: string;
-        logs: Array<{ log_id: string; checkpoints_witnessed: number; last_witnessed_at?: string }>;
+        trust_status?: string;
+        logs: Array<{
+          log_id: string;
+          log_trust_status?: string;
+          checkpoints_witnessed: number;
+          last_witnessed_at?: string;
+        }>;
         logs_witnessed: number;
         checkpoints_witnessed: number;
         last_witnessed_at?: string;
@@ -2486,14 +2736,18 @@ describe('transparency log routes', () => {
     expect(body.totals).toEqual({ logs: 2, witnesses: 2, cross_log_witnesses: 1 });
     const alpha = body.witnesses[0] as (typeof body.witnesses)[number];
     expect(alpha.witness_id).toBe('coverage-alpha');
+    expect(alpha.trust_status).toBe('trusted');
     expect(alpha.logs.map((log) => log.log_id)).toEqual(['sg-coverage-a', 'sg-coverage-b']);
     expect(alpha.logs.map((log) => log.checkpoints_witnessed)).toEqual([1, 1]);
+    expect(alpha.logs.every((log) => log.log_trust_status === 'trusted')).toBe(true);
     expect(alpha.logs_witnessed).toBe(2);
     expect(alpha.checkpoints_witnessed).toBe(2);
     expect(alpha.last_witnessed_at).toBeTruthy();
     const beta = body.witnesses[1] as (typeof body.witnesses)[number];
     expect(beta.witness_id).toBe('coverage-beta');
-    expect(beta.logs).toEqual([{ log_id: 'sg-coverage-a', checkpoints_witnessed: 0 }]);
+    expect(beta.logs).toEqual([
+      { log_id: 'sg-coverage-a', log_trust_status: 'trusted', checkpoints_witnessed: 0 },
+    ]);
     expect(beta.logs_witnessed).toBe(0);
     expect(beta.checkpoints_witnessed).toBe(0);
     expect(beta.last_witnessed_at).toBeUndefined();

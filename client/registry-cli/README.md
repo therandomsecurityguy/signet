@@ -250,8 +250,9 @@ Its first job is local-first bootstrap:
   links/evidence, and the expiring/expired/revoked/superseded attention list
   (`GET /v1/public-keys/trust-root-posture`)
 - `registry-operator transparency coverage [--include-scoring]`
-  — read-only cross-log witness coverage from cryptographic evidence
-  (`GET /v1/transparency-logs/witness/coverage`; optional advisory scoring)
+  — read-only trust-aware cross-log witness coverage from currently-trusted
+  cryptographic evidence (`GET /v1/transparency-logs/witness/coverage`; trust
+  status shown for revoked/untrusted entries; optional advisory scoring)
 - `registry-operator transparency comparison`
   — read-only governance-log/companion-log anchoring comparison
   (`GET /v1/governance-log/transparency-comparison`)
@@ -620,10 +621,12 @@ registry-operator trust-root posture --expiring-within-days 7
 `registry-operator transparency coverage` wraps the anonymous read-only
 `GET /v1/transparency-logs/witness/coverage` endpoint (Cloudflare Access
 headers applied when configured, JSON stdout, no writes). It reports
-per-witness per-log and total checkpoints witnessed from cryptographic
-evidence, last-witnessed recency, and cross-log witness totals. Passing
-`--include-scoring` adds advisory deterministic trust scoring (components,
-weights, evidence); nothing in validation, quorum, or gating reads it.
+per-witness per-log and total checkpoints witnessed from currently-trusted
+cryptographic evidence, last-witnessed recency, cross-log witness totals, and
+witness/log trust status (revoked/untrusted entries contribute zero counts).
+Passing `--include-scoring` adds advisory deterministic trust scoring derived
+from trusted evidence (components, weights, evidence); nothing in validation,
+quorum, or gating reads it.
 
 ```bash
 registry-operator transparency coverage
