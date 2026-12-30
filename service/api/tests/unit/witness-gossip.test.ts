@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkpointTreeSize, dialGossipPeers, parseGossipPeers } from '../../../tessera-sidecar/src/gossip.js';
+import {
+  MAX_GOSSIP_PEERS,
+  checkpointTreeSize,
+  dialGossipPeers,
+  loadGossipPeersFromDirectory,
+  mergeGossipPeers,
+  parseGossipPeers,
+} from '../../../tessera-sidecar/src/gossip.js';
 
 function noteBody(origin: string, treeSize: number, root = 'AAAA'): string {
   return `${origin}\n${treeSize}\n${root}\n`;
@@ -29,6 +36,115 @@ describe('parseGossipPeers', () => {
 
   it('strips trailing slashes from the base URL', () => {
     expect(parseGossipPeers('l=https://p/tiles/l///')[0]?.tilesBaseUrl).toBe('https://p/tiles/l');
+  });
+
+  it('bounds the static peer list', () => {
+    const raw = Array.from({ length: MAX_GOSSIP_PEERS + 1 }, (_, index) => `log-${index}=https://peer.example/tiles/${index}`).join(',');
+    expect(() => parseGossipPeers(raw)).toThrow(/at most 64 peers/);
+  });
+});
+
+describe('loadGossipPeersFromDirectory', () => {
+  it('loads, validates, normalizes, and dedupes directory peers', async () => {
+    const requests: Array<{ url: string; authorization?: string; accept?: string }> = [];
+    const fetchImpl = (async (input: string | URL, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      requests.push({
+        url: String(input),
+        ...(headers['authorization'] ? { authorization: headers['authorization'] } : {}),
+        ...(headers['accept'] ? { accept: headers['accept'] } : {}),
+      });
+      return new Response(
+        JSON.stringify({
+          peers: [
+            { log_id: 'log-a', tiles_base_url: 'https://peer-a.example/tiles/log-a///' },
+            { log_id: 'log-b', tiles_base_url: 'https://peer-b.example/tiles/log-b', token: 'peer-tok' },
+            { log_id: 'log-a', tiles_base_url: 'https://peer-a.example/tiles/log-a' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const peers = await loadGossipPeersFromDirectory({
+      url: 'https://monitor.example/gossip-peers.json',
+      token: 'dir-tok',
+      fetchImpl,
+    });
+    expect(peers).toEqual([
+      { logId: 'log-a', tilesBaseUrl: 'https://peer-a.example/tiles/log-a' },
+      { logId: 'log-b', tilesBaseUrl: 'https://peer-b.example/tiles/log-b', token: 'peer-tok' },
+    ]);
+    expect(requests).toEqual([
+      {
+        url: 'https://monitor.example/gossip-peers.json',
+        authorization: 'Bearer dir-tok',
+        accept: 'application/json',
+      },
+    ]);
+  });
+
+  it('rejects invalid directory URLs, responses, entries, and bounds', async () => {
+    for (const url of ['not-a-url', 'ftp://monitor.example/peers', 'https://user:pass@monitor.example/peers']) {
+      await expect(loadGossipPeersFromDirectory({ url, fetchImpl: async () => new Response('{}') })).rejects.toThrow(
+        /invalid gossip peer directory URL/,
+      );
+    }
+    const cases: Array<[Response, RegExp]> = [
+      [new Response('missing', { status: 502 }), /returned 502/],
+      [new Response('not json', { status: 200 }), /not valid JSON/],
+      [new Response(JSON.stringify({ peers: 'bad' }), { status: 200 }), /peers array/],
+      [
+        new Response(JSON.stringify({ peers: [{ log_id: 'log-a', tiles_base_url: 'ftp://bad' }] }), { status: 200 }),
+        /invalid gossip peer tiles base URL/,
+      ],
+      [
+        new Response(JSON.stringify({ peers: [{ log_id: 'bad log', tiles_base_url: 'https://peer.example/tiles/log' }] }), { status: 200 }),
+        /invalid gossip peer log id/,
+      ],
+      [
+        new Response(JSON.stringify({ peers: [{ log_id: 'log-a', tiles_base_url: 'https://peer.example/tiles/log', extra: true }] }), { status: 200 }),
+        /invalid gossip peer directory entry field extra/,
+      ],
+      [
+        new Response(
+          JSON.stringify({
+            peers: Array.from({ length: MAX_GOSSIP_PEERS + 1 }, (_, index) => ({
+              log_id: `log-${index}`,
+              tiles_base_url: `https://peer.example/tiles/${index}`,
+            })),
+          }),
+          { status: 200 },
+        ),
+        /at most 64 peers/,
+      ],
+      [
+        new Response('{}', { status: 200, headers: { 'content-length': '999999' } }),
+        /exceeds 262144 bytes/,
+      ],
+    ];
+    for (const [response, pattern] of cases) {
+      const fetchImpl = (async () => response.clone()) as typeof fetch;
+      await expect(
+        loadGossipPeersFromDirectory({ url: 'https://monitor.example/peers.json', fetchImpl }),
+      ).rejects.toThrow(pattern);
+    }
+  });
+
+  it('merges static and directory peers with dedupe and a bounded total', () => {
+    const staticPeers = parseGossipPeers(
+      'log-a=https://peer-a.example/tiles/log-a,log-c=https://peer-c.example/tiles/log-c',
+    );
+    const directoryPeers = [
+      { logId: 'log-a', tilesBaseUrl: 'https://peer-a.example/tiles/log-a' },
+      { logId: 'log-b', tilesBaseUrl: 'https://peer-b.example/tiles/log-b' },
+    ];
+    expect(mergeGossipPeers(staticPeers, directoryPeers)).toEqual([
+      { logId: 'log-a', tilesBaseUrl: 'https://peer-a.example/tiles/log-a' },
+      { logId: 'log-c', tilesBaseUrl: 'https://peer-c.example/tiles/log-c' },
+      { logId: 'log-b', tilesBaseUrl: 'https://peer-b.example/tiles/log-b' },
+    ]);
+    expect(() => mergeGossipPeers(staticPeers, directoryPeers, 2)).toThrow(/exceeds 2 peers/);
   });
 });
 

@@ -826,6 +826,14 @@
           "type": "string",
           "description": "Comma-separated <logId>=<tilesBaseUrl>[#token] peer entries."
         },
+        "peerDirectoryUrl": {
+          "type": "string",
+          "description": "Optional peer directory JSON feed URL for discovering additional monitor peers (bounded, merged and deduped with static peers)."
+        },
+        "peerDirectoryTokenSecretKey": {
+          "type": "string",
+          "description": "Optional release-secret key holding a bearer token for the peer directory feed (only used when peerDirectoryUrl is set)."
+        },
         "observerId": {
           "type": "string"
         },

@@ -22,7 +22,9 @@ that owns Terraform state and applies them.
   `workspace-expiry-api-key` with `time-aware:write` seeded),
   `sidecarWatchdog` (health metric), `fusekiBackup` (graph backup),
   `witnessGossip` (peer checkpoint gossip transport — needs
-  `witness-gossip-api-key` seeded). Backing stores: RDS Postgres, ElastiCache
+  `witness-gossip-api-key` seeded; optional `witnessGossip.peerDirectoryUrl`
+  discovers additional peers from a bounded monitor directory feed, with
+  optional `peerDirectoryTokenSecretKey` bearer auth). Backing stores: RDS Postgres, ElastiCache
   Redis, S3 artifacts, Secrets Manager — all provisioned by the `signet-data`
   module.
   - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the

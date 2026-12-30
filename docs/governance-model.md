@@ -783,7 +783,7 @@ Implemented since this list was first written (kept here as a record, not as gap
 - transparency-log inclusion-proof validation against the companion log (`POST /v1/transparency-logs/reconcile`, per-intent CAS evidence) and the internal-log cross-check (`GET /v1/governance-log/transparency-comparison`)
 - signed-note / checkpoint ecosystem compatibility: spec note verification, waxing-style witness cosignatures with distinct-witness quorum, current-trust re-resolution, and key-independence enforcement, immediate API-only witness revocation with revocation metadata on reads, and the C2SP tlog-tiles read API (fixture-verified against transparency-dev's layout packages)
 - key-rotation policy enforcement: algorithm/window validation, rotation preconditions + evidence, two-phase signature trust (attach-now vs verify-at-signing-time; revocation immediate everywhere), and the trust-root-posture report
-- external witness gossip transport: the sidecar's gossip dialer fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations (registry verifies fail-closed; opt-in via `TESSERA_GOSSIP_PEERS` / chart `witnessGossip.enabled`)
+- external witness gossip transport: the sidecar's gossip dialer fetches configured peer logs' tlog-tiles checkpoints (plus optional bounded monitor peer-directory discovery via `TESSERA_GOSSIP_PEER_DIRECTORY_URL`) and submits them as peer observations (registry verifies fail-closed; opt-in via `TESSERA_GOSSIP_PEERS` / chart `witnessGossip.enabled`)
 
 ## Boundaries by service
 

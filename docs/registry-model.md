@@ -512,7 +512,7 @@ Current verification behavior:
 - same-size/different-root observations are surfaced as disagreement evidence
 - minimal signed-note checkpoint input is accepted and normalized into the internal checkpoint model while preserving raw note bytes; both key-identity conventions are verified (legacy SPKI-hint and the transparency-dev spec note format), fail-closed on mismatch
 - waxing-style witness cosignatures are verified against attached witnesses with distinct-witness quorum counting and key-independence enforcement; the native sidecar serves the C2SP tlog-tiles read API and the registry reconciles append intents against signed checkpoints
-- external witness gossip transport: the sidecar's gossip dialer (`TESSERA_GOSSIP_PEERS`, chart `witnessGossip.enabled`) fetches configured peer logs' tlog-tiles checkpoints and submits them as peer observations — the registry's fail-closed ingestion verifies signatures/cosignatures; tree-size dedup skips stale checkpoints
+- external witness gossip transport: the sidecar's gossip dialer (`TESSERA_GOSSIP_PEERS` plus optional bounded `TESSERA_GOSSIP_PEER_DIRECTORY_URL` monitor-directory feed, chart `witnessGossip.enabled`) fetches configured/discovered peer logs' tlog-tiles checkpoints and submits them as peer observations — the registry's fail-closed ingestion verifies signatures/cosignatures; tree-size dedup skips stale checkpoints
 - still intentionally next: scheduled gossip to a broader external monitor network beyond configured peers
 
 ### Time-aware platform model today

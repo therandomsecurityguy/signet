@@ -232,6 +232,10 @@ witnessGossip:
   enabled: false
   schedule: "*/15 * * * *"
   peers: ""
+  # Optional peer-directory JSON feed ({ "peers": [{ "log_id", "tiles_base_url", "token"? }] })
+  # for discovering additional monitor peers beyond static `peers`.
+  peerDirectoryUrl: ""
+  peerDirectoryTokenSecretKey: ""
   observerId: signet-gossip-dialer
   apiTokenSecretKey: witness-gossip-api-key
 
