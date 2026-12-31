@@ -935,10 +935,14 @@ Ontology packages come in two authoring formats:
 
 - **Legacy JSON documents** (omit `ontology_format`): `{ kind:
   "registry_shape" | "skill_area", concepts: [{ id, label?, parents? }],
-  disjoint: [[a, b]] }` — the kind lives inside the document. Profile v2
-  legacy documents may additionally set `reasoning_profile:
-  "signet-owl-profile-v2"` with `equivalences: [{ class_id, expression }]`
-  and `subclass_expressions: [{ class_id, expression }]`.
+  disjoint: [[a, b]] }` — the kind lives inside the document. Profiles
+  v2/v3/v4 legacy documents may set `reasoning_profile` with
+  `equivalences: [{ class_id, expression }]` and
+  `subclass_expressions: [{ class_id, expression }]`; v3/v4 add
+  `imports: [{ ontology_version, sha256 }]`, and v4 adds
+  `properties: [{ id, label?, super_properties?, domain?, range? }]` and
+  restriction expressions
+  `{ type: "restriction", property, quantifier: "some" | "all", target }`.
 - **Authored OWL Turtle** (`ontology_format: "owl-turtle"`, `ontology` is
   a Turtle string, `ontology_kind` required, optional `reasoning_profile`):
   - `signet-owl-profile-v1` is the default and historical subset —
@@ -958,33 +962,49 @@ Ontology packages come in two authoring formats:
     limits, same-kind/exact-package-digest binding, cycle rejection, additive
     concept-axiom merge with label-conflict fail-closed, effective canonical
     digest (import refs + merged axioms), and `imports`/`normalized_axiom_counts`
-    over the effective document. All profiles refuse everything outside their
-    subset with stable codes (`docs/owl-profiles.md` refusal matrix: network
-    `owl:imports`, property axioms/restrictions, `owl:oneOf`,
-    `owl:disjointUnionOf`, individual axioms, `skos:*`, external/blank-node
-    classes, nested expressions, expression subjects, arbitrary blank-node
-    axioms); registration fails closed with `ONTOLOGY_PACKAGE_INVALID` when
-    any declared class is unsatisfiable under the bounded normalized closure
-    (or merged imported semantics). `reasoning_profile` is rejected on legacy
-    JSON registration (`VALIDATION_ERROR`, 400); use the document-level field
-    there.
+    over the effective document.
+  - `signet-owl-profile-v4` adds bounded named `owl:ObjectProperty`
+    declarations (`rdfs:subPropertyOf`, `rdfs:domain`, `rdfs:range`,
+    `rdfs:label`, optional `urn:sg:property:property-id`) and anonymous
+    `owl:Restriction` blank nodes with exactly one `owl:onProperty` and one
+    `owl:someValuesFrom`/`owl:allValuesFrom` declared class in
+    `rdfs:subClassOf`/`owl:equivalentClass` object position. Normalized
+    semantics add subproperty propagation, effective domain inference,
+    inverse restriction-equivalence consequences, and fail-closed
+    existential/range/universal unsatisfiability. v4 supports v3 local
+    immutable imports (v4 roots may import v1–v4 packages; a v3 root importing
+    a v4 package fails with `ONTOLOGY_IMPORT_PROFILE_MISMATCH`).
+    Property characteristics, inverse/equivalent/disjoint/chain/key axioms,
+    datatype properties, cardinalities/hasValue/hasSelf, nested restrictions,
+    `owl:oneOf`/`owl:disjointUnionOf`, individuals, `skos:*`, and network
+    imports remain refused with stable codes.
+  All profiles refuse everything outside their subset (`docs/owl-profiles.md`
+  refusal matrix); registration fails closed with `ONTOLOGY_PACKAGE_INVALID`
+  when any declared class is unsatisfiable under the bounded normalized
+  closure (or merged imported semantics). `reasoning_profile` is rejected on
+  legacy JSON registration (`VALIDATION_ERROR`, 400); use the document-level
+  field there.
   Concept ids default to class-IRI local names; ambiguous ids are refused.
 
 Details include `ontology_format`, `reasoning_profile`,
 `normalized_axiom_counts` (`concepts`, `subclass_relationships`,
-`disjoint_pairs`, `equivalences`, `subclass_expressions`), `imports` (always
-`[]` in the bounded profiles), `canonical_rdf_sha256` (RDFC-1.0 digest over
-the format-independent semantic projection — equivalent JSON and OWL
-documents and both profiles for the same plain hierarchy digest identically;
-v2 expressions/lists use deterministic `urn:sg:class-expression:`/
-`urn:sg:rdf-list:` skolem IRIs) and `canonical_rdf_artifact_urn` (fetch via
-`GET /v1/artifacts/{sha256}`). Profile v2/v3 validation-report ontology layers
-add `ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
-`ontology_normalized_model_sha256`. Profile v2 drift comparisons add
-`reasoning_profile_changed` and optional `added_equivalences`/
-`removed_equivalences`/`added_subclass_expressions`/
-`removed_subclass_expressions` change categories/counts; legacy v1 drift
-responses keep their exact historical shape. Full profile semantics, limits,
+`disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4
+`properties`/`property_restrictions`), `imports` (sorted local
+`version@sha256:<hex>` refs for v3/v4; empty for v1/v2),
+`canonical_rdf_sha256` (RDFC-1.0 digest over the format-independent semantic
+projection — equivalent JSON and OWL documents and profiles for the same
+semantics digest identically; v2/v3/v4 expressions/lists use deterministic
+`urn:sg:class-expression:`/`urn:sg:rdf-list:` skolem IRIs, and v4 properties
+use `urn:sg:property-definition:` IRIs) and `canonical_rdf_artifact_urn`
+(fetch via `GET /v1/artifacts/{sha256}`). Profile v2/v3/v4 validation-report
+ontology layers add `ontology_reasoning_profile`,
+`ontology_normalized_axiom_counts`, and `ontology_normalized_model_sha256`.
+Profile v2/v3/v4 drift comparisons add `reasoning_profile_changed` and
+optional `added_equivalences`/`removed_equivalences`/
+`added_subclass_expressions`/`removed_subclass_expressions` (plus v4
+`added_properties`/`removed_properties`/`changed_properties`)
+change categories/counts; legacy v1 drift responses keep their exact
+historical shape. Full profile semantics, limits,
 refusal codes, and writer/promotion behavior are documented in
 `docs/owl-profiles.md`.
 

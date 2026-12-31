@@ -1380,6 +1380,9 @@ const DRIFT_CHANGE_COUNT_ROWS: Array<[keyof OntologyDriftChangeCounts, string]> 
   ['removed_equivalences', 'removed_equivalences'],
   ['added_subclass_expressions', 'added_subclass_expressions'],
   ['removed_subclass_expressions', 'removed_subclass_expressions'],
+  ['added_properties', 'added_properties'],
+  ['removed_properties', 'removed_properties'],
+  ['changed_properties', 'changed_properties'],
 ];
 
 const IMPACT_COUNT_ROWS: Array<[keyof OntologyRecertificationImpact['counts'], string]> = [
@@ -1461,14 +1464,20 @@ function renderDriftChangeCounts(counts: OntologyDriftChangeCounts | null): stri
 }
 
 function renderDriftExpression(expression: {
-  type: 'class' | 'union' | 'intersection' | 'complement';
+  type: 'class' | 'union' | 'intersection' | 'complement' | 'restriction';
   id?: string;
   members?: string[];
+  property?: string;
+  quantifier?: 'some' | 'all';
+  target?: string;
 }): string {
   if (expression.type === 'union' || expression.type === 'intersection') {
     return `${expression.type}(${(expression.members ?? []).join(', ')})`;
   }
   if (expression.type === 'complement') return `not ${expression.id ?? ''}`;
+  if (expression.type === 'restriction') {
+    return `${expression.quantifier ?? ''}(${expression.property ?? ''}, ${expression.target ?? ''})`;
+  }
   return expression.id ?? '';
 }
 
@@ -1554,6 +1563,38 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
       renderChangeGroupDetails(
         'Removed subclass expressions',
         subclassExpressionItems(changes.removed_subclass_expressions),
+      ),
+    );
+  }
+  const propertyItems = (
+    entries: NonNullable<OntologyDriftChanges['added_properties']> | undefined,
+  ): string[] =>
+    [...(entries ?? [])]
+      .map(
+        (property) =>
+          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.join(', ')}] domain=[${property.domain.join(', ')}] range=[${property.range.join(', ')}]`,
+      )
+      .sort();
+  if (
+    changes.added_properties !== undefined ||
+    changes.removed_properties !== undefined ||
+    changes.changed_properties !== undefined
+  ) {
+    groups.push(
+      renderChangeGroupDetails('Added properties', propertyItems(changes.added_properties)),
+      renderChangeGroupDetails('Removed properties', propertyItems(changes.removed_properties)),
+      renderChangeGroupDetails(
+        'Changed properties',
+        [...(changes.changed_properties ?? [])]
+          .map(
+            (change) =>
+              `${escapeHtml(change.property_id)}: ${escapeHtml(
+                JSON.stringify({ super: change.base.super_properties, domain: change.base.domain, range: change.base.range, label: change.base.label }),
+              )} → ${escapeHtml(
+                JSON.stringify({ super: change.target.super_properties, domain: change.target.domain, range: change.target.range, label: change.target.label }),
+              )}`,
+          )
+          .sort(),
       ),
     );
   }

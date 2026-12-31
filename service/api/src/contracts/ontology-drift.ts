@@ -14,7 +14,21 @@ export const OntologyDriftClassExpressionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('union'), members: z.array(z.string()) }),
   z.object({ type: z.literal('intersection'), members: z.array(z.string()) }),
   z.object({ type: z.literal('complement'), id: z.string() }),
+  z.object({
+    type: z.literal('restriction'),
+    property: z.string(),
+    quantifier: z.enum(['some', 'all']),
+    target: z.string(),
+  }),
 ]);
+
+export const OntologyDriftPropertyDefinitionSchema = z.object({
+  id: z.string(),
+  label: z.string().nullable(),
+  super_properties: z.array(z.string()),
+  domain: z.array(z.string()),
+  range: z.array(z.string()),
+});
 
 export const OntologyDriftEquivalenceSchema = z.object({
   class_id: z.string(),
@@ -54,6 +68,17 @@ export const OntologyDriftChangesSchema = z.object({
   removed_equivalences: z.array(OntologyDriftEquivalenceSchema).optional(),
   added_subclass_expressions: z.array(OntologyDriftSubclassExpressionSchema).optional(),
   removed_subclass_expressions: z.array(OntologyDriftSubclassExpressionSchema).optional(),
+  added_properties: z.array(OntologyDriftPropertyDefinitionSchema).optional(),
+  removed_properties: z.array(OntologyDriftPropertyDefinitionSchema).optional(),
+  changed_properties: z
+    .array(
+      z.object({
+        property_id: z.string(),
+        base: OntologyDriftPropertyDefinitionSchema,
+        target: OntologyDriftPropertyDefinitionSchema,
+      }),
+    )
+    .optional(),
 });
 
 export const OntologyDriftChangeCountsSchema = z.object({
@@ -68,6 +93,9 @@ export const OntologyDriftChangeCountsSchema = z.object({
   removed_equivalences: z.number().int().nonnegative().optional(),
   added_subclass_expressions: z.number().int().nonnegative().optional(),
   removed_subclass_expressions: z.number().int().nonnegative().optional(),
+  added_properties: z.number().int().nonnegative().optional(),
+  removed_properties: z.number().int().nonnegative().optional(),
+  changed_properties: z.number().int().nonnegative().optional(),
 });
 
 export const OntologyDriftReportSchema = z.object({

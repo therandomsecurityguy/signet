@@ -172,6 +172,29 @@ ex:local a owl:Class ; rdfs:label "Local" .
   assert.deepEqual(profileV3.value.imports, [formatOntologyImportRef(profileV3Import)]);
   assert.equal(profileV3.value.normalized_axiom_counts.concepts, 6);
   assert.equal(profileV3.value.normalized_axiom_counts.equivalences, 2);
+  const profileV4Version = `pack-ontology-${suffix}-owl-v4/v1`;
+  const profileV4 = await service.createOntologyPackage({
+    ontology_version: profileV4Version,
+    author,
+    description: 'Governance backend pack profile v4 property/restriction ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v4',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v4:> .
+ex:ontology a owl:Ontology .
+ex:person a owl:Class . ex:vehicle a owl:Class . ex:guardian a owl:Class .
+[] a owl:AllDisjointClasses ; owl:members ( ex:person ex:vehicle ) .
+ex:careOf a owl:ObjectProperty ; rdfs:domain ex:person ; rdfs:range ex:person .
+ex:guardian rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:careOf ; owl:someValuesFrom ex:person ] .
+`,
+  });
+  assert.equal(profileV4.value.reasoning_profile, 'signet-owl-profile-v4');
+  assert.equal(profileV4.value.normalized_axiom_counts.properties, 1);
+  assert.equal(profileV4.value.normalized_axiom_counts.property_restrictions, 1);
+  assert.equal(profileV4.value.normalized_axiom_counts.concepts, 3);
+  assert.match(profileV4.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -437,6 +460,19 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV3.canonical_rdf_sha256,
       profileV3.value.canonical_rdf_sha256,
+    );
+    const persistedProfileV4 = await reopened.getOntologyPackage({
+      ontology_version: profileV4Version,
+    });
+    assert.ok(persistedProfileV4);
+    assert.equal(persistedProfileV4.reasoning_profile, 'signet-owl-profile-v4');
+    assert.deepEqual(
+      persistedProfileV4.normalized_axiom_counts,
+      profileV4.value.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV4.canonical_rdf_sha256,
+      profileV4.value.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

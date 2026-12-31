@@ -2181,7 +2181,8 @@ export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
 export type OntologyReasoningProfile =
   | 'signet-owl-profile-v1'
   | 'signet-owl-profile-v2'
-  | 'signet-owl-profile-v3';
+  | 'signet-owl-profile-v3'
+  | 'signet-owl-profile-v4';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2189,6 +2190,10 @@ export type OntologyNormalizedAxiomCounts = {
   disjoint_pairs: number;
   equivalences: number;
   subclass_expressions: number;
+  /** Profile v4 only. */
+  properties?: number;
+  /** Profile v4 only. */
+  property_restrictions?: number;
 };
 
 export type CreateOntologyPackageInput = {
@@ -2290,7 +2295,21 @@ export type OntologyDriftClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
   | { type: 'intersection'; members: string[] }
-  | { type: 'complement'; id: string };
+  | { type: 'complement'; id: string }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      target: string;
+    };
+
+export type OntologyDriftPropertyDefinition = {
+  id: string;
+  label: string | null;
+  super_properties: string[];
+  domain: string[];
+  range: string[];
+};
 
 export type OntologyDriftEquivalence = {
   class_id: string;
@@ -2325,6 +2344,14 @@ export type OntologyDriftChanges = {
   removed_equivalences?: OntologyDriftEquivalence[];
   added_subclass_expressions?: OntologyDriftSubclassExpression[];
   removed_subclass_expressions?: OntologyDriftSubclassExpression[];
+  /** Present for profile v4 comparisons only. */
+  added_properties?: OntologyDriftPropertyDefinition[];
+  removed_properties?: OntologyDriftPropertyDefinition[];
+  changed_properties?: Array<{
+    property_id: string;
+    base: OntologyDriftPropertyDefinition;
+    target: OntologyDriftPropertyDefinition;
+  }>;
 };
 
 export type OntologyDriftChangeCounts = {
@@ -2339,6 +2366,9 @@ export type OntologyDriftChangeCounts = {
   removed_equivalences?: number;
   added_subclass_expressions?: number;
   removed_subclass_expressions?: number;
+  added_properties?: number;
+  removed_properties?: number;
+  changed_properties?: number;
 };
 
 export type RegistryOntologyDriftReport = {

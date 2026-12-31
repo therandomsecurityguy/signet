@@ -84,10 +84,13 @@ The governance scenario covers:
 1. trusted Ed25519 public-key registration (`skill-publication` scope)
 2. `skill_area` ontology registration across an immutable supersession lineage
    (v1 legacy JSON package and v2 successor package with canonical RDF digests),
-   plus an OWL `signet-owl-profile-v2` package and a `signet-owl-profile-v3`
+   plus an OWL `signet-owl-profile-v2` package, a `signet-owl-profile-v3`
    package importing it by exact version + package digest (exposed reasoning
-   profile, import refs, effective normalized axiom counts, canonical digest)
-   and fail-closed rejection of an unsatisfiable profile v2 ontology
+   profile, import refs, effective normalized axiom counts, canonical digest),
+   a `signet-owl-profile-v4` package exercising object-property axioms and a
+   simple `someValuesFrom` restriction (exposed property/restriction counts and
+   canonical digest, re-read after reopen), and fail-closed rejection of an
+   unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates
 4. skill draft creation with capability claims and bound governance metadata,

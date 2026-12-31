@@ -21,6 +21,7 @@ import type {
   OntologyClassExpression,
   OntologyDocument,
   OntologyEquivalence,
+  OntologyPropertyDefinition,
   OntologySubclassExpression,
 } from './ontology-validator.js';
 
@@ -127,6 +128,14 @@ function expressionKey(expression: OntologyClassExpression): string {
   if (expression.type === 'complement') {
     return canonicalJsonString({ type: 'complement', id: expression.id });
   }
+  if (expression.type === 'restriction') {
+    return canonicalJsonString({
+      type: 'restriction',
+      property: expression.property,
+      quantifier: expression.quantifier,
+      target: expression.target,
+    });
+  }
   const members = [...new Set(expression.members)].sort((left, right) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
@@ -137,6 +146,14 @@ function expressionKey(expression: OntologyClassExpression): string {
 function canonicalExpression(expression: OntologyClassExpression): OntologyClassExpression {
   if (expression.type === 'class') return { type: 'class', id: expression.id };
   if (expression.type === 'complement') return { type: 'complement', id: expression.id };
+  if (expression.type === 'restriction') {
+    return {
+      type: 'restriction',
+      property: expression.property,
+      quantifier: expression.quantifier,
+      target: expression.target,
+    };
+  }
   const members = [...new Set(expression.members)].sort((left, right) =>
     left < right ? -1 : left > right ? 1 : 0,
   );
@@ -153,11 +170,30 @@ export function mergeImportedOntologyDocuments(input: {
     return input.root;
   }
   const documents = [input.root, ...input.imported];
+  const rootProfile =
+    input.root.reasoning_profile === 'signet-owl-profile-v4'
+      ? 'signet-owl-profile-v4'
+      : 'signet-owl-profile-v3';
+  const hasRestrictionExpression = (document: OntologyDocument): boolean =>
+    [...(document.equivalences ?? []), ...(document.subclass_expressions ?? [])].some(
+      (entry) => entry.expression.type === 'restriction',
+    );
   for (const document of documents) {
     if (document.kind !== input.root.kind) {
       throw new OntologyImportMergeError(
         'ONTOLOGY_IMPORT_KIND_MISMATCH',
         `Ontology imports must have the same kind (${input.root.kind}).`,
+      );
+    }
+    if (
+      rootProfile === 'signet-owl-profile-v3' &&
+      (document.reasoning_profile === 'signet-owl-profile-v4' ||
+        (document.properties !== undefined && document.properties.length > 0) ||
+        hasRestrictionExpression(document))
+    ) {
+      throw new OntologyImportMergeError(
+        'ONTOLOGY_IMPORT_PROFILE_MISMATCH',
+        'A signet-owl-profile-v3 ontology cannot import a profile v4 package (property axioms or restrictions would be narrowed); select signet-owl-profile-v4 for the importing ontology.',
       );
     }
   }
@@ -241,13 +277,69 @@ export function mergeImportedOntologyDocuments(input: {
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([, ref]) => ref);
 
+  const hasProperties =
+    rootProfile === 'signet-owl-profile-v4' ||
+    documents.some(
+      (document) =>
+        document.reasoning_profile === 'signet-owl-profile-v4' ||
+        document.properties !== undefined,
+    );
+  let properties: OntologyPropertyDefinition[] | undefined;
+  if (hasProperties) {
+    const propertyMap = new Map<
+      string,
+      { label?: string; super_properties: Set<string>; domain: Set<string>; range: Set<string> }
+    >();
+    for (const document of documents) {
+      for (const property of document.properties ?? []) {
+        let entry = propertyMap.get(property.id);
+        if (!entry) {
+          entry = { super_properties: new Set(), domain: new Set(), range: new Set() };
+          propertyMap.set(property.id, entry);
+        }
+        const label = property.label && property.label.length > 0 ? property.label : undefined;
+        if (label !== undefined) {
+          if (entry.label !== undefined && entry.label !== label) {
+            throw new OntologyImportMergeError(
+              'ONTOLOGY_IMPORT_CONFLICT',
+              `Imported ontology packages assign conflicting labels to property ${property.id}.`,
+            );
+          }
+          entry.label = label;
+        }
+        for (const superProperty of property.super_properties ?? []) {
+          entry.super_properties.add(superProperty);
+        }
+        for (const domain of property.domain ?? []) entry.domain.add(domain);
+        for (const range of property.range ?? []) entry.range.add(range);
+      }
+    }
+    const sortStrings = (values: Set<string>) =>
+      [...values].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    properties = [...propertyMap.keys()]
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+      .map((id) => {
+        const entry = propertyMap.get(id)!;
+        return {
+          id,
+          ...(entry.label !== undefined ? { label: entry.label } : {}),
+          ...(entry.super_properties.size > 0
+            ? { super_properties: sortStrings(entry.super_properties) }
+            : {}),
+          ...(entry.domain.size > 0 ? { domain: sortStrings(entry.domain) } : {}),
+          ...(entry.range.size > 0 ? { range: sortStrings(entry.range) } : {}),
+        };
+      });
+  }
+
   return {
     kind: input.root.kind,
     concepts: mergedConcepts,
     disjoint,
-    reasoning_profile: 'signet-owl-profile-v3',
+    reasoning_profile: rootProfile,
     equivalences,
     subclass_expressions: subclassExpressions,
     imports,
+    ...(properties !== undefined ? { properties } : {}),
   };
 }

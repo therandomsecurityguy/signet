@@ -315,6 +315,22 @@ describe('registry operator parsing and planning', () => {
     expect(
       buildOntologyPackageSeedPlan(
         OntologyPackageSeedSpecSchema.parse({
+          ontology_version: 'ontology/skill-area-v4/v1',
+          ontology_path: 'ontologies/skill-area-v4.ttl',
+          ontology_format: 'owl-turtle',
+          ontology_kind: 'skill_area',
+          reasoning_profile: 'signet-owl-profile-v4',
+        }),
+        '/repo/pack',
+      ),
+    ).toMatchObject({
+      reasoning_profile: 'signet-owl-profile-v4',
+      ontology_format: 'owl-turtle',
+      ontology_kind: 'skill_area',
+    });
+    expect(
+      buildOntologyPackageSeedPlan(
+        OntologyPackageSeedSpecSchema.parse({
           ontology_version: 'ontology/skill-area-legacy/v1',
           ontology_path: 'ontologies/skill-area.json',
         }),
