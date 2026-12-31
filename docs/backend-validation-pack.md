@@ -88,8 +88,11 @@ The governance scenario covers:
    package importing it by exact version + package digest (exposed reasoning
    profile, import refs, effective normalized axiom counts, canonical digest),
    a `signet-owl-profile-v4` package exercising object-property axioms and a
-   simple `someValuesFrom` restriction (exposed property/restriction counts and
-   canonical digest, re-read after reopen), and fail-closed rejection of an
+   simple `someValuesFrom` restriction, `signet-owl-profile-v5` SKOS package
+   with aliases/hierarchy, `signet-owl-profile-v6` package importing v4/v5
+   packages by IRI with `equivalentProperty`, and `signet-owl-profile-v7`
+   nested-expression package (exposed profiles/counts/imports and canonical
+   digests, re-read after reopen), and fail-closed rejection of an
    unsatisfiable profile v2 ontology
 3. policy-package registration binding validation, signature, trusted-publisher,
    and exact required-ontology-version gates

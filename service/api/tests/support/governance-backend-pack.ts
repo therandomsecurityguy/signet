@@ -195,6 +195,70 @@ ex:guardian rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:careOf ; owl
   assert.equal(profileV4.value.normalized_axiom_counts.property_restrictions, 1);
   assert.equal(profileV4.value.normalized_axiom_counts.concepts, 3);
   assert.match(profileV4.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV5Version = `pack-ontology-${suffix}-skos-v5/v1`;
+  const profileV5 = await service.createOntologyPackage({
+    ontology_version: profileV5Version,
+    author,
+    description: 'Governance backend pack profile v5 SKOS ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v5',
+    ontology: `@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix ex: <urn:example:pack-v5:> .
+ex:ontology a owl:Ontology .
+ex:analysis a skos:Concept ; skos:prefLabel "Analysis" ; skos:altLabel "Analytics" .
+ex:reporting a skos:Concept ; skos:prefLabel "Reporting" ; skos:broader ex:analysis .
+`,
+  });
+  assert.equal(profileV5.value.reasoning_profile, 'signet-owl-profile-v5');
+  assert.equal(profileV5.value.normalized_axiom_counts.concepts, 2);
+  const profileV6Version = `pack-ontology-${suffix}-owl-v6/v1`;
+  const profileV6 = await service.createOntologyPackage({
+    ontology_version: profileV6Version,
+    author,
+    description: 'Governance backend pack profile v6 IRI resolution/equivalentProperty ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v6',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v6:> .
+@prefix v4: <urn:example:pack-v4:> .
+@prefix v5: <urn:example:pack-v5:> .
+ex:ontology a owl:Ontology ;
+  owl:imports <${ontologyImportUrn({ ontology_version: profileV5Version, sha256: profileV5.value.sha256 })}> ;
+  owl:imports <${ontologyImportUrn({ ontology_version: profileV4Version, sha256: profileV4.value.sha256 })}> .
+ex:careAlias a owl:ObjectProperty ; owl:equivalentProperty v4:careOf .
+ex:caregiver a owl:Class ;
+  rdfs:subClassOf [ a owl:Restriction ; owl:onProperty v4:careOf ; owl:someValuesFrom v4:person ] .
+`,
+  });
+  assert.equal(profileV6.value.reasoning_profile, 'signet-owl-profile-v6');
+  assert.equal(profileV6.value.imports.length, 2);
+  assert.equal(profileV6.value.normalized_axiom_counts.properties, 2);
+  assert.equal(profileV6.value.normalized_axiom_counts.property_restrictions, 2);
+  assert.equal(profileV6.value.normalized_axiom_counts.concepts, 6);
+  const profileV7Version = `pack-ontology-${suffix}-owl-v7/v1`;
+  const profileV7 = await service.createOntologyPackage({
+    ontology_version: profileV7Version,
+    author,
+    description: 'Governance backend pack profile v7 nested expression ontology',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v7',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v7:> .
+ex:ontology a owl:Ontology .
+ex:a a owl:Class . ex:b a owl:Class . ex:c a owl:Class ; rdfs:subClassOf ex:a .
+ex:d a owl:Class ; rdfs:subClassOf [ owl:complementOf [ owl:unionOf ( ex:b ex:c ) ] ] .
+`,
+  });
+  assert.equal(profileV7.value.reasoning_profile, 'signet-owl-profile-v7');
+  assert.equal(profileV7.value.normalized_axiom_counts.concepts, 4);
+  assert.equal(profileV7.value.normalized_axiom_counts.subclass_expressions, 1);
+  assert.match(profileV7.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -473,6 +537,41 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
     assert.equal(
       persistedProfileV4.canonical_rdf_sha256,
       profileV4.value.canonical_rdf_sha256,
+    );
+    const persistedProfileV5 = await reopened.getOntologyPackage({
+      ontology_version: profileV5Version,
+    });
+    assert.ok(persistedProfileV5);
+    assert.equal(persistedProfileV5.reasoning_profile, 'signet-owl-profile-v5');
+    assert.deepEqual(
+      persistedProfileV5.normalized_axiom_counts,
+      profileV5.value.normalized_axiom_counts,
+    );
+    const persistedProfileV6 = await reopened.getOntologyPackage({
+      ontology_version: profileV6Version,
+    });
+    assert.ok(persistedProfileV6);
+    assert.equal(persistedProfileV6.reasoning_profile, 'signet-owl-profile-v6');
+    assert.deepEqual(
+      persistedProfileV6.normalized_axiom_counts,
+      profileV6.value.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV6.canonical_rdf_sha256,
+      profileV6.value.canonical_rdf_sha256,
+    );
+    const persistedProfileV7 = await reopened.getOntologyPackage({
+      ontology_version: profileV7Version,
+    });
+    assert.ok(persistedProfileV7);
+    assert.equal(persistedProfileV7.reasoning_profile, 'signet-owl-profile-v7');
+    assert.deepEqual(
+      persistedProfileV7.normalized_axiom_counts,
+      profileV7.value.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV7.canonical_rdf_sha256,
+      profileV7.value.canonical_rdf_sha256,
     );
 
     const persistedPolicy = await reopened.getPolicyPackage({

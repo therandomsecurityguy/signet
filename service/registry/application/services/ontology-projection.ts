@@ -9,13 +9,15 @@
  * - concepts — `urn:sg:concept:{encodeURIComponent(id)}` typed `owl:Class`,
  *   with `rdfs:label`, `rdfs:subClassOf` per normalized parent and a single
  *   normalized `owl:disjointWith` per pair
- * - profile v2 additionally projects named equivalences (`owl:equivalentClass`),
+ * - profile v2+ additionally projects named equivalences (`owl:equivalentClass`),
  *   expression equivalences/subclass expressions and deterministic skolem
  *   IRIs for anonymous class expressions and RDF lists (`urn:sg:class-expression:*`,
  *   `urn:sg:rdf-list:*`), because the shared RDF triple model is IRI-only.
  *   The skolem IRIs are derived solely from the normalized expression, so
  *   semantically identical legacy JSON and authored OWL documents digest
- *   IDENTICALLY.
+ *   IDENTICALLY. v4+ adds property/restriction definitions, v5 adds
+ *   `skos:altLabel` aliases, v6 adds `owl:equivalentProperty`, and v7
+ *   projects nested expressions recursively.
  *
  * Historical v1 projection bytes are unchanged. The canonical N-Quads are
  * stored as a content-addressed artifact at registration and referenced from
@@ -37,6 +39,7 @@ import type { OntologyClassExpression, OntologyDocument } from './ontology-valid
 const OWL_NS = 'http://www.w3.org/2002/07/owl#';
 const RDFS_NS = 'http://www.w3.org/2000/01/rdf-schema#';
 const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const SKOS_NS = 'http://www.w3.org/2004/02/skos/core#';
 const SG_ONTOLOGY_IRI = 'urn:sg:ontology';
 const SG_KIND_PREDICATE = 'urn:sg:property:kind';
 const RDF_FIRST = `${RDF_NS}first`;
@@ -58,19 +61,32 @@ function classExpressionSkolemIri(expression: OntologyClassExpression): string {
   return `urn:sg:class-expression:${digest}`;
 }
 
-function listIri(members: readonly string[]): string {
+function listIri(memberIris: readonly string[]): string {
   const digest = createHash('sha256')
-    .update(members.map((member) => ontologyConceptIri(member)).join('\n'), 'utf8')
+    .update(memberIris.join('\n'), 'utf8')
     .digest('hex');
+  return `urn:sg:rdf-list:${digest}`;
+}
+
+function listIriForJoined(joined: string): string {
+  const digest = createHash('sha256').update(joined, 'utf8').digest('hex');
   return `urn:sg:rdf-list:${digest}`;
 }
 
 function pushExpressionTriples(
   expression: OntologyClassExpression,
   triples: RdfTriple[],
+  projected: Set<string>,
 ): void {
   if (expression.type === 'class') return;
   const expressionIri = classExpressionSkolemIri(expression);
+  if (projected.has(expressionIri)) return;
+  projected.add(expressionIri);
+  const termIri = (term: OntologyClassExpression): string => {
+    if (term.type === 'class') return ontologyConceptIri(term.id);
+    pushExpressionTriples(term, triples, projected);
+    return classExpressionSkolemIri(term);
+  };
   if (expression.type === 'restriction') {
     triples.push({
       subject: expressionIri,
@@ -88,7 +104,13 @@ function pushExpressionTriples(
         expression.quantifier === 'some'
           ? `${OWL_NS}someValuesFrom`
           : `${OWL_NS}allValuesFrom`,
-      object: { kind: 'iri', value: ontologyConceptIri(expression.target) },
+      object: {
+        kind: 'iri',
+        value:
+          'target' in expression
+            ? ontologyConceptIri(expression.target)
+            : termIri(expression.operand),
+      },
     });
     return;
   }
@@ -101,35 +123,43 @@ function pushExpressionTriples(
     triples.push({
       subject: expressionIri,
       predicate: `${OWL_NS}complementOf`,
-      object: { kind: 'iri', value: ontologyConceptIri(expression.id) },
+      object: {
+        kind: 'iri',
+        value: 'id' in expression ? ontologyConceptIri(expression.id) : termIri(expression.operand),
+      },
     });
     return;
   }
   const predicate = expression.type === 'union' ? `${OWL_NS}unionOf` : `${OWL_NS}intersectionOf`;
-  const pushList = (members: readonly string[]): string => {
-    const headIri = listIri(members);
+  const memberIris = 'members' in expression
+    ? expression.members.map((member) => ontologyConceptIri(member))
+    : expression.operands.map((operand) => termIri(operand));
+  // Iterative list projection preserves the historical suffix-hash IRIs
+  // without recursion proportional to the member count.
+  const suffixIris: string[] = new Array(memberIris.length);
+  let suffixJoined = '';
+  for (let index = memberIris.length - 1; index >= 0; index -= 1) {
+    suffixJoined =
+      suffixJoined === '' ? memberIris[index]! : `${memberIris[index]!}\n${suffixJoined}`;
+    suffixIris[index] = listIriForJoined(suffixJoined);
+  }
+  for (let index = 0; index < memberIris.length; index += 1) {
+    const headIri = suffixIris[index]!;
     triples.push({
       subject: headIri,
       predicate: RDF_FIRST,
-      object: { kind: 'iri', value: ontologyConceptIri(members[0]!) },
+      object: { kind: 'iri', value: memberIris[index]! },
     });
-    if (members.length === 1) {
-      triples.push({
-        subject: headIri,
-        predicate: RDF_REST,
-        object: { kind: 'iri', value: RDF_NIL },
-      });
-    } else {
-      const tail = pushList(members.slice(1));
-      triples.push({
-        subject: headIri,
-        predicate: RDF_REST,
-        object: { kind: 'iri', value: tail },
-      });
-    }
-    return headIri;
-  };
-  const head = pushList(expression.members);
+    triples.push({
+      subject: headIri,
+      predicate: RDF_REST,
+      object: {
+        kind: 'iri',
+        value: index + 1 < memberIris.length ? suffixIris[index + 1]! : RDF_NIL,
+      },
+    });
+  }
+  const head = suffixIris[0]!;
   triples.push({
     subject: expressionIri,
     predicate,
@@ -210,6 +240,15 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
         object: { kind: 'iri', value: ontologyPropertyIri(parent) },
       });
     }
+    for (const equivalent of [...(property.equivalent_properties ?? [])].sort()) {
+      if (property.id < equivalent) {
+        triples.push({
+          subject: iri,
+          predicate: `${OWL_NS}equivalentProperty`,
+          object: { kind: 'iri', value: ontologyPropertyIri(equivalent) },
+        });
+      }
+    }
     for (const target of property.domain) {
       triples.push({
         subject: iri,
@@ -231,6 +270,13 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
     triples.push({ subject: iri, predicate: RDF_TYPE_IRI, object: { kind: 'iri', value: `${OWL_NS}Class` } });
     if (concept.label) {
       triples.push({ subject: iri, predicate: `${RDFS_NS}label`, object: { kind: 'literal', value: concept.label } });
+    }
+    for (const alias of concept.aliases ?? []) {
+      triples.push({
+        subject: iri,
+        predicate: `${SKOS_NS}altLabel`,
+        object: { kind: 'literal', value: alias },
+      });
     }
     for (const parent of [...new Set(normalized.direct_parents[concept.id] ?? [])].sort()) {
       triples.push({
@@ -258,10 +304,7 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
       predicate: `${OWL_NS}equivalentClass`,
       object: { kind: 'iri', value: expressionIri },
     });
-    if (!projectedExpressions.has(expressionIri)) {
-      projectedExpressions.add(expressionIri);
-      pushExpressionTriples(equivalence.expression, triples);
-    }
+    pushExpressionTriples(equivalence.expression, triples, projectedExpressions);
   }
   for (const subclassExpression of normalized.subclass_expressions) {
     const ownerIri = ontologyConceptIri(subclassExpression.class_id);
@@ -272,10 +315,7 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
       predicate: `${RDFS_NS}subClassOf`,
       object: { kind: 'iri', value: expressionIri },
     });
-    if (!projectedExpressions.has(expressionIri)) {
-      projectedExpressions.add(expressionIri);
-      pushExpressionTriples(subclassExpression.expression, triples);
-    }
+    pushExpressionTriples(subclassExpression.expression, triples, projectedExpressions);
   }
 
   const disjointKeys = new Set<string>();

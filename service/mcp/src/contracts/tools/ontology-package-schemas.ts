@@ -6,6 +6,9 @@ export const OntologyReasoningProfileSchema = z.enum([
   'signet-owl-profile-v2',
   'signet-owl-profile-v3',
   'signet-owl-profile-v4',
+  'signet-owl-profile-v5',
+  'signet-owl-profile-v6',
+  'signet-owl-profile-v7',
 ]);
 
 export const OntologyNormalizedAxiomCountsSchema = z.object({

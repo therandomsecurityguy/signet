@@ -603,8 +603,79 @@ function normalizeOrigin(value: string): string {
   }
 }
 
+function isPrivateIpv4(a: number, b: number, c: number): boolean {
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || b === 0)) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100)
+  );
+}
+
+function parseIpv6Host(host: string): number[] | null {
+  if (!host.includes(':') || !/^[0-9a-f:]+$/i.test(host)) return null;
+  const doubleIndex = host.indexOf('::');
+  let groups: string[];
+  if (doubleIndex >= 0) {
+    if (host.indexOf('::', doubleIndex + 2) >= 0) return null;
+    const left = host.slice(0, doubleIndex);
+    const right = host.slice(doubleIndex + 2);
+    const leftParts = left.length > 0 ? left.split(':') : [];
+    const rightParts = right.length > 0 ? right.split(':') : [];
+    const missing = 8 - leftParts.length - rightParts.length;
+    if (missing < 1) return null;
+    groups = [...leftParts, ...Array<string>(missing).fill('0'), ...rightParts];
+  } else {
+    groups = host.split(':');
+    if (groups.length !== 8) return null;
+  }
+  if (groups.some((group) => !/^[0-9a-f]{1,4}$/i.test(group))) return null;
+  const bytes: number[] = [];
+  for (const group of groups) {
+    const value = Number.parseInt(group, 16);
+    bytes.push((value >> 8) & 0xff, value & 0xff);
+  }
+  return bytes;
+}
+
+function isPrivateIpv6(bytes: number[]): boolean {
+  if (bytes.every((byte) => byte === 0)) return true;
+  if (bytes.slice(0, 7).every((byte) => byte === 0) && bytes[7] === 1) return true;
+  const lastFour = bytes.slice(12, 16);
+  // IPv4-mapped (::ffff:0:0/96), IPv4-compatible (::/96), and NAT64
+  // (64:ff9b::/96) addresses inherit the privacy of their embedded IPv4.
+  if (bytes.slice(0, 10).every((byte) => byte === 0) && bytes[10] === 0xff && bytes[11] === 0xff) {
+    return isPrivateIpv4(lastFour[0]!, lastFour[1]!, lastFour[2]!);
+  }
+  if (bytes.slice(0, 12).every((byte) => byte === 0)) return true;
+  if (
+    bytes[0] === 0x00 &&
+    bytes[1] === 0x64 &&
+    bytes[2] === 0xff &&
+    bytes[3] === 0x9b &&
+    bytes.slice(4, 12).every((byte) => byte === 0)
+  ) {
+    return isPrivateIpv4(lastFour[0]!, lastFour[1]!, lastFour[2]!);
+  }
+  // 6to4 (2002::/16) embeds an IPv4 address in bytes 2..5.
+  if (bytes[0] === 0x20 && bytes[1] === 0x02) {
+    return isPrivateIpv4(bytes[2]!, bytes[3]!, bytes[4]!);
+  }
+  if ((bytes[0]! & 0xfe) === 0xfc) return true; // unique-local fc00::/7
+  if (bytes[0] === 0xfe && (bytes[1]! & 0xc0) === 0x80) return true; // link-local fe80::/10
+  if (bytes[0] === 0xfe && (bytes[1]! & 0xc0) === 0xc0) return true; // site-local fec0::/10
+  if (bytes[0] === 0xff) return true; // multicast ff00::/8
+  return false;
+}
+
 function isPrivateOrLocalHostname(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const host = hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .replace(/\.+$/, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '0.0.0.0' || host === '::' || host === '::1') {
     return true;
   }
@@ -613,22 +684,11 @@ function isPrivateOrLocalHostname(hostname: string): boolean {
   if (/^\d+\.\d+\.\d+\.\d+$/.test(candidate)) {
     const parts = candidate.split('.').map(Number);
     if (parts.length !== 4 || parts.some((part) => part < 0 || part > 255)) return true;
-    const a = parts[0]!;
-    const b = parts[1]!;
-    const c = parts[2]!;
-    return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 168 || b === 0)) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      (a === 198 && b === 51 && c === 100)
-    );
+    return isPrivateIpv4(parts[0]!, parts[1]!, parts[2]!);
   }
-  // Unique-local, link-local, multicast IPv6.
   if (candidate.includes(':')) {
-    return /^f[cd]/i.test(candidate) || candidate.startsWith('fe8') || candidate.startsWith('fe9') || candidate.startsWith('fea') || candidate.startsWith('feb') || candidate.startsWith('ff');
+    const bytes = parseIpv6Host(candidate);
+    return bytes === null ? true : isPrivateIpv6(bytes);
   }
   return false;
 }

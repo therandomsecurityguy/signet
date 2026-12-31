@@ -23,6 +23,10 @@
 import type { ValidationViolation } from './shacl-like-validator.js';
 import {
   normalizeOntologyDocument,
+  ONTOLOGY_MAX_ALIASES,
+  ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
+  ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
+  ONTOLOGY_MAX_PROPERTIES,
   type NormalizedOntology,
 } from './normalized-ontology.js';
 import {
@@ -30,50 +34,61 @@ import {
   ONTOLOGY_MAX_DIRECT_IMPORTS,
   type OntologyImportRef,
 } from './ontology-imports.js';
-import { ONTOLOGY_MAX_PROPERTIES } from './normalized-ontology.js';
+import {
+  ONTOLOGY_REASONING_PROFILES,
+  ontologyProfileSupportsClassExpressions,
+  ontologyProfileSupportsEquivalentProperty,
+  ontologyProfileSupportsImports,
+  ontologyProfileSupportsNestedExpressions,
+  ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsSkosMapping,
+  type OntologyReasoningProfile,
+} from './ontology-profiles.js';
+
+export type { OntologyReasoningProfile } from './ontology-profiles.js';
+export { ONTOLOGY_REASONING_PROFILES } from './ontology-profiles.js';
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
-
-export type OntologyReasoningProfile =
-  | 'signet-owl-profile-v1'
-  | 'signet-owl-profile-v2'
-  | 'signet-owl-profile-v3'
-  | 'signet-owl-profile-v4';
-
-export const ONTOLOGY_REASONING_PROFILES: readonly OntologyReasoningProfile[] = [
-  'signet-owl-profile-v1',
-  'signet-owl-profile-v2',
-  'signet-owl-profile-v3',
-  'signet-owl-profile-v4',
-];
 
 export type OntologyConcept = {
   id: string;
   label?: string;
+  aliases?: string[];
   parents?: string[];
 };
 
 /**
- * Bounded class expressions accepted by profile v2. Expressions are flat
- * (members are declared named classes), commutative (union/intersection
- * members are order-independent), and never nest.
+ * Bounded class expressions accepted by profiles v2–v7. Flat forms for v2+
+ * use declared named class ids; v7 adds recursive `operands`/`operand` forms
+ * bounded by depth and node limits. Union/intersection operands are
+ * commutative and canonicalized deterministically.
  */
 export type OntologyClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
   | { type: 'intersection'; members: string[] }
+  | { type: 'union'; operands: OntologyClassExpression[] }
+  | { type: 'intersection'; operands: OntologyClassExpression[] }
   | { type: 'complement'; id: string }
+  | { type: 'complement'; operand: OntologyClassExpression }
   | {
       type: 'restriction';
       property: string;
       quantifier: 'some' | 'all';
       target: string;
+    }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      operand: OntologyClassExpression;
     };
 
 export type OntologyPropertyDefinition = {
   id: string;
   label?: string;
   super_properties?: string[];
+  equivalent_properties?: string[];
   domain?: string[];
   range?: string[];
 };
@@ -98,9 +113,9 @@ export type OntologyDocument = {
   equivalences?: OntologyEquivalence[];
   /** Profile v2/v3: `class_id rdfs:subClassOf <expression>`. */
   subclass_expressions?: OntologySubclassExpression[];
-  /** Profile v3/v4: exact local immutable package imports. */
+  /** Profile v3+: exact local immutable package imports. */
   imports?: OntologyImportRef[];
-  /** Profile v4 only: bounded object-property declarations/axioms. */
+  /** Profile v4+: bounded object-property declarations/axioms. */
   properties?: OntologyPropertyDefinition[];
 };
 
@@ -123,11 +138,27 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   if (kind !== 'registry_shape' && kind !== 'skill_area') {
     throw new OntologyDocumentError('Ontology document kind must be registry_shape or skill_area.');
   }
+  const rawProfile = record['reasoning_profile'];
+  let reasoningProfile: OntologyReasoningProfile | undefined;
+  if (rawProfile !== undefined) {
+    if (
+      typeof rawProfile !== 'string' ||
+      !ONTOLOGY_REASONING_PROFILES.includes(rawProfile as OntologyReasoningProfile)
+    ) {
+      throw new OntologyDocumentError(
+        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, signet-owl-profile-v4, signet-owl-profile-v5, signet-owl-profile-v6, or signet-owl-profile-v7.',
+      );
+    }
+    reasoningProfile = rawProfile as OntologyReasoningProfile;
+  }
+  const profile = reasoningProfile ?? 'signet-owl-profile-v1';
   const concepts = record['concepts'];
   if (!Array.isArray(concepts) || concepts.length === 0) {
     throw new OntologyDocumentError('Ontology document must contain a non-empty concepts array.');
   }
-  const parsedConcepts = concepts.map((concept, index) => parseConcept(concept, index));
+  const parsedConcepts = concepts.map((concept, index) =>
+    parseConcept(concept, index, profile),
+  );
   const ids = new Set<string>();
   for (const concept of parsedConcepts) {
     if (ids.has(concept.id)) {
@@ -158,62 +189,49 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     return [pair[0] as string, pair[1] as string];
   });
 
-  const rawProfile = record['reasoning_profile'];
-  let reasoningProfile: OntologyReasoningProfile | undefined;
-  if (rawProfile !== undefined) {
-    if (
-      rawProfile !== 'signet-owl-profile-v1' &&
-      rawProfile !== 'signet-owl-profile-v2' &&
-      rawProfile !== 'signet-owl-profile-v3' &&
-      rawProfile !== 'signet-owl-profile-v4'
-    ) {
-      throw new OntologyDocumentError(
-        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, or signet-owl-profile-v4.',
-      );
-    }
-    reasoningProfile = rawProfile;
-  }
   const hasV2Fields =
     record['equivalences'] !== undefined || record['subclass_expressions'] !== undefined;
   const hasPropertyFields = record['properties'] !== undefined;
-  const supportsClassExpressions =
-    reasoningProfile === 'signet-owl-profile-v2' ||
-    reasoningProfile === 'signet-owl-profile-v3' ||
-    reasoningProfile === 'signet-owl-profile-v4';
+  const supportsClassExpressions = ontologyProfileSupportsClassExpressions(profile);
   if (!supportsClassExpressions) {
     if (hasV2Fields) {
       throw new OntologyDocumentError(
-        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2", "signet-owl-profile-v3", or "signet-owl-profile-v4".',
+        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2" or later.',
       );
     }
     if (record['imports'] !== undefined) {
       throw new OntologyDocumentError(
-        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or "signet-owl-profile-v4".',
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or later.',
       );
     }
     if (hasPropertyFields) {
       throw new OntologyDocumentError(
-        'Ontology document properties require reasoning_profile "signet-owl-profile-v4".',
+        'Ontology document properties require reasoning_profile "signet-owl-profile-v4" or later.',
       );
     }
     // Absent profile or explicit v1 both preserve the historical v1 shape.
     return { kind, concepts: parsedConcepts, disjoint: parsedDisjoint };
   }
-  if (reasoningProfile !== 'signet-owl-profile-v4' && hasPropertyFields) {
+  if (!ontologyProfileSupportsObjectProperties(profile) && hasPropertyFields) {
     throw new OntologyDocumentError(
-      'Ontology document properties require reasoning_profile "signet-owl-profile-v4".',
+      'Ontology document properties require reasoning_profile "signet-owl-profile-v4" or later.',
     );
   }
-  const properties =
-    reasoningProfile === 'signet-owl-profile-v4' ? parseProperties(record['properties'], ids) : [];
+  const properties = ontologyProfileSupportsObjectProperties(profile)
+    ? parseProperties(record['properties'], ids, profile)
+    : [];
   const propertyIds = new Set(properties.map((property) => property.id));
-  const allowRestrictions = reasoningProfile === 'signet-owl-profile-v4';
+  const allowRestrictions = ontologyProfileSupportsObjectProperties(profile);
+  const allowNested = ontologyProfileSupportsNestedExpressions(profile);
+  const expressionBudget = { nodes: 0 };
   const equivalences = parseEquivalenceList(
     record['equivalences'],
     ids,
     'equivalences',
     allowRestrictions,
     propertyIds,
+    allowNested,
+    expressionBudget,
   );
   const subclassExpressions = parseSubclassExpressionList(
     record['subclass_expressions'],
@@ -221,43 +239,34 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     'subclass_expressions',
     allowRestrictions,
     propertyIds,
+    allowNested,
+    expressionBudget,
   );
-  if (reasoningProfile === 'signet-owl-profile-v2') {
+  if (!ontologyProfileSupportsImports(profile)) {
     if (record['imports'] !== undefined) {
       throw new OntologyDocumentError(
-        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or "signet-owl-profile-v4".',
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or later.',
       );
     }
     return {
       kind,
       concepts: parsedConcepts,
       disjoint: parsedDisjoint,
-      reasoning_profile: 'signet-owl-profile-v2',
+      reasoning_profile: profile,
       equivalences,
       subclass_expressions: subclassExpressions,
     };
   }
   const imports = parseImportList(record['imports']);
-  if (reasoningProfile === 'signet-owl-profile-v3') {
-    return {
-      kind,
-      concepts: parsedConcepts,
-      disjoint: parsedDisjoint,
-      reasoning_profile: 'signet-owl-profile-v3',
-      equivalences,
-      subclass_expressions: subclassExpressions,
-      imports,
-    };
-  }
   return {
     kind,
     concepts: parsedConcepts,
     disjoint: parsedDisjoint,
-    reasoning_profile: 'signet-owl-profile-v4',
+    reasoning_profile: profile,
     equivalences,
     subclass_expressions: subclassExpressions,
     imports,
-    properties,
+    ...(ontologyProfileSupportsObjectProperties(profile) ? { properties } : {}),
   };
 }
 
@@ -293,13 +302,18 @@ function parseImportList(raw: unknown): OntologyImportRef[] {
   );
 }
 
-function parseProperties(raw: unknown, conceptIds: Set<string>): OntologyPropertyDefinition[] {
+function parseProperties(
+  raw: unknown,
+  conceptIds: Set<string>,
+  profile: OntologyReasoningProfile,
+): OntologyPropertyDefinition[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > ONTOLOGY_MAX_PROPERTIES) {
     throw new OntologyDocumentError(
       `Ontology document properties must be an array of at most ${ONTOLOGY_MAX_PROPERTIES} property definitions.`,
     );
   }
+  const supportsEquivalent = ontologyProfileSupportsEquivalentProperty(profile);
   const parsed = raw.map((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new OntologyDocumentError(`Property at index ${index} must be an object.`);
@@ -312,7 +326,15 @@ function parseProperties(raw: unknown, conceptIds: Set<string>): OntologyPropert
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
       throw new OntologyDocumentError(`Property ${id} label must be a string.`);
     }
-    for (const field of ['super_properties', 'domain', 'range'] as const) {
+    for (const field of ['super_properties', 'equivalent_properties', 'domain', 'range'] as const) {
+      if (field === 'equivalent_properties' && !supportsEquivalent) {
+        if (record[field] !== undefined) {
+          throw new OntologyDocumentError(
+            `Ontology document property equivalent_properties requires reasoning_profile "signet-owl-profile-v6" or later.`,
+          );
+        }
+        continue;
+      }
       const value = record[field];
       if (value !== undefined && (!Array.isArray(value) || value.some((ref) => typeof ref !== 'string'))) {
         throw new OntologyDocumentError(`Property ${id} ${field} must be an array of string ids.`);
@@ -332,6 +354,9 @@ function parseProperties(raw: unknown, conceptIds: Set<string>): OntologyPropert
       id,
       ...(typeof record['label'] === 'string' ? { label: record['label'] } : {}),
       ...(record['super_properties'] ? { super_properties: record['super_properties'] as string[] } : {}),
+      ...(record['equivalent_properties'] && supportsEquivalent
+        ? { equivalent_properties: record['equivalent_properties'] as string[] }
+        : {}),
       ...(record['domain'] ? { domain: record['domain'] as string[] } : {}),
       ...(record['range'] ? { range: record['range'] as string[] } : {}),
     };
@@ -346,6 +371,19 @@ function parseProperties(raw: unknown, conceptIds: Set<string>): OntologyPropert
         throw new OntologyDocumentError(`Property ${property.id} references unknown super property: ${parent}`);
       }
     }
+    for (const equivalent of property.equivalent_properties ?? []) {
+      if (!propertyIds.has(equivalent)) {
+        throw new OntologyDocumentError(
+          `Property ${property.id} references unknown equivalent property: ${equivalent}`,
+        );
+      }
+      if (equivalent === property.id) {
+        throw new OntologyDocumentError(
+          `OWL_PROPERTY_CYCLE: Property ${property.id} cannot be equivalent to itself.`,
+          'OWL_PROPERTY_CYCLE',
+        );
+      }
+    }
   }
   return parsed;
 }
@@ -356,6 +394,8 @@ function parseEquivalenceList(
   field: string,
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
+  allowNested = false,
+  budget: { nodes: number } = { nodes: 0 },
 ): OntologyEquivalence[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -372,7 +412,16 @@ function parseEquivalenceList(
     }
     return {
       class_id: classId,
-      expression: parseClassExpression(record['expression'], ids, `${field}[${index}]`, allowRestrictions, propertyIds),
+      expression: parseClassExpression(
+        record['expression'],
+        ids,
+        `${field}[${index}]`,
+        allowRestrictions,
+        propertyIds,
+        allowNested,
+        0,
+        budget,
+      ),
     };
   });
 }
@@ -383,8 +432,10 @@ function parseSubclassExpressionList(
   field: string,
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
+  allowNested = false,
+  budget: { nodes: number } = { nodes: 0 },
 ): OntologySubclassExpression[] {
-  return parseEquivalenceList(raw, ids, field, allowRestrictions, propertyIds);
+  return parseEquivalenceList(raw, ids, field, allowRestrictions, propertyIds, allowNested, budget);
 }
 
 function parseClassExpression(
@@ -393,58 +444,181 @@ function parseClassExpression(
   context: string,
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
+  allowNested = false,
+  depth = 0,
+  budget: { nodes: number } = { nodes: 0 },
 ): OntologyClassExpression {
+  budget.nodes += 1;
+  if (budget.nodes > ONTOLOGY_MAX_NESTED_EXPRESSION_NODES) {
+    throw new OntologyDocumentError(
+      `Ontology class expressions exceed the total node limit of ${ONTOLOGY_MAX_NESTED_EXPRESSION_NODES}.`,
+    );
+  }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new OntologyDocumentError(`${context} expression must be an object.`);
   }
   const record = raw as Record<string, unknown>;
   const type = record['type'];
-  if (type === 'class' || type === 'complement') {
+  if (type === 'class') {
     const id = record['id'];
     if (typeof id !== 'string' || !ids.has(id)) {
-      throw new OntologyDocumentError(`${context} ${type} expression references unknown class: ${String(id)}`);
+      throw new OntologyDocumentError(`${context} class expression references unknown class: ${String(id)}`);
     }
     return { type, id };
   }
-  if (type === 'union' || type === 'intersection') {
-    const members = record['members'];
-    if (
-      !Array.isArray(members) ||
-      members.length === 0 ||
-      members.some((member) => typeof member !== 'string' || !ids.has(member))
-    ) {
+  if (depth > ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH) {
+    throw new OntologyDocumentError(
+      `${context} nested class expression depth exceeds ${ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH}.`,
+    );
+  }
+  if (type === 'complement') {
+    const hasId = record['id'] !== undefined;
+    const hasOperand = record['operand'] !== undefined;
+    if (hasId === hasOperand) {
       throw new OntologyDocumentError(
-        `${context} ${type} expression members must be a non-empty array of declared class ids.`,
+        `${context} complement expression requires exactly one of id or operand.`,
       );
     }
-    return { type, members: members as string[] };
+    if (hasId) {
+      const id = record['id'];
+      if (typeof id !== 'string' || !ids.has(id)) {
+        throw new OntologyDocumentError(`${context} complement expression references unknown class: ${String(id)}`);
+      }
+      return { type, id };
+    }
+    if (!allowNested) {
+      throw new OntologyDocumentError(
+        `${context} nested complement expression requires reasoning_profile "signet-owl-profile-v7".`,
+      );
+    }
+    return {
+      type,
+      operand: parseClassExpression(
+        record['operand'],
+        ids,
+        `${context}.operand`,
+        allowRestrictions,
+        propertyIds,
+        allowNested,
+        depth + 1,
+        budget,
+      ),
+    };
+  }
+  if (type === 'union' || type === 'intersection') {
+    const hasMembers = record['members'] !== undefined;
+    const hasOperands = record['operands'] !== undefined;
+    if (hasMembers && hasOperands) {
+      throw new OntologyDocumentError(
+        `${context} ${type} expression must use either members or operands, not both.`,
+      );
+    }
+    if (hasMembers) {
+      const members = record['members'];
+      if (
+        !Array.isArray(members) ||
+        members.length === 0 ||
+        members.some((member) => typeof member !== 'string' || !ids.has(member))
+      ) {
+        throw new OntologyDocumentError(
+          `${context} ${type} expression members must be a non-empty array of declared class ids.`,
+        );
+      }
+      return type === 'union'
+        ? { type: 'union', members: members as string[] }
+        : { type: 'intersection', members: members as string[] };
+    }
+    if (!hasOperands) {
+      throw new OntologyDocumentError(
+        `${context} ${type} expression requires a non-empty members or operands array.`,
+      );
+    }
+    if (!allowNested) {
+      throw new OntologyDocumentError(
+        `${context} nested ${type} expression requires reasoning_profile "signet-owl-profile-v7".`,
+      );
+    }
+    const operands = record['operands'];
+    if (!Array.isArray(operands) || operands.length === 0) {
+      throw new OntologyDocumentError(
+        `${context} ${type} expression operands must be a non-empty array of class expressions.`,
+      );
+    }
+    const parsedOperands = operands.map((operand, index) =>
+      parseClassExpression(
+        operand,
+        ids,
+        `${context}.operands[${index}]`,
+        allowRestrictions,
+        propertyIds,
+        allowNested,
+        depth + 1,
+        budget,
+      ),
+    );
+    return type === 'union'
+      ? { type: 'union', operands: parsedOperands }
+      : { type: 'intersection', operands: parsedOperands };
   }
   if (type === 'restriction') {
     if (!allowRestrictions) {
       throw new OntologyDocumentError(
-        `Restriction class expressions require reasoning_profile "signet-owl-profile-v4".`,
+        `Restriction class expressions require reasoning_profile "signet-owl-profile-v4" or later.`,
       );
     }
     const property = record['property'];
     const quantifier = record['quantifier'];
-    const target = record['target'];
     if (typeof property !== 'string' || !propertyIds.has(property)) {
       throw new OntologyDocumentError(`${context} restriction references unknown property: ${String(property)}`);
     }
     if (quantifier !== 'some' && quantifier !== 'all') {
       throw new OntologyDocumentError(`${context} restriction quantifier must be some or all.`);
     }
-    if (typeof target !== 'string' || !ids.has(target)) {
-      throw new OntologyDocumentError(`${context} restriction references unknown target class: ${String(target)}`);
+    const hasTarget = record['target'] !== undefined;
+    const hasOperand = record['operand'] !== undefined;
+    if (hasTarget === hasOperand) {
+      throw new OntologyDocumentError(
+        `${context} restriction expression requires exactly one of target or operand.`,
+      );
     }
-    return { type: 'restriction', property, quantifier, target };
+    if (hasTarget) {
+      const target = record['target'];
+      if (typeof target !== 'string' || !ids.has(target)) {
+        throw new OntologyDocumentError(`${context} restriction references unknown target class: ${String(target)}`);
+      }
+      return { type: 'restriction', property, quantifier, target };
+    }
+    if (!allowNested) {
+      throw new OntologyDocumentError(
+        `${context} nested restriction expression requires reasoning_profile "signet-owl-profile-v7".`,
+      );
+    }
+    return {
+      type: 'restriction',
+      property,
+      quantifier,
+      operand: parseClassExpression(
+        record['operand'],
+        ids,
+        `${context}.operand`,
+        allowRestrictions,
+        propertyIds,
+        allowNested,
+        depth + 1,
+        budget,
+      ),
+    };
   }
   throw new OntologyDocumentError(
     `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', or restriction' : ''}.`,
   );
 }
 
-function parseConcept(raw: unknown, index: number): OntologyConcept {
+function parseConcept(
+  raw: unknown,
+  index: number,
+  profile: OntologyReasoningProfile,
+): OntologyConcept {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new OntologyDocumentError(`Concept at index ${index} must be an object.`);
   }
@@ -457,9 +631,34 @@ function parseConcept(raw: unknown, index: number): OntologyConcept {
   if (parents !== undefined && (!Array.isArray(parents) || parents.some((p) => typeof p !== 'string'))) {
     throw new OntologyDocumentError(`Concept ${id} parents must be an array of concept ids.`);
   }
+  let aliases: string[] | undefined;
+  if (record['aliases'] !== undefined) {
+    if (!ontologyProfileSupportsSkosMapping(profile)) {
+      throw new OntologyDocumentError(
+        'Ontology document concept aliases require reasoning_profile "signet-owl-profile-v5" or later.',
+      );
+    }
+    const rawAliases = record['aliases'];
+    if (
+      !Array.isArray(rawAliases) ||
+      rawAliases.length > ONTOLOGY_MAX_ALIASES ||
+      rawAliases.some(
+        (alias) =>
+          typeof alias !== 'string' ||
+          alias.trim().length === 0 ||
+          alias.length > 1000,
+      )
+    ) {
+      throw new OntologyDocumentError(
+        `Concept ${id} aliases must be an array of at most ${ONTOLOGY_MAX_ALIASES} non-empty strings of at most 1000 characters.`,
+      );
+    }
+    aliases = rawAliases as string[];
+  }
   return {
     id,
     ...(typeof record['label'] === 'string' ? { label: record['label'] } : {}),
+    ...(aliases !== undefined ? { aliases } : {}),
     ...(parents ? { parents: parents as string[] } : {}),
   };
 }
@@ -546,7 +745,7 @@ export function validateCapabilityClaims(input: {
     reportedClaimPairs.add(claimPairKey(leftClaim, rightClaim));
   }
 
-  // Profile v2: union-constraint interactions can make two otherwise
+  // Profile v2+: union-constraint interactions can make two otherwise
   // non-unsatisfiable claims incompatible (e.g. C <= A or B with C
   // disjoint A and D disjoint B). Only pairs whose conflict genuinely
   // involves a union constraint are added so historical v1 messages and
@@ -571,6 +770,78 @@ export function validateCapabilityClaims(input: {
           severity: 'Violation',
         });
         reportedClaimPairs.add(claimPairKey(leftClaim, rightClaim));
+      }
+    }
+  }
+
+  // Profile v7 nested expressions: compiled expression nodes can induce
+  // pairwise or joint incompatibilities that are not visible as direct
+  // declared-class disjoint pairs. Use the full normalized model for
+  // pairwise checks and a synthetic conjunction class for multi-claim sets.
+  const profile = input.document.reasoning_profile ?? 'signet-owl-profile-v1';
+  if (
+    ontologyProfileSupportsNestedExpressions(profile) &&
+    orderedClaims.length > 1
+  ) {
+    for (let leftIndex = 0; leftIndex < orderedClaims.length; leftIndex += 1) {
+      const leftClaim = orderedClaims[leftIndex]!;
+      for (let rightIndex = leftIndex + 1; rightIndex < orderedClaims.length; rightIndex += 1) {
+        const rightClaim = orderedClaims[rightIndex]!;
+        if (reportedClaimPairs.has(claimPairKey(leftClaim, rightClaim))) continue;
+        const incompatibility = normalized.incompatibility(leftClaim, rightClaim);
+        if (!incompatibility.conflict) continue;
+        violations.push({
+          focusNode: input.focus_urn,
+          resultPath: 'capability_claims',
+          sourceConstraintComponent: 'OntologyDisjointConstraintComponent',
+          sourceShape: `ontology:${input.ontology_version}`,
+          message: `capability claims combine disjoint concepts: ${leftClaim} + ${rightClaim}`,
+          severity: 'Violation',
+        });
+        reportedClaimPairs.add(claimPairKey(leftClaim, rightClaim));
+      }
+    }
+    const hasDisjointViolation = violations.some(
+      (violation) =>
+        violation.sourceConstraintComponent === 'OntologyDisjointConstraintComponent',
+    );
+    if (!hasDisjointViolation) {
+      let syntheticId = '__sg_claim_conjunction__';
+      let suffix = 1;
+      while (known.has(syntheticId)) {
+        syntheticId = `__sg_claim_conjunction__:${suffix}`;
+        suffix += 1;
+      }
+      try {
+        const conjunctionDocument: OntologyDocument = {
+          ...input.document,
+          concepts: [
+            ...input.document.concepts,
+            { id: syntheticId, parents: [...orderedClaims].sort() },
+          ],
+          imports: [],
+        };
+        const conjunctionNormalized = normalizeOntologyDocument(conjunctionDocument);
+        if (conjunctionNormalized.unsatisfiable_classes.includes(syntheticId)) {
+          violations.push({
+            focusNode: input.focus_urn,
+            resultPath: 'capability_claims',
+            sourceConstraintComponent: 'OntologyDisjointConstraintComponent',
+            sourceShape: `ontology:${input.ontology_version}`,
+            message: `capability claims are jointly incompatible: ${[...orderedClaims].sort().join(' + ')}`,
+            severity: 'Violation',
+          });
+        }
+      } catch {
+        violations.push({
+          focusNode: input.focus_urn,
+          resultPath: 'capability_claims',
+          sourceConstraintComponent: 'OntologyDisjointConstraintComponent',
+          sourceShape: `ontology:${input.ontology_version}`,
+          message:
+            'capability claim compatibility could not be evaluated within bounded ontology reasoning limits',
+          severity: 'Violation',
+        });
       }
     }
   }

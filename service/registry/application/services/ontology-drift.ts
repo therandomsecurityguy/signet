@@ -12,10 +12,12 @@ import {
   normalizeOntologyDocument,
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
+import { ontologyProfileRank } from './ontology-profiles.js';
 import type {
   NormalizedOntologyProperty,
 } from './normalized-ontology.js';
 import type {
+  OntologyDriftClassExpression,
   OntologyDriftPropertyDefinition,
 } from '../ports/registry-service.js';
 import type {
@@ -37,17 +39,12 @@ export type OntologyDriftPackageSnapshot = {
 
 type NormalizedConcept = {
   label: string | null;
+  aliases: string[];
   parents: Set<string>;
 };
 
 function reasoningProfileOf(document: OntologyDocument): OntologyReasoningProfile {
-  return document.reasoning_profile === 'signet-owl-profile-v4'
-    ? 'signet-owl-profile-v4'
-    : document.reasoning_profile === 'signet-owl-profile-v3'
-      ? 'signet-owl-profile-v3'
-      : document.reasoning_profile === 'signet-owl-profile-v2'
-        ? 'signet-owl-profile-v2'
-        : 'signet-owl-profile-v1';
+  return document.reasoning_profile ?? 'signet-owl-profile-v1';
 }
 
 /**
@@ -76,6 +73,11 @@ export function diffOntologyDocuments(
   const removed_concepts = [...baseIds].filter((id) => !targetIds.has(id)).sort(compareText);
   const commonIds = [...baseIds].filter((id) => targetIds.has(id)).sort(compareText);
   const label_changes: OntologyDriftChanges['label_changes'] = [];
+  const alias_changes: Array<{
+    concept_id: string;
+    base_aliases: string[];
+    target_aliases: string[];
+  }> = [];
   const added_parent_relationships: OntologyDriftChanges['added_parent_relationships'] = [];
   const removed_parent_relationships: OntologyDriftChanges['removed_parent_relationships'] = [];
 
@@ -87,6 +89,13 @@ export function diffOntologyDocuments(
         concept_id: conceptId,
         base_label: before.label,
         target_label: after.label,
+      });
+    }
+    if (before.aliases.join('\u0000') !== after.aliases.join('\u0000')) {
+      alias_changes.push({
+        concept_id: conceptId,
+        base_aliases: [...before.aliases],
+        target_aliases: [...after.aliases],
       });
     }
     for (const parent of [...after.parents].sort(compareText)) {
@@ -121,6 +130,16 @@ export function diffOntologyDocuments(
     added_disjoint_pairs,
     removed_disjoint_pairs,
   };
+  const includeAliases =
+    (base.reasoning_profile !== undefined &&
+      ontologyProfileRank(base.reasoning_profile) >= 5) ||
+    (target.reasoning_profile !== undefined &&
+      ontologyProfileRank(target.reasoning_profile) >= 5) ||
+    base.concepts.some((concept) => (concept.aliases?.length ?? 0) > 0) ||
+    target.concepts.some((concept) => (concept.aliases?.length ?? 0) > 0);
+  if (includeAliases) {
+    changes.alias_changes = alias_changes;
+  }
 
   if (ontologyHasV2Axioms(base) || ontologyHasV2Axioms(target)) {
     const baseNormalized = normalizeOntologyDocument(base);
@@ -142,8 +161,8 @@ export function diffOntologyDocuments(
   }
 
   if (
-    base.reasoning_profile === 'signet-owl-profile-v4' ||
-    target.reasoning_profile === 'signet-owl-profile-v4' ||
+    ontologyProfileRank(reasoningProfileOf(base)) >= 4 ||
+    ontologyProfileRank(reasoningProfileOf(target)) >= 4 ||
     (base.properties?.length ?? 0) > 0 ||
     (target.properties?.length ?? 0) > 0
   ) {
@@ -182,6 +201,9 @@ function propertyDriftView(property: NormalizedOntologyProperty): OntologyDriftP
     id: property.id,
     label: property.label ?? null,
     super_properties: [...property.super_properties],
+    ...(property.equivalent_properties && property.equivalent_properties.length > 0
+      ? { equivalent_properties: [...property.equivalent_properties] }
+      : {}),
     domain: [...property.domain],
     range: [...property.range],
   };
@@ -214,6 +236,7 @@ export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean 
     changes.label_changes.length > 0 ||
     changes.added_parent_relationships.length > 0 ||
     changes.removed_parent_relationships.length > 0 ||
+    (changes.alias_changes?.length ?? 0) > 0 ||
     changes.added_disjoint_pairs.length > 0 ||
     changes.removed_disjoint_pairs.length > 0 ||
     (changes.added_equivalences?.length ?? 0) > 0 ||
@@ -288,18 +311,37 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     truncated = true;
     return values.slice(0, MAX_DISPLAY_CHANGES_PER_CATEGORY);
   };
-  const boundExpression = (expression: OntologyClassExpression): OntologyClassExpression => {
+  const boundExpression = (
+    expression: OntologyDriftClassExpression,
+  ): OntologyDriftClassExpression => {
     if (expression.type === 'class') return { type: 'class', id: text(expression.id) };
-    if (expression.type === 'complement') return { type: 'complement', id: text(expression.id) };
+    if (expression.type === 'complement') {
+      return 'id' in expression
+        ? { type: 'complement', id: text(expression.id) }
+        : { type: 'complement', operand: boundExpression(expression.operand) };
+    }
     if (expression.type === 'restriction') {
-      return {
-        type: 'restriction',
+      const base = {
+        type: 'restriction' as const,
         property: text(expression.property),
         quantifier: expression.quantifier,
-        target: text(expression.target),
       };
+      return 'target' in expression
+        ? { ...base, target: text(expression.target) }
+        : { ...base, operand: boundExpression(expression.operand) };
     }
-    return { type: expression.type, members: slice(expression.members).map(text) };
+    if ('members' in expression) {
+      const members: string[] = (expression as { members: string[] }).members;
+      return expression.type === 'union'
+        ? { type: 'union', members: slice(members).map((value) => text(value)) }
+        : { type: 'intersection', members: slice(members).map((value) => text(value)) };
+    }
+    return expression.type === 'union'
+      ? { type: 'union', operands: slice(expression.operands).map(boundExpression) }
+      : {
+          type: 'intersection',
+          operands: slice(expression.operands).map(boundExpression),
+        };
   };
   const boundEquivalences = (entries: OntologyEquivalence[]): OntologyEquivalence[] =>
     slice(entries).map((entry) => ({
@@ -333,6 +375,14 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     added_disjoint_pairs: slice(changes.added_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
     removed_disjoint_pairs: slice(changes.removed_disjoint_pairs).map(([left, right]): [string, string] => [text(left), text(right)]),
   };
+  const includeAliases = changes.alias_changes !== undefined;
+  if (includeAliases) {
+    displayChanges.alias_changes = slice(changes.alias_changes ?? []).map((change) => ({
+      concept_id: text(change.concept_id),
+      base_aliases: slice(change.base_aliases).map(text),
+      target_aliases: slice(change.target_aliases).map(text),
+    }));
+  }
   const includeV2 =
     changes.added_equivalences !== undefined ||
     changes.removed_equivalences !== undefined ||
@@ -358,6 +408,9 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     id: text(property.id),
     label: property.label === null ? null : text(property.label),
     super_properties: slice(property.super_properties).map(text),
+    ...(property.equivalent_properties !== undefined
+      ? { equivalent_properties: slice(property.equivalent_properties).map(text) }
+      : {}),
     domain: slice(property.domain).map(text),
     range: slice(property.range).map(text),
   });
@@ -377,6 +430,7 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
     label_changes: changes.label_changes.length,
     added_parent_relationships: changes.added_parent_relationships.length,
     removed_parent_relationships: changes.removed_parent_relationships.length,
+    ...(includeAliases ? { alias_changes: changes.alias_changes?.length ?? 0 } : {}),
     added_disjoint_pairs: changes.added_disjoint_pairs.length,
     removed_disjoint_pairs: changes.removed_disjoint_pairs.length,
     ...(includeV2
@@ -407,8 +461,12 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
 function normalizeConcepts(concepts: OntologyConcept[]): Map<string, NormalizedConcept> {
   const normalized = new Map<string, NormalizedConcept>();
   for (const concept of concepts) {
+    const aliases = [...new Set((concept.aliases ?? []).filter((alias) => alias.length > 0))].sort(
+      compareText,
+    );
     normalized.set(concept.id, {
       label: concept.label ? concept.label : null,
+      aliases,
       parents: new Set(concept.parents ?? []),
     });
   }

@@ -2182,7 +2182,10 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v1'
   | 'signet-owl-profile-v2'
   | 'signet-owl-profile-v3'
-  | 'signet-owl-profile-v4';
+  | 'signet-owl-profile-v4'
+  | 'signet-owl-profile-v5'
+  | 'signet-owl-profile-v6'
+  | 'signet-owl-profile-v7';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2294,19 +2297,29 @@ export type OntologyDriftPackage = {
 export type OntologyDriftClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
+  | { type: 'union'; operands: OntologyDriftClassExpression[] }
   | { type: 'intersection'; members: string[] }
+  | { type: 'intersection'; operands: OntologyDriftClassExpression[] }
   | { type: 'complement'; id: string }
+  | { type: 'complement'; operand: OntologyDriftClassExpression }
   | {
       type: 'restriction';
       property: string;
       quantifier: 'some' | 'all';
       target: string;
+    }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      operand: OntologyDriftClassExpression;
     };
 
 export type OntologyDriftPropertyDefinition = {
   id: string;
   label: string | null;
   super_properties: string[];
+  equivalent_properties?: string[];
   domain: string[];
   range: string[];
 };
@@ -2337,6 +2350,12 @@ export type OntologyDriftChanges = {
     concept_id: string;
     parent_id: string;
   }>;
+  /** Present for profile v5+ comparisons only. */
+  alias_changes?: Array<{
+    concept_id: string;
+    base_aliases: string[];
+    target_aliases: string[];
+  }>;
   added_disjoint_pairs: Array<[string, string]>;
   removed_disjoint_pairs: Array<[string, string]>;
   /** Present for profile v2 comparisons only. */
@@ -2360,6 +2379,7 @@ export type OntologyDriftChangeCounts = {
   label_changes: number;
   added_parent_relationships: number;
   removed_parent_relationships: number;
+  alias_changes?: number;
   added_disjoint_pairs: number;
   removed_disjoint_pairs: number;
   added_equivalences?: number;

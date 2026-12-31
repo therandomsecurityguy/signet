@@ -6,6 +6,9 @@ export const OntologyReasoningProfileSchema = z.enum([
   'signet-owl-profile-v2',
   'signet-owl-profile-v3',
   'signet-owl-profile-v4',
+  'signet-owl-profile-v5',
+  'signet-owl-profile-v6',
+  'signet-owl-profile-v7',
 ]);
 
 export const OntologyNormalizedAxiomCountsSchema = z.object({
@@ -31,7 +34,7 @@ export const CreateOntologyPackageInputSchema = z
      */
     ontology_format: z.literal('owl-turtle').optional(),
     ontology_kind: z.enum(['registry_shape', 'skill_area']).optional(),
-    /** Authored OWL profile version (v1 default; v2 class axioms, v3 local imports, v4 object properties/restrictions). */
+    /** Authored OWL profile version (v1 default; v2 class axioms, v3 local imports, v4 object properties/restrictions, v5 SKOS mapping, v6 imported IRI resolution/equivalentProperty, v7 bounded nested expressions). */
     reasoning_profile: OntologyReasoningProfileSchema.optional(),
     description: z.string().min(1).max(2_000).optional(),
   })

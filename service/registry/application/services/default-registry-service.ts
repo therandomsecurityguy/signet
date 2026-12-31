@@ -94,7 +94,14 @@ import {
   owlReasoningProfileFromValue,
   parseOntologyEnvelopeDocument,
   parseOwlOntologyTurtle,
+  parseOwlOntologyTurtleImports,
+  type ParsedOntologyEnvelopeDocument,
+  type ProjectedOwlOntology,
 } from './owl-ontology.js';
+import {
+  ontologyProfileRank,
+  ontologyProfileSupportsImportedIriResolution,
+} from './ontology-profiles.js';
 import { serializeOwlOntologyTurtle } from './owl-ontology-writer.js';
 import {
   assertOntologySatisfiable,
@@ -127,6 +134,7 @@ import {
   ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES,
   ONTOLOGY_MAX_IMPORT_DEPTH,
   OntologyImportMergeError,
+  type OntologyImportRef,
 } from './ontology-imports.js';
 import {
   canonicalizeValidationReport,
@@ -296,6 +304,23 @@ type TransparencyAppendIntentPublisher = {
     note?: string;
     payload?: Record<string, unknown>;
   }): Promise<import('../ports/registry-service.js').RegistryTransparencyAppendIntentRef>;
+};
+
+type LoadedOntologyImportPackage = {
+  version: string;
+  document: OntologyDocument;
+  localClassIdByIri: Map<string, string>;
+  localPropertyIdByIri: Map<string, string>;
+  classIdByIri: Map<string, string>;
+  propertyIdByIri: Map<string, string>;
+};
+
+type OntologyImportClosureContext = {
+  rootKind: OntologyDocument['kind'];
+  rootProfile: OntologyReasoningProfile;
+  visiting: Set<string>;
+  cache: Map<string, LoadedOntologyImportPackage>;
+  documents: OntologyDocument[];
 };
 
 export class DefaultRegistryService implements RegistryService {
@@ -918,6 +943,7 @@ export class DefaultRegistryService implements RegistryService {
 
     let document: OntologyDocument;
     let envelope: Record<string, unknown>;
+    let preResolvedEffectiveDocument: OntologyDocument | null = null;
     if (input.ontology_format === 'owl-turtle') {
       if (!input.ontology_kind) {
         throw new RegistryCoreError(
@@ -934,9 +960,20 @@ export class DefaultRegistryService implements RegistryService {
       let profile: OntologyReasoningProfile;
       try {
         profile = owlReasoningProfileFromValue(input.reasoning_profile);
-        const projected = parseOwlOntologyTurtle(input.ontology, { reasoning_profile: profile });
-        document = ontologyDocumentFromProjected(projected, input.ontology_kind);
+        const resolved = await this.resolveOntologyEnvelopeWithResolution({
+          envelope: {
+            ontology_format: 'owl-turtle',
+            ontology_kind: input.ontology_kind,
+            reasoning_profile: profile,
+            ontology: input.ontology,
+          },
+          selfVersion: input.ontology_version,
+          resolveImports: true,
+        });
+        document = resolved.parsedEnvelope.document;
+        preResolvedEffectiveDocument = resolved.effectiveDocument;
       } catch (err) {
+        if (err instanceof RegistryCoreError) throw err;
         throw new RegistryCoreError(
           'ONTOLOGY_PACKAGE_INVALID',
           err instanceof Error ? err.message : 'Ontology package document is invalid.',
@@ -985,19 +1022,15 @@ export class DefaultRegistryService implements RegistryService {
     const ontologyFormat: OntologyPackageFormat =
       input.ontology_format === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
     const reasoningProfile: OntologyReasoningProfile =
-      document.reasoning_profile === 'signet-owl-profile-v4'
-        ? 'signet-owl-profile-v4'
-        : document.reasoning_profile === 'signet-owl-profile-v3'
-          ? 'signet-owl-profile-v3'
-          : document.reasoning_profile === 'signet-owl-profile-v2'
-            ? 'signet-owl-profile-v2'
-            : 'signet-owl-profile-v1';
+      document.reasoning_profile ?? 'signet-owl-profile-v1';
     let effectiveDocument: OntologyDocument;
     try {
-      effectiveDocument = await this.resolveEffectiveOntologyDocument({
-        document,
-        selfVersion: input.ontology_version,
-      });
+      effectiveDocument =
+        preResolvedEffectiveDocument ??
+        (await this.resolveEffectiveOntologyDocument({
+          document,
+          selfVersion: input.ontology_version,
+        }));
     } catch (err) {
       if (err instanceof RegistryCoreError) throw err;
       throw new RegistryCoreError(
@@ -1420,8 +1453,16 @@ export class DefaultRegistryService implements RegistryService {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
       }
       try {
-        const parsedEnvelope = parseOntologyEnvelopeDocument(parsed, { kind: ontologyKind });
-        reasoningProfile = parsedEnvelope.reasoning_profile;
+        const declaredProfile = owlReasoningProfileFromValue(parsed['reasoning_profile']);
+        if (ontologyProfileSupportsImportedIriResolution(declaredProfile)) {
+          parseOwlOntologyTurtleImports(parsed['ontology'], {
+            reasoning_profile: declaredProfile,
+          });
+          reasoningProfile = declaredProfile;
+        } else {
+          const parsedEnvelope = parseOntologyEnvelopeDocument(parsed, { kind: ontologyKind });
+          reasoningProfile = parsedEnvelope.reasoning_profile;
+        }
       } catch {
         throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', `Ontology package ${ontologyVersion} has invalid Turtle.`);
       }
@@ -2019,10 +2060,274 @@ export class DefaultRegistryService implements RegistryService {
     return (await this.resolveOntologyPackageSnapshot(ontologyVersion)).package;
   }
 
+  private createOntologyImportClosureContext(input: {
+    rootKind: OntologyDocument['kind'];
+    rootProfile: OntologyReasoningProfile;
+    selfVersion?: string | undefined;
+  }): OntologyImportClosureContext {
+    return {
+      rootKind: input.rootKind,
+      rootProfile: input.rootProfile,
+      visiting: new Set<string>(input.selfVersion ? [input.selfVersion] : []),
+      cache: new Map<string, LoadedOntologyImportPackage>(),
+      documents: [],
+    };
+  }
+
+  private mergeOntologyIriMaps(
+    targetClassIdByIri: Map<string, string>,
+    targetPropertyIdByIri: Map<string, string>,
+    sourceClassIdByIri: ReadonlyMap<string, string>,
+    sourcePropertyIdByIri: ReadonlyMap<string, string>,
+    label: string,
+  ): void {
+    const mergeOne = (
+      kind: 'class' | 'property',
+      target: Map<string, string>,
+      source: ReadonlyMap<string, string>,
+      other: Map<string, string>,
+    ): void => {
+      for (const [iri, id] of source) {
+        if (other.has(iri)) {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_INVALID',
+            `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} resolves IRI ${iri} as both a concept and a property.`,
+          );
+        }
+        const existing = target.get(iri);
+        if (existing !== undefined && existing !== id) {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_INVALID',
+            `ONTOLOGY_IMPORT_IRI_CONFLICT: ${label} maps ${kind} IRI ${iri} to conflicting ids ${existing} and ${id}.`,
+          );
+        }
+        target.set(iri, id);
+      }
+    };
+    mergeOne('class', targetClassIdByIri, sourceClassIdByIri, targetPropertyIdByIri);
+    mergeOne('property', targetPropertyIdByIri, sourcePropertyIdByIri, targetClassIdByIri);
+  }
+
+  private ontologyImportParseError(version: string, err: unknown): RegistryCoreError {
+    if (err instanceof RegistryCoreError) return err;
+    return new RegistryCoreError(
+      'ONTOLOGY_PACKAGE_INVALID',
+      `ONTOLOGY_IMPORT_INVALID: ontology import ${version} is invalid: ${
+        err instanceof Error ? err.message : 'unknown error'
+      }`,
+    );
+  }
+
+  private async loadOntologyImportRefsIntoContext(
+    refs: OntologyImportRef[],
+    depth: number,
+    context: OntologyImportClosureContext,
+  ): Promise<{ classIdByIri: Map<string, string>; propertyIdByIri: Map<string, string> }> {
+    if (refs.length > ONTOLOGY_MAX_DIRECT_IMPORTS) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: ontology may declare at most ${ONTOLOGY_MAX_DIRECT_IMPORTS} direct imports.`,
+      );
+    }
+    const classIdByIri = new Map<string, string>();
+    const propertyIdByIri = new Map<string, string>();
+    for (const ref of refs) {
+      if (context.visiting.has(ref.ontology_version)) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          `ONTOLOGY_IMPORT_CYCLE: ontology import cycle detected at ${ref.ontology_version}.`,
+        );
+      }
+      const loaded = await this.loadOntologyImportPackage(ref, depth, context);
+      this.mergeOntologyIriMaps(
+        classIdByIri,
+        propertyIdByIri,
+        loaded.classIdByIri,
+        loaded.propertyIdByIri,
+        `ontology import ${ref.ontology_version}`,
+      );
+    }
+    return { classIdByIri, propertyIdByIri };
+  }
+
+  private async loadOntologyImportPackage(
+    ref: OntologyImportRef,
+    depth: number,
+    context: OntologyImportClosureContext,
+  ): Promise<LoadedOntologyImportPackage> {
+    if (context.visiting.has(ref.ontology_version)) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_CYCLE: ontology import cycle detected at ${ref.ontology_version}.`,
+      );
+    }
+    if (depth > ONTOLOGY_MAX_IMPORT_DEPTH) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: ontology import depth exceeds ${ONTOLOGY_MAX_IMPORT_DEPTH}.`,
+      );
+    }
+    const node = await this.findOntologyPackageNode(ref.ontology_version);
+    if (!node) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_NOT_FOUND',
+        `Ontology import package not found: ${ref.ontology_version}`,
+      );
+    }
+    const sha = stringOrUndefined(node.properties['sha256']);
+    if (!sha || sha !== ref.sha256) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_DIGEST_MISMATCH: ontology import ${ref.ontology_version} does not match sha256 ${ref.sha256}.`,
+      );
+    }
+    if (node.properties['ontology_kind'] !== context.rootKind) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_KIND_MISMATCH: ontology import ${ref.ontology_version} kind does not match ${context.rootKind}.`,
+      );
+    }
+    const cached = context.cache.get(ref.ontology_version);
+    if (cached) return cached;
+    if (context.cache.size >= ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: import closure exceeds ${ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES} packages.`,
+      );
+    }
+    let envelope: OntologyPackageLineageEnvelope;
+    try {
+      envelope = await this.readOntologyLineageEnvelope(node);
+    } catch (err) {
+      if (err instanceof RegistryCoreError) throw err;
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_INVALID: ontology import ${ref.ontology_version} could not be read.`,
+      );
+    }
+    if (envelope.ontology_kind !== context.rootKind) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_KIND_MISMATCH: ontology import ${ref.ontology_version} kind does not match ${context.rootKind}.`,
+      );
+    }
+    const profile = envelope.reasoning_profile;
+    if (ontologyProfileRank(profile) > ontologyProfileRank(context.rootProfile)) {
+      throw new RegistryCoreError(
+        'ONTOLOGY_PACKAGE_INVALID',
+        `ONTOLOGY_IMPORT_PROFILE_MISMATCH: ${context.rootProfile} cannot import higher-profile package ${ref.ontology_version} (${profile}).`,
+      );
+    }
+    context.visiting.add(ref.ontology_version);
+    try {
+      if (envelope.ontology_format === 'owl-turtle') {
+        if (typeof envelope.ontology !== 'string') {
+          throw new RegistryCoreError(
+            'ONTOLOGY_PACKAGE_INVALID',
+            `ONTOLOGY_IMPORT_INVALID: ontology import ${ref.ontology_version} is invalid: Turtle body is missing.`,
+          );
+        }
+        let directImports: OntologyImportRef[];
+        try {
+          directImports = parseOwlOntologyTurtleImports(envelope.ontology, {
+            reasoning_profile: profile,
+          });
+        } catch (err) {
+          throw this.ontologyImportParseError(ref.ontology_version, err);
+        }
+        const importedMaps = await this.loadOntologyImportRefsIntoContext(
+          directImports,
+          depth + 1,
+          context,
+        );
+        let projected: ProjectedOwlOntology;
+        try {
+          projected = parseOwlOntologyTurtle(envelope.ontology, {
+            reasoning_profile: profile,
+            imported_class_iris: importedMaps.classIdByIri,
+            imported_property_iris: importedMaps.propertyIdByIri,
+          });
+        } catch (err) {
+          throw this.ontologyImportParseError(ref.ontology_version, err);
+        }
+        const document = ontologyDocumentFromProjected(projected, envelope.ontology_kind);
+        const localClassIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.iri_by_id)) {
+          localClassIdByIri.set(iri, id);
+        }
+        const localPropertyIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.property_iri_by_id ?? {})) {
+          localPropertyIdByIri.set(iri, id);
+        }
+        const classIdByIri = new Map(importedMaps.classIdByIri);
+        const propertyIdByIri = new Map(importedMaps.propertyIdByIri);
+        this.mergeOntologyIriMaps(
+          classIdByIri,
+          propertyIdByIri,
+          localClassIdByIri,
+          localPropertyIdByIri,
+          `ontology import ${ref.ontology_version}`,
+        );
+        const loaded: LoadedOntologyImportPackage = {
+          version: ref.ontology_version,
+          document,
+          localClassIdByIri,
+          localPropertyIdByIri,
+          classIdByIri,
+          propertyIdByIri,
+        };
+        context.cache.set(ref.ontology_version, loaded);
+        context.documents.push(document);
+        return loaded;
+      }
+      let parsed: ParsedOntologyEnvelopeDocument;
+      try {
+        parsed = parseOntologyEnvelopeDocument({
+          ontology_format: envelope.ontology_format,
+          ontology_kind: envelope.ontology_kind,
+          reasoning_profile: envelope.reasoning_profile,
+          ontology: envelope.ontology,
+        });
+      } catch (err) {
+        throw this.ontologyImportParseError(ref.ontology_version, err);
+      }
+      if (parsed.document.kind !== context.rootKind) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          `ONTOLOGY_IMPORT_KIND_MISMATCH: ontology import ${ref.ontology_version} kind does not match ${context.rootKind}.`,
+        );
+      }
+      if (ontologyProfileRank(parsed.reasoning_profile) > ontologyProfileRank(context.rootProfile)) {
+        throw new RegistryCoreError(
+          'ONTOLOGY_PACKAGE_INVALID',
+          `ONTOLOGY_IMPORT_PROFILE_MISMATCH: ${context.rootProfile} cannot import higher-profile package ${ref.ontology_version} (${parsed.reasoning_profile}).`,
+        );
+      }
+      const importedMaps = await this.loadOntologyImportRefsIntoContext(
+        parsed.document.imports ?? [],
+        depth + 1,
+        context,
+      );
+      const loaded: LoadedOntologyImportPackage = {
+        version: ref.ontology_version,
+        document: parsed.document,
+        localClassIdByIri: new Map(),
+        localPropertyIdByIri: new Map(),
+        classIdByIri: new Map(importedMaps.classIdByIri),
+        propertyIdByIri: new Map(importedMaps.propertyIdByIri),
+      };
+      context.cache.set(ref.ontology_version, loaded);
+      context.documents.push(parsed.document);
+      return loaded;
+    } finally {
+      context.visiting.delete(ref.ontology_version);
+    }
+  }
+
   private async resolveEffectiveOntologyDocument(input: {
     document: OntologyDocument;
-    selfVersion?: string;
-    rootKind?: OntologyKind;
+    selfVersion?: string | undefined;
+    rootKind?: OntologyDocument['kind'] | undefined;
   }): Promise<OntologyDocument> {
     const root = input.document;
     const directImports = root.imports ?? [];
@@ -2034,102 +2339,17 @@ export class DefaultRegistryService implements RegistryService {
       );
     }
     const rootKind = input.rootKind ?? root.kind;
-    const importedDocs: OntologyDocument[] = [];
-    const loaded = new Map<string, OntologyDocument>();
-    const visiting = new Set<string>();
-    if (input.selfVersion) visiting.add(input.selfVersion);
-    const visit = async (doc: OntologyDocument, depth: number): Promise<void> => {
-      if (depth > ONTOLOGY_MAX_IMPORT_DEPTH) {
-        throw new RegistryCoreError(
-          'ONTOLOGY_PACKAGE_INVALID',
-          `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: ontology import depth exceeds ${ONTOLOGY_MAX_IMPORT_DEPTH}.`,
-        );
-      }
-      const refs = doc.imports ?? [];
-      if (refs.length > ONTOLOGY_MAX_DIRECT_IMPORTS) {
-        throw new RegistryCoreError(
-          'ONTOLOGY_PACKAGE_INVALID',
-          `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: ontology may declare at most ${ONTOLOGY_MAX_DIRECT_IMPORTS} direct imports.`,
-        );
-      }
-      for (const ref of refs) {
-        if (visiting.has(ref.ontology_version)) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_CYCLE: ontology import cycle detected at ${ref.ontology_version}.`,
-          );
-        }
-        const node = await this.findOntologyPackageNode(ref.ontology_version);
-        if (!node) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_NOT_FOUND',
-            `Ontology import package not found: ${ref.ontology_version}`,
-          );
-        }
-        const sha = stringOrUndefined(node.properties['sha256']);
-        if (!sha || sha !== ref.sha256) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_DIGEST_MISMATCH: ontology import ${ref.ontology_version} does not match sha256 ${ref.sha256}.`,
-          );
-        }
-        if (node.properties['ontology_kind'] !== rootKind) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_KIND_MISMATCH: ontology import ${ref.ontology_version} kind does not match ${rootKind}.`,
-          );
-        }
-        if (loaded.has(ref.ontology_version)) continue;
-        let envelope: OntologyPackageLineageEnvelope;
-        try {
-          envelope = await this.readOntologyLineageEnvelope(node);
-        } catch (err) {
-          if (err instanceof RegistryCoreError) throw err;
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_INVALID: ontology import ${ref.ontology_version} could not be read.`,
-          );
-        }
-        let importedDoc: OntologyDocument;
-        try {
-          importedDoc = parseOntologyEnvelopeDocument({
-            ontology_format: envelope.ontology_format,
-            ontology_kind: envelope.ontology_kind,
-            reasoning_profile: envelope.reasoning_profile,
-            ontology: envelope.ontology,
-          }).document;
-        } catch (err) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_INVALID: ontology import ${ref.ontology_version} is invalid: ${
-              err instanceof Error ? err.message : 'unknown error'
-            }`,
-          );
-        }
-        if (importedDoc.kind !== rootKind) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_KIND_MISMATCH: ontology import ${ref.ontology_version} kind does not match ${rootKind}.`,
-          );
-        }
-        visiting.add(ref.ontology_version);
-        await visit(importedDoc, depth + 1);
-        visiting.delete(ref.ontology_version);
-        if (loaded.size >= ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES) {
-          throw new RegistryCoreError(
-            'ONTOLOGY_PACKAGE_INVALID',
-            `ONTOLOGY_IMPORT_LIMIT_EXCEEDED: import closure exceeds ${ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES} packages.`,
-          );
-        }
-        loaded.set(ref.ontology_version, importedDoc);
-        importedDocs.push(importedDoc);
-      }
-    };
-    await visit(root, 0);
+    const rootProfile = root.reasoning_profile ?? 'signet-owl-profile-v1';
+    const context = this.createOntologyImportClosureContext({
+      rootKind,
+      rootProfile,
+      selfVersion: input.selfVersion,
+    });
+    await this.loadOntologyImportRefsIntoContext(directImports, 1, context);
     try {
       return mergeImportedOntologyDocuments({
         root,
-        imported: importedDocs,
+        imported: context.documents,
         direct_imports: directImports,
       });
     } catch (err) {
@@ -2138,6 +2358,121 @@ export class DefaultRegistryService implements RegistryService {
       }
       throw err;
     }
+  }
+
+  private async resolveOntologyEnvelopeWithResolution(input: {
+    envelope: {
+      ontology_format?: unknown;
+      ontology?: unknown;
+      ontology_kind?: unknown;
+      reasoning_profile?: unknown;
+    };
+    kind?: OntologyDocument['kind'] | undefined;
+    selfVersion?: string | undefined;
+    resolveImports: boolean;
+  }): Promise<{
+    parsedEnvelope: ParsedOntologyEnvelopeDocument;
+    effectiveDocument: OntologyDocument;
+    projected?: ProjectedOwlOntology;
+  }> {
+    const envelope = input.envelope;
+    if (envelope.ontology_format === 'owl-turtle') {
+      if (typeof envelope.ontology !== 'string') {
+        throw new OwlOntologyError(
+          '[OWL_TURTLE_SYNTAX] ontology must be a Turtle string when ontology_format is "owl-turtle".',
+          'OWL_TURTLE_SYNTAX',
+        );
+      }
+      const envelopeKind =
+        envelope.ontology_kind === 'registry_shape' || envelope.ontology_kind === 'skill_area'
+          ? envelope.ontology_kind
+          : input.kind;
+      if (!envelopeKind) {
+        throw new OwlOntologyError(
+          '[OWL_AXIOM_UNSUPPORTED] owl-turtle ontology envelope requires ontology_kind.',
+          'OWL_AXIOM_UNSUPPORTED',
+        );
+      }
+      const profile = owlReasoningProfileFromValue(envelope.reasoning_profile);
+      if (ontologyProfileSupportsImportedIriResolution(profile) && input.resolveImports) {
+        const directImports = parseOwlOntologyTurtleImports(envelope.ontology, {
+          reasoning_profile: profile,
+        });
+        const context = this.createOntologyImportClosureContext({
+          rootKind: envelopeKind,
+          rootProfile: profile,
+          selfVersion: input.selfVersion,
+        });
+        const importedMaps = await this.loadOntologyImportRefsIntoContext(
+          directImports,
+          1,
+          context,
+        );
+        const projected = parseOwlOntologyTurtle(envelope.ontology, {
+          reasoning_profile: profile,
+          imported_class_iris: importedMaps.classIdByIri,
+          imported_property_iris: importedMaps.propertyIdByIri,
+        });
+        const localClassIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.iri_by_id)) {
+          localClassIdByIri.set(iri, id);
+        }
+        const localPropertyIdByIri = new Map<string, string>();
+        for (const [id, iri] of Object.entries(projected.property_iri_by_id ?? {})) {
+          localPropertyIdByIri.set(iri, id);
+        }
+        this.mergeOntologyIriMaps(
+          importedMaps.classIdByIri,
+          importedMaps.propertyIdByIri,
+          localClassIdByIri,
+          localPropertyIdByIri,
+          `ontology package ${input.selfVersion ?? '<input>'}`,
+        );
+        const document = ontologyDocumentFromProjected(projected, envelopeKind);
+        let effectiveDocument = document;
+        if (directImports.length > 0) {
+          try {
+            effectiveDocument = mergeImportedOntologyDocuments({
+              root: document,
+              imported: context.documents,
+              direct_imports: directImports,
+            });
+          } catch (err) {
+            if (err instanceof OntologyImportMergeError) {
+              throw new RegistryCoreError('ONTOLOGY_PACKAGE_INVALID', err.message);
+            }
+            throw err;
+          }
+        }
+        return {
+          parsedEnvelope: {
+            document,
+            format: 'owl-turtle',
+            reasoning_profile: profile,
+          },
+          effectiveDocument,
+          projected,
+        };
+      }
+      const parsedEnvelope = parseOntologyEnvelopeDocument(envelope, { kind: envelopeKind });
+      const effectiveDocument = input.resolveImports
+        ? await this.resolveEffectiveOntologyDocument({
+            document: parsedEnvelope.document,
+            selfVersion: input.selfVersion,
+            rootKind: parsedEnvelope.document.kind,
+          })
+        : parsedEnvelope.document;
+      return { parsedEnvelope, effectiveDocument };
+    }
+    const parsedEnvelope = parseOntologyEnvelopeDocument(envelope);
+    const effectiveDocument = input.resolveImports
+      ? await this.resolveEffectiveOntologyDocument({
+          document: parsedEnvelope.document,
+          selfVersion: input.selfVersion,
+          rootKind: parsedEnvelope.document.kind,
+        })
+      : parsedEnvelope.document;
+    return { parsedEnvelope, effectiveDocument };
   }
 
   private async resolveOntologyPackageSnapshot(ontologyVersion: string): Promise<OntologyDriftPackageSnapshot> {
@@ -2150,17 +2485,17 @@ export class DefaultRegistryService implements RegistryService {
     const envelope = await this.readOntologyLineageEnvelope(node);
     let document: OntologyDocument;
     try {
-      const parsed = parseOntologyEnvelopeDocument({
-        ontology_format: envelope.ontology_format,
-        ontology_kind: envelope.ontology_kind,
-        reasoning_profile: envelope.reasoning_profile,
-        ontology: envelope.ontology,
-      }).document;
-      document = await this.resolveEffectiveOntologyDocument({
-        document: parsed,
+      const resolved = await this.resolveOntologyEnvelopeWithResolution({
+        envelope: {
+          ontology_format: envelope.ontology_format,
+          ontology_kind: envelope.ontology_kind,
+          reasoning_profile: envelope.reasoning_profile,
+          ontology: envelope.ontology,
+        },
         selfVersion: ontologyVersion,
-        rootKind: parsed.kind,
+        resolveImports: true,
       });
+      document = resolved.effectiveDocument;
       assertOntologySatisfiable(document);
     } catch (err) {
       if (err instanceof RegistryCoreError && err.code === 'ONTOLOGY_PACKAGE_NOT_FOUND') {
@@ -2262,6 +2597,7 @@ export class DefaultRegistryService implements RegistryService {
     let reasoning_profile: OntologyReasoningProfile = 'signet-owl-profile-v1';
     let ontology: unknown = null;
     let document: OntologyDocument | null = null;
+    let preResolvedEffectiveDocument: OntologyDocument | null = null;
     let lineage: { supersedes_ontology_version?: string; superseded_by_ontology_versions: string[] } = {
       superseded_by_ontology_versions: [],
     };
@@ -2277,12 +2613,30 @@ export class DefaultRegistryService implements RegistryService {
       reasoning_profile = envelope.reasoning_profile;
       lineage = await this.readOntologyPackageLineageEvidence(artifactNode, envelope);
       try {
-        document = parseOntologyEnvelopeDocument({
-          ontology_format: envelope.ontology_format,
-          ontology_kind: envelope.ontology_kind,
-          reasoning_profile: envelope.reasoning_profile,
-          ontology: envelope.ontology,
-        }).document;
+        if (
+          envelope.ontology_format === 'owl-turtle' &&
+          ontologyProfileSupportsImportedIriResolution(envelope.reasoning_profile)
+        ) {
+          const resolved = await this.resolveOntologyEnvelopeWithResolution({
+            envelope: {
+              ontology_format: envelope.ontology_format,
+              ontology_kind: envelope.ontology_kind,
+              reasoning_profile: envelope.reasoning_profile,
+              ontology: envelope.ontology,
+            },
+            selfVersion: stringOrUndefined(node.properties['ontology_version']),
+            resolveImports: true,
+          });
+          document = resolved.parsedEnvelope.document;
+          preResolvedEffectiveDocument = resolved.effectiveDocument;
+        } else {
+          document = parseOntologyEnvelopeDocument({
+            ontology_format: envelope.ontology_format,
+            ontology_kind: envelope.ontology_kind,
+            reasoning_profile: envelope.reasoning_profile,
+            ontology: envelope.ontology,
+          }).document;
+        }
       } catch {
         document = null;
       }
@@ -2319,8 +2673,8 @@ export class DefaultRegistryService implements RegistryService {
     }
 
     const ontologyVersion = stringOrUndefined(node.properties['ontology_version']) ?? '';
-    let effectiveDocument = document;
-    if (document) {
+    let effectiveDocument = preResolvedEffectiveDocument ?? document;
+    if (document && !preResolvedEffectiveDocument) {
       try {
         effectiveDocument = await this.resolveEffectiveOntologyDocument({
           document,
@@ -6843,18 +7197,18 @@ export class DefaultRegistryService implements RegistryService {
       if (options?.strict && envelope.ontology_kind !== undefined && envelope.ontology_kind !== 'skill_area') {
         throw new RegistryCoreError(options.errorCode, `Ontology package ${ontologyVersion} is not a skill-area ontology.`);
       }
-      const parsedEnvelope = parseOntologyEnvelopeDocument({
-        ontology_format: envelope.ontology_format,
-        ontology_kind: envelope.ontology_kind ?? 'skill_area',
-        reasoning_profile: envelope.reasoning_profile,
-        ontology: envelope.ontology,
-      });
-      const document = await this.resolveEffectiveOntologyDocument({
-        document: parsedEnvelope.document,
+      const resolvedEnvelope = await this.resolveOntologyEnvelopeWithResolution({
+        envelope: {
+          ontology_format: envelope.ontology_format,
+          ontology_kind: envelope.ontology_kind ?? 'skill_area',
+          reasoning_profile: envelope.reasoning_profile,
+          ontology: envelope.ontology,
+        },
         selfVersion: ontologyVersion,
-        rootKind: parsedEnvelope.document.kind,
+        resolveImports: true,
       });
-      const format = parsedEnvelope.format;
+      const document = resolvedEnvelope.effectiveDocument;
+      const format = resolvedEnvelope.parsedEnvelope.format;
       if (options?.strict) {
         assertOntologySatisfiable(document);
       }
@@ -6890,7 +7244,7 @@ export class DefaultRegistryService implements RegistryService {
         version: ontologyVersion,
         document,
         format,
-        reasoning_profile: parsedEnvelope.reasoning_profile,
+        reasoning_profile: resolvedEnvelope.parsedEnvelope.reasoning_profile,
         sha256: sha ?? null,
         canonical_rdf_sha256: canonicalRdfSha256 ?? null,
         node_urn: node.urn,
@@ -13720,17 +14074,18 @@ export class DefaultRegistryService implements RegistryService {
               ontology_kind?: unknown;
               reasoning_profile?: unknown;
             };
-            const parsedDoc = parseOntologyEnvelopeDocument({
-              ontology_format: parsed.ontology_format,
-              ontology_kind: parsed.ontology_kind ?? 'skill_area',
-              reasoning_profile: parsed.reasoning_profile,
-              ontology: parsed.ontology,
-            }).document;
-            document = await this.resolveEffectiveOntologyDocument({
-              document: parsedDoc,
-              selfVersion: input.ontology_version,
-              rootKind: parsedDoc.kind,
-            });
+            document = (
+              await this.resolveOntologyEnvelopeWithResolution({
+                envelope: {
+                  ontology_format: parsed.ontology_format,
+                  ontology_kind: parsed.ontology_kind ?? 'skill_area',
+                  reasoning_profile: parsed.reasoning_profile,
+                  ontology: parsed.ontology,
+                },
+                selfVersion: input.ontology_version,
+                resolveImports: true,
+              })
+            ).effectiveDocument;
           } catch {
             document = null;
           }
@@ -14476,12 +14831,25 @@ export class DefaultRegistryService implements RegistryService {
         reasoning_profile?: unknown;
       };
       const description = stringOrUndefined(sourceNode.properties['description']);
-      const parsedSourceEnvelope = parseOntologyEnvelopeDocument({
-        ontology_format: envelope.ontology_format,
-        ontology_kind: envelope.ontology_kind ?? 'skill_area',
-        reasoning_profile: envelope.reasoning_profile,
-        ontology: envelope.ontology,
-      });
+      let resolvedSource;
+      try {
+        resolvedSource = await this.resolveOntologyEnvelopeWithResolution({
+          envelope: {
+            ontology_format: envelope.ontology_format,
+            ontology_kind: envelope.ontology_kind ?? 'skill_area',
+            reasoning_profile: envelope.reasoning_profile,
+            ontology: envelope.ontology,
+          },
+          selfVersion: input.source_ontology_version,
+          resolveImports: true,
+        });
+      } catch (err) {
+        throw new RegistryCoreError(
+          'DEFACTO_TERM_PROMOTE_INVALID',
+          `Source ontology could not be resolved: ${err instanceof Error ? err.message : 'unknown error'}`,
+        );
+      }
+      const parsedSourceEnvelope = resolvedSource.parsedEnvelope;
       const sourceFormat = parsedSourceEnvelope.format;
       const targetFormat = input.target_ontology_format ?? sourceFormat;
       if (targetFormat === 'legacy-json-v1' && sourceFormat === 'owl-turtle') {
@@ -14497,25 +14865,15 @@ export class DefaultRegistryService implements RegistryService {
       let iriById: Record<string, string> = {};
       let propertyIriById: Record<string, string> = {};
       if (sourceFormat === 'owl-turtle') {
-        const projected = parseOwlOntologyTurtle(envelope.ontology as string, {
-          reasoning_profile: parsedSourceEnvelope.reasoning_profile,
-        });
+        const projected =
+          resolvedSource.projected ??
+          parseOwlOntologyTurtle(envelope.ontology as string, {
+            reasoning_profile: parsedSourceEnvelope.reasoning_profile,
+          });
         iriById = projected.iri_by_id;
         propertyIriById = projected.property_iri_by_id ?? {};
       }
-      let effectiveSourceDocument = document;
-      try {
-        effectiveSourceDocument = await this.resolveEffectiveOntologyDocument({
-          document,
-          selfVersion: input.source_ontology_version,
-          rootKind: document.kind,
-        });
-      } catch (err) {
-        throw new RegistryCoreError(
-          'DEFACTO_TERM_PROMOTE_INVALID',
-          `Source ontology imports could not be resolved: ${err instanceof Error ? err.message : 'unknown error'}`,
-        );
-      }
+      const effectiveSourceDocument = resolvedSource.effectiveDocument;
       if (effectiveSourceDocument.concepts.some((concept) => concept.id === input.term)) {
         throw new RegistryCoreError('DEFACTO_TERM_PROMOTE_CONFLICT', `Term already exists in ontology: ${input.term}`);
       }
@@ -14544,13 +14902,9 @@ export class DefaultRegistryService implements RegistryService {
           supersedes_ontology_version: input.source_ontology_version,
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
-          ...(document.reasoning_profile === 'signet-owl-profile-v4'
-            ? { reasoning_profile: 'signet-owl-profile-v4' as const }
-            : document.reasoning_profile === 'signet-owl-profile-v3'
-              ? { reasoning_profile: 'signet-owl-profile-v3' as const }
-              : document.reasoning_profile === 'signet-owl-profile-v2'
-                ? { reasoning_profile: 'signet-owl-profile-v2' as const }
-                : {}),
+          ...(document.reasoning_profile
+            ? { reasoning_profile: document.reasoning_profile }
+            : {}),
           ontology: turtle,
           ...(description ? { description } : {}),
         });

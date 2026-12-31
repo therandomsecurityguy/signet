@@ -245,14 +245,23 @@ describe('ontology governance input/output schemas', () => {
         reasoning_profile_changed: true,
         changes: {
           ...driftReport.changes,
+          alias_changes: [
+            { concept_id: 'a', base_aliases: [], target_aliases: ['Alpha'] },
+          ],
           added_subclass_expressions: [
             {
               class_id: 'guardian',
               expression: {
-                type: 'restriction',
-                property: 'parentOf',
-                quantifier: 'some',
-                target: 'person',
+                type: 'union',
+                operands: [
+                  { type: 'class', id: 'person' },
+                  {
+                    type: 'restriction',
+                    property: 'parentOf',
+                    quantifier: 'some',
+                    target: 'person',
+                  },
+                ],
               },
             },
           ],
@@ -264,12 +273,20 @@ describe('ontology governance input/output schemas', () => {
             {
               property_id: 'p',
               base: { id: 'p', label: null, super_properties: [], domain: ['a'], range: [] },
-              target: { id: 'p', label: null, super_properties: [], domain: ['a'], range: ['b'] },
+              target: {
+                id: 'p',
+                label: null,
+                super_properties: [],
+                equivalent_properties: ['q'],
+                domain: ['a'],
+                range: ['b'],
+              },
             },
           ],
         },
         change_counts: {
           ...driftReport.change_counts,
+          alias_changes: 1,
           added_properties: 1,
           removed_properties: 0,
           changed_properties: 1,

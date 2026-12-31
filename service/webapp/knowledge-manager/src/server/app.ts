@@ -4070,7 +4070,19 @@ function clearOktaLoginCookies(c: Context, env: Env) {
 }
 
 function normalizeReturnTo(raw: string | undefined) {
-  if (!raw || !raw.startsWith('/')) {
+  if (
+    !raw ||
+    !raw.startsWith('/') ||
+    raw.startsWith('//') ||
+    raw.includes('\\') ||
+    /[\x00-\x1f\x7f]/.test(raw)
+  ) {
+    return '/';
+  }
+  try {
+    const parsed = new URL(raw, 'http://knowledge-manager.local');
+    if (parsed.origin !== 'http://knowledge-manager.local') return '/';
+  } catch {
     return '/';
   }
   return raw;

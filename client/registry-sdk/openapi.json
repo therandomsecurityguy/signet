@@ -10532,7 +10532,10 @@
                               "signet-owl-profile-v1",
                               "signet-owl-profile-v2",
                               "signet-owl-profile-v3",
-                              "signet-owl-profile-v4"
+                              "signet-owl-profile-v4",
+                              "signet-owl-profile-v5",
+                              "signet-owl-profile-v6",
+                              "signet-owl-profile-v7"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10701,7 +10704,10 @@
                       "signet-owl-profile-v1",
                       "signet-owl-profile-v2",
                       "signet-owl-profile-v3",
-                      "signet-owl-profile-v4"
+                      "signet-owl-profile-v4",
+                      "signet-owl-profile-v5",
+                      "signet-owl-profile-v6",
+                      "signet-owl-profile-v7"
                     ]
                   },
                   "description": {
@@ -10767,7 +10773,10 @@
                             "signet-owl-profile-v1",
                             "signet-owl-profile-v2",
                             "signet-owl-profile-v3",
-                            "signet-owl-profile-v4"
+                            "signet-owl-profile-v4",
+                            "signet-owl-profile-v5",
+                            "signet-owl-profile-v6",
+                            "signet-owl-profile-v7"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10911,7 +10920,10 @@
                             "signet-owl-profile-v1",
                             "signet-owl-profile-v2",
                             "signet-owl-profile-v3",
-                            "signet-owl-profile-v4"
+                            "signet-owl-profile-v4",
+                            "signet-owl-profile-v5",
+                            "signet-owl-profile-v6",
+                            "signet-owl-profile-v7"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11188,7 +11200,10 @@
                         "signet-owl-profile-v1",
                         "signet-owl-profile-v2",
                         "signet-owl-profile-v3",
-                        "signet-owl-profile-v4"
+                        "signet-owl-profile-v4",
+                        "signet-owl-profile-v5",
+                        "signet-owl-profile-v6",
+                        "signet-owl-profile-v7"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -13077,6 +13092,34 @@
                             ]
                           }
                         },
+                        "alias_changes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "concept_id": {
+                                "type": "string"
+                              },
+                              "base_aliases": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "target_aliases": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "concept_id",
+                              "base_aliases",
+                              "target_aliases"
+                            ]
+                          }
+                        },
                         "added_disjoint_pairs": {
                           "type": "array",
                           "items": {
@@ -13108,7 +13151,7 @@
                                 "type": "string"
                               },
                               "expression": {
-                                "oneOf": [
+                                "anyOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -13154,6 +13197,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "intersection"
                                         ]
                                       },
@@ -13175,6 +13239,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "complement"
                                         ]
                                       },
@@ -13185,6 +13270,23 @@
                                     "required": [
                                       "type",
                                       "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
                                     ]
                                   },
                                   {
@@ -13215,6 +13317,35 @@
                                       "property",
                                       "quantifier",
                                       "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier"
                                     ]
                                   }
                                 ]
@@ -13235,7 +13366,7 @@
                                 "type": "string"
                               },
                               "expression": {
-                                "oneOf": [
+                                "anyOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -13281,6 +13412,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "intersection"
                                         ]
                                       },
@@ -13302,6 +13454,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "complement"
                                         ]
                                       },
@@ -13312,6 +13485,23 @@
                                     "required": [
                                       "type",
                                       "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
                                     ]
                                   },
                                   {
@@ -13342,6 +13532,35 @@
                                       "property",
                                       "quantifier",
                                       "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier"
                                     ]
                                   }
                                 ]
@@ -13362,7 +13581,7 @@
                                 "type": "string"
                               },
                               "expression": {
-                                "oneOf": [
+                                "anyOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -13408,6 +13627,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "intersection"
                                         ]
                                       },
@@ -13429,6 +13669,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "complement"
                                         ]
                                       },
@@ -13439,6 +13700,23 @@
                                     "required": [
                                       "type",
                                       "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
                                     ]
                                   },
                                   {
@@ -13469,6 +13747,35 @@
                                       "property",
                                       "quantifier",
                                       "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier"
                                     ]
                                   }
                                 ]
@@ -13489,7 +13796,7 @@
                                 "type": "string"
                               },
                               "expression": {
-                                "oneOf": [
+                                "anyOf": [
                                   {
                                     "type": "object",
                                     "properties": {
@@ -13535,6 +13842,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "union"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "intersection"
                                         ]
                                       },
@@ -13556,6 +13884,27 @@
                                       "type": {
                                         "type": "string",
                                         "enum": [
+                                          "intersection"
+                                        ]
+                                      },
+                                      "operands": {
+                                        "type": "array",
+                                        "items": {
+                                          "nullable": true
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "operands"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
                                           "complement"
                                         ]
                                       },
@@ -13566,6 +13915,23 @@
                                     "required": [
                                       "type",
                                       "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "complement"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
                                     ]
                                   },
                                   {
@@ -13596,6 +13962,35 @@
                                       "property",
                                       "quantifier",
                                       "target"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "operand": {
+                                        "nullable": true
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier"
                                     ]
                                   }
                                 ]
@@ -13620,6 +14015,12 @@
                                 "nullable": true
                               },
                               "super_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "equivalent_properties": {
                                 "type": "array",
                                 "items": {
                                   "type": "string"
@@ -13660,6 +14061,12 @@
                                 "nullable": true
                               },
                               "super_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "equivalent_properties": {
                                 "type": "array",
                                 "items": {
                                   "type": "string"
@@ -13711,6 +14118,12 @@
                                       "type": "string"
                                     }
                                   },
+                                  "equivalent_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
                                   "domain": {
                                     "type": "array",
                                     "items": {
@@ -13743,6 +14156,12 @@
                                     "nullable": true
                                   },
                                   "super_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "equivalent_properties": {
                                     "type": "array",
                                     "items": {
                                       "type": "string"
@@ -13812,6 +14231,10 @@
                           "minimum": 0
                         },
                         "removed_parent_relationships": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "alias_changes": {
                           "type": "integer",
                           "minimum": 0
                         },
@@ -59344,6 +59767,34 @@
                                       ]
                                     }
                                   },
+                                  "alias_changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "concept_id": {
+                                          "type": "string"
+                                        },
+                                        "base_aliases": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "target_aliases": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "concept_id",
+                                        "base_aliases",
+                                        "target_aliases"
+                                      ]
+                                    }
+                                  },
                                   "added_disjoint_pairs": {
                                     "type": "array",
                                     "items": {
@@ -59375,7 +59826,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -59421,6 +59872,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -59442,6 +59914,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -59452,6 +59945,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -59482,6 +59992,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -59502,7 +60041,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -59548,6 +60087,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -59569,6 +60129,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -59579,6 +60160,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -59609,6 +60207,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -59629,7 +60256,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -59675,6 +60302,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -59696,6 +60344,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -59706,6 +60375,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -59736,6 +60422,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -59756,7 +60471,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -59802,6 +60517,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -59823,6 +60559,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -59833,6 +60590,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -59863,6 +60637,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -59887,6 +60690,12 @@
                                           "nullable": true
                                         },
                                         "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "equivalent_properties": {
                                           "type": "array",
                                           "items": {
                                             "type": "string"
@@ -59927,6 +60736,12 @@
                                           "nullable": true
                                         },
                                         "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "equivalent_properties": {
                                           "type": "array",
                                           "items": {
                                             "type": "string"
@@ -59978,6 +60793,12 @@
                                                 "type": "string"
                                               }
                                             },
+                                            "equivalent_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -60010,6 +60831,12 @@
                                               "nullable": true
                                             },
                                             "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "equivalent_properties": {
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
@@ -60079,6 +60906,10 @@
                                     "minimum": 0
                                   },
                                   "removed_parent_relationships": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "alias_changes": {
                                     "type": "integer",
                                     "minimum": 0
                                   },
@@ -60881,6 +61712,34 @@
                                       ]
                                     }
                                   },
+                                  "alias_changes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "concept_id": {
+                                          "type": "string"
+                                        },
+                                        "base_aliases": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "target_aliases": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "concept_id",
+                                        "base_aliases",
+                                        "target_aliases"
+                                      ]
+                                    }
+                                  },
                                   "added_disjoint_pairs": {
                                     "type": "array",
                                     "items": {
@@ -60912,7 +61771,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -60958,6 +61817,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -60979,6 +61859,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -60989,6 +61890,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -61019,6 +61937,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -61039,7 +61986,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -61085,6 +62032,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -61106,6 +62074,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -61116,6 +62105,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -61146,6 +62152,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -61166,7 +62201,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -61212,6 +62247,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -61233,6 +62289,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -61243,6 +62320,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -61273,6 +62367,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -61293,7 +62416,7 @@
                                           "type": "string"
                                         },
                                         "expression": {
-                                          "oneOf": [
+                                          "anyOf": [
                                             {
                                               "type": "object",
                                               "properties": {
@@ -61339,6 +62462,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "union"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "intersection"
                                                   ]
                                                 },
@@ -61360,6 +62504,27 @@
                                                 "type": {
                                                   "type": "string",
                                                   "enum": [
+                                                    "intersection"
+                                                  ]
+                                                },
+                                                "operands": {
+                                                  "type": "array",
+                                                  "items": {
+                                                    "nullable": true
+                                                  }
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "operands"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "complement"
                                                   ]
                                                 },
@@ -61370,6 +62535,23 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "complement"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type"
                                               ]
                                             },
                                             {
@@ -61400,6 +62582,35 @@
                                                 "property",
                                                 "quantifier",
                                                 "target"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "operand": {
+                                                  "nullable": true
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier"
                                               ]
                                             }
                                           ]
@@ -61424,6 +62635,12 @@
                                           "nullable": true
                                         },
                                         "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "equivalent_properties": {
                                           "type": "array",
                                           "items": {
                                             "type": "string"
@@ -61464,6 +62681,12 @@
                                           "nullable": true
                                         },
                                         "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "equivalent_properties": {
                                           "type": "array",
                                           "items": {
                                             "type": "string"
@@ -61515,6 +62738,12 @@
                                                 "type": "string"
                                               }
                                             },
+                                            "equivalent_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
                                             "domain": {
                                               "type": "array",
                                               "items": {
@@ -61547,6 +62776,12 @@
                                               "nullable": true
                                             },
                                             "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "equivalent_properties": {
                                               "type": "array",
                                               "items": {
                                                 "type": "string"
@@ -61616,6 +62851,10 @@
                                     "minimum": 0
                                   },
                                   "removed_parent_relationships": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "alias_changes": {
                                     "type": "integer",
                                     "minimum": 0
                                   },

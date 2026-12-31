@@ -1,7 +1,8 @@
 # Versioned OWL ontology profiles
 
-Signet's authored OWL support is a **bounded, totally-projected class/property
-profile**, not a full OWL 2 DL implementation and not an external reasoner.
+Signet's authored OWL/SKOS support is a **bounded, totally-projected
+class/property/vocabulary profile**, not a full OWL 2 DL implementation and not
+an external reasoner.
 Each profile is versioned so a normative ontology is never silently narrowed:
 every construct outside the selected profile is refused at registration with a
 stable error code, and every accepted axiom has executed semantics in the
@@ -163,10 +164,131 @@ property axioms and simple property restrictions**:
   re-parses with v4 and checks the normalized semantic signature and property
   IRI mapping).
 
-## Refusal matrix (profiles v1/v2/v3/v4)
+### `signet-owl-profile-v5`
 
-Profile v2 fails closed on every construct whose semantics it does not
-execute. Errors are thrown as `OwlOntologyError` with a stable `code` and a
+Profile v5 is the v4 class/property profile plus **bounded SKOS vocabulary
+mapping** for authored Turtle packages and legacy JSON documents:
+
+- `skos:Concept` named declarations are accepted as concept declarations
+  alongside (or instead of) `owl:Class`; at least one declared concept is still
+  required. A concept IRI may carry both `owl:Class` and `skos:Concept`.
+- `skos:prefLabel` (one string literal per concept, lexical form) maps to the
+  concept label. A concept may declare a label through exactly one of
+  `rdfs:label` or `skos:prefLabel`; multiple labels fail closed
+  (`OWL_SKOS_MAPPING_CONFLICT` when `skos:prefLabel` is involved or duplicated;
+  duplicate `rdfs:label` remains `OWL_AXIOM_UNSUPPORTED`). String literals with
+  `xsd:string` or a language
+  tag are accepted; numeric/other datatype literals are refused; language tags
+  are not preserved in the normalized label.
+- `skos:altLabel` string literals (at most 64 per concept, each 1–1000
+  characters) map to searchable concept aliases (`aliases: string[]` on
+  `OntologyConcept` and legacy JSON v5 concepts). Aliases participate in
+  semantic ontology search matching (reported as a label-surface match) but do
+  not change claim-binding concept ids.
+- `skos:broader` maps to a direct parent edge (subject narrower than object)
+  and `skos:narrower` maps to the inverse parent edge (object narrower than
+  subject) between declared/resolved concepts. Normalized subclass closure
+  computes transitive breadth.
+- All other `skos:*` terms and types — `skos:related`, `skos:definition`,
+  `skos:hiddenLabel`, `skos:inScheme`/`skos:topConceptOf`, `skos:ConceptScheme`,
+  `skos:broaderTransitive`/`narrowerTransitive`, mapping properties, ... — are
+  refused with `OWL_SKOS_UNSUPPORTED`. SKOS statements on non-concept subjects,
+  non-literal labels, malformed labels, or non-IRI broader/narrower targets
+  fail closed with `OWL_SKOS_MAPPING_CONFLICT`/`OWL_AXIOM_UNSUPPORTED`.
+- Imports remain exact local immutable refs; a v5 root may import v1–v5
+  packages (imported aliases union; label conflicts still fail closed). A
+  lower-profile root importing v5 fails closed with
+  `ONTOLOGY_IMPORT_PROFILE_MISMATCH`.
+- The canonical projection projects aliases as `skos:altLabel` literals and
+  maps SKOS concepts to the same canonical class/disjoint/label triples as
+  equivalent `owl:Class` concepts; the writer emits `skos:altLabel` for
+  aliases (and canonical OWL class/label/parent triples). Drift for v5+
+  adds `alias_changes` categories/counts. Semantic search matches aliases.
+
+### `signet-owl-profile-v6`
+
+Profile v6 is the v5 profile plus **cross-package imported IRI resolution**
+and **`owl:equivalentProperty`**:
+
+- Exact local immutable imports stay the only import mechanism (no network
+  imports, no mutable references). The loader resolves the import closure in
+  dependency order and builds deterministic mappings from **declared authored
+  IRIs** to concept/property ids across imported packages (legacy JSON imports
+  contribute no authored IRIs).
+- An importing profile v6/v7 package may reference imported class/property IRIs
+  in class-expression object position, restriction `onProperty`/targets,
+  property `rdfs:subPropertyOf`/`owl:equivalentProperty` targets, `rdfs:domain`/
+  `rdfs:range`, `skos:broader`/`narrower`, `owl:disjointWith`, and as subjects
+  of class/property axioms (`<importedClass> rdfs:subClassOf ...`,
+  `<importedProperty> rdfs:domain ...`). Imported-only subjects cannot be
+  redeclared, typed, labeled, or assigned a concept/property-id override in the
+  importing package; only axiom predicates are accepted. Referenced external
+  ids are materialized as stub concept/property entries on the importing
+  package document so standalone normalization, writer round-tripping, and
+  promotion preserve semantics before the effective merge deduplicates by id.
+- Imported IRI maps must be conflict-free across the closure: the same IRI
+  mapping to different ids, or resolving as both a concept and a property,
+  fails closed with `ONTOLOGY_IMPORT_IRI_CONFLICT` (wrapped as
+  `ONTOLOGY_PACKAGE_INVALID`). Unresolved external IRIs still fail closed with
+  `OWL_EXTERNAL_IRI_UNSUPPORTED`. A profile v6 root may import v1–v6 packages;
+  lower-profile roots importing v6 fail closed with
+  `ONTOLOGY_IMPORT_PROFILE_MISMATCH`.
+- `owl:equivalentProperty` between declared (or resolved imported) object
+  properties creates symmetric transitive property equivalence groups. Group
+  members share `rdfs:subPropertyOf` closure for existential/universal
+  restriction propagation, effective domains/ranges, and reverse restriction
+  equivalences. Cycles across equivalence groups (`p ≡ q`, `q ⊑ r`, `r ⊑ p`)
+  and self-equivalence fail closed with `OWL_PROPERTY_CYCLE`; `rdfs:subPropertyOf`
+  cycles remain refused. Legacy JSON v6 carries
+  `properties: [{ ..., equivalent_properties?: string[] }]`.
+- The canonical projection emits `owl:equivalentProperty` pairs for normalized
+  equivalence groups; package counts keep `properties`/`property_restrictions`,
+  and drift property changes include `equivalent_properties`. `owl:equivalentProperty`
+  is refused with `OWL_PROPERTY_AXIOM_UNSUPPORTED` in profiles v4/v5.
+
+### `signet-owl-profile-v7`
+
+Profile v7 is the v6 profile plus **bounded nested class expressions**:
+
+- Class expressions in `rdfs:subClassOf`/`owl:equivalentClass` may nest
+  `owl:unionOf`/`owl:intersectionOf` operands, `owl:complementOf` operands, and
+  `owl:someValuesFrom`/`owl:allValuesFrom` restriction targets recursively up
+  to **depth 4** (four nested operand levels) and a total **4096 expression
+  nodes** across the effective normalized document. Violations fail closed with
+  `OWL_LIMIT_EXCEEDED`. Blank-node expression graph cycles fail closed with
+  `OWL_EXPRESSION_CYCLE`. Profiles v1–v6 still refuse nested expressions with
+  `OWL_NESTED_EXPRESSION_UNSUPPORTED`.
+- Legacy JSON v7 expresses nested forms as
+  `{type:"union" | "intersection", operands: expression[]}`,
+  `{type:"complement", operand: expression}`, or
+  `{type:"restriction", property, quantifier, operand: expression}` in
+  `equivalences`/`subclass_expressions`; flat `members`/`id`/`target` forms
+  remain valid and normalize identically.
+- Executed bounded semantics: each nested subexpression is compiled
+  deterministically into an internal synthetic class
+  (`urn:sg:internal-expression:<sha256>`) with a flat equivalence definition
+  against named classes and internal nodes; the existing bounded class/property
+  fixpoint then reasons over the expanded internal model. Synthetic nodes never
+  appear in public `concepts`, `equivalences`, `subclass_expressions`,
+  `equivalence_groups`, `direct_parents`, `ancestors`, `disjoint_pairs`,
+  `unsatisfiable_classes`, canonical RDF projection, or read surfaces. Public
+  real-class relationships are projected back over real declared concepts only
+  (minimal real direct-parent edges and real ancestor closure). v7 nested
+  documents additionally derive common superclasses of union members
+  (`C ⊑ A ⊔ B` and `A ⊑ X`, `B ⊑ X` implies `C ⊑ X`) and validation checks
+  pairwise and multi-claim conjunction incompatibilities against the internal
+  model (including nested complement/intersection conflicts).
+- Nested expressions are canonically normalized recursively (commutative
+  operands deduped/sorted; single operands and all-class operands collapse to
+  flat forms), projected recursively to class-expression/RDF-list skolem
+  IRIs, written recursively by the deterministic writer, and diffed with
+  recursive expression structures. Profile v6 roots cannot import v7 packages
+  (`ONTOLOGY_IMPORT_PROFILE_MISMATCH`); v7 roots may import v1–v7 packages.
+
+## Refusal matrix (profiles v1/v2/v3/v4/v5/v6/v7)
+
+Every profile fails closed on constructs outside its executed subset.
+Errors are thrown as `OwlOntologyError` with a stable `code` and a
 `[CODE]` prefixed message; registration maps them to
 `ONTOLOGY_PACKAGE_INVALID` (HTTP 400).
 
@@ -180,35 +302,41 @@ execute. Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_CONCEPT_ID_INVALID` / `OWL_CONCEPT_ID_AMBIGUOUS` / `OWL_DUPLICATE_CONCEPT` | Invalid, colliding, or duplicate concept binding ids |
 | `OWL_EXTERNAL_IRI_UNSUPPORTED` | Undeclared/external class or property IRIs in axiom/restriction positions |
 | `OWL_UNKNOWN_CONCEPT` | Expression/subclass/disjoint references to unknown ids |
-| `OWL_SKOS_UNSUPPORTED` | Any `skos:*` predicate (semantics intentionally not projected) |
-| `OWL_IMPORTS_UNSUPPORTED` | `owl:imports` in profiles v1/v2 (use profile v3/v4 for local immutable imports; network imports are never supported) |
+| `OWL_SKOS_UNSUPPORTED` | Any `skos:*` term in v1–v4; in v5+ any SKOS term/type outside the bounded mapping (`skos:Concept`, `skos:prefLabel`, `skos:altLabel`, `skos:broader`, `skos:narrower`) |
+| `OWL_SKOS_MAPPING_CONFLICT` | Malformed/multiple SKOS labels, non-string/hidden labels, non-literal aliases, or non-IRI broader/narrower targets in v5+ |
+| `OWL_IMPORTS_UNSUPPORTED` | `owl:imports` in profiles v1/v2 (use profile v3+ for local immutable imports; network imports are never supported) |
 | `OWL_IMPORT_REF_INVALID` / `OWL_EXTERNAL_IMPORT_UNSUPPORTED` / `OWL_IMPORT_SUBJECT_UNSUPPORTED` | Malformed/non-local v3 import refs, HTTP/external import IRIs, or `owl:imports` outside the `owl:Ontology` header |
-| `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4 only named/malformed restriction subjects, predicates outside anonymous restrictions, and unsupported predicates (`hasValue`, `hasSelf`, cardinalities, `onClass`, `onDataRange`, ...) |
+| `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4+ only named/malformed restriction subjects, predicates outside anonymous restrictions, and unsupported predicates (`hasValue`, `hasSelf`, cardinalities, `onClass`, `onDataRange`, ...) |
 | `OWL_RESTRICTION_INVALID` | Malformed v4 restriction (missing/duplicate `owl:onProperty`, missing or both `someValuesFrom`/`allValuesFrom`, non-IRI property/target) |
-| `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4 datatype/annotation/characteristic property types, non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (`inverseOf`, `equivalentProperty`, `propertyDisjointWith`, `propertyChainAxiom`, `hasKey`, ...) |
-| `OWL_PROPERTY_ID_INVALID` / `OWL_PROPERTY_ID_AMBIGUOUS` / `OWL_PROPERTY_CYCLE` | Invalid/colliding v4 property ids or cyclic `rdfs:subPropertyOf` hierarchies |
-| `ONTOLOGY_IMPORT_PROFILE_MISMATCH` | A v3 root importing a v4 package with property/restriction semantics |
+| `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4+ datatype/annotation/characteristic property types, non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (and `owl:equivalentProperty` in v6+): `inverseOf`, `equivalentProperty` in v4/v5, `propertyDisjointWith`, `propertyChainAxiom`, `hasKey`, ... |
+| `OWL_PROPERTY_ID_INVALID` / `OWL_PROPERTY_ID_AMBIGUOUS` / `OWL_PROPERTY_CYCLE` | Invalid/colliding property ids, cyclic `rdfs:subPropertyOf` hierarchies, or self/equivalent-group cycles |
+| `ONTOLOGY_IMPORT_PROFILE_MISMATCH` | Any root importing a package with a higher reasoning profile (semantics would be narrowed) |
+| `ONTOLOGY_IMPORT_IRI_CONFLICT` | Resolved import-closure IRIs mapping to conflicting concept/property ids or both kinds (`ONTOLOGY_PACKAGE_INVALID` message) |
 | `OWL_INDIVIDUAL_AXIOM_UNSUPPORTED` | `owl:NamedIndividual`, `sameAs`, `differentFrom`, `distinctMembers` |
 | `OWL_ONE_OF_UNSUPPORTED` / `OWL_DISJOINT_UNION_UNSUPPORTED` | `owl:oneOf` and `owl:disjointUnionOf` |
 | `OWL_EXPRESSION_INVALID` / `OWL_EXPRESSION_ARITY_INVALID` | Malformed expressions or empty union/intersection lists |
 | `OWL_EXPRESSION_FORM_UNSUPPORTED` | `owl:unionOf`/`intersectionOf`/`complementOf` used directly on a named class instead of an anonymous expression object |
 | `OWL_EXPRESSION_SUBJECT_UNSUPPORTED` | Class expressions/RDF lists used as subjects of class axioms |
-| `OWL_NESTED_EXPRESSION_UNSUPPORTED` | Nested class expressions inside union/intersection lists or complement operands |
+| `OWL_NESTED_EXPRESSION_UNSUPPORTED` | Nested class expressions in profiles v1–v6 |
+| `OWL_EXPRESSION_CYCLE` | Blank-node class-expression graph cycles in v7 |
+| `OWL_ALIAS_INVALID` | Invalid concept aliases or aliases on a pre-v5 profile rejected by the normalized-model guard |
 | `OWL_DISJOINT_EXPRESSION_UNSUPPORTED` | Expression operands to `owl:disjointWith` |
 | `OWL_ALL_DISJOINT_INVALID` / `OWL_ALL_DISJOINT_ARITY_INVALID` | Non-anonymous or malformed `owl:AllDisjointClasses`, or fewer than two members |
 | `OWL_LIST_INVALID` / `OWL_LIST_CYCLE` | Malformed or cyclic RDF lists |
 | `OWL_AXIOM_UNSUPPORTED` | Any other statement on concepts, headers, expressions, or lists |
-| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, or 16 direct imports |
+| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, or 4096 nested-expression nodes |
 | `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds or 2,000,000 reasoning steps |
 | `OWL_ONTOLOGY_UNSATISFIABLE` | Any declared class is unsatisfiable under normalized semantics (registration fail-closed) |
 
-Deferred deliberately: property axioms beyond bounded v4 `owl:ObjectProperty`
-`rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range`, inverse/equivalent/disjoint/
-characteristic/chain/key axioms, datatype/cardinality/qualified restrictions,
-`owl:hasValue`/`owl:hasSelf`, SKOS semantics, individuals, nested property
-restrictions, and arbitrary blank-node axioms. A future profile version or
-optional external reasoner adapter may add these; they are not accepted
-today.
+Deferred deliberately: property characteristics (functional/inverse-
+functional/transitive/symmetric/asymmetric/reflexive/irreflexive),
+`owl:inverseOf`, `owl:propertyDisjointWith`, `owl:propertyChainAxiom`,
+`owl:hasKey`, datatype/annotation properties and datatype ranges,
+cardinality/qualified restrictions, `owl:hasValue`/`owl:hasSelf`, individuals,
+SKOS terms outside the bounded v5 mapping, nested expressions beyond the v7
+depth/node bounds, network or external-URI IRI resolution beyond exact local
+immutable packages, and an external reasoner adapter. A future profile version
+may add these; they are not accepted today.
 
 ## Normalized model and bounded reasoning
 
@@ -231,13 +359,24 @@ one deterministic `NormalizedOntology`:
   additionally derives `X ⊆ C` for any class `X` already below every member.
 - **Complement subclass axioms** (`C ⊆ ¬A`) are disjointness between `C` and
   `A`; `owl:AllDisjointClasses` is lowered to pairwise disjointness.
-- **Profile v4 property axioms**: named `super_properties` form a cycle-free
+- **Profile v4+ property axioms**: named `super_properties` form a cycle-free
   closure; existential restrictions propagate to superproperties and universal
   restrictions propagate to subproperties; effective domains/ranges include
   superproperty axioms; existential facts derive effective domain
   superclasses; reverse restriction equivalences derive subclass edges;
   existential witnesses with incompatible target/range/universal constraints
   (or unsatisfiable target classes) make the owning class unsatisfiable.
+- **Profile v5 aliases**: SKOS labels/aliases map into the single concept
+  label and sorted/deduped aliases (bounded by 64 per concept).
+- **Profile v6 equivalent properties**: symmetric transitive equivalence
+  groups cooperate with superproperty closure; group-level superproperty cycles
+  fail closed.
+- **Profile v7 nested expressions**: nested operands compile to deterministic
+  internal synthetic class nodes with flat equivalences before the bounded
+  fixpoint; public model output is filtered back to declared concepts (minimal
+  real direct parents, real ancestor closure, real disjoint pairs/groups) and
+  v7 adds union common-superclass inference. Validation checks pairwise and
+  multi-claim conjunction conflicts against the internal expanded model.
 - The reflexive transitive subclass closure is computed iteratively with
   visited sets (cycles converge; fixpoint rounds and reasoning steps are
   bounded). Claims bind to declared named concepts only; disjointness is
@@ -271,21 +410,31 @@ same plain hierarchy) digest identically:
   nodes (`owl:ObjectProperty`, `rdfs:label`/`subPropertyOf`/`domain`/`range`)
   and skolem restriction nodes (`owl:Restriction`, `owl:onProperty`,
   `owl:someValuesFrom`/`owl:allValuesFrom`).
+- v5 adds `skos:altLabel` triples for concept aliases.
+- v6 adds `owl:equivalentProperty` pairs for normalized property equivalence
+  groups.
+- v7 projects nested expressions recursively: nested operands/targets refer to
+  their own deterministic class-expression skolem IRIs inside `owl:unionOf`/
+  `intersectionOf` RDF lists, `owl:complementOf`, or restriction target
+  positions, with recursively deterministic list IRIs.
 
 ## Writer, promotion, and de-facto review
 
-The deterministic authored-OWL writer preserves profile v2/v3/v4 axioms (named
-and expression equivalences, subclass expressions, v4 object-property
-definitions and restrictions, normalized parents/disjoint pairs, and v3/v4
-local imports) and source class/property IRIs, and re-parses its own output to
-verify that the normalized semantic signature, property IRI mapping, and
-imports survive; any lossy document is refused.
+The deterministic authored-OWL writer preserves profile v2–v7 axioms (named
+and expression equivalences, nested subclass expressions, object-property
+definitions/restrictions/equivalentProperty groups, aliases, normalized
+parents/disjoint pairs, and local imports) and source class/property IRIs, and
+re-parses its own output to verify that the normalized semantic signature,
+property IRI mapping, and imports survive; any lossy document is refused.
+External imported-IRI references are materialized in the importing package as
+stub id entries and written as local declarations/axioms; the import refs keep
+the effective merged semantics identical by concept/property id.
 De-facto promotion writes into a NEW package version:
 
-- within-format OWL sources stay their profile (v2/v3/v4) and keep class/
+- within-format OWL sources stay their profile (v2–v7) and keep class/
   property IRIs and axioms;
-- legacy JSON v2/v3/v4 sources stay legacy JSON with all fields preserved;
-- one-way legacy JSON → authored OWL conversion carries v2/v3/v4 fields when present;
+- legacy JSON v2–v7 sources stay legacy JSON with all fields preserved;
+- one-way legacy JSON → authored OWL conversion carries v2–v7 fields when present;
 - authored OWL → legacy JSON remains refused (never drop class IRIs).
 
 ## Read surfaces
@@ -294,22 +443,24 @@ Ontology package details (API, MCP `registry.list_ontology_packages`/
 `registry.get_ontology_package`, TS/Python SDKs, CLI `ontology-packages`, and
 the read-only webapp `/packages` page) expose:
 
-- `reasoning_profile` (`signet-owl-profile-v1`, `signet-owl-profile-v2`,
-  `signet-owl-profile-v3`, or `signet-owl-profile-v4`)
+- `reasoning_profile` (`signet-owl-profile-v1` through
+  `signet-owl-profile-v7`)
 - `normalized_axiom_counts` (`concepts`, `subclass_relationships`,
-  `disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4
-  `properties`/`property_restrictions`; effective merged document for v3/v4)
-- `imports` (sorted `version@sha256:<hex>` local refs for profile v3/v4; empty for v1/v2)
+  `disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4+
+  `properties`/`property_restrictions`; effective merged document for v3+)
+- `imports` (sorted `version@sha256:<hex>` local refs for profile v3+; empty for v1/v2)
 - canonical RDF digest/artifact URN
 
-Profile v2/v3/v4 validation reports add ontology-layer reasoning evidence
+Profile v2–v7 validation reports add ontology-layer reasoning evidence
 (`ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
-`ontology_normalized_model_sha256`). Advisory drift reports for profile v2/v3/v4
+`ontology_normalized_model_sha256`). Advisory drift reports for profile v2–v7
 comparisons add `reasoning_profile_changed` and the additional change
 categories/counts (`added_equivalences`, `removed_equivalences`,
-`added_subclass_expressions`, `removed_subclass_expressions`, plus v4
-`added_properties`/`removed_properties`/`changed_properties`) while legacy v1
-drift responses keep their exact historical shape. Current declarations,
+`added_subclass_expressions`, `removed_subclass_expressions`, v5+
+`alias_changes`, and v4+ `added_properties`/`removed_properties`/
+`changed_properties`, including nested expression structures and equivalent
+property lists) while legacy v1 drift responses keep their exact historical
+shape. Current declarations,
 recertification impact, and revalidation consume the canonical semantic digest
 and normalized documents without changing lifecycle semantics. All read
 surfaces remain read-only; package creation stays API-only.

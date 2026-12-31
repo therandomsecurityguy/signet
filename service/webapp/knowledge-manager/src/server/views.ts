@@ -96,6 +96,7 @@ import type {
   WebhookDelivery,
   WebhookSubscription,
 } from './clients/registry-api.js';
+import type { OntologyDriftClassExpression } from './clients/registry-api.js';
 import { ARTIFACT_PREVIEW_MAX_BYTES } from './clients/registry-api.js';
 import type { SemanticTurkeyProjectsView } from './clients/semantic-turkey.js';
 // Inline page scripts. Rendered as <script>${CONSTANT}</script> so the
@@ -1374,6 +1375,7 @@ const DRIFT_CHANGE_COUNT_ROWS: Array<[keyof OntologyDriftChangeCounts, string]> 
   ['label_changes', 'label_changes'],
   ['added_parent_relationships', 'added_parent_relationships'],
   ['removed_parent_relationships', 'removed_parent_relationships'],
+  ['alias_changes', 'alias_changes'],
   ['added_disjoint_pairs', 'added_disjoint_pairs'],
   ['removed_disjoint_pairs', 'removed_disjoint_pairs'],
   ['added_equivalences', 'added_equivalences'],
@@ -1463,24 +1465,28 @@ function renderDriftChangeCounts(counts: OntologyDriftChangeCounts | null): stri
   );
 }
 
-function renderDriftExpression(expression: {
-  type: 'class' | 'union' | 'intersection' | 'complement' | 'restriction';
-  id?: string;
-  members?: string[];
-  property?: string;
-  quantifier?: 'some' | 'all';
-  target?: string;
-}): string {
+function renderDriftExpression(expression: OntologyDriftClassExpression): string {
+  if (expression.type === 'class') return expression.id;
   if (expression.type === 'union' || expression.type === 'intersection') {
-    return `${expression.type}(${(expression.members ?? []).join(', ')})`;
+    const parts = 'members' in expression
+      ? expression.members
+      : expression.operands.map((operand) => renderDriftExpression(operand));
+    return `${expression.type}(${parts.join(', ')})`;
   }
-  if (expression.type === 'complement') return `not ${expression.id ?? ''}`;
+  if (expression.type === 'complement') {
+    return 'id' in expression
+      ? `not ${expression.id}`
+      : `not (${renderDriftExpression(expression.operand)})`;
+  }
   if (expression.type === 'restriction') {
-    return `${expression.quantifier ?? ''}(${expression.property ?? ''}, ${expression.target ?? ''})`;
+    const target =
+      'target' in expression
+        ? expression.target
+        : renderDriftExpression(expression.operand);
+    return `${expression.quantifier}(${expression.property}, ${target})`;
   }
-  return expression.id ?? '';
+  return '';
 }
-
 function renderChangeGroupDetails(title: string, itemsHtml: string[]): string {
   const body =
     itemsHtml.length > 0
@@ -1513,6 +1519,12 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
       (a, b) => a.concept_id.localeCompare(b.concept_id) || a.parent_id.localeCompare(b.parent_id),
     )
     .map((rel) => `${escapeHtml(rel.concept_id)} → ${escapeHtml(rel.parent_id)}`);
+  const aliases = [...(changes.alias_changes ?? [])]
+    .sort((a, b) => a.concept_id.localeCompare(b.concept_id))
+    .map(
+      (change) =>
+        `${escapeHtml(change.concept_id)}: [${escapeHtml(change.base_aliases.join(', '))}] → [${escapeHtml(change.target_aliases.join(', '))}]`,
+    );
   const addedDisjoint = [...changes.added_disjoint_pairs]
     .sort((a, b) => `${a[0]}\u0000${a[1]}`.localeCompare(`${b[0]}\u0000${b[1]}`))
     .map(([left, right]) => `${escapeHtml(left)} ⨯ ${escapeHtml(right)}`);
@@ -1547,6 +1559,9 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
     renderChangeGroupDetails('Added disjoint pairs', addedDisjoint),
     renderChangeGroupDetails('Removed disjoint pairs', removedDisjoint),
   ];
+  if (changes.alias_changes !== undefined) {
+    groups.splice(2, 0, renderChangeGroupDetails('Alias changes', aliases));
+  }
   if (
     changes.added_equivalences !== undefined ||
     changes.removed_equivalences !== undefined ||
@@ -1572,7 +1587,7 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
     [...(entries ?? [])]
       .map(
         (property) =>
-          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.join(', ')}] domain=[${property.domain.join(', ')}] range=[${property.range.join(', ')}]`,
+          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.map(escapeHtml).join(', ')}]${(property.equivalent_properties ?? []).length > 0 ? ` equivalent=[${(property.equivalent_properties ?? []).map(escapeHtml).join(', ')}]` : ''} domain=[${property.domain.map(escapeHtml).join(', ')}] range=[${property.range.map(escapeHtml).join(', ')}]`,
       )
       .sort();
   if (
@@ -1589,9 +1604,21 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
           .map(
             (change) =>
               `${escapeHtml(change.property_id)}: ${escapeHtml(
-                JSON.stringify({ super: change.base.super_properties, domain: change.base.domain, range: change.base.range, label: change.base.label }),
+                JSON.stringify({
+                super: change.base.super_properties,
+                equivalent: change.base.equivalent_properties ?? [],
+                domain: change.base.domain,
+                range: change.base.range,
+                label: change.base.label,
+              }),
               )} → ${escapeHtml(
-                JSON.stringify({ super: change.target.super_properties, domain: change.target.domain, range: change.target.range, label: change.target.label }),
+                JSON.stringify({
+                super: change.target.super_properties,
+                equivalent: change.target.equivalent_properties ?? [],
+                domain: change.target.domain,
+                range: change.target.range,
+                label: change.target.label,
+              }),
               )}`,
           )
           .sort(),

@@ -4163,7 +4163,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4220,7 +4220,7 @@ export interface paths {
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
                         /** @enum {string} */
-                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
                         description?: string;
                     };
                 };
@@ -4244,7 +4244,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4284,7 +4284,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4405,7 +4405,7 @@ export interface paths {
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
                             /** @enum {string} */
-                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
                             normalized_axiom_counts: {
                                 concepts: number;
                                 subclass_relationships: number;
@@ -4983,6 +4983,11 @@ export interface paths {
                                     concept_id: string;
                                     parent_id: string;
                                 }[];
+                                alias_changes?: {
+                                    concept_id: string;
+                                    base_aliases: string[];
+                                    target_aliases: string[];
+                                }[];
                                 added_disjoint_pairs: string[][];
                                 removed_disjoint_pairs: string[][];
                                 added_equivalences?: {
@@ -4997,12 +5002,24 @@ export interface paths {
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "union";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "intersection";
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "intersection";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        operand?: unknown;
                                     } | {
                                         /** @enum {string} */
                                         type: "restriction";
@@ -5010,6 +5027,13 @@ export interface paths {
                                         /** @enum {string} */
                                         quantifier: "some" | "all";
                                         target: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        operand?: unknown;
                                     };
                                 }[];
                                 removed_equivalences?: {
@@ -5024,12 +5048,24 @@ export interface paths {
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "union";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "intersection";
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "intersection";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        operand?: unknown;
                                     } | {
                                         /** @enum {string} */
                                         type: "restriction";
@@ -5037,6 +5073,13 @@ export interface paths {
                                         /** @enum {string} */
                                         quantifier: "some" | "all";
                                         target: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        operand?: unknown;
                                     };
                                 }[];
                                 added_subclass_expressions?: {
@@ -5051,12 +5094,24 @@ export interface paths {
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "union";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "intersection";
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "intersection";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        operand?: unknown;
                                     } | {
                                         /** @enum {string} */
                                         type: "restriction";
@@ -5064,6 +5119,13 @@ export interface paths {
                                         /** @enum {string} */
                                         quantifier: "some" | "all";
                                         target: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        operand?: unknown;
                                     };
                                 }[];
                                 removed_subclass_expressions?: {
@@ -5078,12 +5140,24 @@ export interface paths {
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "union";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "intersection";
                                         members: string[];
                                     } | {
                                         /** @enum {string} */
+                                        type: "intersection";
+                                        operands: unknown[];
+                                    } | {
+                                        /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "complement";
+                                        operand?: unknown;
                                     } | {
                                         /** @enum {string} */
                                         type: "restriction";
@@ -5091,12 +5165,20 @@ export interface paths {
                                         /** @enum {string} */
                                         quantifier: "some" | "all";
                                         target: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        operand?: unknown;
                                     };
                                 }[];
                                 added_properties?: {
                                     id: string;
                                     label: string | null;
                                     super_properties: string[];
+                                    equivalent_properties?: string[];
                                     domain: string[];
                                     range: string[];
                                 }[];
@@ -5104,6 +5186,7 @@ export interface paths {
                                     id: string;
                                     label: string | null;
                                     super_properties: string[];
+                                    equivalent_properties?: string[];
                                     domain: string[];
                                     range: string[];
                                 }[];
@@ -5113,6 +5196,7 @@ export interface paths {
                                         id: string;
                                         label: string | null;
                                         super_properties: string[];
+                                        equivalent_properties?: string[];
                                         domain: string[];
                                         range: string[];
                                     };
@@ -5120,6 +5204,7 @@ export interface paths {
                                         id: string;
                                         label: string | null;
                                         super_properties: string[];
+                                        equivalent_properties?: string[];
                                         domain: string[];
                                         range: string[];
                                     };
@@ -5132,6 +5217,7 @@ export interface paths {
                                 label_changes: number;
                                 added_parent_relationships: number;
                                 removed_parent_relationships: number;
+                                alias_changes?: number;
                                 added_disjoint_pairs: number;
                                 removed_disjoint_pairs: number;
                                 added_equivalences?: number;
@@ -24336,6 +24422,11 @@ export interface paths {
                                             concept_id: string;
                                             parent_id: string;
                                         }[];
+                                        alias_changes?: {
+                                            concept_id: string;
+                                            base_aliases: string[];
+                                            target_aliases: string[];
+                                        }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
                                         added_equivalences?: {
@@ -24350,12 +24441,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24363,6 +24466,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -24377,12 +24487,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24390,6 +24512,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -24404,12 +24533,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24417,6 +24558,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -24431,12 +24579,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24444,12 +24604,20 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         added_properties?: {
                                             id: string;
                                             label: string | null;
                                             super_properties: string[];
+                                            equivalent_properties?: string[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24457,6 +24625,7 @@ export interface paths {
                                             id: string;
                                             label: string | null;
                                             super_properties: string[];
+                                            equivalent_properties?: string[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24466,6 +24635,7 @@ export interface paths {
                                                 id: string;
                                                 label: string | null;
                                                 super_properties: string[];
+                                                equivalent_properties?: string[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -24473,6 +24643,7 @@ export interface paths {
                                                 id: string;
                                                 label: string | null;
                                                 super_properties: string[];
+                                                equivalent_properties?: string[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -24485,6 +24656,7 @@ export interface paths {
                                         label_changes: number;
                                         added_parent_relationships: number;
                                         removed_parent_relationships: number;
+                                        alias_changes?: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
                                         added_equivalences?: number;
@@ -24727,6 +24899,11 @@ export interface paths {
                                             concept_id: string;
                                             parent_id: string;
                                         }[];
+                                        alias_changes?: {
+                                            concept_id: string;
+                                            base_aliases: string[];
+                                            target_aliases: string[];
+                                        }[];
                                         added_disjoint_pairs: string[][];
                                         removed_disjoint_pairs: string[][];
                                         added_equivalences?: {
@@ -24741,12 +24918,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24754,6 +24943,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -24768,12 +24964,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24781,6 +24989,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -24795,12 +25010,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24808,6 +25035,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -24822,12 +25056,24 @@ export interface paths {
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "union";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "intersection";
                                                 members: string[];
                                             } | {
                                                 /** @enum {string} */
+                                                type: "intersection";
+                                                operands: unknown[];
+                                            } | {
+                                                /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "complement";
+                                                operand?: unknown;
                                             } | {
                                                 /** @enum {string} */
                                                 type: "restriction";
@@ -24835,12 +25081,20 @@ export interface paths {
                                                 /** @enum {string} */
                                                 quantifier: "some" | "all";
                                                 target: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                operand?: unknown;
                                             };
                                         }[];
                                         added_properties?: {
                                             id: string;
                                             label: string | null;
                                             super_properties: string[];
+                                            equivalent_properties?: string[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24848,6 +25102,7 @@ export interface paths {
                                             id: string;
                                             label: string | null;
                                             super_properties: string[];
+                                            equivalent_properties?: string[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24857,6 +25112,7 @@ export interface paths {
                                                 id: string;
                                                 label: string | null;
                                                 super_properties: string[];
+                                                equivalent_properties?: string[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -24864,6 +25120,7 @@ export interface paths {
                                                 id: string;
                                                 label: string | null;
                                                 super_properties: string[];
+                                                equivalent_properties?: string[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -24876,6 +25133,7 @@ export interface paths {
                                         label_changes: number;
                                         added_parent_relationships: number;
                                         removed_parent_relationships: number;
+                                        alias_changes?: number;
                                         added_disjoint_pairs: number;
                                         removed_disjoint_pairs: number;
                                         added_equivalences?: number;

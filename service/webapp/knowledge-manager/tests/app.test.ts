@@ -62,6 +62,28 @@ describe('knowledge-manager app', () => {
     await expect(ready.json()).resolves.toEqual({ ok: true });
   });
 
+  it('rejects protocol-relative, backslash, or absolute return_to targets', async () => {
+    const app = buildApp({
+      env,
+      registryApi: makeRegistryApiClient(),
+      semanticTurkey: {
+        listProjects: async () => ({ status: 'not_configured', projects: [] }),
+      } satisfies SemanticTurkeyClient,
+      sessionStore: new InMemoryOperatorSessionStore({ ttlMinutes: env.SESSION_TTL_MINUTES }),
+    });
+    for (const unsafe of ['//evil.example/path', '/\\evil.example/path', 'https://evil.example/path']) {
+      const response = await app.request('/session/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ return_to: unsafe }).toString(),
+      });
+      expect(response.status, unsafe).toBe(303);
+      const location = response.headers.get('location') ?? '';
+      expect(location, unsafe).toMatch(/^\/\?session_flash=/);
+      expect(location, unsafe).not.toContain('evil.example');
+    }
+  });
+
   it('renders the home dashboard with work queues and API health', async () => {
     const app = buildApp({
       env,
