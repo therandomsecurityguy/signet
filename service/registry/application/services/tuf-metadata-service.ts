@@ -1524,9 +1524,6 @@ export class TufMetadataService {
     if (revoked) {
       return { repository_id: input.repository_id, target_path: input.target_path, valid: false, reason: 'TUF_PUBLICATION_REVOKED', publication_urn: custom.publication_urn, publication_verification_status: verification.verification_status };
     }
-    // Do not inherit the legacy empty-signature `every()` convenience: a TUF
-    // target allowlist still requires a real verified Signet publication
-    // signature (trusted-key or verified keyless), not a zero-check pass.
     if (
       verification.verification_status !== 'verified' ||
       verification.signature_checks.length === 0 ||

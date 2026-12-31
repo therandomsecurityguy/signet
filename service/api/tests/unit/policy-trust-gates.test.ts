@@ -134,7 +134,7 @@ async function attachAttestation(
   token: string,
   publicationUrn: string,
   predicateType: string,
-  artifactSha: string,
+  artifactSha: string | null,
   privateKey: KeyObject,
   keyRef: string,
 ) {
@@ -150,7 +150,7 @@ async function attachAttestation(
         {
           _type: 'https://in-toto.io/Statement/v1',
           predicateType,
-          subject: [{ name: 'signet/skill', digest: { sha256: artifactSha } }],
+          subject: artifactSha ? [{ name: 'signet/skill', digest: { sha256: artifactSha } }] : [],
           predicate: { buildType: 'https://signet.dev/build/v1' },
         },
         privateKey,
@@ -212,6 +212,13 @@ describe('policy-driven publication trust gates', () => {
     const publicationUrn = 'urn:sg:skill-version:skill:gate-provenance@v1';
     const { privateKey } = await registerTrustedKey(app, token, 'kms://build/gate-key', 'build-team');
 
+    await attachAttestation(
+      app, token, publicationUrn, 'https://slsa.dev/provenance/v1', null, privateKey, 'kms://build/gate-key',
+    );
+    const hints = await app.request('/v1/skills/skill:gate-provenance/versions/1/gate-hints');
+    await expect(hints.json()).resolves.toMatchObject({
+      gates: expect.arrayContaining([expect.objectContaining({ gate: 'require_build_provenance', satisfied: false })]),
+    });
     const blocked = await skillAction(app, token, 'skill:gate-provenance', 'certify');
     expect(blocked.status).toBe(409);
     await expect(blocked.json()).resolves.toMatchObject({

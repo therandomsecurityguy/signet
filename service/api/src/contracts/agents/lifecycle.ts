@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { entityKeySchema, registryUrnSchema } from '../keys.js';
+import { entityKeySchema, harnessNameSchema, registryUrnSchema } from '../keys.js';
 import { CreateDetachedSignatureInputSchema } from '../publication/envelope.js';
 import { GovernanceInputSchema } from '../skills/lifecycle.js';
 
@@ -22,6 +22,7 @@ const AgentDraftSkillRefInputSchema = z
 
 export const CreateAgentDraftInputSchema = z.object({
   artifact: AgentDraftArtifactInputSchema,
+  harness_name: harnessNameSchema.optional(),
   author: z.string().min(1).max(200),
   display_name: z.string().min(1).max(200).optional(),
   description: z.string().min(1).max(2_000).optional(),

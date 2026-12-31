@@ -44,11 +44,10 @@ Its first job is local-first bootstrap:
 - `registry-operator verify publication (--skill <key> | --agent <key>) --version <n> [--strict]`
   — server verdicts plus client-side checks (canonical digest recomputation,
   detached-signature verification against trusted keys fetched from the
-  registry). Reports `pqc_signatures` / `pqc_verified` (verified trusted-key
-  ML-DSA-65 coverage; keyless signatures never count). `--strict` additionally
-  requires the server verdict, at least one valid signature, and a matching
-  frozen-envelope artifact; the command exits non-zero when the publication
-  does not verify.
+  registry). Requires at least one valid signature and rejects invalid signatures.
+  Reports `pqc_signatures` and `pqc_verified` for verified trusted-key ML-DSA-65
+  signatures. `--strict` also requires server verification and checks the frozen
+  envelope digest when present. Verification failures exit non-zero.
 - `registry-operator verify artifact (--sha256 <hex> | --artifact-urn <urn>)`
   — downloads the bytes from `GET /v1/artifacts/{sha256}` and re-hashes them,
   including the `Content-Digest` header when present; exits non-zero on

@@ -11,10 +11,7 @@
  *   shapes: "<turtle source>", ...lifecycle gates }` — gates live at envelope
  *   top level because SHACL shapes have no place for lifecycle gates.
  *
- * `parsePolicyPackageEnvelope` is strict (throws) and used at registration.
- * Legacy reads preserve the pre-existing fail-soft behavior for malformed
- * ungated documents; required-ontology gates are mirrored on the graph node so
- * lifecycle reads can fail closed if their CAS payload becomes unreadable.
+ * Registration and enforcement share the same strict parser.
  */
 
 import { parseShapeDocument, ShapeDocumentError, type ShapeDocument } from './shacl-like-validator.js';

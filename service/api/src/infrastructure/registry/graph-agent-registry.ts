@@ -79,7 +79,10 @@ function mapRegistryError(err: unknown): ApiError {
       case 'SKILL_REFERENCE_INVALID':
         return new ApiError('SKILL_REFERENCE_INVALID', 400, err.message);
       case 'AGENT_CREATE_CONFLICT':
-        return new ApiError('AGENT_CREATE_CONFLICT', 409, err.message);
+      case 'AGENT_VERSION_VALIDATION_REQUIRED':
+      case 'POLICY_PACKAGE_INVALID':
+      case 'POLICY_PACKAGE_UNREADABLE':
+        return new ApiError(err.code, 409, err.message);
       case 'NAMESPACE_INVALID':
         return new ApiError(err.code, 400, err.message);
       case 'AGENT_CREATE_FAILED':

@@ -119,7 +119,7 @@ async function seedRegistry(deps: AppDependencies): Promise<SeededRegistry> {
   });
 
   const cleanArtifact = await deps.registryCas.put({
-    bytes: Buffer.from('verified publication bytes', 'utf8'),
+    bytes: Buffer.from('unsigned publication bytes', 'utf8'),
     media_type: 'text/markdown',
   });
   const revokedArtifact = await deps.registryCas.put({
@@ -299,11 +299,11 @@ describe('MCP registry read gates', () => {
       REGISTRY_READ_REQUIRE_VERIFIED: 'true',
     });
     try {
-      const clean = await callTool(baseUrl, token, 'registry.get_skill', {
+      const unsigned = await callTool(baseUrl, token, 'registry.get_skill', {
         skill_urn: skillUrn('skill:gated-clean'),
       });
-      expect(clean.status).toBe(200);
-      expect(clean.body.error).toBeNull();
+      expect(unsigned.body.result).toBeNull();
+      expect(unsigned.body.error?.code).toBe('REGISTRY_READ_DENIED_UNVERIFIED');
 
       const revoked = await callTool(baseUrl, token, 'registry.get_skill', {
         skill_urn: skillUrn('skill:gated-revoked'),
@@ -323,11 +323,11 @@ describe('MCP registry read gates', () => {
       expect(revokedArtifact.body.result).toBeNull();
       expect(revokedArtifact.body.error?.code).toBe('REGISTRY_READ_DENIED_REVOKED');
 
-      const verifiedArtifact = await callTool(baseUrl, token, 'registry.get_artifact', {
+      const unsignedArtifact = await callTool(baseUrl, token, 'registry.get_artifact', {
         sha256: seeded.cleanArtifactSha,
       });
-      expect(verifiedArtifact.status).toBe(200);
-      expect(verifiedArtifact.body.error).toBeNull();
+      expect(unsignedArtifact.body.result).toBeNull();
+      expect(unsignedArtifact.body.error?.code).toBe('REGISTRY_READ_DENIED_UNVERIFIED');
 
       const orphanArtifact = await callTool(baseUrl, token, 'registry.get_artifact', {
         sha256: seeded.orphanArtifactSha,

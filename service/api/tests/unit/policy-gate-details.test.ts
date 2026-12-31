@@ -381,7 +381,7 @@ describe('policy package gate details', () => {
     expect(await getGateHints(app, skillKey)).toEqual(hintsIntact);
   });
 
-  it('returns null gates for unverified or missing mocked CAS reads without disturbing gate hints', async () => {
+  it('returns null gate details and blocks lifecycle decisions for unverified or missing policy bytes', async () => {
     const { app, deps, token, objectsDir } = await buildTestApp();
     const policyVersion = 'legacy-gate-details-mock/v1';
     const skillKey = 'skill:policy-gate-details-mock';
@@ -445,14 +445,13 @@ describe('policy package gate details', () => {
 
       expect((await getPolicy(app, policyVersion)).gates).toBeNull();
       expect(findListedPolicy(await listPolicies(app), policyVersion).gates).toBeNull();
-      // Enforcement/gate hints resolve the stored policy independently of the
-      // read-only gate detail view and remain unchanged.
-      expect(await getGateHints(app, skillKey)).toEqual(hintsBefore);
+      expect(await getGateHints(app, skillKey)).toMatchObject({ would_publish: false, would_certify: false });
       expect(await readFile(objectPath)).toEqual(originalBytes);
       expect(await deps.graph.listNodesByType('ARTIFACT')).toEqual(artifactNodesBefore);
 
       mode = 'missing';
       const hintsWithMissingCas = await getGateHints(app, skillKey);
+      expect(hintsWithMissingCas).toMatchObject({ would_publish: false, would_certify: false });
       expect((await getPolicy(app, policyVersion)).gates).toBeNull();
       expect(findListedPolicy(await listPolicies(app), policyVersion).gates).toBeNull();
       expect(await getGateHints(app, skillKey)).toEqual(hintsWithMissingCas);

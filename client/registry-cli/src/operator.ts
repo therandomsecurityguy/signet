@@ -1234,7 +1234,7 @@ async function runVerifyPublication(env: Env, args: Record<string, string | bool
     }
   }
   const verified =
-    clientVerdict.canonical_json_sha256_matches && allSignaturesValid && strictFailures.length === 0;
+    clientVerdict.canonical_json_sha256_matches && validSignatures > 0 && allSignaturesValid && strictFailures.length === 0;
 
   console.log(
     JSON.stringify(
@@ -2433,7 +2433,7 @@ async function seedResolvedBootstrapManifest(env: Env, manifest: ResolvedBootstr
   }
 
   for (const agent of manifest.agents) {
-    await api.createAgent(agent, apiToken);
+    await api.createAgent(agent, apiToken, { validateIfRequired: true });
     if (agent.tags.length > 0) {
       await api.setAgentTags(agent.agent_key, agent.tags, apiToken);
     }

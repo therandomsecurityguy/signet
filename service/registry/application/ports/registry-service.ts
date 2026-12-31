@@ -1909,6 +1909,7 @@ export type SkillVersionOperationInput = {
 
 export type CreateAgentDraftInput = {
   agent_key: string;
+  harness_name?: string;
   /** Used only when this draft creates a new logical root. */
   namespace_id?: string;
   artifact: RegistryArtifactInput;

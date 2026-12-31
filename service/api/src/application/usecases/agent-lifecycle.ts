@@ -16,6 +16,7 @@ export class AgentLifecycleUseCase {
         ...(input.artifact.original_path ? { original_path: input.artifact.original_path } : {}),
       },
       author: input.author,
+      ...(input.harness_name ? { harness_name: input.harness_name } : {}),
       ...(input.display_name ? { display_name: input.display_name } : {}),
       ...(input.description ? { description: input.description } : {}),
       ...(input.source_path ? { source_path: input.source_path } : {}),
