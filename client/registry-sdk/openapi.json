@@ -10537,7 +10537,8 @@
                               "signet-owl-profile-v6",
                               "signet-owl-profile-v7",
                               "signet-owl-profile-v8",
-                              "signet-owl-profile-v9"
+                              "signet-owl-profile-v9",
+                              "signet-owl-profile-v10"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10711,7 +10712,8 @@
                       "signet-owl-profile-v6",
                       "signet-owl-profile-v7",
                       "signet-owl-profile-v8",
-                      "signet-owl-profile-v9"
+                      "signet-owl-profile-v9",
+                      "signet-owl-profile-v10"
                     ]
                   },
                   "description": {
@@ -10782,7 +10784,8 @@
                             "signet-owl-profile-v6",
                             "signet-owl-profile-v7",
                             "signet-owl-profile-v8",
-                            "signet-owl-profile-v9"
+                            "signet-owl-profile-v9",
+                            "signet-owl-profile-v10"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10931,7 +10934,8 @@
                             "signet-owl-profile-v6",
                             "signet-owl-profile-v7",
                             "signet-owl-profile-v8",
-                            "signet-owl-profile-v9"
+                            "signet-owl-profile-v9",
+                            "signet-owl-profile-v10"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11213,7 +11217,8 @@
                         "signet-owl-profile-v6",
                         "signet-owl-profile-v7",
                         "signet-owl-profile-v8",
-                        "signet-owl-profile-v9"
+                        "signet-owl-profile-v9",
+                        "signet-owl-profile-v10"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -13357,6 +13362,59 @@
                                       "property",
                                       "quantifier"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hasSelf"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
                                   }
                                 ]
                               }
@@ -13571,6 +13629,59 @@
                                       "type",
                                       "property",
                                       "quantifier"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hasSelf"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
                                     ]
                                   }
                                 ]
@@ -13787,6 +13898,59 @@
                                       "property",
                                       "quantifier"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hasSelf"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
+                                    ]
                                   }
                                 ]
                               }
@@ -14001,6 +14165,59 @@
                                       "type",
                                       "property",
                                       "quantifier"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "hasSelf"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cardinality"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "min",
+                                          "max",
+                                          "exact"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "integer",
+                                        "minimum": 0
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "kind",
+                                      "value"
                                     ]
                                   }
                                 ]
@@ -60164,6 +60381,59 @@
                                                 "property",
                                                 "quantifier"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -60378,6 +60648,59 @@
                                                 "type",
                                                 "property",
                                                 "quantifier"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
                                               ]
                                             }
                                           ]
@@ -60594,6 +60917,59 @@
                                                 "property",
                                                 "quantifier"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -60808,6 +61184,59 @@
                                                 "type",
                                                 "property",
                                                 "quantifier"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
                                               ]
                                             }
                                           ]
@@ -62241,6 +62670,59 @@
                                                 "property",
                                                 "quantifier"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62455,6 +62937,59 @@
                                                 "type",
                                                 "property",
                                                 "quantifier"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
                                               ]
                                             }
                                           ]
@@ -62671,6 +63206,59 @@
                                                 "property",
                                                 "quantifier"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
+                                              ]
                                             }
                                           ]
                                         }
@@ -62885,6 +63473,59 @@
                                                 "type",
                                                 "property",
                                                 "quantifier"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "hasSelf"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "cardinality"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "min",
+                                                    "max",
+                                                    "exact"
+                                                  ]
+                                                },
+                                                "value": {
+                                                  "type": "integer",
+                                                  "minimum": 0
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "kind",
+                                                "value"
                                               ]
                                             }
                                           ]

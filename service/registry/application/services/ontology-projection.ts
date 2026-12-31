@@ -116,6 +116,54 @@ function pushExpressionTriples(
 ): void {
   if (expression.type === 'class') return;
   const expressionIri = classExpressionSkolemIri(expression);
+  if (expression.type === 'hasSelf' || expression.type === 'cardinality') {
+    if (projected.has(expressionIri)) return;
+    projected.add(expressionIri);
+    triples.push({
+      subject: expressionIri,
+      predicate: RDF_TYPE_IRI,
+      object: { kind: 'iri', value: `${OWL_NS}Restriction` },
+    });
+    triples.push({
+      subject: expressionIri,
+      predicate: `${OWL_NS}onProperty`,
+      object: { kind: 'iri', value: ontologyPropertyIri(expression.property) },
+    });
+    if (expression.type === 'hasSelf') {
+      triples.push({
+        subject: expressionIri,
+        predicate: `${OWL_NS}hasSelf`,
+        object: { kind: 'literal', value: true },
+      });
+      return;
+    }
+    const qualified = expression.target !== undefined;
+    const predicate =
+      expression.kind === 'min'
+        ? qualified
+          ? `${OWL_NS}minQualifiedCardinality`
+          : `${OWL_NS}minCardinality`
+        : expression.kind === 'max'
+          ? qualified
+            ? `${OWL_NS}maxQualifiedCardinality`
+            : `${OWL_NS}maxCardinality`
+          : qualified
+            ? `${OWL_NS}qualifiedCardinality`
+            : `${OWL_NS}cardinality`;
+    triples.push({
+      subject: expressionIri,
+      predicate,
+      object: { kind: 'literal', value: expression.value },
+    });
+    if (expression.target !== undefined) {
+      triples.push({
+        subject: expressionIri,
+        predicate: `${OWL_NS}onClass`,
+        object: { kind: 'iri', value: ontologyConceptIri(expression.target) },
+      });
+    }
+    return;
+  }
   if (projected.has(expressionIri)) return;
   projected.add(expressionIri);
   const termIri = (term: OntologyClassExpression): string => {

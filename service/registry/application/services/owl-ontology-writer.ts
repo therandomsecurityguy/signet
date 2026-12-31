@@ -68,6 +68,26 @@ function expressionTurtle(
   propertyIriFor: (id: string) => string,
 ): string {
   if (expression.type === 'class') return `<${iriFor(expression.id)}>`;
+  if (expression.type === 'hasSelf') {
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; owl:hasSelf true ]`;
+  }
+  if (expression.type === 'cardinality') {
+    const target = expression.target;
+    const qualified = target !== undefined;
+    const predicate =
+      expression.kind === 'min'
+        ? qualified
+          ? 'owl:minQualifiedCardinality'
+          : 'owl:minCardinality'
+        : expression.kind === 'max'
+          ? qualified
+            ? 'owl:maxQualifiedCardinality'
+            : 'owl:maxCardinality'
+          : qualified
+            ? 'owl:qualifiedCardinality'
+            : 'owl:cardinality';
+    return `[ a owl:Restriction ; owl:onProperty <${propertyIriFor(expression.property)}> ; ${predicate} ${expression.value}${target !== undefined ? ` ; owl:onClass <${iriFor(target)}>` : ''} ]`;
+  }
   if (expression.type === 'complement') {
     return 'id' in expression
       ? `[ owl:complementOf <${iriFor(expression.id)}> ]`

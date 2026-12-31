@@ -26,6 +26,7 @@ import {
   ONTOLOGY_MAX_ALIASES,
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
+  ONTOLOGY_MAX_OBJECT_CARDINALITY,
   ONTOLOGY_MAX_PROPERTIES,
   ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS,
   ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH,
@@ -41,7 +42,9 @@ import {
   ontologyProfileSupportsClassExpressions,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsImports,
+  ontologyProfileSupportsHasSelf,
   ontologyProfileSupportsInverseOf,
+  ontologyProfileSupportsObjectCardinality,
   ontologyProfileSupportsPropertyCharacteristics,
   ontologyProfileSupportsPropertyChains,
   ontologyProfileSupportsPropertyDisjointWith,
@@ -69,6 +72,9 @@ export type OntologyConcept = {
  * bounded by depth and node limits. Union/intersection operands are
  * commutative and canonicalized deterministically.
  */
+export const ONTOLOGY_CARDINALITY_KINDS = ['min', 'max', 'exact'] as const;
+export type OntologyCardinalityKind = (typeof ONTOLOGY_CARDINALITY_KINDS)[number];
+
 export type OntologyClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
@@ -88,6 +94,14 @@ export type OntologyClassExpression =
       property: string;
       quantifier: 'some' | 'all';
       operand: OntologyClassExpression;
+    }
+  | { type: 'hasSelf'; property: string }
+  | {
+      type: 'cardinality';
+      property: string;
+      kind: OntologyCardinalityKind;
+      value: number;
+      target?: string;
     };
 
 export const ONTOLOGY_PROPERTY_CHARACTERISTICS = [
@@ -246,6 +260,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   const propertyIds = new Set(properties.map((property) => property.id));
   const allowRestrictions = ontologyProfileSupportsObjectProperties(profile);
   const allowNested = ontologyProfileSupportsNestedExpressions(profile);
+  const allowCardinality = ontologyProfileSupportsObjectCardinality(profile);
+  const allowHasSelf = ontologyProfileSupportsHasSelf(profile);
   const expressionBudget = { nodes: 0 };
   const equivalences = parseEquivalenceList(
     record['equivalences'],
@@ -254,6 +270,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     allowRestrictions,
     propertyIds,
     allowNested,
+    allowCardinality,
+    allowHasSelf,
     expressionBudget,
   );
   const subclassExpressions = parseSubclassExpressionList(
@@ -263,6 +281,8 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     allowRestrictions,
     propertyIds,
     allowNested,
+    allowCardinality,
+    allowHasSelf,
     expressionBudget,
   );
   if (!ontologyProfileSupportsImports(profile)) {
@@ -574,6 +594,8 @@ function parseEquivalenceList(
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
   allowNested = false,
+  allowCardinality = false,
+  allowHasSelf = false,
   budget: { nodes: number } = { nodes: 0 },
 ): OntologyEquivalence[] {
   if (raw === undefined) return [];
@@ -598,6 +620,8 @@ function parseEquivalenceList(
         allowRestrictions,
         propertyIds,
         allowNested,
+        allowCardinality,
+        allowHasSelf,
         0,
         budget,
       ),
@@ -612,9 +636,21 @@ function parseSubclassExpressionList(
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
   allowNested = false,
+  allowCardinality = false,
+  allowHasSelf = false,
   budget: { nodes: number } = { nodes: 0 },
 ): OntologySubclassExpression[] {
-  return parseEquivalenceList(raw, ids, field, allowRestrictions, propertyIds, allowNested, budget);
+  return parseEquivalenceList(
+    raw,
+    ids,
+    field,
+    allowRestrictions,
+    propertyIds,
+    allowNested,
+    allowCardinality,
+    allowHasSelf,
+    budget,
+  );
 }
 
 function parseClassExpression(
@@ -624,6 +660,8 @@ function parseClassExpression(
   allowRestrictions = false,
   propertyIds: Set<string> = new Set(),
   allowNested = false,
+  allowCardinality = false,
+  allowHasSelf = false,
   depth = 0,
   budget: { nodes: number } = { nodes: 0 },
 ): OntologyClassExpression {
@@ -679,6 +717,8 @@ function parseClassExpression(
         allowRestrictions,
         propertyIds,
         allowNested,
+        allowCardinality,
+        allowHasSelf,
         depth + 1,
         budget,
       ),
@@ -731,6 +771,8 @@ function parseClassExpression(
         allowRestrictions,
         propertyIds,
         allowNested,
+        allowCardinality,
+        allowHasSelf,
         depth + 1,
         budget,
       ),
@@ -783,13 +825,71 @@ function parseClassExpression(
         allowRestrictions,
         propertyIds,
         allowNested,
+        allowCardinality,
+        allowHasSelf,
         depth + 1,
         budget,
       ),
     };
   }
+  if (type === 'hasSelf') {
+    if (!allowHasSelf) {
+      throw new OntologyDocumentError(
+        `${context} hasSelf expression requires reasoning_profile "signet-owl-profile-v10" or later.`,
+        'OWL_RESTRICTION_UNSUPPORTED',
+      );
+    }
+    const property = record['property'];
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(`${context} hasSelf references unknown property: ${String(property)}`);
+    }
+    return { type: 'hasSelf', property };
+  }
+  if (type === 'cardinality') {
+    if (!allowCardinality) {
+      throw new OntologyDocumentError(
+        `${context} cardinality expression requires reasoning_profile "signet-owl-profile-v10" or later.`,
+        'OWL_RESTRICTION_UNSUPPORTED',
+      );
+    }
+    const property = record['property'];
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(`${context} cardinality references unknown property: ${String(property)}`);
+    }
+    const kind = record['kind'];
+    if (
+      kind !== 'min' &&
+      kind !== 'max' &&
+      kind !== 'exact'
+    ) {
+      throw new OntologyDocumentError(`${context} cardinality kind must be min, max, or exact.`);
+    }
+    const value = record['value'];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw new OntologyDocumentError(`${context} cardinality value must be a non-negative integer.`);
+    }
+    if (value > ONTOLOGY_MAX_OBJECT_CARDINALITY) {
+      throw new OntologyDocumentError(
+        `${context} cardinality value exceeds the limit of ${ONTOLOGY_MAX_OBJECT_CARDINALITY}.`,
+        'OWL_LIMIT_EXCEEDED',
+      );
+    }
+    const target = record['target'];
+    if (target !== undefined) {
+      if (typeof target !== 'string' || !ids.has(target)) {
+        throw new OntologyDocumentError(`${context} cardinality references unknown target class: ${String(target)}`);
+      }
+    }
+    return {
+      type: 'cardinality',
+      property,
+      kind,
+      value,
+      ...(typeof target === 'string' ? { target } : {}),
+    };
+  }
   throw new OntologyDocumentError(
-    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', or restriction' : ''}.`,
+    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', restriction' : ''}${allowHasSelf ? ', hasSelf' : ''}${allowCardinality ? ', or cardinality' : ''}.`,
   );
 }
 

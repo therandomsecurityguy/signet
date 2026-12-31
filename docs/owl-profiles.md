@@ -384,7 +384,58 @@ chains**:
   relational/class-level rules, not a complete OWL 2 DL role-consistency
   procedure.
 
-## Refusal matrix (profiles v1/v2/v3/v4/v5/v6/v7/v8/v9)
+### `signet-owl-profile-v10`
+
+Profile v10 is the v9 profile plus **bounded object-property cardinality
+restrictions and `owl:hasSelf`**:
+
+- Anonymous restrictions may use `owl:hasSelf true`
+  (legacy JSON `{ type: "hasSelf", property }`) and unqualified/qualified object
+  cardinality predicates `owl:minCardinality`, `owl:maxCardinality`,
+  `owl:cardinality`, `owl:minQualifiedCardinality`,
+  `owl:maxQualifiedCardinality`, `owl:qualifiedCardinality` (with required named
+  `owl:onClass` on qualified forms; legacy JSON
+  `{ type: "cardinality", property, kind: "min" | "max" | "exact", value, target? }`).
+  Cardinality values are non-negative integers **0–100**; malformed/ambiguous
+  forms fail closed with `OWL_RESTRICTION_INVALID`, oversized values with
+  `OWL_LIMIT_EXCEEDED`, and profiles v4–v9 refuse these forms with
+  `OWL_RESTRICTION_UNSUPPORTED`. Cardinality/hasSelf expressions participate in
+  v7 nested expressions recursively. A `hasSelf`/cardinality expression counts
+  as a property restriction in `property_restrictions`.
+- `hasSelf` executed consequences: it propagates to super/inverse roles, constrains
+  the owner class by the effective domain and range of the role, makes
+  `C ⊑ ∀R.T` imply `C ⊑ T`, makes unqualified functional / max-or-exact-1 roles
+  force any existential `R`-witness to equal the subject (so `C ⊑ ∃R.T ⇒ C ⊑ T`;
+  qualified max/exact-1 targets similarly when both subject and witness are
+  provably in the qualified class), contributes one required value slot, and
+  conflicts fail-closed with empty, asymmetric/irreflexive, or disjoint self-role
+  pairs (class unsatisfiable).
+- Object cardinality executed consequences (bounded open-world witness model,
+  not a complete OWL 2 DL tableau): constraints propagate to subclasses; exact
+  constraints contribute both min and max; min/exact > 0 propagates role domains
+  and requires compatible effective range/universal constraints; qualified
+  min/exact > 0 contributes an existential fact in the qualified target (feeding
+  target/chain/universal/functional rules); numeric lower bounds (max over
+  min/exact values) are checked against unqualified upper bounds
+  (maxCardinality/exact and functional max 1); existential/`hasSelf`/qualified
+  witness slots with pairwise incompatible fillers form a deterministic greedy
+  clique lower bound and conflict with insufficient upper bounds; qualified
+  maximums are checked against qualified minimums whose targets are subclasses
+  of the maximum target, disjoint qualified witness cliques, and unqualified
+  minimums when all role values are forced into the maximum target by a
+  subclass range/universal constraint; positive lower bounds on empty roles are
+  unsatisfiable. Equivalence axioms `C ≡ restriction` execute subclass
+  consequences and reverse-match applicable cardinality/hasSelf facts.
+  All reasoning remains bounded by the existing 4096 derived-fact, 512-round,
+  and 2,000,000-step budgets.
+- Canonical projection emits `owl:hasSelf` boolean restrictions and
+  cardinality predicates/integer literals/`owl:onClass`; writer round-trips
+  them; drift recursive expression structures include the new forms. Legacy
+  JSON vs authored Turtle documents with the same forms digest identically.
+  Imports merge them additively; lower-profile roots cannot import v10 packages
+  (`ONTOLOGY_IMPORT_PROFILE_MISMATCH`).
+
+## Refusal matrix (profiles v1/v2/v3/v4/v5/v6/v7/v8/v9/v10)
 
 Every profile fails closed on constructs outside its executed subset.
 Errors are thrown as `OwlOntologyError` with a stable `code` and a
@@ -405,8 +456,8 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_SKOS_MAPPING_CONFLICT` | Malformed/multiple SKOS labels, non-string/hidden labels, non-literal aliases, or non-IRI broader/narrower targets in v5+ |
 | `OWL_IMPORTS_UNSUPPORTED` | `owl:imports` in profiles v1/v2 (use profile v3+ for local immutable imports; network imports are never supported) |
 | `OWL_IMPORT_REF_INVALID` / `OWL_EXTERNAL_IMPORT_UNSUPPORTED` / `OWL_IMPORT_SUBJECT_UNSUPPORTED` | Malformed/non-local v3 import refs, HTTP/external import IRIs, or `owl:imports` outside the `owl:Ontology` header |
-| `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4+ only named/malformed restriction subjects, predicates outside anonymous restrictions, and unsupported predicates (`hasValue`, `hasSelf`, cardinalities, `onClass`, `onDataRange`, ...) |
-| `OWL_RESTRICTION_INVALID` | Malformed v4 restriction (missing/duplicate `owl:onProperty`, missing or both `someValuesFrom`/`allValuesFrom`, non-IRI property/target) |
+| `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4+ named/malformed restriction subjects and predicates outside anonymous restrictions; in v4–v9 `owl:hasSelf`, cardinality predicates, and `owl:onClass`; and in all profiles `owl:hasValue`, `onDataRange`, and qualified-cardinality constructs outside the bounded object fragment |
+| `OWL_RESTRICTION_INVALID` | Malformed restriction (missing/duplicate `owl:onProperty`, missing/multiple restriction predicates, conflicting `some`/`all`/cardinality/`hasSelf`, non-IRI property/target, `hasSelf` other than boolean `true`, negative/non-integer/unbounded cardinality, missing required `owl:onClass` or `onClass` on unqualified cardinality, non-named `onClass`) |
 | `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4+ datatype/annotation property types, property characteristics before v8, non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (plus `owl:equivalentProperty` in v6+, `owl:inverseOf`/characteristics in v8+, and `owl:propertyDisjointWith`/`owl:propertyChainAxiom` in v9+): `equivalentProperty` in v4/v5, `inverseOf`/characteristics before v8, `propertyDisjointWith`/`propertyChainAxiom` before v9, `hasKey`, ... |
 | `OWL_PROPERTY_ID_INVALID` / `OWL_PROPERTY_ID_AMBIGUOUS` / `OWL_PROPERTY_CYCLE` | Invalid/colliding property ids, cyclic `rdfs:subPropertyOf`/inverse role hierarchies, or self/equivalent-group cycles |
 | `OWL_PROPERTY_INVERSE_CONFLICT` | Conflicting or ambiguous `owl:inverseOf` declarations (for example a symmetric property/equivalence group with a distinct inverse, multiple distinct inverse targets, or conflicting imported inverse groups) |
@@ -425,14 +476,14 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_ALL_DISJOINT_INVALID` / `OWL_ALL_DISJOINT_ARITY_INVALID` | Non-anonymous or malformed `owl:AllDisjointClasses`, or fewer than two members |
 | `OWL_LIST_INVALID` / `OWL_LIST_CYCLE` | Malformed or cyclic RDF lists |
 | `OWL_AXIOM_UNSUPPORTED` | Any other statement on concepts, headers, expressions, or lists |
-| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, 4096 derived property facts, property chain length 8, 256 property-chain axioms, or 50,000 property-disjoint pairs (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/reasoning budget overflow) |
+| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, 4096 derived property facts, property chain length 8, 256 property-chain axioms, 50,000 property-disjoint pairs, or cardinality value 100 (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/reasoning budget overflow) |
 | `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds or 2,000,000 reasoning steps |
 | `OWL_ONTOLOGY_UNSATISFIABLE` | Any declared class is unsatisfiable under normalized semantics (registration fail-closed) |
 
 Deferred deliberately: `owl:hasKey`, datatype/annotation properties and datatype ranges,
-cardinality/qualified restrictions, `owl:hasValue`/`owl:hasSelf`, individuals,
+`owl:hasValue`, data-property cardinality/qualified data restrictions, individuals,
 SKOS terms outside the bounded v5 mapping, nested expressions beyond the v7
-depth/node bounds, incomplete role interactions outside the documented v8
+depth/node bounds, incomplete role interactions outside the documented v8/v9/v10
 bounded rules, network or external-URI IRI resolution beyond exact local
 immutable packages, and an external reasoner adapter. A future profile version
 may add these; they are not accepted today.
@@ -488,6 +539,10 @@ one deterministic `NormalizedOntology`:
   superroles empty; chain length-1 axioms join the role superproperty graph;
   length 2–8 chains (and inverse mirrors) derive existential facts over
   bounded chain paths within the existing derived-fact and reasoning budgets.
+- **Profile v10 cardinality and `hasSelf`**: owner-inherited cardinality/hasSelf
+  facts, qualified-min existential derivation, `hasSelf` domain/range/universal
+  and single-witness consequences, functional/max-1 witness equality, and the
+  bounded open-world numeric/qualified/disjoint-witness conflict checks.
 - The reflexive transitive subclass closure is computed iteratively with
   visited sets (cycles converge; fixpoint rounds and reasoning steps are
   bounded). Claims bind to declared named concepts only; disjointness is
@@ -535,10 +590,12 @@ same plain hierarchy) digest identically:
   `owl:inverseOf` pairs.
 - v9 projects canonical `owl:propertyDisjointWith` pairs and
   `owl:propertyChainAxiom` RDF lists with deterministic skolem list IRIs.
+- v10 projects `owl:hasSelf` boolean restrictions and cardinality predicates
+  with integer literals and optional `owl:onClass` restrictions.
 
 ## Writer, promotion, and de-facto review
 
-The deterministic authored-OWL writer preserves profile v2–v9 axioms (named
+The deterministic authored-OWL writer preserves profile v2–v10 axioms (named
 and expression equivalences, nested subclass expressions, object-property
 definitions/restrictions/equivalentProperty groups, aliases, normalized
 parents/disjoint pairs, and local imports) and source class/property IRIs, and
@@ -549,10 +606,10 @@ stub id entries and written as local declarations/axioms; the import refs keep
 the effective merged semantics identical by concept/property id.
 De-facto promotion writes into a NEW package version:
 
-- within-format OWL sources stay their profile (v2–v9) and keep class/
+- within-format OWL sources stay their profile (v2–v10) and keep class/
   property IRIs and axioms;
-- legacy JSON v2–v9 sources stay legacy JSON with all fields preserved;
-- one-way legacy JSON → authored OWL conversion carries v2–v9 fields when present;
+- legacy JSON v2–v10 sources stay legacy JSON with all fields preserved;
+- one-way legacy JSON → authored OWL conversion carries v2–v10 fields when present;
 - authored OWL → legacy JSON remains refused (never drop class IRIs).
 
 ## Read surfaces
@@ -562,16 +619,16 @@ Ontology package details (API, MCP `registry.list_ontology_packages`/
 the read-only webapp `/packages` page) expose:
 
 - `reasoning_profile` (`signet-owl-profile-v1` through
-  `signet-owl-profile-v9`)
+  `signet-owl-profile-v10`)
 - `normalized_axiom_counts` (`concepts`, `subclass_relationships`,
   `disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4+
   `properties`/`property_restrictions`; effective merged document for v3+)
 - `imports` (sorted `version@sha256:<hex>` local refs for profile v3+; empty for v1/v2)
 - canonical RDF digest/artifact URN
 
-Profile v2–v9 validation reports add ontology-layer reasoning evidence
+Profile v2–v10 validation reports add ontology-layer reasoning evidence
 (`ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
-`ontology_normalized_model_sha256`). Advisory drift reports for profile v2–v9
+`ontology_normalized_model_sha256`). Advisory drift reports for profile v2–v10
 comparisons add `reasoning_profile_changed` and the additional change
 categories/counts (`added_equivalences`, `removed_equivalences`,
 `added_subclass_expressions`, `removed_subclass_expressions`, v5+

@@ -53,6 +53,14 @@ export const OntologyDriftClassExpressionSchema = z.union([
     quantifier: z.enum(['some', 'all']),
     operand: z.unknown(),
   }),
+  z.object({ type: z.literal('hasSelf'), property: z.string() }),
+  z.object({
+    type: z.literal('cardinality'),
+    property: z.string(),
+    kind: z.enum(['min', 'max', 'exact']),
+    value: z.number().int().nonnegative(),
+    target: z.string().optional(),
+  }),
 ]);
 
 export const OntologyDriftPropertyCharacteristicSchema = z.enum([

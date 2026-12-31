@@ -154,6 +154,31 @@ const driftFixture: OntologyDriftReport = {
     removed_parent_relationships: [{ concept_id: 'c3', parent_id: 'c1' }],
     added_disjoint_pairs: [['b', 'a']],
     removed_disjoint_pairs: [['d', 'c']],
+    added_subclass_expressions: [
+      {
+        class_id: 'guardian',
+        expression: {
+          type: 'union',
+          operands: [
+            { type: 'class', id: 'person' },
+            {
+              type: 'restriction',
+              property: 'parentOf',
+              quantifier: 'some',
+              target: 'person',
+            },
+            { type: 'hasSelf', property: 'parentOf' },
+            {
+              type: 'cardinality',
+              property: 'parentOf',
+              kind: 'min',
+              value: 2,
+              target: 'person',
+            },
+          ],
+        },
+      },
+    ],
     changed_properties: [
       {
         property_id: '<script>alert(2)</script>',
@@ -640,6 +665,8 @@ describe('GET /ontology-governance', () => {
     expect(html).not.toContain('<u>domain</u>');
     expect(html).toContain('&lt;u&gt;domain&lt;/u&gt;');
     expect(html).not.toContain('<em>inv</em>');
+    expect(html).toContain('self(parentOf)');
+    expect(html).toContain('min(parentOf, 2, person)');
     expect(html).toContain('&quot;characteristics&quot;:[&quot;functional&quot;]');
     expect(html).toContain('&lt;em&gt;inv&lt;/em&gt;');
     expect(html).not.toContain('<strong>disjoint</strong>');
