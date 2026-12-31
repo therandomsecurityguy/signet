@@ -8,6 +8,8 @@ import sqlite3 from 'sqlite3';
 import { FsCasArtifactStore } from '../../../registry/domain/signet/db/graph/freeform/registry/artifact-store.js';
 import type { D1ClientLike } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-client.js';
 import { D1GraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/d1-graph-store.js';
+import { buildRegistryCore } from '../../../registry/application/build-registry-core.js';
+import { computeMerkleRoot } from '../../../registry/application/services/merkle-log.js';
 import { GraphWriteGate } from '../../../registry/application/services/graph-write-gate.js';
 import { InMemoryGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/graph-store.js';
 import { JsonFileGraphStore } from '../../../registry/domain/signet/db/graph/freeform/registry/json-file-graph-store.js';
@@ -123,6 +125,76 @@ describe('governance/certification backend validation pack', () => {
     } finally {
       await connection.close().catch(() => undefined);
     }
+  });
+
+  it.each(['json_file', 'd1'] as const)('preserves concurrent governance appends on %s', async (backend) => {
+    const tmp = await makeTempDir('concurrent-log');
+    const { graph, service } = buildRegistryCore({
+      graph_backend: backend,
+      objects_dir: path.join(tmp, 'objects'),
+      graph_state_file: path.join(tmp, 'graph.json'),
+      ...(backend === 'd1' ? { d1_client: (await openSqliteD1Client(path.join(tmp, 'graph.sqlite'))).client } : {}),
+    });
+    const writers = 8;
+    let waiting = 0;
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => { release = resolve; });
+    const read = graph.getNode.bind(graph);
+    graph.getNode = async (urn) => {
+      const node = await read(urn);
+      if (urn === 'urn:sg:governance-log:registry' && !node) {
+        if (++waiting === writers) release();
+        await barrier;
+      }
+      return node;
+    };
+
+    const results = await Promise.all(Array.from({ length: writers }, (_, i) => service.createSkillDraft({
+      skill_key: 'skill:log-' + i, author: 'writer', artifact: { content: 'draft-' + i, encoding: 'utf8' },
+    })));
+    const state = await service.getGovernanceLogState();
+    expect(state.tree_size).toBe(writers);
+    expect((await service.replayGovernanceLog()).consistent).toBe(true);
+    const positions = new Set<number>();
+    for (const { task } of results) {
+      const stored = await graph.getNode(task.task.urn);
+      const index = stored?.properties['log_leaf_index'] as number;
+      positions.add(index);
+      expect(stored?.properties).toMatchObject({
+        status: 'completed',
+        governance_event_artifact_urn: state.leaves[index]!.event_artifact_urn,
+        log_tree_size: index + 1,
+        log_root_hash: computeMerkleRoot(state.leaves.slice(0, index + 1).map((leaf) => leaf.leaf_hash)),
+      });
+    }
+    expect(positions.size).toBe(writers);
+  });
+
+  it('does not overwrite a conflicting or inconsistent log', async () => {
+    const { graph, service } = buildRegistryCore({
+      graph_backend: 'memory', objects_dir: await makeTempDir('contended-log'),
+    });
+    const draft = (key: string) => service.createSkillDraft({
+      skill_key: 'skill:' + key, author: 'writer', artifact: { content: key, encoding: 'utf8' },
+    });
+    await draft('first');
+    const log = (await graph.listNodesByType('GOVERNANCE_LOG'))[0]!;
+    let attempts = 0;
+    const replace = graph.replaceNodeIfUnchanged.bind(graph);
+    graph.replaceNodeIfUnchanged = async (node, expected) => {
+      if (node.urn !== log.urn) return replace(node, expected);
+      attempts++;
+      return { updated: false, node: log };
+    };
+    await expect(draft('contended')).rejects.toMatchObject({ code: 'GOVERNANCE_LOG_APPEND_CONFLICT' });
+    graph.replaceNodeIfUnchanged = replace;
+    expect(attempts).toBeGreaterThan(1);
+    expect(await graph.getNode(log.urn)).toEqual(log);
+    const contended = (await graph.listNodesByType('TASK')).find((task) => task.properties['skill_key'] === 'skill:contended');
+    expect(contended?.properties['status']).toBe('pending');
+
+    await graph.upsertNode({ ...log, properties: { ...log.properties, root_hash: '0'.repeat(64) } });
+    await expect(draft('inconsistent')).rejects.toMatchObject({ code: 'GOVERNANCE_LOG_INVALID' });
   });
 
   it('passes through the serialized write-gate composition path', async () => {

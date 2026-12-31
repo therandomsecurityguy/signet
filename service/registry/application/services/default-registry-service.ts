@@ -13843,7 +13843,7 @@ export class DefaultRegistryService implements RegistryService {
       properties: {
         task_id,
         operation: input.operation,
-        status: input.status,
+        status: input.status === 'completed' ? 'pending' : input.status,
         author: input.author,
         occurred_at: occurredAt,
         ...(input.skill_key ? { skill_key: input.skill_key } : {}),
@@ -13975,14 +13975,14 @@ export class DefaultRegistryService implements RegistryService {
   }) {
     const targetNode = await this.deps.graph.getNode(input.target_urn);
     if (!targetNode || (targetNode.entity_type !== 'SKILL_VERSION' && targetNode.entity_type !== 'AGENT_VERSION')) {
-      return;
+      throw new RegistryCoreError('GOVERNANCE_LOG_INVALID', 'Missing governance event target.');
     }
     const logicalUrn = input.skill_key
       ? skillUrn(input.skill_key)
       : input.agent_key
         ? agentUrn(input.agent_key)
         : undefined;
-    if (!logicalUrn) return;
+    if (!logicalUrn) throw new RegistryCoreError('GOVERNANCE_LOG_INVALID', 'Missing governance event identity.');
     const policyVersion =
       input.auto_recertify_job?.policy_version ??
       input.policy_version ??
@@ -14037,50 +14037,56 @@ export class DefaultRegistryService implements RegistryService {
       },
     });
 
-    // Append the event to the internal append-only Merkle log.
-    const existing = await this.deps.graph.getNode(GOVERNANCE_LOG_URN);
-    const leafHashes = [
-      ...(Array.isArray(existing?.properties['leaf_hashes']) ? (existing.properties['leaf_hashes'] as string[]) : []),
-    ];
-    const eventUrns = [
-      ...(Array.isArray(existing?.properties['event_artifact_urns'])
-        ? (existing.properties['event_artifact_urns'] as string[])
-        : []),
-    ];
-    leafHashes.push(rfc6962LeafHash(canonical).toString('hex'));
-    eventUrns.push(eventArtifactUrn);
-    const treeSize = leafHashes.length;
-    const rootHash = computeMerkleRoot(leafHashes);
-    await this.deps.graph.upsertNode({
-      urn: GOVERNANCE_LOG_URN,
-      entity_type: 'GOVERNANCE_LOG',
-      properties: {
-        log_id: 'registry-governance',
-        log_type: 'internal-merkle',
-        tree_size: treeSize,
-        root_hash: rootHash,
-        leaf_hashes: leafHashes,
-        event_artifact_urns: eventUrns,
-        updated_at: nowIso(),
+    const leafHash = rfc6962LeafHash(canonical).toString('hex');
+    const { tree_size: treeSize, root_hash: rootHash } = await this.replaceNodeAtomically(
+      GOVERNANCE_LOG_URN,
+      'GOVERNANCE_LOG',
+      (previous) => {
+        const hashes = previous ? previous['leaf_hashes'] : [];
+        const events = previous ? previous['event_artifact_urns'] : [];
+        if (
+          !Array.isArray(hashes) || !Array.isArray(events) ||
+          hashes.length !== events.length ||
+          !hashes.every((hash) => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)) ||
+          !events.every((urn) => typeof urn === 'string' && /^urn:sg:artifact:sha256:[0-9a-f]{64}$/.test(urn)) ||
+          (previous && (
+            hashes.length === 0 ||
+            previous['tree_size'] !== hashes.length ||
+            previous['root_hash'] !== computeMerkleRoot(hashes)
+          ))
+        ) {
+          throw new RegistryCoreError('GOVERNANCE_LOG_INVALID', 'Cannot append to an inconsistent governance log.');
+        }
+        const leafHashes = [...hashes, leafHash];
+        return {
+          log_id: 'registry-governance',
+          log_type: 'internal-merkle',
+          tree_size: leafHashes.length,
+          root_hash: computeMerkleRoot(leafHashes),
+          leaf_hashes: leafHashes,
+          event_artifact_urns: [...events, eventArtifactUrn],
+          updated_at: nowIso(),
+        };
       },
-    });
+    );
 
     // Record the log position on the TASK for forensic inspection.
     const taskNode = await this.deps.graph.getNode(input.task_urn);
-    if (taskNode) {
-      await this.deps.graph.upsertNode({
-        urn: taskNode.urn,
-        entity_type: 'TASK',
-        properties: {
-          ...taskNode.properties,
-          governance_event_artifact_urn: eventArtifactUrn,
-          governance_event_sha256: eventSha,
-          log_leaf_index: treeSize - 1,
-          log_tree_size: treeSize,
-          log_root_hash: rootHash,
-        },
-      });
+    if (taskNode?.entity_type !== 'TASK') {
+      throw new RegistryCoreError('GOVERNANCE_LOG_INVALID', 'Missing governance event task.');
     }
+    await this.deps.graph.upsertNode({
+      ...taskNode,
+      properties: {
+        ...taskNode.properties,
+        status: 'completed',
+        governance_event_artifact_urn: eventArtifactUrn,
+        governance_event_sha256: eventSha,
+        log_leaf_index: treeSize - 1,
+        log_tree_size: treeSize,
+        log_root_hash: rootHash,
+      },
+    });
 
     // Stage the event digest through the Tessera sidecar when configured,
     // anchoring the internal log to the external transparency backend.
@@ -14376,43 +14382,33 @@ export class DefaultRegistryService implements RegistryService {
     }
   }
 
-  private async replaceNodeAtomically(
+  private async replaceNodeAtomically<T extends GraphNode['properties']>(
     urn: string,
-    entityType: 'DEFACTO_OBSERVATION_TERM' | 'DEFACTO_OBSERVATION_STATE',
-    buildNext: (existingProperties: Record<string, unknown> | null) => Record<string, unknown>,
-  ): Promise<GraphNode> {
+    entityType: 'DEFACTO_OBSERVATION_TERM' | 'DEFACTO_OBSERVATION_STATE' | 'GOVERNANCE_LOG',
+    buildNext: (existingProperties: GraphNode['properties'] | null) => T,
+  ): Promise<T> {
     let observed = await this.deps.graph.getNode(urn);
-    const attempts = 16;
+    const isLog = entityType === 'GOVERNANCE_LOG';
+    const conflict = isLog ? 'GOVERNANCE_LOG_APPEND_CONFLICT' : 'DEFACTO_OBSERVATION_CONFLICT';
+    const attempts = isLog ? 64 : 16;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       if (observed && observed.entity_type !== entityType) {
-        throw new RegistryCoreError('DEFACTO_OBSERVATION_CONFLICT', 'De facto observation node has an unexpected type.');
+        throw new RegistryCoreError(conflict, 'Registry node has an unexpected type.');
       }
+      const properties = buildNext(observed?.properties ?? null);
+      const next = { urn, entity_type: entityType, properties };
       if (!observed) {
-        const inserted = await this.deps.graph.insertNodeIfAbsent({
-          urn,
-          entity_type: entityType,
-          properties: buildNext(null),
-        });
-        if (inserted.created) return inserted.node;
+        const inserted = await this.deps.graph.insertNodeIfAbsent(next);
+        if (inserted.created) return properties;
         observed = inserted.node;
         continue;
       }
-      const next: GraphNode = {
-        urn,
-        entity_type: entityType,
-        properties: buildNext(observed.properties),
-      };
-      const result = await this.deps.graph.replaceNodeIfUnchanged(next, {
-        entity_type: observed.entity_type,
-        properties: observed.properties,
-      });
-      if (result.updated && result.node) return result.node;
+      const result = await this.deps.graph.replaceNodeIfUnchanged(next, observed);
+      if (result.updated) return properties;
+      if (isLog && !result.node) break;
       observed = result.node ?? (await this.deps.graph.getNode(urn));
     }
-    throw new RegistryCoreError(
-      'DEFACTO_OBSERVATION_CONFLICT',
-      'De facto observation aggregation conflicted with a concurrent writer.',
-    );
+    throw new RegistryCoreError(conflict, 'Registry update conflicted with a concurrent writer.');
   }
 
   async recordDeFactoObservations(input: {
