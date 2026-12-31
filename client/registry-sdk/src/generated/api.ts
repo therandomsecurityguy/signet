@@ -4163,13 +4163,15 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
                                     disjoint_pairs: number;
                                     equivalences: number;
                                     subclass_expressions: number;
+                                    properties?: number;
+                                    property_restrictions?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4218,7 +4220,7 @@ export interface paths {
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
                         /** @enum {string} */
-                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
                         description?: string;
                     };
                 };
@@ -4242,13 +4244,15 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
                                     disjoint_pairs: number;
                                     equivalences: number;
                                     subclass_expressions: number;
+                                    properties?: number;
+                                    property_restrictions?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4280,13 +4284,15 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
                                     disjoint_pairs: number;
                                     equivalences: number;
                                     subclass_expressions: number;
+                                    properties?: number;
+                                    property_restrictions?: number;
                                 };
                                 imports: string[];
                                 canonical_rdf_sha256: string;
@@ -4399,13 +4405,15 @@ export interface paths {
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
                             /** @enum {string} */
-                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4";
                             normalized_axiom_counts: {
                                 concepts: number;
                                 subclass_relationships: number;
                                 disjoint_pairs: number;
                                 equivalences: number;
                                 subclass_expressions: number;
+                                properties?: number;
+                                property_restrictions?: number;
                             };
                             imports: string[];
                             canonical_rdf_sha256: string;
@@ -4995,6 +5003,13 @@ export interface paths {
                                         /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        target: string;
                                     };
                                 }[];
                                 removed_equivalences?: {
@@ -5015,6 +5030,13 @@ export interface paths {
                                         /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        target: string;
                                     };
                                 }[];
                                 added_subclass_expressions?: {
@@ -5035,6 +5057,13 @@ export interface paths {
                                         /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        target: string;
                                     };
                                 }[];
                                 removed_subclass_expressions?: {
@@ -5055,6 +5084,44 @@ export interface paths {
                                         /** @enum {string} */
                                         type: "complement";
                                         id: string;
+                                    } | {
+                                        /** @enum {string} */
+                                        type: "restriction";
+                                        property: string;
+                                        /** @enum {string} */
+                                        quantifier: "some" | "all";
+                                        target: string;
+                                    };
+                                }[];
+                                added_properties?: {
+                                    id: string;
+                                    label: string | null;
+                                    super_properties: string[];
+                                    domain: string[];
+                                    range: string[];
+                                }[];
+                                removed_properties?: {
+                                    id: string;
+                                    label: string | null;
+                                    super_properties: string[];
+                                    domain: string[];
+                                    range: string[];
+                                }[];
+                                changed_properties?: {
+                                    property_id: string;
+                                    base: {
+                                        id: string;
+                                        label: string | null;
+                                        super_properties: string[];
+                                        domain: string[];
+                                        range: string[];
+                                    };
+                                    target: {
+                                        id: string;
+                                        label: string | null;
+                                        super_properties: string[];
+                                        domain: string[];
+                                        range: string[];
                                     };
                                 }[];
                             } | null;
@@ -5071,6 +5138,9 @@ export interface paths {
                                 removed_equivalences?: number;
                                 added_subclass_expressions?: number;
                                 removed_subclass_expressions?: number;
+                                added_properties?: number;
+                                removed_properties?: number;
+                                changed_properties?: number;
                             } | null;
                             changes_sha256: string | null;
                             reason?: string;
@@ -24286,6 +24356,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -24306,6 +24383,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -24326,6 +24410,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -24346,6 +24437,44 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
+                                            };
+                                        }[];
+                                        added_properties?: {
+                                            id: string;
+                                            label: string | null;
+                                            super_properties: string[];
+                                            domain: string[];
+                                            range: string[];
+                                        }[];
+                                        removed_properties?: {
+                                            id: string;
+                                            label: string | null;
+                                            super_properties: string[];
+                                            domain: string[];
+                                            range: string[];
+                                        }[];
+                                        changed_properties?: {
+                                            property_id: string;
+                                            base: {
+                                                id: string;
+                                                label: string | null;
+                                                super_properties: string[];
+                                                domain: string[];
+                                                range: string[];
+                                            };
+                                            target: {
+                                                id: string;
+                                                label: string | null;
+                                                super_properties: string[];
+                                                domain: string[];
+                                                range: string[];
                                             };
                                         }[];
                                     } | null;
@@ -24362,6 +24491,9 @@ export interface paths {
                                         removed_equivalences?: number;
                                         added_subclass_expressions?: number;
                                         removed_subclass_expressions?: number;
+                                        added_properties?: number;
+                                        removed_properties?: number;
+                                        changed_properties?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;
@@ -24615,6 +24747,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         removed_equivalences?: {
@@ -24635,6 +24774,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         added_subclass_expressions?: {
@@ -24655,6 +24801,13 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
                                             };
                                         }[];
                                         removed_subclass_expressions?: {
@@ -24675,6 +24828,44 @@ export interface paths {
                                                 /** @enum {string} */
                                                 type: "complement";
                                                 id: string;
+                                            } | {
+                                                /** @enum {string} */
+                                                type: "restriction";
+                                                property: string;
+                                                /** @enum {string} */
+                                                quantifier: "some" | "all";
+                                                target: string;
+                                            };
+                                        }[];
+                                        added_properties?: {
+                                            id: string;
+                                            label: string | null;
+                                            super_properties: string[];
+                                            domain: string[];
+                                            range: string[];
+                                        }[];
+                                        removed_properties?: {
+                                            id: string;
+                                            label: string | null;
+                                            super_properties: string[];
+                                            domain: string[];
+                                            range: string[];
+                                        }[];
+                                        changed_properties?: {
+                                            property_id: string;
+                                            base: {
+                                                id: string;
+                                                label: string | null;
+                                                super_properties: string[];
+                                                domain: string[];
+                                                range: string[];
+                                            };
+                                            target: {
+                                                id: string;
+                                                label: string | null;
+                                                super_properties: string[];
+                                                domain: string[];
+                                                range: string[];
                                             };
                                         }[];
                                     } | null;
@@ -24691,6 +24882,9 @@ export interface paths {
                                         removed_equivalences?: number;
                                         added_subclass_expressions?: number;
                                         removed_subclass_expressions?: number;
+                                        added_properties?: number;
+                                        removed_properties?: number;
+                                        changed_properties?: number;
                                     } | null;
                                     changes_sha256: string | null;
                                     reason?: string;

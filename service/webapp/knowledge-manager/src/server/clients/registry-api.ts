@@ -1422,13 +1422,19 @@ export type OntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: 'legacy-json-v1' | 'owl-turtle';
-  reasoning_profile: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3';
+  reasoning_profile:
+    | 'signet-owl-profile-v1'
+    | 'signet-owl-profile-v2'
+    | 'signet-owl-profile-v3'
+    | 'signet-owl-profile-v4';
   normalized_axiom_counts: {
     concepts: number;
     subclass_relationships: number;
     disjoint_pairs: number;
     equivalences: number;
     subclass_expressions: number;
+    properties?: number;
+    property_restrictions?: number;
   };
   imports: string[];
   canonical_rdf_sha256: string;
@@ -1441,7 +1447,11 @@ export type OntologyPackageDetails = {
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 export type OntologyFormat = 'legacy-json-v1' | 'owl-turtle';
-export type OntologyReasoningProfile = 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3';
+export type OntologyReasoningProfile =
+  | 'signet-owl-profile-v1'
+  | 'signet-owl-profile-v2'
+  | 'signet-owl-profile-v3'
+  | 'signet-owl-profile-v4';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
@@ -1493,7 +1503,21 @@ export type OntologyDriftClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
   | { type: 'intersection'; members: string[] }
-  | { type: 'complement'; id: string };
+  | { type: 'complement'; id: string }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      target: string;
+    };
+
+export type OntologyDriftPropertyDefinition = {
+  id: string;
+  label: string | null;
+  super_properties: string[];
+  domain: string[];
+  range: string[];
+};
 
 export type OntologyDriftEquivalence = {
   class_id: string;
@@ -1527,6 +1551,13 @@ export type OntologyDriftChanges = {
   removed_equivalences?: OntologyDriftEquivalence[];
   added_subclass_expressions?: OntologyDriftSubclassExpression[];
   removed_subclass_expressions?: OntologyDriftSubclassExpression[];
+  added_properties?: OntologyDriftPropertyDefinition[];
+  removed_properties?: OntologyDriftPropertyDefinition[];
+  changed_properties?: Array<{
+    property_id: string;
+    base: OntologyDriftPropertyDefinition;
+    target: OntologyDriftPropertyDefinition;
+  }>;
 };
 
 export type OntologyDriftChangeCounts = {
@@ -1541,6 +1572,9 @@ export type OntologyDriftChangeCounts = {
   removed_equivalences?: number;
   added_subclass_expressions?: number;
   removed_subclass_expressions?: number;
+  added_properties?: number;
+  removed_properties?: number;
+  changed_properties?: number;
 };
 
 export type OntologyDriftReport = {

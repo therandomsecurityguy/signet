@@ -10531,7 +10531,8 @@
                             "enum": [
                               "signet-owl-profile-v1",
                               "signet-owl-profile-v2",
-                              "signet-owl-profile-v3"
+                              "signet-owl-profile-v3",
+                              "signet-owl-profile-v4"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10554,6 +10555,14 @@
                                 "minimum": 0
                               },
                               "subclass_expressions": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "properties": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "property_restrictions": {
                                 "type": "integer",
                                 "minimum": 0
                               }
@@ -10691,7 +10700,8 @@
                     "enum": [
                       "signet-owl-profile-v1",
                       "signet-owl-profile-v2",
-                      "signet-owl-profile-v3"
+                      "signet-owl-profile-v3",
+                      "signet-owl-profile-v4"
                     ]
                   },
                   "description": {
@@ -10756,7 +10766,8 @@
                           "enum": [
                             "signet-owl-profile-v1",
                             "signet-owl-profile-v2",
-                            "signet-owl-profile-v3"
+                            "signet-owl-profile-v3",
+                            "signet-owl-profile-v4"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10779,6 +10790,14 @@
                               "minimum": 0
                             },
                             "subclass_expressions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "properties": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "property_restrictions": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -10891,7 +10910,8 @@
                           "enum": [
                             "signet-owl-profile-v1",
                             "signet-owl-profile-v2",
-                            "signet-owl-profile-v3"
+                            "signet-owl-profile-v3",
+                            "signet-owl-profile-v4"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10914,6 +10934,14 @@
                               "minimum": 0
                             },
                             "subclass_expressions": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "properties": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "property_restrictions": {
                               "type": "integer",
                               "minimum": 0
                             }
@@ -11159,7 +11187,8 @@
                       "enum": [
                         "signet-owl-profile-v1",
                         "signet-owl-profile-v2",
-                        "signet-owl-profile-v3"
+                        "signet-owl-profile-v3",
+                        "signet-owl-profile-v4"
                       ]
                     },
                     "normalized_axiom_counts": {
@@ -11182,6 +11211,14 @@
                           "minimum": 0
                         },
                         "subclass_expressions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "properties": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "property_restrictions": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -13149,6 +13186,36 @@
                                       "type",
                                       "id"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "target"
+                                    ]
                                   }
                                 ]
                               }
@@ -13245,6 +13312,36 @@
                                     "required": [
                                       "type",
                                       "id"
+                                    ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "target"
                                     ]
                                   }
                                 ]
@@ -13343,6 +13440,36 @@
                                       "type",
                                       "id"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "target"
+                                    ]
                                   }
                                 ]
                               }
@@ -13440,6 +13567,36 @@
                                       "type",
                                       "id"
                                     ]
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "restriction"
+                                        ]
+                                      },
+                                      "property": {
+                                        "type": "string"
+                                      },
+                                      "quantifier": {
+                                        "type": "string",
+                                        "enum": [
+                                          "some",
+                                          "all"
+                                        ]
+                                      },
+                                      "target": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "property",
+                                      "quantifier",
+                                      "target"
+                                    ]
                                   }
                                 ]
                               }
@@ -13447,6 +13604,176 @@
                             "required": [
                               "class_id",
                               "expression"
+                            ]
+                          }
+                        },
+                        "added_properties": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "super_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "domain": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "range": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "super_properties",
+                              "domain",
+                              "range"
+                            ]
+                          }
+                        },
+                        "removed_properties": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "super_properties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "domain": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "range": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "super_properties",
+                              "domain",
+                              "range"
+                            ]
+                          }
+                        },
+                        "changed_properties": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "property_id": {
+                                "type": "string"
+                              },
+                              "base": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "super_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "domain": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "range": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "super_properties",
+                                  "domain",
+                                  "range"
+                                ]
+                              },
+                              "target": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "nullable": true
+                                  },
+                                  "super_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "domain": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "range": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "label",
+                                  "super_properties",
+                                  "domain",
+                                  "range"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "property_id",
+                              "base",
+                              "target"
                             ]
                           }
                         }
@@ -13509,6 +13836,18 @@
                           "minimum": 0
                         },
                         "removed_subclass_expressions": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "added_properties": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "removed_properties": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "changed_properties": {
                           "type": "integer",
                           "minimum": 0
                         }
@@ -59114,6 +59453,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -59210,6 +59579,36 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
                                               ]
                                             }
                                           ]
@@ -59308,6 +59707,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -59405,6 +59834,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -59412,6 +59871,176 @@
                                       "required": [
                                         "class_id",
                                         "expression"
+                                      ]
+                                    }
+                                  },
+                                  "added_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "domain": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "super_properties",
+                                        "domain",
+                                        "range"
+                                      ]
+                                    }
+                                  },
+                                  "removed_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "domain": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "super_properties",
+                                        "domain",
+                                        "range"
+                                      ]
+                                    }
+                                  },
+                                  "changed_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "property_id": {
+                                          "type": "string"
+                                        },
+                                        "base": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "nullable": true
+                                            },
+                                            "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "domain": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "range": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "label",
+                                            "super_properties",
+                                            "domain",
+                                            "range"
+                                          ]
+                                        },
+                                        "target": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "nullable": true
+                                            },
+                                            "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "domain": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "range": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "label",
+                                            "super_properties",
+                                            "domain",
+                                            "range"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "property_id",
+                                        "base",
+                                        "target"
                                       ]
                                     }
                                   }
@@ -59474,6 +60103,18 @@
                                     "minimum": 0
                                   },
                                   "removed_subclass_expressions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "changed_properties": {
                                     "type": "integer",
                                     "minimum": 0
                                   }
@@ -60349,6 +60990,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -60445,6 +61116,36 @@
                                               "required": [
                                                 "type",
                                                 "id"
+                                              ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
                                               ]
                                             }
                                           ]
@@ -60543,6 +61244,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -60640,6 +61371,36 @@
                                                 "type",
                                                 "id"
                                               ]
+                                            },
+                                            {
+                                              "type": "object",
+                                              "properties": {
+                                                "type": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "restriction"
+                                                  ]
+                                                },
+                                                "property": {
+                                                  "type": "string"
+                                                },
+                                                "quantifier": {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "some",
+                                                    "all"
+                                                  ]
+                                                },
+                                                "target": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "type",
+                                                "property",
+                                                "quantifier",
+                                                "target"
+                                              ]
                                             }
                                           ]
                                         }
@@ -60647,6 +61408,176 @@
                                       "required": [
                                         "class_id",
                                         "expression"
+                                      ]
+                                    }
+                                  },
+                                  "added_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "domain": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "super_properties",
+                                        "domain",
+                                        "range"
+                                      ]
+                                    }
+                                  },
+                                  "removed_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "label": {
+                                          "type": "string",
+                                          "nullable": true
+                                        },
+                                        "super_properties": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "domain": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "range": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "label",
+                                        "super_properties",
+                                        "domain",
+                                        "range"
+                                      ]
+                                    }
+                                  },
+                                  "changed_properties": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "property_id": {
+                                          "type": "string"
+                                        },
+                                        "base": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "nullable": true
+                                            },
+                                            "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "domain": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "range": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "label",
+                                            "super_properties",
+                                            "domain",
+                                            "range"
+                                          ]
+                                        },
+                                        "target": {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string",
+                                              "nullable": true
+                                            },
+                                            "super_properties": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "domain": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "range": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "label",
+                                            "super_properties",
+                                            "domain",
+                                            "range"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "property_id",
+                                        "base",
+                                        "target"
                                       ]
                                     }
                                   }
@@ -60709,6 +61640,18 @@
                                     "minimum": 0
                                   },
                                   "removed_subclass_expressions": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "added_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "removed_properties": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                  },
+                                  "changed_properties": {
                                     "type": "integer",
                                     "minimum": 0
                                   }

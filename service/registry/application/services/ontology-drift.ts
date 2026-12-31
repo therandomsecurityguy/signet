@@ -13,6 +13,12 @@ import {
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
 import type {
+  NormalizedOntologyProperty,
+} from './normalized-ontology.js';
+import type {
+  OntologyDriftPropertyDefinition,
+} from '../ports/registry-service.js';
+import type {
   OntologyClassExpression,
   OntologyConcept,
   OntologyDocument,
@@ -35,11 +41,13 @@ type NormalizedConcept = {
 };
 
 function reasoningProfileOf(document: OntologyDocument): OntologyReasoningProfile {
-  return document.reasoning_profile === 'signet-owl-profile-v3'
-    ? 'signet-owl-profile-v3'
-    : document.reasoning_profile === 'signet-owl-profile-v2'
-      ? 'signet-owl-profile-v2'
-      : 'signet-owl-profile-v1';
+  return document.reasoning_profile === 'signet-owl-profile-v4'
+    ? 'signet-owl-profile-v4'
+    : document.reasoning_profile === 'signet-owl-profile-v3'
+      ? 'signet-owl-profile-v3'
+      : document.reasoning_profile === 'signet-owl-profile-v2'
+        ? 'signet-owl-profile-v2'
+        : 'signet-owl-profile-v1';
 }
 
 /**
@@ -133,7 +141,50 @@ export function diffOntologyDocuments(
     changes.removed_subclass_expressions = subclassExpressionDiff.removed;
   }
 
+  if (
+    base.reasoning_profile === 'signet-owl-profile-v4' ||
+    target.reasoning_profile === 'signet-owl-profile-v4' ||
+    (base.properties?.length ?? 0) > 0 ||
+    (target.properties?.length ?? 0) > 0
+  ) {
+    const baseProperties = normalizeOntologyDocument(base).properties.map(propertyDriftView);
+    const targetProperties = normalizeOntologyDocument(target).properties.map(propertyDriftView);
+    const baseById = new Map(baseProperties.map((property) => [property.id, property]));
+    const targetById = new Map(targetProperties.map((property) => [property.id, property]));
+    const addedProperties = targetProperties
+      .filter((property) => !baseById.has(property.id))
+      .sort((left, right) => compareText(left.id, right.id));
+    const removedProperties = baseProperties
+      .filter((property) => !targetById.has(property.id))
+      .sort((left, right) => compareText(left.id, right.id));
+    const changedProperties = [...baseById.keys()]
+      .filter((id) => targetById.has(id))
+      .sort(compareText)
+      .filter(
+        (id) =>
+          canonicalJsonString(baseById.get(id)!) !== canonicalJsonString(targetById.get(id)!),
+      )
+      .map((id) => ({
+        property_id: id,
+        base: baseById.get(id)!,
+        target: targetById.get(id)!,
+      }));
+    changes.added_properties = addedProperties;
+    changes.removed_properties = removedProperties;
+    changes.changed_properties = changedProperties;
+  }
+
   return changes;
+}
+
+function propertyDriftView(property: NormalizedOntologyProperty): OntologyDriftPropertyDefinition {
+  return {
+    id: property.id,
+    label: property.label ?? null,
+    super_properties: [...property.super_properties],
+    domain: [...property.domain],
+    range: [...property.range],
+  };
 }
 
 function diffEntries<T>(
@@ -168,7 +219,10 @@ export function hasOntologyDriftChanges(changes: OntologyDriftChanges): boolean 
     (changes.added_equivalences?.length ?? 0) > 0 ||
     (changes.removed_equivalences?.length ?? 0) > 0 ||
     (changes.added_subclass_expressions?.length ?? 0) > 0 ||
-    (changes.removed_subclass_expressions?.length ?? 0) > 0
+    (changes.removed_subclass_expressions?.length ?? 0) > 0 ||
+    (changes.added_properties?.length ?? 0) > 0 ||
+    (changes.removed_properties?.length ?? 0) > 0 ||
+    (changes.changed_properties?.length ?? 0) > 0
   );
 }
 
@@ -237,6 +291,14 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
   const boundExpression = (expression: OntologyClassExpression): OntologyClassExpression => {
     if (expression.type === 'class') return { type: 'class', id: text(expression.id) };
     if (expression.type === 'complement') return { type: 'complement', id: text(expression.id) };
+    if (expression.type === 'restriction') {
+      return {
+        type: 'restriction',
+        property: text(expression.property),
+        quantifier: expression.quantifier,
+        target: text(expression.target),
+      };
+    }
     return { type: expression.type, members: slice(expression.members).map(text) };
   };
   const boundEquivalences = (entries: OntologyEquivalence[]): OntologyEquivalence[] =>
@@ -286,6 +348,28 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
       changes.removed_subclass_expressions ?? [],
     );
   }
+  const includeProperties =
+    changes.added_properties !== undefined ||
+    changes.removed_properties !== undefined ||
+    changes.changed_properties !== undefined;
+  const boundProperty = (
+    property: OntologyDriftPropertyDefinition,
+  ): OntologyDriftPropertyDefinition => ({
+    id: text(property.id),
+    label: property.label === null ? null : text(property.label),
+    super_properties: slice(property.super_properties).map(text),
+    domain: slice(property.domain).map(text),
+    range: slice(property.range).map(text),
+  });
+  if (includeProperties) {
+    displayChanges.added_properties = slice(changes.added_properties ?? []).map(boundProperty);
+    displayChanges.removed_properties = slice(changes.removed_properties ?? []).map(boundProperty);
+    displayChanges.changed_properties = slice(changes.changed_properties ?? []).map((change) => ({
+      property_id: text(change.property_id),
+      base: boundProperty(change.base),
+      target: boundProperty(change.target),
+    }));
+  }
 
   const changeCounts: OntologyDriftChangeCounts = {
     added_concepts: changes.added_concepts.length,
@@ -301,6 +385,13 @@ export function summarizeOntologyDriftChanges(changes: OntologyDriftChanges): {
           removed_equivalences: changes.removed_equivalences?.length ?? 0,
           added_subclass_expressions: changes.added_subclass_expressions?.length ?? 0,
           removed_subclass_expressions: changes.removed_subclass_expressions?.length ?? 0,
+        }
+      : {}),
+    ...(includeProperties
+      ? {
+          added_properties: changes.added_properties?.length ?? 0,
+          removed_properties: changes.removed_properties?.length ?? 0,
+          changed_properties: changes.changed_properties?.length ?? 0,
         }
       : {}),
   };

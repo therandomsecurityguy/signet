@@ -239,6 +239,44 @@ describe('ontology governance input/output schemas', () => {
       );
     }
     expect(RegistryGetOntologyDriftOutputSchema.safeParse(driftReport).success).toBe(true);
+    expect(
+      RegistryGetOntologyDriftOutputSchema.safeParse({
+        ...driftReport,
+        reasoning_profile_changed: true,
+        changes: {
+          ...driftReport.changes,
+          added_subclass_expressions: [
+            {
+              class_id: 'guardian',
+              expression: {
+                type: 'restriction',
+                property: 'parentOf',
+                quantifier: 'some',
+                target: 'person',
+              },
+            },
+          ],
+          added_properties: [
+            { id: 'p', label: null, super_properties: [], domain: ['a'], range: [] },
+          ],
+          removed_properties: [],
+          changed_properties: [
+            {
+              property_id: 'p',
+              base: { id: 'p', label: null, super_properties: [], domain: ['a'], range: [] },
+              target: { id: 'p', label: null, super_properties: [], domain: ['a'], range: ['b'] },
+            },
+          ],
+        },
+        change_counts: {
+          ...driftReport.change_counts,
+          added_properties: 1,
+          removed_properties: 0,
+          changed_properties: 1,
+          added_subclass_expressions: 1,
+        },
+      }).success,
+    ).toBe(true);
   });
 
   it('validates registry.get_ontology_impact inputs and outputs', () => {

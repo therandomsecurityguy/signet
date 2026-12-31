@@ -47,6 +47,10 @@ export function ontologyConceptIri(id: string): string {
   return `urn:sg:concept:${encodeURIComponent(id)}`;
 }
 
+export function ontologyPropertyIri(id: string): string {
+  return `urn:sg:property-definition:${encodeURIComponent(id)}`;
+}
+
 function classExpressionSkolemIri(expression: OntologyClassExpression): string {
   const digest = createHash('sha256')
     .update(classExpressionKey(expression), 'utf8')
@@ -67,6 +71,27 @@ function pushExpressionTriples(
 ): void {
   if (expression.type === 'class') return;
   const expressionIri = classExpressionSkolemIri(expression);
+  if (expression.type === 'restriction') {
+    triples.push({
+      subject: expressionIri,
+      predicate: RDF_TYPE_IRI,
+      object: { kind: 'iri', value: `${OWL_NS}Restriction` },
+    });
+    triples.push({
+      subject: expressionIri,
+      predicate: `${OWL_NS}onProperty`,
+      object: { kind: 'iri', value: ontologyPropertyIri(expression.property) },
+    });
+    triples.push({
+      subject: expressionIri,
+      predicate:
+        expression.quantifier === 'some'
+          ? `${OWL_NS}someValuesFrom`
+          : `${OWL_NS}allValuesFrom`,
+      object: { kind: 'iri', value: ontologyConceptIri(expression.target) },
+    });
+    return;
+  }
   triples.push({
     subject: expressionIri,
     predicate: RDF_TYPE_IRI,
@@ -162,6 +187,43 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
       predicate: 'urn:sg:property:import',
       object: { kind: 'literal', value: formatOntologyImportRef(ref) },
     });
+  }
+
+  for (const property of normalized.properties) {
+    const iri = ontologyPropertyIri(property.id);
+    triples.push({
+      subject: iri,
+      predicate: RDF_TYPE_IRI,
+      object: { kind: 'iri', value: `${OWL_NS}ObjectProperty` },
+    });
+    if (property.label) {
+      triples.push({
+        subject: iri,
+        predicate: `${RDFS_NS}label`,
+        object: { kind: 'literal', value: property.label },
+      });
+    }
+    for (const parent of property.super_properties) {
+      triples.push({
+        subject: iri,
+        predicate: `${RDFS_NS}subPropertyOf`,
+        object: { kind: 'iri', value: ontologyPropertyIri(parent) },
+      });
+    }
+    for (const target of property.domain) {
+      triples.push({
+        subject: iri,
+        predicate: `${RDFS_NS}domain`,
+        object: { kind: 'iri', value: ontologyConceptIri(target) },
+      });
+    }
+    for (const target of property.range) {
+      triples.push({
+        subject: iri,
+        predicate: `${RDFS_NS}range`,
+        object: { kind: 'iri', value: ontologyConceptIri(target) },
+      });
+    }
   }
 
   for (const concept of normalized.concepts) {

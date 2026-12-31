@@ -36,7 +36,7 @@ export type CreateOntologyPackageInput = {
   ontology: unknown;
   ontology_format?: 'owl-turtle';
   ontology_kind?: 'registry_shape' | 'skill_area';
-  reasoning_profile?: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3';
+  reasoning_profile?: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3' | 'signet-owl-profile-v4';
   description?: string;
 };
 

@@ -5,6 +5,7 @@ export const OntologyReasoningProfileSchema = z.enum([
   'signet-owl-profile-v1',
   'signet-owl-profile-v2',
   'signet-owl-profile-v3',
+  'signet-owl-profile-v4',
 ]);
 
 export const OntologyNormalizedAxiomCountsSchema = z.object({
@@ -13,6 +14,8 @@ export const OntologyNormalizedAxiomCountsSchema = z.object({
   disjoint_pairs: z.number().int().nonnegative(),
   equivalences: z.number().int().nonnegative(),
   subclass_expressions: z.number().int().nonnegative(),
+  properties: z.number().int().nonnegative().optional(),
+  property_restrictions: z.number().int().nonnegative().optional(),
 });
 
 export const CreateOntologyPackageInputSchema = z
@@ -28,7 +31,7 @@ export const CreateOntologyPackageInputSchema = z
      */
     ontology_format: z.literal('owl-turtle').optional(),
     ontology_kind: z.enum(['registry_shape', 'skill_area']).optional(),
-    /** Authored OWL profile version (v1 default; v2 expands class axioms). */
+    /** Authored OWL profile version (v1 default; v2 class axioms, v3 local imports, v4 object properties/restrictions). */
     reasoning_profile: OntologyReasoningProfileSchema.optional(),
     description: z.string().min(1).max(2_000).optional(),
   })
@@ -76,7 +79,7 @@ export const OntologyPackageDetailsSchema = z.object({
   ontology_format: OntologyPackageFormatSchema,
   reasoning_profile: OntologyReasoningProfileSchema,
   normalized_axiom_counts: OntologyNormalizedAxiomCountsSchema,
-  /** Local package imports (empty in profile v2; imports are not supported). */
+  /** Direct local package imports (profile v3/v4; empty in v1/v2). */
   imports: z.array(z.string()),
   /** RDFC-1.0 canonical digest over the ontology's semantic projection (format-independent). */
   canonical_rdf_sha256: z.string(),

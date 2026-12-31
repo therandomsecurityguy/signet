@@ -33,12 +33,14 @@ import type {
   OntologyConcept,
   OntologyDocument,
   OntologyEquivalence,
+  OntologyPropertyDefinition,
   OntologyReasoningProfile,
   OntologySubclassExpression,
 } from './ontology-validator.js';
 
 export const ONTOLOGY_MAX_CONCEPTS = 4096;
 export const ONTOLOGY_MAX_EXPRESSIONS = 1024;
+export const ONTOLOGY_MAX_PROPERTIES = 512;
 export const ONTOLOGY_MAX_DISJOINT_PAIRS = 100_000;
 export const ONTOLOGY_MAX_FIXPOINT_ROUNDS = 512;
 export const ONTOLOGY_MAX_REASONING_STEPS = 2_000_000;
@@ -49,6 +51,16 @@ export type NormalizedOntologyAxiomCounts = {
   disjoint_pairs: number;
   equivalences: number;
   subclass_expressions: number;
+  properties?: number;
+  property_restrictions?: number;
+};
+
+export type NormalizedOntologyProperty = {
+  id: string;
+  label?: string;
+  super_properties: string[];
+  domain: string[];
+  range: string[];
 };
 
 export type OntologyUnionConstraint = {
@@ -67,7 +79,8 @@ export type NormalizedOntology = {
   concepts: OntologyConcept[];
   equivalences: OntologyEquivalence[];
   subclass_expressions: OntologySubclassExpression[];
-  /** Direct local import refs (profile v3), formatted deterministically. */
+  properties: NormalizedOntologyProperty[];
+  /** Direct local import refs (profile v3/v4), formatted deterministically. */
   imports: string[];
   equivalence_groups: string[][];
   /** Direct superclass edges (authored plus definite derived edges). */
@@ -100,14 +113,17 @@ export function ontologyHasV2Axioms(document: OntologyDocument): boolean {
   return (
     document.reasoning_profile === 'signet-owl-profile-v2' ||
     document.reasoning_profile === 'signet-owl-profile-v3' ||
+    document.reasoning_profile === 'signet-owl-profile-v4' ||
     (document.equivalences !== undefined && document.equivalences.length > 0) ||
-    (document.subclass_expressions !== undefined && document.subclass_expressions.length > 0)
+    (document.subclass_expressions !== undefined && document.subclass_expressions.length > 0) ||
+    (document.properties !== undefined && document.properties.length > 0)
   );
 }
 
 export function normalizeClassExpression(
   expression: OntologyClassExpression,
   known: ReadonlySet<string>,
+  knownProperties: ReadonlySet<string> = new Set(),
 ): OntologyClassExpression {
   if (expression.type === 'class' || expression.type === 'complement') {
     if (typeof expression.id !== 'string' || !known.has(expression.id)) {
@@ -119,6 +135,32 @@ export function normalizeClassExpression(
     return expression.type === 'class'
       ? { type: 'class', id: expression.id }
       : { type: 'complement', id: expression.id };
+  }
+  if (expression.type === 'restriction') {
+    if (typeof expression.property !== 'string' || !knownProperties.has(expression.property)) {
+      throw new OntologyNormalizationError(
+        'OWL_UNKNOWN_PROPERTY',
+        `Restriction references unknown property: ${String(expression.property)}`,
+      );
+    }
+    if (expression.quantifier !== 'some' && expression.quantifier !== 'all') {
+      throw new OntologyNormalizationError(
+        'OWL_RESTRICTION_INVALID',
+        'Restriction quantifier must be some or all.',
+      );
+    }
+    if (typeof expression.target !== 'string' || !known.has(expression.target)) {
+      throw new OntologyNormalizationError(
+        'OWL_UNKNOWN_CONCEPT',
+        `Restriction references unknown target class: ${String(expression.target)}`,
+      );
+    }
+    return {
+      type: 'restriction',
+      property: expression.property,
+      quantifier: expression.quantifier,
+      target: expression.target,
+    };
   }
   if (expression.type === 'union' || expression.type === 'intersection') {
     if (!Array.isArray(expression.members) || expression.members.length === 0) {
@@ -255,11 +297,13 @@ function computeAncestorSets(
 
 export function normalizeOntologyDocument(document: OntologyDocument): NormalizedOntology {
   const reasoningProfile: OntologyReasoningProfile =
-    document.reasoning_profile === 'signet-owl-profile-v3'
-      ? 'signet-owl-profile-v3'
-      : document.reasoning_profile === 'signet-owl-profile-v2'
-        ? 'signet-owl-profile-v2'
-        : 'signet-owl-profile-v1';
+    document.reasoning_profile === 'signet-owl-profile-v4'
+      ? 'signet-owl-profile-v4'
+      : document.reasoning_profile === 'signet-owl-profile-v3'
+        ? 'signet-owl-profile-v3'
+        : document.reasoning_profile === 'signet-owl-profile-v2'
+          ? 'signet-owl-profile-v2'
+          : 'signet-owl-profile-v1';
   const inputConcepts = document.concepts;
   if (!Array.isArray(inputConcepts) || inputConcepts.length === 0) {
     throw new OntologyNormalizationError(
@@ -301,6 +345,84 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   }
   const ids = [...conceptById.keys()].sort(compareText);
   const known = new Set(ids);
+  const rawProperties = document.properties ?? [];
+  if (rawProperties.length > 0 && reasoningProfile !== 'signet-owl-profile-v4') {
+    throw new OntologyNormalizationError(
+      'OWL_UNKNOWN_PROPERTY',
+      'Ontology properties require reasoning_profile "signet-owl-profile-v4".',
+    );
+  }
+  const propertyById = new Map<string, OntologyPropertyDefinition>();
+  for (const property of rawProperties) {
+    if (!property || typeof property.id !== 'string' || property.id.length === 0 || /[\x00-\x1f\x7f]/.test(property.id)) {
+      throw new OntologyNormalizationError('OWL_PROPERTY_ID_INVALID', 'Property requires a non-empty string id.');
+    }
+    if (propertyById.has(property.id)) {
+      throw new OntologyNormalizationError(
+        'OWL_DUPLICATE_PROPERTY',
+        `Ontology contains duplicate property id: ${property.id}`,
+      );
+    }
+    propertyById.set(property.id, property);
+  }
+  const propertyIds = [...propertyById.keys()].sort(compareText);
+  const knownProperties = new Set(propertyIds);
+  const normalizedProperties: NormalizedOntologyProperty[] = propertyIds.map((id) => {
+    const property = propertyById.get(id)!;
+    const superProperties = dedupePreserve(property.super_properties ?? []);
+    for (const superProperty of superProperties) {
+      if (!knownProperties.has(superProperty)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Property ${id} references unknown super property: ${superProperty}`,
+        );
+      }
+    }
+    const domain = dedupePreserve(property.domain ?? []);
+    for (const target of domain) {
+      if (!known.has(target)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Property ${id} domain references unknown concept: ${target}`,
+        );
+      }
+    }
+    const range = dedupePreserve(property.range ?? []);
+    for (const target of range) {
+      if (!known.has(target)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_CONCEPT',
+          `Property ${id} range references unknown concept: ${target}`,
+        );
+      }
+    }
+    return {
+      id,
+      ...(property.label !== undefined ? { label: property.label } : {}),
+      super_properties: superProperties.sort(compareText),
+      domain: domain.sort(compareText),
+      range: range.sort(compareText),
+    };
+  });
+
+  const normalizedPropertyById = new Map(normalizedProperties.map((property) => [property.id, property]));
+  const propertyVisitState = new Map<string, 'visiting' | 'visited'>();
+  const visitProperty = (propertyId: string): void => {
+    const state = propertyVisitState.get(propertyId);
+    if (state === 'visited') return;
+    if (state === 'visiting') {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_CYCLE',
+        `Property ${propertyId} participates in a cyclic rdfs:subPropertyOf hierarchy.`,
+      );
+    }
+    propertyVisitState.set(propertyId, 'visiting');
+    for (const superProperty of normalizedPropertyById.get(propertyId)?.super_properties ?? []) {
+      visitProperty(superProperty);
+    }
+    propertyVisitState.set(propertyId, 'visited');
+  };
+  for (const propertyId of propertyIds) visitProperty(propertyId);
 
   const normalizedConcepts: OntologyConcept[] = ids.map((id) => {
     const concept = conceptById.get(id)!;
@@ -340,7 +462,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         `Equivalence references unknown class: ${String(raw?.class_id)}`,
       );
     }
-    const expression = normalizeClassExpression(raw.expression, known);
+    const expression = normalizeClassExpression(raw.expression, known, knownProperties);
     if (expression.type === 'class') {
       if (expression.id !== raw.class_id) uf.union(raw.class_id, expression.id);
       continue;
@@ -358,7 +480,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         `Subclass expression references unknown class: ${String(raw?.class_id)}`,
       );
     }
-    const expression = normalizeClassExpression(raw.expression, known);
+    const expression = normalizeClassExpression(raw.expression, known, knownProperties);
     if (expression.type === 'class') {
       classValuedSubclassParents.push([raw.class_id, expression.id]);
       authoredSubclassKeys.add(`${raw.class_id}\u0000${expression.id}`);
@@ -549,6 +671,110 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       compareText(left.members.join('\u0000'), right.members.join('\u0000')),
   );
 
+  type RestrictionAxiomFact = {
+    owner: string;
+    property: string;
+    quantifier: 'some' | 'all';
+    target: string;
+  };
+  const restrictionFacts: RestrictionAxiomFact[] = [];
+  const restrictionReverseEquivalences: RestrictionAxiomFact[] = [];
+  for (const entry of normalizedExpressionEquivalences) {
+    if (entry.expression.type !== 'restriction') continue;
+    const fact: RestrictionAxiomFact = {
+      owner: entry.class_id,
+      property: entry.expression.property,
+      quantifier: entry.expression.quantifier,
+      target: entry.expression.target,
+    };
+    restrictionFacts.push(fact);
+    restrictionReverseEquivalences.push(fact);
+  }
+  for (const entry of normalizedSubclassExpressions) {
+    if (entry.expression.type !== 'restriction') continue;
+    restrictionFacts.push({
+      owner: entry.class_id,
+      property: entry.expression.property,
+      quantifier: entry.expression.quantifier,
+      target: entry.expression.target,
+    });
+  }
+  const superPropertyClosure = new Map<string, Set<string>>();
+  for (const propertyId of propertyIds) {
+    const seen = new Set<string>([propertyId]);
+    const queue = [propertyId];
+    for (let index = 0; index < queue.length; index += 1) {
+      const current = queue[index]!;
+      for (const parent of normalizedPropertyById.get(current)?.super_properties ?? []) {
+        if (seen.has(parent)) continue;
+        seen.add(parent);
+        queue.push(parent);
+      }
+    }
+    superPropertyClosure.set(propertyId, seen);
+  }
+  const subPropertiesOf = new Map<string, string[]>();
+  for (const propertyId of propertyIds) {
+    for (const superProperty of superPropertyClosure.get(propertyId) ?? []) {
+      const subs = subPropertiesOf.get(superProperty) ?? [];
+      subs.push(propertyId);
+      subPropertiesOf.set(superProperty, subs);
+    }
+  }
+  for (const subs of subPropertiesOf.values()) subs.sort(compareText);
+  const effectiveDomains = new Map<string, string[]>();
+  const effectiveRanges = new Map<string, string[]>();
+  for (const propertyId of propertyIds) {
+    const domains = new Set<string>();
+    const ranges = new Set<string>();
+    for (const superProperty of superPropertyClosure.get(propertyId) ?? [propertyId]) {
+      const definition = normalizedPropertyById.get(superProperty);
+      for (const domain of definition?.domain ?? []) domains.add(domain);
+      for (const range of definition?.range ?? []) ranges.add(range);
+    }
+    effectiveDomains.set(propertyId, [...domains].sort(compareText));
+    effectiveRanges.set(propertyId, [...ranges].sort(compareText));
+  }
+  const collectPropertyFacts = (ancestorMap: Map<string, Set<string>>) => {
+    const existential = new Map<string, Array<{ property: string; target: string }>>();
+    const universal = new Map<string, Array<{ property: string; target: string }>>();
+    const addFact = (
+      map: Map<string, Array<{ property: string; target: string }>>,
+      id: string,
+      property: string,
+      target: string,
+    ): void => {
+      const entries = map.get(id) ?? [];
+      if (!entries.some((entry) => entry.property === property && entry.target === target)) {
+        entries.push({ property, target });
+        map.set(id, entries);
+      }
+    };
+    for (const id of ids) {
+      chargeStep();
+      const classAncestors = ancestorMap.get(id)!;
+      for (const fact of restrictionFacts) {
+        if (!classAncestors.has(fact.owner)) continue;
+        if (fact.quantifier === 'some') {
+          for (const propagated of superPropertyClosure.get(fact.property) ?? [fact.property]) {
+            addFact(existential, id, propagated, fact.target);
+          }
+        } else {
+          for (const propagated of subPropertiesOf.get(fact.property) ?? [fact.property]) {
+            addFact(universal, id, propagated, fact.target);
+          }
+        }
+      }
+    }
+    for (const entries of existential.values()) {
+      entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
+    }
+    for (const entries of universal.values()) {
+      entries.sort((left, right) => compareText(left.property, right.property) || compareText(left.target, right.target));
+    }
+    return { existential, universal };
+  };
+
   // Base disjoint pairs (authored order preserved for legacy parity).
   const disjointPairs: Array<[string, string]> = [];
   const seenDisjoint = new Set<string>();
@@ -618,7 +844,11 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
 
   let ancestorSets = computeAncestorSets(ids, directParents, known);
   let rounds = 0;
-  if (intersectionEquivalences.length > 0 || unionConstraints.length > 0) {
+  if (
+    intersectionEquivalences.length > 0 ||
+    unionConstraints.length > 0 ||
+    restrictionFacts.length > 0
+  ) {
     while (true) {
       let changed = false;
       for (const equivalence of intersectionEquivalences) {
@@ -647,6 +877,43 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
             if (id === member || ancestors.has(member)) continue;
             addParent(directParents, id, member);
             changed = true;
+          }
+        }
+      }
+      if (!changed && restrictionFacts.length > 0) {
+        const facts = collectPropertyFacts(ancestorSets);
+        for (const id of ids) {
+          chargeStep();
+          const ancestors = ancestorSets.get(id)!;
+          for (const fact of facts.existential.get(id) ?? []) {
+            for (const domain of effectiveDomains.get(fact.property) ?? []) {
+              if (id === domain || ancestors.has(domain)) continue;
+              addParent(directParents, id, domain);
+              changed = true;
+            }
+          }
+        }
+        if (!changed) {
+          for (const equivalence of restrictionReverseEquivalences) {
+            for (const id of ids) {
+              chargeStep();
+              const ancestors = ancestorSets.get(id)!;
+              if (ancestors.has(equivalence.owner)) continue;
+              const factsFor =
+                equivalence.quantifier === 'some'
+                  ? facts.existential.get(id)
+                  : facts.universal.get(id);
+              if (!factsFor) continue;
+              const matches = factsFor.some(
+                (fact) =>
+                  fact.property === equivalence.property &&
+                  (ancestorSets.get(fact.target)?.has(equivalence.target) ?? false),
+              );
+              if (matches) {
+                addParent(directParents, id, equivalence.owner);
+                changed = true;
+              }
+            }
           }
         }
       }
@@ -757,6 +1024,59 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
     if (reason) unsatisfiableReasons.set(id, reason);
   }
+  if (restrictionFacts.length > 0) {
+    const finalFacts = collectPropertyFacts(ancestorSets);
+    let propertyChanged = true;
+    while (propertyChanged) {
+      propertyChanged = false;
+      for (const id of ids) {
+        if (unsatisfiableReasons.has(id)) continue;
+        const existentialFacts = finalFacts.existential.get(id) ?? [];
+        if (existentialFacts.length === 0) continue;
+        const universalByProperty = new Map<string, string[]>();
+        for (const fact of finalFacts.universal.get(id) ?? []) {
+          const targets = universalByProperty.get(fact.property) ?? [];
+          targets.push(fact.target);
+          universalByProperty.set(fact.property, targets);
+        }
+        let reason: string | null = null;
+        for (const existential of existentialFacts) {
+          chargeStep();
+          const targets = [
+            ...new Set([
+              existential.target,
+              ...(effectiveRanges.get(existential.property) ?? []),
+              ...(universalByProperty.get(existential.property) ?? []),
+            ]),
+          ].sort(compareText);
+          const targetConflict = (target: string): boolean =>
+            unsatisfiableReasons.has(target) ||
+            baseConflictWith(ancestorSets, target, target) ||
+            unionConflict(target, target, new Set<string>(), new Map<string, boolean>()).conflict;
+          const conflict =
+            targets.some((target) => targetConflict(target)) ||
+            targets.some((left, index) =>
+              targets
+                .slice(index + 1)
+                .some(
+                  (right) =>
+                    baseConflictWith(ancestorSets, left, right) ||
+                    unionConflict(left, right, new Set<string>(), new Map<string, boolean>())
+                      .conflict,
+                ),
+            );
+          if (conflict) {
+            reason = `class ${id} has incompatible property restriction/range targets for property ${existential.property} (${targets.join(', ')})`;
+            break;
+          }
+        }
+        if (reason) {
+          unsatisfiableReasons.set(id, reason);
+          propertyChanged = true;
+        }
+      }
+    }
+  }
   const unsatisfiableClasses = [...unsatisfiableReasons.keys()].sort(compareText);
 
   const areDisjoint = (left: string, right: string): boolean => {
@@ -784,6 +1104,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     concepts: normalizedConcepts,
     equivalences: normalizedEquivalenceEntries,
     subclass_expressions: normalizedSubclassExpressions,
+    properties: normalizedProperties,
     imports: [...new Set((document.imports ?? []).map(formatOntologyImportRef))].sort(compareText),
     equivalence_groups: equivalenceGroups,
     direct_parents: directParentsRecord,
@@ -800,6 +1121,18 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       disjoint_pairs: disjointPairs.length,
       equivalences: normalizedEquivalenceEntries.length,
       subclass_expressions: normalizedSubclassExpressions.length,
+      ...(reasoningProfile === 'signet-owl-profile-v4'
+        ? {
+            properties: normalizedProperties.length,
+            property_restrictions:
+              normalizedExpressionEquivalences.filter(
+                (entry) => entry.expression.type === 'restriction',
+              ).length +
+              normalizedSubclassExpressions.filter(
+                (entry) => entry.expression.type === 'restriction',
+              ).length,
+          }
+        : {}),
     },
     areDisjoint,
     incompatibility,
@@ -848,6 +1181,9 @@ export function normalizedModelSemanticSignature(normalized: NormalizedOntology)
       .sort((left, right) => compareText(left.id, right.id)),
     equivalences: normalized.equivalences,
     subclass_expressions: normalized.subclass_expressions,
+    ...(normalized.reasoning_profile === 'signet-owl-profile-v4'
+      ? { properties: normalized.properties }
+      : {}),
     imports: normalized.imports,
     equivalence_groups: normalized.equivalence_groups,
     direct_parents: sortedRecord(normalized.direct_parents),

@@ -946,9 +946,7 @@ export class DefaultRegistryService implements RegistryService {
         ontology_version: input.ontology_version,
         ontology_format: 'owl-turtle',
         ontology_kind: input.ontology_kind,
-        ...(profile === 'signet-owl-profile-v2' || profile === 'signet-owl-profile-v3'
-          ? { reasoning_profile: profile }
-          : {}),
+        ...(profile !== 'signet-owl-profile-v1' ? { reasoning_profile: profile } : {}),
         ...(input.supersedes_ontology_version
           ? { supersedes_ontology_version: input.supersedes_ontology_version }
           : {}),
@@ -987,11 +985,13 @@ export class DefaultRegistryService implements RegistryService {
     const ontologyFormat: OntologyPackageFormat =
       input.ontology_format === 'owl-turtle' ? 'owl-turtle' : 'legacy-json-v1';
     const reasoningProfile: OntologyReasoningProfile =
-      document.reasoning_profile === 'signet-owl-profile-v3'
-        ? 'signet-owl-profile-v3'
-        : document.reasoning_profile === 'signet-owl-profile-v2'
-          ? 'signet-owl-profile-v2'
-          : 'signet-owl-profile-v1';
+      document.reasoning_profile === 'signet-owl-profile-v4'
+        ? 'signet-owl-profile-v4'
+        : document.reasoning_profile === 'signet-owl-profile-v3'
+          ? 'signet-owl-profile-v3'
+          : document.reasoning_profile === 'signet-owl-profile-v2'
+            ? 'signet-owl-profile-v2'
+            : 'signet-owl-profile-v1';
     let effectiveDocument: OntologyDocument;
     try {
       effectiveDocument = await this.resolveEffectiveOntologyDocument({
@@ -14495,11 +14495,13 @@ export class DefaultRegistryService implements RegistryService {
       }
       const document = parsedSourceEnvelope.document;
       let iriById: Record<string, string> = {};
+      let propertyIriById: Record<string, string> = {};
       if (sourceFormat === 'owl-turtle') {
         const projected = parseOwlOntologyTurtle(envelope.ontology as string, {
           reasoning_profile: parsedSourceEnvelope.reasoning_profile,
         });
         iriById = projected.iri_by_id;
+        propertyIriById = projected.property_iri_by_id ?? {};
       }
       let effectiveSourceDocument = document;
       try {
@@ -14528,6 +14530,7 @@ export class DefaultRegistryService implements RegistryService {
           turtle = serializeOwlOntologyTurtle(
             { ...document, concepts: [...document.concepts, { id: input.term }] },
             iriById,
+            propertyIriById,
           );
         } catch (err) {
           throw new RegistryCoreError(
@@ -14541,11 +14544,13 @@ export class DefaultRegistryService implements RegistryService {
           supersedes_ontology_version: input.source_ontology_version,
           ontology_format: 'owl-turtle',
           ontology_kind: 'skill_area',
-          ...(document.reasoning_profile === 'signet-owl-profile-v3'
-            ? { reasoning_profile: 'signet-owl-profile-v3' as const }
-            : document.reasoning_profile === 'signet-owl-profile-v2'
-              ? { reasoning_profile: 'signet-owl-profile-v2' as const }
-              : {}),
+          ...(document.reasoning_profile === 'signet-owl-profile-v4'
+            ? { reasoning_profile: 'signet-owl-profile-v4' as const }
+            : document.reasoning_profile === 'signet-owl-profile-v3'
+              ? { reasoning_profile: 'signet-owl-profile-v3' as const }
+              : document.reasoning_profile === 'signet-owl-profile-v2'
+                ? { reasoning_profile: 'signet-owl-profile-v2' as const }
+                : {}),
           ontology: turtle,
           ...(description ? { description } : {}),
         });

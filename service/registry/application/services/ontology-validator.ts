@@ -30,18 +30,21 @@ import {
   ONTOLOGY_MAX_DIRECT_IMPORTS,
   type OntologyImportRef,
 } from './ontology-imports.js';
+import { ONTOLOGY_MAX_PROPERTIES } from './normalized-ontology.js';
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 
 export type OntologyReasoningProfile =
   | 'signet-owl-profile-v1'
   | 'signet-owl-profile-v2'
-  | 'signet-owl-profile-v3';
+  | 'signet-owl-profile-v3'
+  | 'signet-owl-profile-v4';
 
 export const ONTOLOGY_REASONING_PROFILES: readonly OntologyReasoningProfile[] = [
   'signet-owl-profile-v1',
   'signet-owl-profile-v2',
   'signet-owl-profile-v3',
+  'signet-owl-profile-v4',
 ];
 
 export type OntologyConcept = {
@@ -59,7 +62,21 @@ export type OntologyClassExpression =
   | { type: 'class'; id: string }
   | { type: 'union'; members: string[] }
   | { type: 'intersection'; members: string[] }
-  | { type: 'complement'; id: string };
+  | { type: 'complement'; id: string }
+  | {
+      type: 'restriction';
+      property: string;
+      quantifier: 'some' | 'all';
+      target: string;
+    };
+
+export type OntologyPropertyDefinition = {
+  id: string;
+  label?: string;
+  super_properties?: string[];
+  domain?: string[];
+  range?: string[];
+};
 
 export type OntologyEquivalence = {
   class_id: string;
@@ -81,8 +98,10 @@ export type OntologyDocument = {
   equivalences?: OntologyEquivalence[];
   /** Profile v2/v3: `class_id rdfs:subClassOf <expression>`. */
   subclass_expressions?: OntologySubclassExpression[];
-  /** Profile v3 only: exact local immutable package imports. */
+  /** Profile v3/v4: exact local immutable package imports. */
   imports?: OntologyImportRef[];
+  /** Profile v4 only: bounded object-property declarations/axioms. */
+  properties?: OntologyPropertyDefinition[];
 };
 
 export class OntologyDocumentError extends Error {
@@ -145,41 +164,68 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     if (
       rawProfile !== 'signet-owl-profile-v1' &&
       rawProfile !== 'signet-owl-profile-v2' &&
-      rawProfile !== 'signet-owl-profile-v3'
+      rawProfile !== 'signet-owl-profile-v3' &&
+      rawProfile !== 'signet-owl-profile-v4'
     ) {
       throw new OntologyDocumentError(
-        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, or signet-owl-profile-v3.',
+        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, or signet-owl-profile-v4.',
       );
     }
     reasoningProfile = rawProfile;
   }
   const hasV2Fields =
     record['equivalences'] !== undefined || record['subclass_expressions'] !== undefined;
-  if (reasoningProfile !== 'signet-owl-profile-v2' && reasoningProfile !== 'signet-owl-profile-v3') {
+  const hasPropertyFields = record['properties'] !== undefined;
+  const supportsClassExpressions =
+    reasoningProfile === 'signet-owl-profile-v2' ||
+    reasoningProfile === 'signet-owl-profile-v3' ||
+    reasoningProfile === 'signet-owl-profile-v4';
+  if (!supportsClassExpressions) {
     if (hasV2Fields) {
       throw new OntologyDocumentError(
-        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2" or "signet-owl-profile-v3".',
+        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2", "signet-owl-profile-v3", or "signet-owl-profile-v4".',
       );
     }
     if (record['imports'] !== undefined) {
       throw new OntologyDocumentError(
-        'Ontology document imports require reasoning_profile "signet-owl-profile-v3".',
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or "signet-owl-profile-v4".',
+      );
+    }
+    if (hasPropertyFields) {
+      throw new OntologyDocumentError(
+        'Ontology document properties require reasoning_profile "signet-owl-profile-v4".',
       );
     }
     // Absent profile or explicit v1 both preserve the historical v1 shape.
     return { kind, concepts: parsedConcepts, disjoint: parsedDisjoint };
   }
-
-  const equivalences = parseEquivalenceList(record['equivalences'], ids, 'equivalences');
+  if (reasoningProfile !== 'signet-owl-profile-v4' && hasPropertyFields) {
+    throw new OntologyDocumentError(
+      'Ontology document properties require reasoning_profile "signet-owl-profile-v4".',
+    );
+  }
+  const properties =
+    reasoningProfile === 'signet-owl-profile-v4' ? parseProperties(record['properties'], ids) : [];
+  const propertyIds = new Set(properties.map((property) => property.id));
+  const allowRestrictions = reasoningProfile === 'signet-owl-profile-v4';
+  const equivalences = parseEquivalenceList(
+    record['equivalences'],
+    ids,
+    'equivalences',
+    allowRestrictions,
+    propertyIds,
+  );
   const subclassExpressions = parseSubclassExpressionList(
     record['subclass_expressions'],
     ids,
     'subclass_expressions',
+    allowRestrictions,
+    propertyIds,
   );
   if (reasoningProfile === 'signet-owl-profile-v2') {
     if (record['imports'] !== undefined) {
       throw new OntologyDocumentError(
-        'Ontology document imports require reasoning_profile "signet-owl-profile-v3".',
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3" or "signet-owl-profile-v4".',
       );
     }
     return {
@@ -192,14 +238,26 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     };
   }
   const imports = parseImportList(record['imports']);
+  if (reasoningProfile === 'signet-owl-profile-v3') {
+    return {
+      kind,
+      concepts: parsedConcepts,
+      disjoint: parsedDisjoint,
+      reasoning_profile: 'signet-owl-profile-v3',
+      equivalences,
+      subclass_expressions: subclassExpressions,
+      imports,
+    };
+  }
   return {
     kind,
     concepts: parsedConcepts,
     disjoint: parsedDisjoint,
-    reasoning_profile: 'signet-owl-profile-v3',
+    reasoning_profile: 'signet-owl-profile-v4',
     equivalences,
     subclass_expressions: subclassExpressions,
     imports,
+    properties,
   };
 }
 
@@ -235,10 +293,69 @@ function parseImportList(raw: unknown): OntologyImportRef[] {
   );
 }
 
+function parseProperties(raw: unknown, conceptIds: Set<string>): OntologyPropertyDefinition[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > ONTOLOGY_MAX_PROPERTIES) {
+    throw new OntologyDocumentError(
+      `Ontology document properties must be an array of at most ${ONTOLOGY_MAX_PROPERTIES} property definitions.`,
+    );
+  }
+  const parsed = raw.map((entry, index) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new OntologyDocumentError(`Property at index ${index} must be an object.`);
+    }
+    const record = entry as Record<string, unknown>;
+    const id = record['id'];
+    if (typeof id !== 'string' || id.length === 0 || /[\x00-\x1f\x7f]/.test(id)) {
+      throw new OntologyDocumentError(`Property at index ${index} requires a non-empty string id.`);
+    }
+    if (record['label'] !== undefined && typeof record['label'] !== 'string') {
+      throw new OntologyDocumentError(`Property ${id} label must be a string.`);
+    }
+    for (const field of ['super_properties', 'domain', 'range'] as const) {
+      const value = record[field];
+      if (value !== undefined && (!Array.isArray(value) || value.some((ref) => typeof ref !== 'string'))) {
+        throw new OntologyDocumentError(`Property ${id} ${field} must be an array of string ids.`);
+      }
+    }
+    for (const ref of (record['domain'] as string[] | undefined) ?? []) {
+      if (!conceptIds.has(ref)) {
+        throw new OntologyDocumentError(`Property ${id} domain references unknown concept: ${ref}`);
+      }
+    }
+    for (const ref of (record['range'] as string[] | undefined) ?? []) {
+      if (!conceptIds.has(ref)) {
+        throw new OntologyDocumentError(`Property ${id} range references unknown concept: ${ref}`);
+      }
+    }
+    return {
+      id,
+      ...(typeof record['label'] === 'string' ? { label: record['label'] } : {}),
+      ...(record['super_properties'] ? { super_properties: record['super_properties'] as string[] } : {}),
+      ...(record['domain'] ? { domain: record['domain'] as string[] } : {}),
+      ...(record['range'] ? { range: record['range'] as string[] } : {}),
+    };
+  });
+  const propertyIds = new Set(parsed.map((property) => property.id));
+  if (propertyIds.size !== parsed.length) {
+    throw new OntologyDocumentError('Ontology document contains duplicate property id.');
+  }
+  for (const property of parsed) {
+    for (const parent of property.super_properties ?? []) {
+      if (!propertyIds.has(parent)) {
+        throw new OntologyDocumentError(`Property ${property.id} references unknown super property: ${parent}`);
+      }
+    }
+  }
+  return parsed;
+}
+
 function parseEquivalenceList(
   raw: unknown,
   ids: Set<string>,
   field: string,
+  allowRestrictions = false,
+  propertyIds: Set<string> = new Set(),
 ): OntologyEquivalence[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -255,7 +372,7 @@ function parseEquivalenceList(
     }
     return {
       class_id: classId,
-      expression: parseClassExpression(record['expression'], ids, `${field}[${index}]`),
+      expression: parseClassExpression(record['expression'], ids, `${field}[${index}]`, allowRestrictions, propertyIds),
     };
   });
 }
@@ -264,14 +381,18 @@ function parseSubclassExpressionList(
   raw: unknown,
   ids: Set<string>,
   field: string,
+  allowRestrictions = false,
+  propertyIds: Set<string> = new Set(),
 ): OntologySubclassExpression[] {
-  return parseEquivalenceList(raw, ids, field);
+  return parseEquivalenceList(raw, ids, field, allowRestrictions, propertyIds);
 }
 
 function parseClassExpression(
   raw: unknown,
   ids: Set<string>,
   context: string,
+  allowRestrictions = false,
+  propertyIds: Set<string> = new Set(),
 ): OntologyClassExpression {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new OntologyDocumentError(`${context} expression must be an object.`);
@@ -298,8 +419,28 @@ function parseClassExpression(
     }
     return { type, members: members as string[] };
   }
+  if (type === 'restriction') {
+    if (!allowRestrictions) {
+      throw new OntologyDocumentError(
+        `Restriction class expressions require reasoning_profile "signet-owl-profile-v4".`,
+      );
+    }
+    const property = record['property'];
+    const quantifier = record['quantifier'];
+    const target = record['target'];
+    if (typeof property !== 'string' || !propertyIds.has(property)) {
+      throw new OntologyDocumentError(`${context} restriction references unknown property: ${String(property)}`);
+    }
+    if (quantifier !== 'some' && quantifier !== 'all') {
+      throw new OntologyDocumentError(`${context} restriction quantifier must be some or all.`);
+    }
+    if (typeof target !== 'string' || !ids.has(target)) {
+      throw new OntologyDocumentError(`${context} restriction references unknown target class: ${String(target)}`);
+    }
+    return { type: 'restriction', property, quantifier, target };
+  }
   throw new OntologyDocumentError(
-    `${context} expression type must be class, union, intersection, or complement.`,
+    `${context} expression type must be class, union, intersection, complement${allowRestrictions ? ', or restriction' : ''}.`,
   );
 }
 
