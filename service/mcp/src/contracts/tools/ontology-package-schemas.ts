@@ -4,6 +4,7 @@ export const OntologyPackageFormatSchema = z.enum(['legacy-json-v1', 'owl-turtle
 export const OntologyReasoningProfileSchema = z.enum([
   'signet-owl-profile-v1',
   'signet-owl-profile-v2',
+  'signet-owl-profile-v3',
 ]);
 
 export const OntologyNormalizedAxiomCountsSchema = z.object({

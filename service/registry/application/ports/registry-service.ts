@@ -2180,7 +2180,8 @@ export type OntologyPackageFormat = 'legacy-json-v1' | 'owl-turtle';
 
 export type OntologyReasoningProfile =
   | 'signet-owl-profile-v1'
-  | 'signet-owl-profile-v2';
+  | 'signet-owl-profile-v2'
+  | 'signet-owl-profile-v3';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;

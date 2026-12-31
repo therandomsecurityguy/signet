@@ -28,6 +28,7 @@ import {
   OntologyNormalizationError,
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
+import { ontologyImportUrn } from './ontology-imports.js';
 import type { OntologyClassExpression, OntologyDocument } from './ontology-validator.js';
 
 const OWL_NS = 'http://www.w3.org/2002/07/owl#';
@@ -71,11 +72,30 @@ export function serializeOwlOntologyTurtle(
       }
       throw err;
     }
+    const profile =
+      document.reasoning_profile === 'signet-owl-profile-v3'
+        ? 'signet-owl-profile-v3'
+        : 'signet-owl-profile-v2';
+    const imports = [...(document.imports ?? [])].sort((left, right) =>
+      left.ontology_version === right.ontology_version
+        ? left.sha256 < right.sha256
+          ? -1
+          : left.sha256 > right.sha256
+            ? 1
+            : 0
+        : left.ontology_version < right.ontology_version
+          ? -1
+          : 1,
+    );
+    const headerStatements = [
+      'a owl:Ontology',
+      ...imports.map((ref) => `owl:imports <${ontologyImportUrn(ref)}>`),
+    ];
     const lines: string[] = [
       `@prefix owl: <${OWL_NS}> .`,
       '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
       '',
-      `<${SG_ONTOLOGY_IRI}> a owl:Ontology .`,
+      `<${SG_ONTOLOGY_IRI}> ${headerStatements.join(' ; ')} .`,
       '',
     ];
     for (const concept of normalized.concepts) {
@@ -126,7 +146,7 @@ export function serializeOwlOntologyTurtle(
     const turtle = lines.join('\n') + '\n';
     let reparsed: ProjectedOwlOntology;
     try {
-      reparsed = parseOwlOntologyTurtle(turtle, { reasoning_profile: 'signet-owl-profile-v2' });
+      reparsed = parseOwlOntologyTurtle(turtle, { reasoning_profile: profile });
     } catch (err) {
       throw new OwlOntologyError(
         `serialized ontology does not re-parse: ${err instanceof Error ? err.message : 'unknown error'}`,
@@ -141,14 +161,14 @@ export function serializeOwlOntologyTurtle(
       reparsedSignature = normalizedOntologySemanticSignature(reparsedDocument);
     } catch (err) {
       throw new OwlOntologyError(
-        `serialized ontology does not round-trip in signet-owl-profile-v2: ${
+        `serialized ontology does not round-trip in signet-owl-profile-v2/v3: ${
           err instanceof Error ? err.message : 'unknown error'
         }`,
       );
     }
     if (originalSignature !== reparsedSignature) {
       throw new OwlOntologyError(
-        'serialized ontology does not round-trip in signet-owl-profile-v2 (normalized semantics changed).',
+        'serialized ontology does not round-trip in signet-owl-profile-v2/v3 (normalized semantics changed).',
       );
     }
     for (const concept of document.concepts) {

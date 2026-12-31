@@ -29,6 +29,7 @@ import {
   normalizeOntologyDocument,
   ontologyHasV2Axioms,
 } from './normalized-ontology.js';
+import { formatOntologyImportRef } from './ontology-imports.js';
 import { computeCanonicalRdf } from './rdf-projection.js';
 import { dedupeAndSortTriples, triplesToNQuads, RDF_TYPE_IRI, type RdfTriple } from './rdf-triples.js';
 import type { OntologyClassExpression, OntologyDocument } from './ontology-validator.js';
@@ -155,6 +156,13 @@ function buildV2OntologyTriples(document: OntologyDocument): RdfTriple[] {
     { subject: SG_ONTOLOGY_IRI, predicate: RDF_TYPE_IRI, object: { kind: 'iri', value: `${OWL_NS}Ontology` } },
     { subject: SG_ONTOLOGY_IRI, predicate: SG_KIND_PREDICATE, object: { kind: 'literal', value: document.kind } },
   ];
+  for (const ref of document.imports ?? []) {
+    triples.push({
+      subject: SG_ONTOLOGY_IRI,
+      predicate: 'urn:sg:property:import',
+      object: { kind: 'literal', value: formatOntologyImportRef(ref) },
+    });
+  }
 
   for (const concept of normalized.concepts) {
     const iri = ontologyConceptIri(concept.id);

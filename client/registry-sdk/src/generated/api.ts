@@ -4163,7 +4163,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4218,7 +4218,7 @@ export interface paths {
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
                         /** @enum {string} */
-                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
                         description?: string;
                     };
                 };
@@ -4242,7 +4242,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4280,7 +4280,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4399,7 +4399,7 @@ export interface paths {
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
                             /** @enum {string} */
-                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2";
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3";
                             normalized_axiom_counts: {
                                 concepts: number;
                                 subclass_relationships: number;

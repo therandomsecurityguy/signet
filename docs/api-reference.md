@@ -950,15 +950,24 @@ Ontology packages come in two authoring formats:
     `owl:AllDisjointClasses` (lowered to pairwise disjointness), and flat
     `owl:unionOf`/`owl:intersectionOf`/`owl:complementOf` class expressions
     over declared classes in the object position of `rdfs:subClassOf`/
-    `owl:equivalentClass`. Both profiles refuse everything outside their
-    supported subset with stable codes (`docs/owl-profiles.md` refusal
-    matrix: `owl:imports`, property axioms/restrictions, `owl:oneOf`,
+    `owl:equivalentClass`.
+  - `signet-owl-profile-v3` adds exact local immutable package imports
+    (`owl:imports <urn:sg:ontology-import:<encoded-version>:sha256:<digest>>`
+    on the `owl:Ontology` header; legacy JSON v3 carries
+    `imports: [{ ontology_version, sha256 }]`): bounded direct/closure/depth
+    limits, same-kind/exact-package-digest binding, cycle rejection, additive
+    concept-axiom merge with label-conflict fail-closed, effective canonical
+    digest (import refs + merged axioms), and `imports`/`normalized_axiom_counts`
+    over the effective document. All profiles refuse everything outside their
+    subset with stable codes (`docs/owl-profiles.md` refusal matrix: network
+    `owl:imports`, property axioms/restrictions, `owl:oneOf`,
     `owl:disjointUnionOf`, individual axioms, `skos:*`, external/blank-node
     classes, nested expressions, expression subjects, arbitrary blank-node
     axioms); registration fails closed with `ONTOLOGY_PACKAGE_INVALID` when
-    any declared class is unsatisfiable under the bounded normalized
-    closure. `reasoning_profile` is rejected on legacy JSON registration
-    (`VALIDATION_ERROR`, 400); use the document-level field there.
+    any declared class is unsatisfiable under the bounded normalized closure
+    (or merged imported semantics). `reasoning_profile` is rejected on legacy
+    JSON registration (`VALIDATION_ERROR`, 400); use the document-level field
+    there.
   Concept ids default to class-IRI local names; ambiguous ids are refused.
 
 Details include `ontology_format`, `reasoning_profile`,
@@ -969,7 +978,7 @@ the format-independent semantic projection — equivalent JSON and OWL
 documents and both profiles for the same plain hierarchy digest identically;
 v2 expressions/lists use deterministic `urn:sg:class-expression:`/
 `urn:sg:rdf-list:` skolem IRIs) and `canonical_rdf_artifact_urn` (fetch via
-`GET /v1/artifacts/{sha256}`). Profile v2 validation-report ontology layers
+`GET /v1/artifacts/{sha256}`). Profile v2/v3 validation-report ontology layers
 add `ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
 `ontology_normalized_model_sha256`. Profile v2 drift comparisons add
 `reasoning_profile_changed` and optional `added_equivalences`/

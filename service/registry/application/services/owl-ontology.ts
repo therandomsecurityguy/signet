@@ -41,6 +41,12 @@ import {
   ONTOLOGY_MAX_EXPRESSIONS,
 } from './normalized-ontology.js';
 import {
+  formatOntologyImportRef,
+  ONTOLOGY_MAX_DIRECT_IMPORTS,
+  parseOntologyImportUrn,
+  type OntologyImportRef,
+} from './ontology-imports.js';
+import {
   parseOntologyDocument,
   type OntologyClassExpression,
   type OntologyConcept,
@@ -158,16 +164,21 @@ export type ProjectedOwlOntology = {
   reasoning_profile?: OntologyReasoningProfile;
   equivalences?: OntologyEquivalence[];
   subclass_expressions?: OntologySubclassExpression[];
+  imports?: OntologyImportRef[];
 };
 
 export function owlReasoningProfileFromValue(value: unknown): OntologyReasoningProfile {
   if (value === undefined || value === null) return 'signet-owl-profile-v1';
-  if (value === 'signet-owl-profile-v1' || value === 'signet-owl-profile-v2') {
+  if (
+    value === 'signet-owl-profile-v1' ||
+    value === 'signet-owl-profile-v2' ||
+    value === 'signet-owl-profile-v3'
+  ) {
     return value;
   }
   throw v2Error(
     'OWL_PROFILE_UNKNOWN',
-    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected "signet-owl-profile-v1" or "signet-owl-profile-v2".`,
+    `Unknown ontology reasoning_profile ${JSON.stringify(value)}; expected "signet-owl-profile-v1", "signet-owl-profile-v2", or "signet-owl-profile-v3".`,
   );
 }
 
@@ -176,6 +187,17 @@ export function ontologyDocumentFromProjected(
   projected: ProjectedOwlOntology,
   kind: OntologyKind,
 ): OntologyDocument {
+  if (projected.reasoning_profile === 'signet-owl-profile-v3') {
+    return {
+      kind,
+      concepts: projected.concepts,
+      disjoint: projected.disjoint,
+      reasoning_profile: 'signet-owl-profile-v3',
+      equivalences: projected.equivalences ?? [],
+      subclass_expressions: projected.subclass_expressions ?? [],
+      imports: projected.imports ?? [],
+    };
+  }
   if (projected.reasoning_profile === 'signet-owl-profile-v2') {
     return {
       kind,
@@ -235,9 +257,11 @@ export function parseOntologyEnvelopeDocument(
   }
   const document = parseOntologyDocument(envelope.ontology);
   const derivedProfile: OntologyReasoningProfile =
-    document.reasoning_profile === 'signet-owl-profile-v2'
-      ? 'signet-owl-profile-v2'
-      : 'signet-owl-profile-v1';
+    document.reasoning_profile === 'signet-owl-profile-v3'
+      ? 'signet-owl-profile-v3'
+      : document.reasoning_profile === 'signet-owl-profile-v2'
+        ? 'signet-owl-profile-v2'
+        : 'signet-owl-profile-v1';
   if (envelope.reasoning_profile !== undefined) {
     const declaredProfile = owlReasoningProfileFromValue(envelope.reasoning_profile);
     if (declaredProfile !== derivedProfile) {
@@ -266,7 +290,11 @@ export function parseOwlOntologyTurtle(
   options: { reasoning_profile?: OntologyReasoningProfile } = {},
 ): ProjectedOwlOntology {
   const profile = options.reasoning_profile ?? 'signet-owl-profile-v1';
-  if (profile !== 'signet-owl-profile-v1' && profile !== 'signet-owl-profile-v2') {
+  if (
+    profile !== 'signet-owl-profile-v1' &&
+    profile !== 'signet-owl-profile-v2' &&
+    profile !== 'signet-owl-profile-v3'
+  ) {
     throw v2Error('OWL_PROFILE_UNKNOWN', `Unknown ontology reasoning_profile: ${String(profile)}`);
   }
   let store: Store;
@@ -278,9 +306,10 @@ export function parseOwlOntologyTurtle(
       ? v2Error('OWL_TURTLE_SYNTAX', detail)
       : new OwlOntologyError(detail, 'OWL_TURTLE_SYNTAX');
   }
-  return profile === 'signet-owl-profile-v2'
-    ? parseOwlOntologyTurtleV2(store)
-    : parseOwlOntologyTurtleV1(store);
+  if (profile === 'signet-owl-profile-v2' || profile === 'signet-owl-profile-v3') {
+    return parseOwlOntologyTurtleV2(store, profile);
+  }
+  return parseOwlOntologyTurtleV1(store);
 }
 
 function parseOwlOntologyTurtleV1(store: Store): ProjectedOwlOntology {
@@ -709,7 +738,10 @@ class OwlV2ParserContext {
   }
 }
 
-function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
+function parseOwlOntologyTurtleV2(
+  store: Store,
+  profile: 'signet-owl-profile-v2' | 'signet-owl-profile-v3',
+): ProjectedOwlOntology {
   const allQuads = store.getQuads(null, null, null, null);
 
   // Global explicit refusal matrix (stable codes, never silently dropped).
@@ -732,10 +764,10 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
         `skos:* is not supported in signet-owl-profile-v2 (found ${predicate}); declare concepts as owl:Class instead.`,
       );
     }
-    if (predicate === OWL_IMPORTS) {
+    if (predicate === OWL_IMPORTS && profile !== 'signet-owl-profile-v3') {
       throw v2Error(
         'OWL_IMPORTS_UNSUPPORTED',
-        'owl:imports is not supported in signet-owl-profile-v2; local package imports are not part of this profile.',
+        'owl:imports is not supported in signet-owl-profile-v2; use signet-owl-profile-v3 for local immutable package imports.',
       );
     }
     if (OWL_RESTRICTION_PREDICATES.has(predicate)) {
@@ -808,6 +840,17 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
         );
       }
       allDisjointBlankSubjects.add(quad.subject.value);
+    }
+  }
+  if (profile === 'signet-owl-profile-v3') {
+    for (const quad of allQuads) {
+      if (quad.predicate.value !== OWL_IMPORTS) continue;
+      if (quad.subject.termType !== 'NamedNode' || !headerSubjects.has(quad.subject.value)) {
+        throw v2Error(
+          'OWL_IMPORT_SUBJECT_UNSUPPORTED',
+          'owl:imports is only allowed on an owl:Ontology header subject.',
+        );
+      }
     }
   }
   for (const iri of conceptSubjects) {
@@ -935,6 +978,7 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
   }
 
   // owl:Ontology headers.
+  const importsByKey = new Map<string, OntologyImportRef>();
   for (const iri of [...headerSubjects].sort(compareText)) {
     const quads = ctx.subjectQuads({ termType: 'NamedNode', value: iri });
     let labels = 0;
@@ -952,6 +996,32 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
         if (labels > 1) {
           throw v2Error('OWL_AXIOM_UNSUPPORTED', `Multiple rdfs:label values on ${iri} are not supported.`);
         }
+        ctx.consume(quad);
+      } else if (quad.predicate.value === OWL_IMPORTS && profile === 'signet-owl-profile-v3') {
+        if (quad.object.termType !== 'NamedNode') {
+          throw v2Error('OWL_IMPORT_REF_INVALID', 'owl:imports requires a local urn:sg:ontology-import IRI.');
+        }
+        const ref = parseOntologyImportUrn(quad.object.value);
+        if (!ref) {
+          if (/^https?:/i.test(quad.object.value)) {
+            throw v2Error(
+              'OWL_EXTERNAL_IMPORT_UNSUPPORTED',
+              'External or network owl:imports IRIs are not supported; use local urn:sg:ontology-import:<version>:sha256:<digest> refs.',
+            );
+          }
+          throw v2Error(
+            'OWL_IMPORT_REF_INVALID',
+            `Invalid local owl:imports reference: ${quad.object.value}`,
+          );
+        }
+        const key = formatOntologyImportRef(ref);
+        if (!importsByKey.has(key) && importsByKey.size >= ONTOLOGY_MAX_DIRECT_IMPORTS) {
+          throw v2Error(
+            'OWL_LIMIT_EXCEEDED',
+            `Ontology may declare at most ${ONTOLOGY_MAX_DIRECT_IMPORTS} direct owl:imports.`,
+          );
+        }
+        importsByKey.set(key, ref);
         ctx.consume(quad);
       } else {
         throw v2Error(
@@ -1035,6 +1105,11 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
           throw v2Error('OWL_CONCEPT_ID_AMBIGUOUS', `Concept ${iri} declares multiple ${CONCEPT_ID} overrides.`);
         }
         ctx.consume(quad);
+      } else if (predicate === OWL_IMPORTS) {
+        throw v2Error(
+          'OWL_IMPORT_SUBJECT_UNSUPPORTED',
+          'owl:imports is only allowed on an owl:Ontology header subject.',
+        );
       } else if (
         predicate === OWL_UNION_OF ||
         predicate === OWL_INTERSECTION_OF ||
@@ -1089,12 +1164,17 @@ function parseOwlOntologyTurtleV2(store: Store): ProjectedOwlOntology {
     compareText(left[0], right[0]) || compareText(left[1], right[1]),
   );
 
+  const imports = [...importsByKey.values()].sort((left, right) =>
+    compareText(left.ontology_version, right.ontology_version) ||
+    compareText(left.sha256, right.sha256),
+  );
   return {
     concepts,
     disjoint,
     iri_by_id: Object.fromEntries([...iriById.entries()].sort()),
-    reasoning_profile: 'signet-owl-profile-v2',
+    reasoning_profile: profile,
     equivalences: normalizedEquivalences,
     subclass_expressions: normalizedSubclassExpressions,
+    ...(profile === 'signet-owl-profile-v3' ? { imports } : {}),
   };
 }

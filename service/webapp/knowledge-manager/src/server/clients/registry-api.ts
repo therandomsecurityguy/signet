@@ -1422,7 +1422,7 @@ export type OntologyPackageDetails = {
   superseded_by_ontology_versions: string[];
   ontology_kind: 'registry_shape' | 'skill_area';
   ontology_format: 'legacy-json-v1' | 'owl-turtle';
-  reasoning_profile: 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
+  reasoning_profile: 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3';
   normalized_axiom_counts: {
     concepts: number;
     subclass_relationships: number;
@@ -1441,7 +1441,7 @@ export type OntologyPackageDetails = {
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 export type OntologyFormat = 'legacy-json-v1' | 'owl-turtle';
-export type OntologyReasoningProfile = 'signet-owl-profile-v1' | 'signet-owl-profile-v2';
+export type OntologyReasoningProfile = 'signet-owl-profile-v1' | 'signet-owl-profile-v2' | 'signet-owl-profile-v3';
 
 export type OntologyCurrentTarget = {
   artifact_urn: string;
