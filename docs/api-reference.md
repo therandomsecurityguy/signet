@@ -509,6 +509,9 @@ input); none of these surfaces writes metadata or exposes signing keys.
 | GET | `/v1/transparency-logs/{logId}` | Get transparency log |
 | GET | `/v1/transparency-logs/{logId}/verification` | Log verification |
 | GET | `/v1/transparency-logs/{logId}/timeline` | Log timeline |
+| GET | `/v1/transparency-logs/gossip-peer-announcements` | List signed gossip peer announcements (optional `log_id`, `active_only`) |
+| GET | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | List one log's signed gossip peer announcements |
+| POST | `/v1/transparency-logs/{logId}/gossip-peer-announcements` | Record a signed gossip peer announcement (API-only write) |
 | POST | `/v1/transparency-logs` | Create transparency log |
 | POST | `/v1/transparency-logs/{logId}/revoke` | Revoke a transparency log (API-only write) |
 | POST | `/v1/transparency-logs/{logId}/witnesses` | Add witness |
@@ -610,6 +613,19 @@ enforced at attachment: a second witness id bound to the same key material
 (same key reference or identical PEM) on one log is rejected with
 `TRANSPARENCY_WITNESS_DUPLICATE_KEY`; the same key may witness different
 logs.
+
+Signed gossip peer announcements (`POST /v1/transparency-logs/{logId}/gossip-peer-announcements`,
+`transparency-logs:write`, audited) require an existing trusted log, the log's
+currently-trusted checkpoint key as signer over the canonical
+`signet.gossip-peer-announcement.v1` payload (`log_id`, normalized public HTTPS
+`tiles_base_url`, sorted `witness_ids`, `valid_from`/`valid_until` ≤365 days,
+positive monotonic `sequence`), and a detached signature. They are stored as
+CAS artifacts + `GOSSIP_PEER_ANNOUNCEMENT` records; exact replay is idempotent
+(200), conflicting content conflicts (409 `GOSSIP_PEER_ANNOUNCEMENT_CONFLICT`),
+lower sequences conflict (409 `GOSSIP_PEER_ANNOUNCEMENT_SEQUENCE_CONFLICT`), and
+untrusted keys/invalid signatures/windows/URLs return 400. Read-only listing
+shows computed `active`/`pending`/`expired`/`superseded` status; announcements
+are sidecar discovery hints only and never establish trust.
 
 **Transparency-log and witness revocation** are API-only management writes
 (`transparency-logs:write`). `POST /v1/transparency-logs/{logId}/revoke` with

@@ -303,6 +303,31 @@ class RegistryClient:
     def get_transparency_log_timeline(self, log_id: str) -> dict[str, Any]:
         return self._get_json(f"/v1/transparency-logs/{_segment(log_id)}/timeline")
 
+    def list_gossip_peer_announcements(
+        self,
+        *,
+        log_id: Optional[str] = None,
+        active_only: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        """Read-only discovery list of signed gossip peer announcements."""
+        if log_id is not None and (
+            not isinstance(log_id, str) or len(log_id) < 1 or len(log_id) > 500
+        ):
+            raise RegistryClientError("log_id must be a string between 1 and 500.", 400)
+        if active_only is not None and not isinstance(active_only, bool):
+            raise RegistryClientError("active_only must be a boolean.", 400)
+        return self._get_json(
+            "/v1/transparency-logs/gossip-peer-announcements",
+            _without_none(
+                {
+                    "log_id": log_id,
+                    "active_only": None
+                    if active_only is None
+                    else ("true" if active_only else "false"),
+                }
+            ),
+        )
+
     def get_witness_coverage(
         self, *, include_scoring: Optional[bool] = None
     ) -> dict[str, Any]:

@@ -52,7 +52,11 @@ AWS SDK picks up the web-identity credentials automatically. There are no
   only needed when `witnessGossip.enabled`), and optionally
   `witness-gossip-directory-token` (bearer token for a private peer-directory
   feed, only when `witnessGossip.peerDirectoryUrl` sets
-  `peerDirectoryTokenSecretKey`).
+  `peerDirectoryTokenSecretKey`), and optionally
+  `witness-gossip-directory-keys` / `witness-gossip-directory-tokens` (signed
+  peer-directory trusted public-key map and local token-ref map, only when
+  `witnessGossip.peerDirectoryUrl` sets
+  `peerDirectoryTrustedKeysSecretKey` / `peerDirectoryTokensSecretKey`).
 
 The `revalidation`, `webhookDelivery`, `workspaceExpiry`, and `tufTimestamp`
 CronJobs are the

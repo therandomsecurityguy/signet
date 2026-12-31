@@ -12900,6 +12900,374 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/transparency-logs/gossip-peer-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    log_id?: string;
+                    active_only?: "true" | "false";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List gossip peer announcements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcements: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/transparency-logs/{logId}/gossip-peer-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    active_only?: "true" | "false";
+                };
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description List log gossip peer announcements */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcements: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            }[];
+                        };
+                    };
+                };
+                /** @description Invalid query parameters */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    logId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        tiles_base_url: string;
+                        witness_ids?: string[];
+                        valid_from: string;
+                        valid_until: string;
+                        sequence: number;
+                        signature: {
+                            key_ref: string;
+                            algorithm: string;
+                            signature: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Gossip peer announcement already exists (idempotent) */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcement: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Gossip peer announcement created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            announcement: {
+                                announcement_urn: string;
+                                announcement_artifact_urn: string;
+                                announcement_sha256: string;
+                                log_id: string;
+                                tiles_base_url: string;
+                                witness_ids: string[];
+                                valid_from: string;
+                                valid_until: string;
+                                sequence: number;
+                                signer_key_ref: string;
+                                signature_algorithm: string;
+                                signature_message_sha256: string;
+                                recorded_by: string;
+                                recorded_at: string;
+                                /** @enum {string} */
+                                status: "active" | "pending" | "expired" | "superseded";
+                            };
+                            created: boolean;
+                        };
+                    };
+                };
+                /** @description Invalid gossip peer announcement payload */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Transparency log not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                /** @description Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            error: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/transparency-logs/{logId}": {
         parameters: {
             query?: never;
