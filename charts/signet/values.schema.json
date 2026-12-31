@@ -887,6 +887,22 @@
           "type": "string",
           "description": "Optional release-secret key holding a bearer token for the peer directory feed (only used when peerDirectoryUrl is set)."
         },
+        "peerDirectoryTrustedKeysSecretKey": {
+          "type": "string",
+          "description": "Optional release-secret key holding the signed peer-directory trusted keys JSON map (key_id -> {algorithm, public_key_pem})."
+        },
+        "peerDirectoryTokensSecretKey": {
+          "type": "string",
+          "description": "Optional release-secret key holding the token_ref -> bearer token JSON map resolved locally for signed peer-directory entries."
+        },
+        "registryPeerAnnouncements": {
+          "type": "boolean",
+          "description": "Opt-in fetch of active signed gossip peer announcements from the registry API."
+        },
+        "allowInsecureHttp": {
+          "type": "boolean",
+          "description": "Explicit local-dev opt-in allowing HTTP peer directory and peer URLs (default HTTPS only)."
+        },
         "observerId": {
           "type": "string"
         },

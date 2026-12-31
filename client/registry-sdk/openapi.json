@@ -30919,6 +30919,897 @@
         }
       }
     },
+    "/v1/transparency-logs/gossip-peer-announcements": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "required": false,
+            "name": "log_id",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "active_only",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List gossip peer announcements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "announcements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "announcement_urn": {
+                            "type": "string"
+                          },
+                          "announcement_artifact_urn": {
+                            "type": "string"
+                          },
+                          "announcement_sha256": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "tiles_base_url": {
+                            "type": "string"
+                          },
+                          "witness_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "valid_from": {
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "type": "string"
+                          },
+                          "sequence": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true
+                          },
+                          "signer_key_ref": {
+                            "type": "string"
+                          },
+                          "signature_algorithm": {
+                            "type": "string"
+                          },
+                          "signature_message_sha256": {
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "type": "string"
+                          },
+                          "recorded_at": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "pending",
+                              "expired",
+                              "superseded"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "announcement_urn",
+                          "announcement_artifact_urn",
+                          "announcement_sha256",
+                          "log_id",
+                          "tiles_base_url",
+                          "witness_ids",
+                          "valid_from",
+                          "valid_until",
+                          "sequence",
+                          "signer_key_ref",
+                          "signature_algorithm",
+                          "signature_message_sha256",
+                          "recorded_by",
+                          "recorded_at",
+                          "status"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "announcements"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transparency-logs/{logId}/gossip-peer-announcements": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "logId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "active_only",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List log gossip peer announcements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "announcements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "announcement_urn": {
+                            "type": "string"
+                          },
+                          "announcement_artifact_urn": {
+                            "type": "string"
+                          },
+                          "announcement_sha256": {
+                            "type": "string"
+                          },
+                          "log_id": {
+                            "type": "string"
+                          },
+                          "tiles_base_url": {
+                            "type": "string"
+                          },
+                          "witness_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "valid_from": {
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "type": "string"
+                          },
+                          "sequence": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "exclusiveMinimum": true
+                          },
+                          "signer_key_ref": {
+                            "type": "string"
+                          },
+                          "signature_algorithm": {
+                            "type": "string"
+                          },
+                          "signature_message_sha256": {
+                            "type": "string"
+                          },
+                          "recorded_by": {
+                            "type": "string"
+                          },
+                          "recorded_at": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "pending",
+                              "expired",
+                              "superseded"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "announcement_urn",
+                          "announcement_artifact_urn",
+                          "announcement_sha256",
+                          "log_id",
+                          "tiles_base_url",
+                          "witness_ids",
+                          "valid_from",
+                          "valid_until",
+                          "sequence",
+                          "signer_key_ref",
+                          "signature_algorithm",
+                          "signature_message_sha256",
+                          "recorded_by",
+                          "recorded_at",
+                          "status"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "announcements"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "logId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tiles_base_url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "witness_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "maxItems": 64
+                  },
+                  "valid_from": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "valid_until": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "sequence": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "signature": {
+                    "type": "object",
+                    "properties": {
+                      "key_ref": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "algorithm": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "signature": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      }
+                    },
+                    "required": [
+                      "key_ref",
+                      "algorithm",
+                      "signature"
+                    ]
+                  }
+                },
+                "required": [
+                  "tiles_base_url",
+                  "valid_from",
+                  "valid_until",
+                  "sequence",
+                  "signature"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gossip peer announcement already exists (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "announcement": {
+                      "type": "object",
+                      "properties": {
+                        "announcement_urn": {
+                          "type": "string"
+                        },
+                        "announcement_artifact_urn": {
+                          "type": "string"
+                        },
+                        "announcement_sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "tiles_base_url": {
+                          "type": "string"
+                        },
+                        "witness_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "valid_from": {
+                          "type": "string"
+                        },
+                        "valid_until": {
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "signer_key_ref": {
+                          "type": "string"
+                        },
+                        "signature_algorithm": {
+                          "type": "string"
+                        },
+                        "signature_message_sha256": {
+                          "type": "string"
+                        },
+                        "recorded_by": {
+                          "type": "string"
+                        },
+                        "recorded_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "pending",
+                            "expired",
+                            "superseded"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "announcement_urn",
+                        "announcement_artifact_urn",
+                        "announcement_sha256",
+                        "log_id",
+                        "tiles_base_url",
+                        "witness_ids",
+                        "valid_from",
+                        "valid_until",
+                        "sequence",
+                        "signer_key_ref",
+                        "signature_algorithm",
+                        "signature_message_sha256",
+                        "recorded_by",
+                        "recorded_at",
+                        "status"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "announcement",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Gossip peer announcement created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "announcement": {
+                      "type": "object",
+                      "properties": {
+                        "announcement_urn": {
+                          "type": "string"
+                        },
+                        "announcement_artifact_urn": {
+                          "type": "string"
+                        },
+                        "announcement_sha256": {
+                          "type": "string"
+                        },
+                        "log_id": {
+                          "type": "string"
+                        },
+                        "tiles_base_url": {
+                          "type": "string"
+                        },
+                        "witness_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "valid_from": {
+                          "type": "string"
+                        },
+                        "valid_until": {
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "exclusiveMinimum": true
+                        },
+                        "signer_key_ref": {
+                          "type": "string"
+                        },
+                        "signature_algorithm": {
+                          "type": "string"
+                        },
+                        "signature_message_sha256": {
+                          "type": "string"
+                        },
+                        "recorded_by": {
+                          "type": "string"
+                        },
+                        "recorded_at": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "pending",
+                            "expired",
+                            "superseded"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "announcement_urn",
+                        "announcement_artifact_urn",
+                        "announcement_sha256",
+                        "log_id",
+                        "tiles_base_url",
+                        "witness_ids",
+                        "valid_from",
+                        "valid_until",
+                        "sequence",
+                        "signer_key_ref",
+                        "signature_algorithm",
+                        "signature_message_sha256",
+                        "recorded_by",
+                        "recorded_at",
+                        "status"
+                      ]
+                    },
+                    "created": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "announcement",
+                    "created"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid gossip peer announcement payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Transparency log not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/transparency-logs/{logId}": {
       "get": {
         "parameters": [

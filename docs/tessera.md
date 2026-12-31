@@ -145,11 +145,35 @@ Implemented since (gossip transport):
   fails to load fails the CronJob closed, and the directory still only
   supplies candidate peers whose checkpoints the registry verifies
   fail-closed.
+- signed peer-directory verification (optional `TESSERA_GOSSIP_PEER_DIRECTORY_KEYS`
+  trusted public-key map): detached Ed25519/ECDSA P-256 signature over the
+  canonical `signet-peer-directory-v1` envelope with sequence, validity
+  window, peer `witness_ids`/opaque `token_ref` (tokens resolved locally, never
+  inline), HTTPS-only default, private/loopback/link-local literal URL
+  rejection, redirect refusal, and bounded size/peer counts; optional
+  `TESSERA_GOSSIP_PEER_DIRECTORY_SEQUENCE_FILE` persists the last accepted
+  sequence to refuse downgrades; explicit dev opt-in
+  `TESSERA_GOSSIP_ALLOW_INSECURE_HTTP`; chart `witnessGossip.peerDirectoryTrustedKeysSecretKey`/
+  `peerDirectoryTokensSecretKey`/`allowInsecureHttp`.
+- API-only signed gossip peer announcements: trusted transparency log
+  checkpoint keys sign canonical `signet.gossip-peer-announcement.v1` payloads
+  over a public HTTPS tiles base URL (`POST /v1/transparency-logs/{logId}/gossip-peer-announcements`,
+  `transparency-logs:write`, audited); announcements are stored as CAS
+  artifacts + `GOSSIP_PEER_ANNOUNCEMENT` graph records with monotonic per-log
+  sequence, bounded validity windows (≤365 days), replay idempotency, and
+  explicit conflict/untrusted/invalid error codes. Read-only listing
+  (`GET /v1/transparency-logs/gossip-peer-announcements?active_only=true`,
+  per-log route, TS/Python SDK `listGossipPeerAnnouncements`/`list_gossip_peer_announcements`)
+  drives opt-in sidecar discovery (`TESSERA_GOSSIP_REGISTRY_PEER_ANNOUNCEMENTS`);
+  announcements are candidate hints only — the registry remains the fail-closed
+  checkpoint/cosignature verifier. Chart `witnessGossip.registryPeerAnnouncements`.
 
 Not implemented yet:
-- open peer-to-peer gossip discovery beyond static peers and a bounded peer
-  directory feed
-- first-class external Tessera witness policy integration
+- open peer-to-peer gossip discovery beyond static peers, signed directories,
+  and registry-hosted signed announcements (no arbitrary unauthenticated peer
+  exchange)
+- first-class external Tessera witness policy integration and sidecar
+  witness-agent signing mode
 - split-view forensics beyond the registered checkpoint/observation evidence
   set (per-log deterministic observation provenance and split-view summary are
   implemented; cross-network discovery/monitoring remains proposed)

@@ -24,7 +24,10 @@ that owns Terraform state and applies them.
   `witnessGossip` (peer checkpoint gossip transport — needs
   `witness-gossip-api-key` seeded; optional `witnessGossip.peerDirectoryUrl`
   discovers additional peers from a bounded monitor directory feed, with
-  optional `peerDirectoryTokenSecretKey` bearer auth). Backing stores: RDS Postgres, ElastiCache
+  optional `peerDirectoryTokenSecretKey` bearer auth and optional
+  `peerDirectoryTrustedKeysSecretKey`/`peerDirectoryTokensSecretKey` signed
+  directory verification; `witnessGossip.registryPeerAnnouncements` opts into
+  signed registry-hosted peer announcements). Backing stores: RDS Postgres, ElastiCache
   Redis, S3 artifacts, Secrets Manager — all provisioned by the `signet-data`
   module.
   - Cloudflare-native / self-hosted lane (no AWS, no Java, no Postgres): the

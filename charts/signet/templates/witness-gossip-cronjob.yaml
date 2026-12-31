@@ -61,6 +61,24 @@ spec:
                       name: {{ .Values.secrets.name }}
                       key: {{ .Values.witnessGossip.peerDirectoryTokenSecretKey | quote }}
                 {{- end }}
+                {{- if and .Values.witnessGossip.peerDirectoryUrl .Values.witnessGossip.peerDirectoryTrustedKeysSecretKey }}
+                - name: TESSERA_GOSSIP_PEER_DIRECTORY_KEYS
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.secrets.name }}
+                      key: {{ .Values.witnessGossip.peerDirectoryTrustedKeysSecretKey | quote }}
+                {{- end }}
+                {{- if and .Values.witnessGossip.peerDirectoryUrl .Values.witnessGossip.peerDirectoryTokensSecretKey }}
+                - name: TESSERA_GOSSIP_PEER_DIRECTORY_TOKENS
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.secrets.name }}
+                      key: {{ .Values.witnessGossip.peerDirectoryTokensSecretKey | quote }}
+                {{- end }}
+                - name: TESSERA_GOSSIP_ALLOW_INSECURE_HTTP
+                  value: {{ .Values.witnessGossip.allowInsecureHttp | quote }}
+                - name: TESSERA_GOSSIP_REGISTRY_PEER_ANNOUNCEMENTS
+                  value: {{ .Values.witnessGossip.registryPeerAnnouncements | quote }}
                 - name: TESSERA_GOSSIP_API_ORIGIN
                   value: {{ printf "http://%s-api:%v" (include "signet.fullname" .) .Values.api.port | quote }}
                 - name: TESSERA_GOSSIP_OBSERVER_ID

@@ -488,6 +488,46 @@ export type CreateTransparencyCheckpointObservationInput = {
   source_checkpoint_occurred_at?: string;
 };
 
+export type GossipPeerAnnouncementSignatureInput = {
+  key_ref: string;
+  algorithm: string;
+  signature: string;
+};
+
+export type CreateGossipPeerAnnouncementInput = {
+  log_id: string;
+  tiles_base_url: string;
+  witness_ids?: string[];
+  valid_from: string;
+  valid_until: string;
+  sequence: number;
+  signature: GossipPeerAnnouncementSignatureInput;
+  recorded_by: string;
+};
+
+export type RegistryGossipPeerAnnouncement = {
+  announcement_urn: string;
+  announcement_artifact_urn: string;
+  announcement_sha256: string;
+  log_id: string;
+  tiles_base_url: string;
+  witness_ids: string[];
+  valid_from: string;
+  valid_until: string;
+  sequence: number;
+  signer_key_ref: string;
+  signature_algorithm: string;
+  signature_message_sha256: string;
+  recorded_by: string;
+  recorded_at: string;
+  status: 'active' | 'pending' | 'expired' | 'superseded';
+};
+
+export type ListGossipPeerAnnouncementsInput = {
+  log_id?: string;
+  active_only?: boolean;
+};
+
 export type CreateTransparencyGossipEventInput = {
   log_id: string;
   from_witness_id: string;
@@ -2737,6 +2777,12 @@ export interface RegistryService {
   getTransparencyLogVerification(input: { log_id: string }): Promise<RegistryTransparencyLogVerification | null>;
   getTransparencyWitnessCoverage(input?: { include_scoring?: boolean }): Promise<RegistryTransparencyWitnessCoverage>;
   getTransparencyLogTimeline(input: { log_id: string }): Promise<{ events: RegistryTransparencyTimelineEvent[] } | null>;
+  createGossipPeerAnnouncement(
+    input: CreateGossipPeerAnnouncementInput,
+  ): Promise<CreateResult<RegistryGossipPeerAnnouncement>>;
+  listGossipPeerAnnouncements(
+    input?: ListGossipPeerAnnouncementsInput,
+  ): Promise<{ announcements: RegistryGossipPeerAnnouncement[] }>;
   reconcilePublicationTransparency(input: {
     publication_urn: string;
   }): Promise<RegistryTransparencyReconciliation>;

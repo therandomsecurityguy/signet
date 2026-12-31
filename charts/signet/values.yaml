@@ -261,6 +261,14 @@ witnessGossip:
   # for discovering additional monitor peers beyond static `peers`.
   peerDirectoryUrl: ""
   peerDirectoryTokenSecretKey: ""
+  # Optional release-secret keys: signed-directory trusted keys JSON map
+  # (key_id -> {algorithm, public_key_pem}) and token_ref -> bearer token map.
+  peerDirectoryTrustedKeysSecretKey: ""
+  peerDirectoryTokensSecretKey: ""
+  # Opt-in discovery of active signed announcements from the registry API.
+  registryPeerAnnouncements: false
+  # Explicit local-dev opt-in for HTTP directory/peer URLs (default HTTPS only).
+  allowInsecureHttp: false
   observerId: signet-gossip-dialer
   apiTokenSecretKey: witness-gossip-api-key
 

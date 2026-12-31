@@ -322,6 +322,22 @@ export class RegistryClient {
     );
   }
 
+  /** Read-only discovery list of signed gossip peer announcements. */
+  async listGossipPeerAnnouncements(input?: { log_id?: string; active_only?: boolean }) {
+    return this.unwrap(
+      await this.client.GET('/v1/transparency-logs/gossip-peer-announcements', {
+        params: {
+          query: {
+            ...(input?.log_id !== undefined ? { log_id: input.log_id } : {}),
+            ...(input?.active_only !== undefined
+              ? { active_only: input.active_only ? ('true' as const) : ('false' as const) }
+              : {}),
+          },
+        },
+      }),
+    );
+  }
+
   /**
    * Read-only cross-log witness coverage from cryptographic evidence with
    * optional advisory trust scoring (`include_scoring`); never read by gates.

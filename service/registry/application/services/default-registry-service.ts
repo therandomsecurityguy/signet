@@ -105,6 +105,16 @@ import {
   type NormalizedOntology,
 } from './normalized-ontology.js';
 import {
+  buildGossipPeerAnnouncementMessage,
+  GOSSIP_PEER_ANNOUNCEMENT_TYPE,
+  gossipPeerAnnouncementStatus,
+  normalizeGossipPeerLogId,
+  normalizeGossipPeerSequence,
+  normalizeGossipPeerTilesBaseUrl,
+  normalizeGossipPeerValidityWindow,
+  normalizeGossipPeerWitnessIds,
+} from './gossip-peer-announcements.js';
+import {
   canonicalizeValidationReport,
   projectValidationReportToJsonLd,
   type ValidationReportLayer,
@@ -3736,6 +3746,321 @@ export class DefaultRegistryService implements RegistryService {
                 ? 'witness_quorum_unmet'
                 : 'verified'
       ),
+    };
+  }
+
+  async createGossipPeerAnnouncement(
+    input: import('../ports/registry-service.js').CreateGossipPeerAnnouncementInput,
+  ): Promise<CreateResult<import('../ports/registry-service.js').RegistryGossipPeerAnnouncement>> {
+    let logId: string;
+    let tilesBaseUrl: string;
+    let witnessIds: string[];
+    let validFrom: string;
+    let validUntil: string;
+    let sequence: number;
+    try {
+      logId = normalizeGossipPeerLogId(input.log_id);
+      tilesBaseUrl = normalizeGossipPeerTilesBaseUrl(input.tiles_base_url);
+      witnessIds = normalizeGossipPeerWitnessIds(input.witness_ids);
+      sequence = normalizeGossipPeerSequence(input.sequence);
+      const window = normalizeGossipPeerValidityWindow({
+        valid_from: input.valid_from,
+        valid_until: input.valid_until,
+        nowMs: Date.parse(nowIso()),
+      });
+      validFrom = window.valid_from;
+      validUntil = window.valid_until;
+    } catch (err) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_INVALID',
+        err instanceof Error ? err.message : 'Invalid gossip peer announcement.',
+      );
+    }
+    if (
+      !input.signature ||
+      typeof input.signature.key_ref !== 'string' ||
+      input.signature.key_ref.length < 1 ||
+      input.signature.key_ref.length > 500 ||
+      typeof input.signature.algorithm !== 'string' ||
+      input.signature.algorithm.length < 1 ||
+      input.signature.algorithm.length > 100 ||
+      typeof input.signature.signature !== 'string' ||
+      input.signature.signature.length < 1 ||
+      input.signature.signature.length > 20_000
+    ) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_INVALID',
+        'Gossip peer announcement requires a bounded key_ref, algorithm, and signature.',
+      );
+    }
+    const log = await this.getTransparencyLog({ log_id: logId });
+    if (!log) {
+      throw new RegistryCoreError('TRANSPARENCY_LOG_NOT_FOUND', 'Transparency log not found.');
+    }
+    this.assertTransparencyLogTrusted(log);
+    const resolvedKey = await this.resolveTrustedPublicKeyMaterial(input.signature.key_ref);
+    if (!resolvedKey) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_KEY_UNTRUSTED',
+        'Gossip peer announcement signer key_ref does not resolve to a trusted, unexpired public key.',
+      );
+    }
+    const logCheckpointKeyRef = stringOrUndefined(log.transparency_log.properties['checkpoint_key_ref']);
+    if (logCheckpointKeyRef !== input.signature.key_ref) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_KEY_UNTRUSTED',
+        "Gossip peer announcements must be signed by the transparency log's trusted checkpoint key.",
+      );
+    }
+    if (input.signature.algorithm !== resolvedKey.algorithm) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_SIGNATURE_INVALID',
+        'Gossip peer announcement signature algorithm does not match the trusted key algorithm.',
+      );
+    }
+    const message = buildGossipPeerAnnouncementMessage({
+      log_id: logId,
+      tiles_base_url: tilesBaseUrl,
+      witness_ids: witnessIds,
+      valid_from: validFrom,
+      valid_until: validUntil,
+      sequence,
+    });
+    const signatureValid = verifyDetachedSignatureBytes({
+      algorithm: resolvedKey.algorithm,
+      public_key_pem: resolvedKey.public_key_pem,
+      message,
+      signature: input.signature.signature,
+    });
+    if (!signatureValid) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_SIGNATURE_INVALID',
+        'Gossip peer announcement signature does not verify over the canonical announcement.',
+      );
+    }
+    const recordedAt = nowIso();
+    const messageSha256 = sha256Hex(Buffer.from(message, 'utf8'));
+    const announcementUrn = `urn:sg:gossip-peer-announcement:${encodeURIComponent(logId)}:${sequence}`;
+    const content = canonicalJsonString({
+      type: GOSSIP_PEER_ANNOUNCEMENT_TYPE,
+      log_id: logId,
+      tiles_base_url: tilesBaseUrl,
+      witness_ids: witnessIds,
+      valid_from: validFrom,
+      valid_until: validUntil,
+      sequence,
+      signature_message_sha256: messageSha256,
+      signature: {
+        key_ref: input.signature.key_ref,
+        algorithm: resolvedKey.algorithm,
+        signature: input.signature.signature,
+      },
+    });
+    const contentSha256 = sha256Hex(Buffer.from(content, 'utf8'));
+    const existing = await this.deps.graph.getNode(announcementUrn);
+    if (existing) {
+      if (
+        existing.entity_type !== 'GOSSIP_PEER_ANNOUNCEMENT' ||
+        stringOrUndefined(existing.properties['sha256']) !== contentSha256 ||
+        stringOrUndefined(existing.properties['artifact_urn']) !== artifactUrn(contentSha256)
+      ) {
+        throw new RegistryCoreError(
+          'GOSSIP_PEER_ANNOUNCEMENT_CONFLICT',
+          `Gossip peer announcement already exists for ${logId} sequence ${sequence} with different content.`,
+        );
+      }
+      const stored = await this.deps.cas.put({
+        bytes: Buffer.from(content, 'utf8'),
+        media_type: 'application/json',
+        original_path: `transparency/gossip-peer-announcements/${sanitizePathSegment(logId)}/${sequence}.json`,
+      });
+      if (stored.sha256 !== contentSha256) {
+        throw new RegistryCoreError(
+          'GOSSIP_PEER_ANNOUNCEMENT_CONFLICT',
+          'Gossip peer announcement CAS returned an unexpected digest.',
+        );
+      }
+      return {
+        value: await this.toGossipPeerAnnouncementRecord(existing, recordedAt),
+        created: false,
+      };
+    }
+    const existingForLog = await this.deps.graph.listNodesByType('GOSSIP_PEER_ANNOUNCEMENT');
+    let maxSequence = 0;
+    for (const node of existingForLog) {
+      if (stringOrUndefined(node.properties['log_id']) !== logId) continue;
+      const existingSequence = node.properties['sequence'];
+      if (typeof existingSequence === 'number' && existingSequence > maxSequence) {
+        maxSequence = existingSequence;
+      }
+    }
+    if (maxSequence >= sequence) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_SEQUENCE_CONFLICT',
+        `Gossip peer announcement sequence ${sequence} is not greater than existing sequence ${maxSequence} for ${logId}.`,
+      );
+    }
+    const artifact = await this.deps.cas.put({
+      bytes: Buffer.from(content, 'utf8'),
+      media_type: 'application/json',
+      original_path: `transparency/gossip-peer-announcements/${sanitizePathSegment(logId)}/${sequence}.json`,
+    });
+    if (artifact.sha256 !== contentSha256) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_CONFLICT',
+        'Gossip peer announcement CAS returned an unexpected digest.',
+      );
+    }
+    const proposed: GraphNode = {
+      urn: announcementUrn,
+      entity_type: 'GOSSIP_PEER_ANNOUNCEMENT',
+      properties: {
+        log_id: logId,
+        tiles_base_url: tilesBaseUrl,
+        witness_ids: witnessIds,
+        valid_from: validFrom,
+        valid_until: validUntil,
+        sequence,
+        signer_key_ref: input.signature.key_ref,
+        signature_algorithm: resolvedKey.algorithm,
+        signature_message_sha256: messageSha256,
+        artifact_urn: artifactUrn(contentSha256),
+        sha256: contentSha256,
+        recorded_by: input.recorded_by,
+        recorded_at: recordedAt,
+      },
+    };
+    const inserted = await this.deps.graph.insertNodeIfAbsent(proposed);
+    if (
+      !inserted.created ||
+      inserted.node.entity_type !== 'GOSSIP_PEER_ANNOUNCEMENT' ||
+      stringOrUndefined(inserted.node.properties['sha256']) !== contentSha256
+    ) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_CONFLICT',
+        `Gossip peer announcement raced with different content for ${logId} sequence ${sequence}.`,
+      );
+    }
+    await this.deps.graph.upsertEdge({
+      from_urn: log.transparency_log.urn,
+      to_urn: announcementUrn,
+      predicate: 'sg:hasGossipPeerAnnouncement',
+      properties: { sequence },
+    });
+    return {
+      value: await this.toGossipPeerAnnouncementRecord(inserted.node, recordedAt),
+      created: true,
+    };
+  }
+
+  async listGossipPeerAnnouncements(
+    input?: import('../ports/registry-service.js').ListGossipPeerAnnouncementsInput,
+  ): Promise<{ announcements: import('../ports/registry-service.js').RegistryGossipPeerAnnouncement[] }> {
+    const filterLogId =
+      input?.log_id === undefined ? undefined : normalizeGossipPeerLogId(input.log_id);
+    const nodes = await this.deps.graph.listNodesByType('GOSSIP_PEER_ANNOUNCEMENT');
+    const maxSequenceByLog = new Map<string, number>();
+    for (const node of nodes) {
+      const logId = stringOrUndefined(node.properties['log_id']);
+      const sequence = node.properties['sequence'];
+      if (!logId || typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1) {
+        throw new RegistryCoreError(
+          'GOSSIP_PEER_ANNOUNCEMENT_INVALID',
+          'Stored gossip peer announcement is corrupt.',
+        );
+      }
+      maxSequenceByLog.set(logId, Math.max(maxSequenceByLog.get(logId) ?? 0, sequence));
+    }
+    const nowMs = Date.parse(nowIso());
+    const announcements: import('../ports/registry-service.js').RegistryGossipPeerAnnouncement[] = [];
+    for (const node of nodes) {
+      const logId = stringOrUndefined(node.properties['log_id']);
+      if (!logId || (filterLogId !== undefined && logId !== filterLogId)) continue;
+      const record = await this.toGossipPeerAnnouncementRecord(
+        node,
+        nowIso(),
+        maxSequenceByLog.get(logId) ?? 0,
+        nowMs,
+      );
+      if (input?.active_only && record.status !== 'active') continue;
+      announcements.push(record);
+    }
+    announcements.sort(
+      (left, right) =>
+        left.log_id.localeCompare(right.log_id) || right.sequence - left.sequence,
+    );
+    return { announcements };
+  }
+
+  private async toGossipPeerAnnouncementRecord(
+    node: GraphNode,
+    now: string,
+    maxSequence?: number,
+    nowMs?: number,
+  ): Promise<import('../ports/registry-service.js').RegistryGossipPeerAnnouncement> {
+    const logId = normalizeGossipPeerLogId(node.properties['log_id']);
+    const sequence = normalizeGossipPeerSequence(node.properties['sequence']);
+    const validFrom = stringOrUndefined(node.properties['valid_from']);
+    const validUntil = stringOrUndefined(node.properties['valid_until']);
+    const sha256 = stringOrUndefined(node.properties['sha256']);
+    const artifact = stringOrUndefined(node.properties['artifact_urn']);
+    const signerKeyRef = stringOrUndefined(node.properties['signer_key_ref']);
+    const signatureAlgorithm = stringOrUndefined(node.properties['signature_algorithm']);
+    const signatureMessageSha = stringOrUndefined(node.properties['signature_message_sha256']);
+    const recordedBy = stringOrUndefined(node.properties['recorded_by']);
+    const recordedAt = stringOrUndefined(node.properties['recorded_at']);
+    let tilesBaseUrl: string;
+    let witnessIds: string[];
+    try {
+      tilesBaseUrl = normalizeGossipPeerTilesBaseUrl(node.properties['tiles_base_url']);
+      witnessIds = normalizeGossipPeerWitnessIds(node.properties['witness_ids']);
+    } catch {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_INVALID',
+        'Stored gossip peer announcement is corrupt.',
+      );
+    }
+    if (
+      !validFrom ||
+      !validUntil ||
+      !sha256 ||
+      !artifact ||
+      artifact !== artifactUrn(sha256) ||
+      !signerKeyRef ||
+      !signatureAlgorithm ||
+      !signatureMessageSha ||
+      !recordedBy ||
+      !recordedAt
+    ) {
+      throw new RegistryCoreError(
+        'GOSSIP_PEER_ANNOUNCEMENT_INVALID',
+        'Stored gossip peer announcement is incomplete or corrupt.',
+      );
+    }
+    const effectiveMax = maxSequence ?? sequence;
+    const effectiveNowMs = nowMs ?? Date.parse(now);
+    return {
+      announcement_urn: node.urn,
+      announcement_artifact_urn: artifact,
+      announcement_sha256: sha256,
+      log_id: logId,
+      tiles_base_url: tilesBaseUrl,
+      witness_ids: witnessIds,
+      valid_from: validFrom,
+      valid_until: validUntil,
+      sequence,
+      signer_key_ref: signerKeyRef,
+      signature_algorithm: signatureAlgorithm,
+      signature_message_sha256: signatureMessageSha,
+      recorded_by: recordedBy,
+      recorded_at: recordedAt,
+      status: gossipPeerAnnouncementStatus({
+        valid_from: validFrom,
+        valid_until: validUntil,
+        sequence,
+        max_sequence: effectiveMax,
+        now_ms: effectiveNowMs,
+      }),
     };
   }
 

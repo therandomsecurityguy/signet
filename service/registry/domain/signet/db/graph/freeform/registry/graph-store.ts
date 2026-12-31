@@ -41,6 +41,7 @@ export const GRAPH_ENTITY_TYPES = [
   'ONTOLOGY_PACKAGE_VERSION',
   'ONTOLOGY_CURRENT',
   'ONTOLOGY_CURRENT_DECLARATION',
+  'GOSSIP_PEER_ANNOUNCEMENT',
 ] as const;
 
 export type EntityType = (typeof GRAPH_ENTITY_TYPES)[number];

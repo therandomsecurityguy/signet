@@ -9,6 +9,7 @@ import {
 
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
 import { DefaultRegistryService } from '../../../registry/application/services/default-registry-service.js';
+import { buildGossipPeerAnnouncementMessage } from '../../../registry/application/services/gossip-peer-announcements.js';
 import {
   wrapArtifactStoreWithWriteGate,
   wrapGraphStoreWithWriteGate,
@@ -169,6 +170,28 @@ export async function runTransparencyBackendPack(
   });
   assert.equal(createdLog.created, true);
   assert.equal(createdLog.value.transparency_log.urn, `urn:sg:transparency-log:${logId}`);
+
+  const announcementPayload = {
+    log_id: logId,
+    tiles_base_url: `https://peer.example/tiles/${logId}`,
+    witness_ids: [alphaWitnessId],
+    valid_from: new Date(Date.now() - 60_000).toISOString(),
+    valid_until: new Date(Date.now() + 86_400_000).toISOString(),
+    sequence: 1,
+  };
+  const announcementMessage = buildGossipPeerAnnouncementMessage(announcementPayload);
+  const announcement = await service.createGossipPeerAnnouncement({
+    ...announcementPayload,
+    signature: {
+      key_ref: checkpointKeyRef,
+      algorithm: 'ed25519',
+      signature: base64Signature(announcementMessage, checkpointKey.privateKey),
+    },
+    recorded_by: author,
+  });
+  assert.equal(announcement.created, true);
+  assert.equal(announcement.value.status, 'active');
+  assert.equal(announcement.value.sequence, 1);
 
   for (const [witnessId, keyRef] of [
     [alphaWitnessId, alphaKeyRef],
@@ -470,6 +493,16 @@ export async function runTransparencyBackendPack(
     const reopened = buildService(reopenedGraph);
     const reopenedLog = await reopened.getTransparencyLog({ log_id: logId });
     assert.ok(reopenedLog);
+    const reopenedAnnouncements = await reopened.listGossipPeerAnnouncements({
+      log_id: logId,
+      active_only: true,
+    });
+    assert.equal(reopenedAnnouncements.announcements.length, 1);
+    assert.equal(reopenedAnnouncements.announcements[0]?.sequence, 1);
+    assert.equal(
+      reopenedAnnouncements.announcements[0]?.announcement_sha256,
+      announcement.value.announcement_sha256,
+    );
     assert.equal(reopenedLog.transparency_log.properties['trust_status'], 'revoked');
     assert.equal(reopenedLog.transparency_log.properties['revoked_reason'], 'pack log retired');
     assert.equal(reopenedLog.checkpoints.length, 2);
