@@ -869,7 +869,7 @@ export class ToolRegistry {
         name: ToolName.RegistryListOntologyPackages,
         version: '1.0.0',
         description:
-          'Read-only list of registered ontology packages sorted by ontology_version: artifact URN/digest, ontology_version, supersession lineage (supersedes/superseded_by), ontology_kind (registry_shape or skill_area), ontology_format (legacy-json-v1 or owl-turtle), reasoning_profile (signet-owl-profile-v1 through -v8), normalized axiom counts (including profile v4+ property/restriction counts), imports (exact local version@sha256 refs in profile v3+; empty in v1/v2), canonical RDF digest/artifact URN, created_by/created_at, optional description, and ontology document. No writes, gates, currency inference, or recertification.',
+          'Read-only list of registered ontology packages sorted by ontology_version: artifact URN/digest, ontology_version, supersession lineage (supersedes/superseded_by), ontology_kind (registry_shape or skill_area), ontology_format (legacy-json-v1 or owl-turtle), reasoning_profile (signet-owl-profile-v1 through -v9), normalized axiom counts (including profile v4+ property/restriction counts), imports (exact local version@sha256 refs in profile v3+; empty in v1/v2), canonical RDF digest/artifact URN, created_by/created_at, optional description, and ontology document. No writes, gates, currency inference, or recertification.',
         risk_tier: 'READ_ONLY',
         inputSchema: RegistryListOntologyPackagesInputSchema,
         outputSchema: RegistryListOntologyPackagesOutputSchema,

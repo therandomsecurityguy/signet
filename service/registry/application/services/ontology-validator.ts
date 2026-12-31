@@ -27,6 +27,8 @@ import {
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
   ONTOLOGY_MAX_PROPERTIES,
+  ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS,
+  ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH,
   type NormalizedOntology,
 } from './normalized-ontology.js';
 import {
@@ -41,6 +43,8 @@ import {
   ontologyProfileSupportsImports,
   ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsPropertyCharacteristics,
+  ontologyProfileSupportsPropertyChains,
+  ontologyProfileSupportsPropertyDisjointWith,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
   ontologyProfileSupportsSkosMapping,
@@ -108,6 +112,8 @@ export type OntologyPropertyDefinition = {
   range?: string[];
   inverse_of?: string;
   characteristics?: OntologyPropertyCharacteristic[];
+  disjoint_properties?: string[];
+  property_chains?: string[][];
 };
 
 export type OntologyEquivalence = {
@@ -333,6 +339,9 @@ function parseProperties(
   const supportsEquivalent = ontologyProfileSupportsEquivalentProperty(profile);
   const supportsInverseOf = ontologyProfileSupportsInverseOf(profile);
   const supportsCharacteristics = ontologyProfileSupportsPropertyCharacteristics(profile);
+  const supportsPropertyDisjointWith = ontologyProfileSupportsPropertyDisjointWith(profile);
+  const supportsPropertyChains = ontologyProfileSupportsPropertyChains(profile);
+  let totalPropertyChains = 0;
   const parsed = raw.map((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new OntologyDocumentError(`Property at index ${index} must be an object.`);
@@ -381,6 +390,69 @@ function parseProperties(
         );
       }
     }
+    if (record['disjoint_properties'] !== undefined) {
+      if (!supportsPropertyDisjointWith) {
+        throw new OntologyDocumentError(
+          `Ontology document property disjoint_properties requires reasoning_profile "signet-owl-profile-v9" or later.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      const rawDisjoint = record['disjoint_properties'];
+      if (
+        !Array.isArray(rawDisjoint) ||
+        rawDisjoint.some((value) => typeof value !== 'string' || value.length === 0)
+      ) {
+        throw new OntologyDocumentError(
+          `Property ${id} disjoint_properties must be an array of non-empty property id strings.`,
+        );
+      }
+      if (rawDisjoint.length > ONTOLOGY_MAX_PROPERTIES) {
+        throw new OntologyDocumentError(
+          `Property ${id} disjoint_properties exceeds the limit of ${ONTOLOGY_MAX_PROPERTIES} entries.`,
+          'OWL_LIMIT_EXCEEDED',
+        );
+      }
+    }
+    if (record['property_chains'] !== undefined) {
+      if (!supportsPropertyChains) {
+        throw new OntologyDocumentError(
+          `Ontology document property property_chains requires reasoning_profile "signet-owl-profile-v9" or later.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      const rawChains = record['property_chains'];
+      if (!Array.isArray(rawChains)) {
+        throw new OntologyDocumentError(
+          `Property ${id} property_chains must be an array of property-id chains.`,
+          'OWL_PROPERTY_CHAIN_INVALID',
+        );
+      }
+      for (const chain of rawChains) {
+        if (
+          !Array.isArray(chain) ||
+          chain.length < 1 ||
+          chain.some((value) => typeof value !== 'string' || value.length === 0)
+        ) {
+          throw new OntologyDocumentError(
+            `Property ${id} property_chains entries must be non-empty arrays of property ids.`,
+            'OWL_PROPERTY_CHAIN_INVALID',
+          );
+        }
+        if (chain.length > ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH) {
+          throw new OntologyDocumentError(
+            `Property ${id} property chain exceeds the length limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH}.`,
+            'OWL_LIMIT_EXCEEDED',
+          );
+        }
+        totalPropertyChains += 1;
+        if (totalPropertyChains > ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS) {
+          throw new OntologyDocumentError(
+            `Ontology document exceeds the property-chain axiom limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS}.`,
+            'OWL_LIMIT_EXCEEDED',
+          );
+        }
+      }
+    }
     for (const field of ['super_properties', 'equivalent_properties', 'domain', 'range'] as const) {
       if (field === 'equivalent_properties' && !supportsEquivalent) {
         if (record[field] !== undefined) {
@@ -424,6 +496,27 @@ function parseProperties(
             ].sort(),
           }
         : {}),
+      ...(Array.isArray(record['disjoint_properties']) && supportsPropertyDisjointWith
+        ? {
+            disjoint_properties: [
+              ...new Set(record['disjoint_properties'] as string[]),
+            ].sort(),
+          }
+        : {}),
+      ...(Array.isArray(record['property_chains']) && supportsPropertyChains
+        ? {
+            property_chains: [
+              ...new Map(
+                (record['property_chains'] as string[][]).map((chain) => [
+                  JSON.stringify(chain),
+                  [...chain],
+                ]),
+              ).entries(),
+            ]
+              .sort((left, right) => (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0))
+              .map(([, chain]) => chain),
+          }
+        : {}),
     };
   });
   const propertyIds = new Set(parsed.map((property) => property.id));
@@ -453,6 +546,22 @@ function parseProperties(
       throw new OntologyDocumentError(
         `Property ${property.id} inverse_of references unknown property: ${property.inverse_of}`,
       );
+    }
+    for (const disjoint of property.disjoint_properties ?? []) {
+      if (!propertyIds.has(disjoint)) {
+        throw new OntologyDocumentError(
+          `Property ${property.id} disjoint_properties references unknown property: ${disjoint}`,
+        );
+      }
+    }
+    for (const chain of property.property_chains ?? []) {
+      for (const member of chain) {
+        if (!propertyIds.has(member)) {
+          throw new OntologyDocumentError(
+            `Property ${property.id} property_chain references unknown property: ${member}`,
+          );
+        }
+      }
     }
   }
   return parsed;

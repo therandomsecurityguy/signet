@@ -2186,7 +2186,8 @@ export type OntologyReasoningProfile =
   | 'signet-owl-profile-v5'
   | 'signet-owl-profile-v6'
   | 'signet-owl-profile-v7'
-  | 'signet-owl-profile-v8';
+  | 'signet-owl-profile-v8'
+  | 'signet-owl-profile-v9';
 
 export type OntologyNormalizedAxiomCounts = {
   concepts: number;
@@ -2331,6 +2332,8 @@ export type OntologyDriftPropertyDefinition = {
     | 'reflexive'
     | 'irreflexive'
   >;
+  disjoint_properties?: string[];
+  property_chains?: string[][];
   domain: string[];
   range: string[];
 };

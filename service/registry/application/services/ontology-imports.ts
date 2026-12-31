@@ -311,6 +311,8 @@ export function mergeImportedOntologyDocuments(input: {
         super_properties: Set<string>;
         equivalent_properties: Set<string>;
         characteristics: Set<string>;
+        disjoint_properties: Set<string>;
+        property_chains: Map<string, string[]>;
         domain: Set<string>;
         range: Set<string>;
       }
@@ -325,6 +327,8 @@ export function mergeImportedOntologyDocuments(input: {
             domain: new Set(),
             range: new Set(),
             characteristics: new Set(),
+            disjoint_properties: new Set(),
+            property_chains: new Map<string, string[]>(),
           };
           propertyMap.set(property.id, entry);
         }
@@ -356,6 +360,12 @@ export function mergeImportedOntologyDocuments(input: {
         for (const characteristic of property.characteristics ?? []) {
           entry.characteristics.add(characteristic);
         }
+        for (const disjoint of property.disjoint_properties ?? []) {
+          entry.disjoint_properties.add(disjoint);
+        }
+        for (const chain of property.property_chains ?? []) {
+          entry.property_chains.set(JSON.stringify(chain), [...chain]);
+        }
         for (const domain of property.domain ?? []) entry.domain.add(domain);
         for (const range of property.range ?? []) entry.range.add(range);
       }
@@ -379,6 +389,16 @@ export function mergeImportedOntologyDocuments(input: {
           ...(entry.characteristics.size > 0
             ? {
                 characteristics: sortStrings(entry.characteristics) as NonNullable<OntologyPropertyDefinition['characteristics']>,
+              }
+            : {}),
+          ...(entry.disjoint_properties.size > 0
+            ? { disjoint_properties: sortStrings(entry.disjoint_properties) }
+            : {}),
+          ...(entry.property_chains.size > 0
+            ? {
+                property_chains: [...entry.property_chains.entries()]
+                  .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+                  .map(([, chain]) => chain),
               }
             : {}),
           ...(entry.domain.size > 0 ? { domain: sortStrings(entry.domain) } : {}),

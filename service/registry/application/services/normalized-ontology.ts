@@ -34,6 +34,8 @@ import {
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
   ontologyProfileSupportsPropertyCharacteristics,
+  ontologyProfileSupportsPropertyChains,
+  ontologyProfileSupportsPropertyDisjointWith,
   ontologyProfileSupportsSkosMapping,
   type OntologyReasoningProfile,
 } from './ontology-profiles.js';
@@ -56,6 +58,9 @@ export const ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH = 4;
 export const ONTOLOGY_MAX_NESTED_EXPRESSION_NODES = 4096;
 export const ONTOLOGY_MAX_DISJOINT_PAIRS = 100_000;
 export const ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS = 4_096;
+export const ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH = 8;
+export const ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS = 256;
+export const ONTOLOGY_MAX_PROPERTY_DISJOINT_PAIRS = 50_000;
 export const ONTOLOGY_MAX_FIXPOINT_ROUNDS = 512;
 export const ONTOLOGY_MAX_REASONING_STEPS = 2_000_000;
 
@@ -76,6 +81,8 @@ export type NormalizedOntologyProperty = {
   equivalent_properties?: string[];
   inverse_of?: string;
   characteristics?: OntologyPropertyCharacteristic[];
+  disjoint_properties?: string[];
+  property_chains?: string[][];
   domain: string[];
   range: string[];
 };
@@ -750,6 +757,16 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   }
   let ids = [...realIds];
   let known = new Set(realKnown);
+  let reasoningSteps = 0;
+  const chargeStep = (): void => {
+    reasoningSteps += 1;
+    if (reasoningSteps > ONTOLOGY_MAX_REASONING_STEPS) {
+      throw new OntologyNormalizationError(
+        'OWL_REASONING_BUDGET_EXCEEDED',
+        `Ontology reasoning exceeded ${ONTOLOGY_MAX_REASONING_STEPS} steps.`,
+      );
+    }
+  };
   const rawProperties = document.properties ?? [];
   if (rawProperties.length > 0 && !ontologyProfileSupportsObjectProperties(reasoningProfile)) {
     throw new OntologyNormalizationError(
@@ -760,6 +777,9 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   const supportsPropertyCharacteristics =
     ontologyProfileSupportsPropertyCharacteristics(reasoningProfile);
   const supportsInverseOf = ontologyProfileSupportsInverseOf(reasoningProfile);
+  const supportsPropertyDisjointWith =
+    ontologyProfileSupportsPropertyDisjointWith(reasoningProfile);
+  const supportsPropertyChains = ontologyProfileSupportsPropertyChains(reasoningProfile);
   const propertyById = new Map<string, OntologyPropertyDefinition>();
   for (const property of rawProperties) {
     if (!property || typeof property.id !== 'string' || property.id.length === 0 || /[\x00-\x1f\x7f]/.test(property.id)) {
@@ -831,8 +851,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   >();
   const rawGroupCharacteristics = new Map<string, Set<OntologyPropertyCharacteristic>>();
   for (const groupKey of groupKeys) rawGroupCharacteristics.set(groupKey, new Set());
+  const rawGroupDisjointPairs: Array<[string, string]> = [];
+  const rawGroupChains = new Map<string, Map<string, string[]>>();
+  for (const groupKey of groupKeys) rawGroupChains.set(groupKey, new Map());
   const inverseGroupRequest = new Map<string, string>();
   const selfInverseGroups = new Set<string>();
+  let rawPropertyChainAxiomCount = 0;
   for (const id of propertyIds) {
     const property = propertyById.get(id)!;
     const superProperties = dedupePreserve(property.super_properties ?? []);
@@ -914,6 +938,72 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         inverseGroupRequest.set(inverseGroup, groupKey);
       }
     }
+    const rawDisjoint = property.disjoint_properties ?? [];
+    if (rawDisjoint.length > 0 && !supportsPropertyDisjointWith) {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        'Property disjoint_properties requires reasoning_profile "signet-owl-profile-v9" or later.',
+      );
+    }
+    if (rawDisjoint.length > ONTOLOGY_MAX_PROPERTIES) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Property ${id} disjoint_properties exceeds the limit of ${ONTOLOGY_MAX_PROPERTIES} entries.`,
+      );
+    }
+    for (const disjointId of rawDisjoint) {
+      if (typeof disjointId !== 'string' || !knownProperties.has(disjointId)) {
+        throw new OntologyNormalizationError(
+          'OWL_UNKNOWN_PROPERTY',
+          `Property ${id} disjoint_properties references unknown property: ${String(disjointId)}`,
+        );
+      }
+      const targetGroup = propertyGroupKeyOf.get(disjointId)!;
+      rawGroupDisjointPairs.push(canonicalPair(groupKey, targetGroup));
+    }
+    const rawChains = property.property_chains ?? [];
+    if (rawChains.length > 0 && !supportsPropertyChains) {
+      throw new OntologyNormalizationError(
+        'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        'Property property_chains requires reasoning_profile "signet-owl-profile-v9" or later.',
+      );
+    }
+    const groupChainMap = rawGroupChains.get(groupKey)!;
+    for (const chain of rawChains) {
+      rawPropertyChainAxiomCount += 1;
+      if (rawPropertyChainAxiomCount > ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Ontology exceeds the property-chain axiom limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS}.`,
+        );
+      }
+      if (
+        !Array.isArray(chain) ||
+        chain.length === 0 ||
+        chain.some((member) => typeof member !== 'string' || member.length === 0)
+      ) {
+        throw new OntologyNormalizationError(
+          'OWL_PROPERTY_CHAIN_INVALID',
+          `Property ${id} property_chains entries must be non-empty arrays of property ids.`,
+        );
+      }
+      if (chain.length > ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH) {
+        throw new OntologyNormalizationError(
+          'OWL_LIMIT_EXCEEDED',
+          `Property ${id} property chain exceeds the length limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH}.`,
+        );
+      }
+      const canonicalChain = chain.map((member) => {
+        if (!knownProperties.has(member)) {
+          throw new OntologyNormalizationError(
+            'OWL_UNKNOWN_PROPERTY',
+            `Property ${id} property_chain references unknown property: ${member}`,
+          );
+        }
+        return propertyGroupKeyOf.get(member)!;
+      });
+      groupChainMap.set(JSON.stringify(canonicalChain), canonicalChain);
+    }
     propertyBase.set(id, {
       ...(property.label !== undefined ? { label: property.label } : {}),
       superProperties: superProperties.sort(compareText),
@@ -924,6 +1014,24 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         .filter((member) => member !== id)
         .sort(compareText),
     });
+  }
+
+  const effectiveGroupChains = new Map<string, string[][]>();
+  let totalEffectiveChains = 0;
+  for (const groupKey of groupKeys) {
+    const chains = [...rawGroupChains.get(groupKey)!.values()].sort((left, right) => {
+      const leftKey = JSON.stringify(left);
+      const rightKey = JSON.stringify(right);
+      return compareText(leftKey, rightKey);
+    });
+    totalEffectiveChains += chains.length;
+    if (totalEffectiveChains > ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the property-chain axiom limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS}.`,
+      );
+    }
+    effectiveGroupChains.set(groupKey, chains);
   }
 
   // Inverse role graph: every named equivalence group has a role key; inverse
@@ -971,9 +1079,19 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     effectiveRoleCharacteristics.set(role, chars);
   }
 
-  // Role superproperty graph, including inverse-of-subproperty edges.
+  // Role superproperty graph, including inverse-of-subproperty edges and
+  // length-one property-chain axioms (R <= S).
   const roleSuperAdjacency = new Map<string, Set<string>>();
   for (const role of allRoles) roleSuperAdjacency.set(role, new Set());
+  const addRoleSuperEdge = (fromRole: string, toRole: string): void => {
+    if (fromRole === toRole) return;
+    roleSuperAdjacency.get(fromRole)!.add(toRole);
+    const inverseFrom = invRole.get(fromRole)!;
+    const inverseTo = invRole.get(toRole)!;
+    if (inverseFrom !== inverseTo) {
+      roleSuperAdjacency.get(inverseFrom)!.add(inverseTo);
+    }
+  };
   for (const id of propertyIds) {
     const property = propertyById.get(id)!;
     const fromRole = propertyGroupKeyOf.get(id)!;
@@ -985,12 +1103,27 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         );
       }
       const toRole = propertyGroupKeyOf.get(superProperty)!;
-      if (fromRole === toRole) continue;
-      roleSuperAdjacency.get(fromRole)!.add(toRole);
-      const inverseFrom = invRole.get(fromRole)!;
-      const inverseTo = invRole.get(toRole)!;
-      if (inverseFrom !== inverseTo) {
-        roleSuperAdjacency.get(inverseFrom)!.add(inverseTo);
+      addRoleSuperEdge(fromRole, toRole);
+    }
+  }
+  const propertyChainReasoningAxioms: Array<{ subjectRole: string; roles: string[] }> = [];
+  const chainReasoningKeys = new Set<string>();
+  const queueChainAxiom = (subjectRole: string, roles: string[]): void => {
+    if (roles.length < 2) return;
+    const key = JSON.stringify([subjectRole, roles]);
+    if (chainReasoningKeys.has(key)) return;
+    chainReasoningKeys.add(key);
+    propertyChainReasoningAxioms.push({ subjectRole, roles });
+  };
+  for (const groupKey of groupKeys) {
+    for (const chain of effectiveGroupChains.get(groupKey) ?? []) {
+      if (chain.length === 1) {
+        addRoleSuperEdge(chain[0]!, groupKey);
+      } else {
+        queueChainAxiom(groupKey, chain);
+        const inverseSubject = invRole.get(groupKey)!;
+        const inverseRoles = [...chain].reverse().map((role) => invRole.get(role)!);
+        queueChainAxiom(inverseSubject, inverseRoles);
       }
     }
   }
@@ -1061,8 +1194,44 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     }
   }
 
+  // v9 role disjointness: declared/equivalence/inverse-mirrored property
+  // disjointness plus asymmetric roles being disjoint with their inverses.
+  const disjointRolePairMap = new Map<string, [string, string]>();
+  const addDisjointRolePair = (left: string, right: string): void => {
+    const key = pairKey(left, right);
+    if (disjointRolePairMap.has(key)) return;
+    if (disjointRolePairMap.size >= ONTOLOGY_MAX_PROPERTY_DISJOINT_PAIRS) {
+      throw new OntologyNormalizationError(
+        'OWL_LIMIT_EXCEEDED',
+        `Ontology exceeds the normalized property-disjointness pair limit of ${ONTOLOGY_MAX_PROPERTY_DISJOINT_PAIRS}.`,
+      );
+    }
+    disjointRolePairMap.set(key, canonicalPair(left, right));
+  };
+  for (const [left, right] of rawGroupDisjointPairs) {
+    addDisjointRolePair(left, right);
+    addDisjointRolePair(invRole.get(left)!, invRole.get(right)!);
+  }
+  if (supportsPropertyDisjointWith) {
+    for (const role of allRoles) {
+      if (effectiveRoleCharacteristics.get(role)!.has('asymmetric')) {
+        addDisjointRolePair(role, invRole.get(role)!);
+      }
+    }
+  }
+  const disjointAdjacency = new Map<string, Set<string>>();
+  for (const [left, right] of disjointRolePairMap.values()) {
+    const leftSet = disjointAdjacency.get(left) ?? new Set<string>();
+    leftSet.add(right);
+    disjointAdjacency.set(left, leftSet);
+    const rightSet = disjointAdjacency.get(right) ?? new Set<string>();
+    rightSet.add(left);
+    disjointAdjacency.set(right, rightSet);
+  }
+
   // Empty-role analysis: symmetric+asymmetric relations (and subrelations)
-  // are empty; reflexive+asymmetric/irreflexive is an ontology inconsistency.
+  // are empty; roles below two disjoint superroles are empty;
+  // reflexive+asymmetric/irreflexive is an ontology inconsistency.
   const emptyRoles = new Set<string>();
   const propertyGlobalConflictReasons: string[] = [];
   for (const role of allRoles) {
@@ -1074,6 +1243,23 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
         `reflexive property role ${roleDisplayName(role)} cannot be asymmetric/irreflexive`,
       );
     }
+  }
+  for (const role of allRoles) {
+    const superRoles = roleSuperClosure.get(role) ?? new Set([role]);
+    let belowDisjointPair = false;
+    for (const superRole of superRoles) {
+      const neighbors = disjointAdjacency.get(superRole);
+      if (!neighbors) continue;
+      for (const neighbor of neighbors) {
+        chargeStep();
+        if (superRoles.has(neighbor)) {
+          belowDisjointPair = true;
+          break;
+        }
+      }
+      if (belowDisjointPair) break;
+    }
+    if (belowDisjointPair) emptyRoles.add(role);
   }
   for (const role of allRoles) {
     const inverse = invRole.get(role)!;
@@ -1154,6 +1340,15 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     for (const target of roleEffectiveRanges.get(role) ?? []) reflexiveRoleConstraints.add(target);
   }
 
+  const namedDisjointMembersByGroup = new Map<string, string[]>();
+  for (const groupKey of groupKeys) {
+    const members = new Set<string>();
+    for (const neighbor of disjointAdjacency.get(groupKey) ?? []) {
+      if (!namedRoleKeys.has(neighbor)) continue;
+      for (const member of groups.get(neighbor) ?? []) members.add(member);
+    }
+    namedDisjointMembersByGroup.set(groupKey, [...members].sort(compareText));
+  }
   const normalizedProperties: NormalizedOntologyProperty[] = propertyIds.map((id) => {
     const base = propertyBase.get(id)!;
     const groupKey = propertyGroupKeyOf.get(id)!;
@@ -1161,6 +1356,8 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     const inverseOf =
       inverse !== groupKey && namedRoleKeys.has(inverse) ? inverse : undefined;
     const characteristics = [...effectiveRoleCharacteristics.get(groupKey)!].sort(compareText);
+    const disjointProperties = namedDisjointMembersByGroup.get(groupKey) ?? [];
+    const propertyChains = effectiveGroupChains.get(groupKey) ?? [];
     return {
       id,
       ...(base.label !== undefined ? { label: base.label } : {}),
@@ -1171,6 +1368,12 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
       ...(inverseOf !== undefined ? { inverse_of: inverseOf } : {}),
       ...(characteristics.length > 0
         ? { characteristics: characteristics as OntologyPropertyCharacteristic[] }
+        : {}),
+      ...(disjointProperties.length > 0
+        ? { disjoint_properties: disjointProperties }
+        : {}),
+      ...(propertyChains.length > 0
+        ? { property_chains: propertyChains.map((chain) => [...chain]) }
         : {}),
       domain: base.domain,
       range: base.range,
@@ -1721,16 +1924,6 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
   //    X <= A and X <= B then X <= C;
   // 2. union elimination: if X <= A or B and X is disjoint from all members
   //    except one, then X <= that remaining member.
-  let reasoningSteps = 0;
-  const chargeStep = (): void => {
-    reasoningSteps += 1;
-    if (reasoningSteps > ONTOLOGY_MAX_REASONING_STEPS) {
-      throw new OntologyNormalizationError(
-        'OWL_REASONING_BUDGET_EXCEEDED',
-        `Ontology reasoning exceeded ${ONTOLOGY_MAX_REASONING_STEPS} steps.`,
-      );
-    }
-  };
   const intersectionEquivalences = normalizedExpressionEquivalences
     .filter(
       (entry): entry is OntologyEquivalence & {
@@ -1929,6 +2122,55 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
                   owner: id,
                   role: fact.property,
                   target: targetFact.target,
+                });
+                derivedExistentialKeys.add(key);
+                changed = true;
+              }
+            }
+          }
+        }
+        if (!changed && propertyChainReasoningAxioms.length > 0) {
+          // Property-chain propagation: R1 o ... o Rn <= S; path of
+          // existential facts across the chain roles derives C <= exists S.U.
+          for (const chain of propertyChainReasoningAxioms) {
+            for (const id of ids) {
+              chargeStep();
+              let frontier = new Set<string>([id]);
+              let possible = true;
+              for (const role of chain.roles) {
+                const next = new Set<string>();
+                for (const owner of frontier) {
+                  chargeStep();
+                  for (const fact of facts.existential.get(owner) ?? []) {
+                    chargeStep();
+                    if (fact.property === role) next.add(fact.target);
+                  }
+                }
+                frontier = next;
+                if (frontier.size === 0) {
+                  possible = false;
+                  break;
+                }
+              }
+              if (!possible) continue;
+              for (const target of [...frontier].sort(compareText)) {
+                chargeStep();
+                const existing = (facts.existential.get(id) ?? []).some(
+                  (fact) => fact.property === chain.subjectRole && fact.target === target,
+                );
+                if (existing) continue;
+                const key = `${id}\u0000${chain.subjectRole}\u0000${target}`;
+                if (derivedExistentialKeys.has(key)) continue;
+                if (derivedExistentialFacts.length >= ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS) {
+                  throw new OntologyNormalizationError(
+                    'OWL_REASONING_BUDGET_EXCEEDED',
+                    `Ontology property reasoning exceeded ${ONTOLOGY_MAX_DERIVED_PROPERTY_FACTS} derived existential facts.`,
+                  );
+                }
+                derivedExistentialFacts.push({
+                  owner: id,
+                  role: chain.subjectRole,
+                  target,
                 });
                 derivedExistentialKeys.add(key);
                 changed = true;

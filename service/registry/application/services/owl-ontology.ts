@@ -61,6 +61,8 @@ import {
   ONTOLOGY_MAX_NESTED_EXPRESSION_DEPTH,
   ONTOLOGY_MAX_NESTED_EXPRESSION_NODES,
   ONTOLOGY_MAX_PROPERTIES,
+  ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS,
+  ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH,
 } from './normalized-ontology.js';
 import {
   ONTOLOGY_REASONING_PROFILES,
@@ -71,7 +73,9 @@ import {
   ontologyProfileSupportsInverseOf,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
+  ontologyProfileSupportsPropertyChains,
   ontologyProfileSupportsPropertyCharacteristics,
+  ontologyProfileSupportsPropertyDisjointWith,
   ontologyProfileSupportsSkosMapping,
   ontologyProfileRank,
   type OntologyReasoningProfile,
@@ -191,6 +195,8 @@ const OWL_PROPERTY_PREDICATES = new Set(
 );
 
 const OWL_INVERSE_OF = `${OWL_NS}inverseOf`;
+const OWL_PROPERTY_DISJOINT_WITH = `${OWL_NS}propertyDisjointWith`;
+const OWL_PROPERTY_CHAIN_AXIOM = `${OWL_NS}propertyChainAxiom`;
 const OWL_CHARACTERISTIC_TYPE_TO_NAME = new Map<string, OntologyPropertyCharacteristic>([
   [`${OWL_NS}FunctionalProperty`, 'functional'],
   [`${OWL_NS}InverseFunctionalProperty`, 'inverse_functional'],
@@ -658,6 +664,7 @@ class OwlV2ParserContext {
   private readonly expressionCache = new Map<string, OntologyClassExpression>();
   private readonly expressionListCache = new Map<string, OntologyClassExpression[]>();
   private readonly listCache = new Map<string, string[]>();
+  private readonly propertyListCache = new Map<string, string[]>();
   private readonly expressionStack = new Set<string>();
 
   constructor(
@@ -1215,6 +1222,81 @@ class OwlV2ParserContext {
     return ids;
   }
 
+  parseRdfPropertyList(head: Term, context: string): string[] {
+    if (head.termType === 'NamedNode' && head.value === RDF_NIL) return [];
+    if (head.termType !== 'BlankNode') {
+      throw v2Error(
+        'OWL_PROPERTY_CHAIN_INVALID',
+        `${context} must reference an RDF list of declared owl:ObjectProperty IRIs.`,
+      );
+    }
+    const cached = this.propertyListCache.get(head.value);
+    if (cached) return cached;
+    const ids: string[] = [];
+    const visited = new Set<string>();
+    let current: Term = head;
+    for (;;) {
+      if (current.termType === 'NamedNode' && current.value === RDF_NIL) break;
+      if (current.termType !== 'BlankNode') {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node is malformed.');
+      }
+      if (visited.has(current.value)) {
+        throw v2Error('OWL_LIST_CYCLE', 'RDF list contains a cycle.');
+      }
+      visited.add(current.value);
+      const quads = this.subjectQuads(current);
+      if (quads.length === 0) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node has no statements.');
+      }
+      let first: Term | null = null;
+      let rest: Term | null = null;
+      for (const quad of quads) {
+        if (quad.predicate.value === RDF_FIRST) {
+          if (first) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:first values.');
+          first = quad.object;
+          this.consume(quad);
+        } else if (quad.predicate.value === RDF_REST) {
+          if (rest) throw v2Error('OWL_LIST_INVALID', 'RDF list node has multiple rdf:rest values.');
+          rest = quad.object;
+          this.consume(quad);
+        } else if (
+          quad.predicate.value === RDFS_SUBCLASS_OF ||
+          quad.predicate.value === OWL_EQUIVALENT_CLASS ||
+          quad.predicate.value === OWL_DISJOINT_WITH
+        ) {
+          throw v2Error(
+            'OWL_EXPRESSION_SUBJECT_UNSUPPORTED',
+            `RDF list node must not be used as an axiom subject (found ${quad.predicate.value}).`,
+          );
+        } else {
+          throw v2Error(
+            'OWL_LIST_INVALID',
+            `Statement ${quad.predicate.value} on an RDF list node is not supported.`,
+          );
+        }
+      }
+      if (!first || !rest) {
+        throw v2Error('OWL_LIST_INVALID', 'RDF list node requires exactly one rdf:first and one rdf:rest.');
+      }
+      if (first.termType !== 'NamedNode') {
+        throw v2Error(
+          'OWL_PROPERTY_CHAIN_INVALID',
+          'Property chain list members must be declared owl:ObjectProperty IRIs.',
+        );
+      }
+      if (ids.length >= ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH) {
+        throw v2Error(
+          'OWL_LIMIT_EXCEEDED',
+          `Property chain exceeds the length limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_LENGTH}.`,
+        );
+      }
+      ids.push(this.declaredPropertyId(first, context)!);
+      current = rest;
+    }
+    this.propertyListCache.set(head.value, ids);
+    return ids;
+  }
+
   assertAllConsumed(): void {
     for (const quad of this.allQuads) {
       if (this.consumed.has(quadKey(quad))) continue;
@@ -1258,6 +1340,8 @@ function parseOwlOntologyTurtleV2(
   const supportsEquivalentProperty = ontologyProfileSupportsEquivalentProperty(profile);
   const supportsPropertyCharacteristics = ontologyProfileSupportsPropertyCharacteristics(profile);
   const supportsInverseOf = ontologyProfileSupportsInverseOf(profile);
+  const supportsPropertyDisjointWith = ontologyProfileSupportsPropertyDisjointWith(profile);
+  const supportsPropertyChains = ontologyProfileSupportsPropertyChains(profile);
   const isNestedExpressionsSupported = ontologyProfileSupportsNestedExpressions(profile);
   const importedClassIriMap: ReadonlyMap<string, string> = supportsExternalResolution
     ? (options.imported_class_iris ?? new Map<string, string>())
@@ -1317,7 +1401,9 @@ function parseOwlOntologyTurtleV2(
     if (OWL_PROPERTY_PREDICATES.has(predicate)) {
       const allowed =
         (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY) ||
-        (supportsInverseOf && predicate === OWL_INVERSE_OF);
+        (supportsInverseOf && predicate === OWL_INVERSE_OF) ||
+        (supportsPropertyDisjointWith && predicate === OWL_PROPERTY_DISJOINT_WITH) ||
+        (supportsPropertyChains && predicate === OWL_PROPERTY_CHAIN_AXIOM);
       if (!allowed) {
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
@@ -1461,6 +1547,8 @@ function parseOwlOntologyTurtleV2(
         predicate === RDFS_RANGE ||
         (supportsEquivalentProperty && predicate === OWL_EQUIVALENT_PROPERTY) ||
         (supportsInverseOf && predicate === OWL_INVERSE_OF) ||
+        (supportsPropertyDisjointWith && predicate === OWL_PROPERTY_DISJOINT_WITH) ||
+        (supportsPropertyChains && predicate === OWL_PROPERTY_CHAIN_AXIOM) ||
         (supportsPropertyCharacteristics &&
           predicate === RDF_TYPE &&
           quad.object.termType === 'NamedNode' &&
@@ -1527,6 +1615,24 @@ function parseOwlOntologyTurtleV2(
         throw v2Error(
           'OWL_PROPERTY_AXIOM_UNSUPPORTED',
           'owl:inverseOf requires a declared or resolved owl:ObjectProperty subject IRI.',
+        );
+      }
+    }
+  }
+  for (const v9Predicate of [
+    ...(supportsPropertyDisjointWith ? [OWL_PROPERTY_DISJOINT_WITH] : []),
+    ...(supportsPropertyChains ? [OWL_PROPERTY_CHAIN_AXIOM] : []),
+  ]) {
+    for (const quad of allQuads) {
+      if (quad.predicate.value !== v9Predicate) continue;
+      if (
+        quad.subject.termType !== 'NamedNode' ||
+        (!propertySubjects.has(quad.subject.value) &&
+          !externalPropertySubjects.has(quad.subject.value))
+      ) {
+        throw v2Error(
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+          `${v9Predicate.replace(OWL_NS, 'owl:')} requires a declared or resolved owl:ObjectProperty subject IRI.`,
         );
       }
     }
@@ -2030,6 +2136,8 @@ function parseOwlOntologyTurtleV2(
       range: Set<string>;
       characteristics: Set<OntologyPropertyCharacteristic>;
       inverseOf?: string;
+      disjointProperties: Set<string>;
+      propertyChains: string[][];
     }
   >();
   if (isV4) {
@@ -2051,12 +2159,15 @@ function parseOwlOntologyTurtleV2(
           domain: new Set<string>(),
           range: new Set<string>(),
           characteristics: new Set<OntologyPropertyCharacteristic>(),
+          disjointProperties: new Set<string>(),
+          propertyChains: [],
         };
         propertyEntries.set(id, entry);
       }
       return entry;
     };
     for (const entry of propertySubjectEntries) ensurePropertyEntry(entry.id);
+    let totalPropertyChainAxioms = 0;
     for (const { iri, id, local } of propertySubjectEntries) {
       const entry = ensurePropertyEntry(id);
       let labelCount = 0;
@@ -2152,6 +2263,54 @@ function parseOwlOntologyTurtleV2(
             );
           }
           entry.inverseOf = inverseId;
+          ctx.consume(quad);
+        } else if (predicate === OWL_PROPERTY_DISJOINT_WITH) {
+          if (!supportsPropertyDisjointWith) {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              'owl:propertyDisjointWith is not supported in this profile; use signet-owl-profile-v9 or later.',
+            );
+          }
+          if (quad.object.termType !== 'NamedNode') {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              `owl:propertyDisjointWith target on ${iri} must be a declared owl:ObjectProperty IRI.`,
+            );
+          }
+          const disjointId = ctx.declaredPropertyId(
+            quad.object,
+            `owl:propertyDisjointWith target on ${iri}`,
+          )!;
+          entry.disjointProperties.add(disjointId);
+          ctx.consume(quad);
+        } else if (predicate === OWL_PROPERTY_CHAIN_AXIOM) {
+          if (!supportsPropertyChains) {
+            throw v2Error(
+              'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+              'owl:propertyChainAxiom is not supported in this profile; use signet-owl-profile-v9 or later.',
+            );
+          }
+          if (quad.object.termType !== 'BlankNode' && !(quad.object.termType === 'NamedNode' && quad.object.value === RDF_NIL)) {
+            throw v2Error(
+              'OWL_PROPERTY_CHAIN_INVALID',
+              `owl:propertyChainAxiom on ${iri} must reference an RDF list of declared object properties.`,
+            );
+          }
+          totalPropertyChainAxioms += 1;
+          if (totalPropertyChainAxioms > ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS) {
+            throw v2Error(
+              'OWL_LIMIT_EXCEEDED',
+              `Ontology exceeds the property-chain axiom limit of ${ONTOLOGY_MAX_PROPERTY_CHAIN_AXIOMS}.`,
+            );
+          }
+          const chain = ctx.parseRdfPropertyList(quad.object, `owl:propertyChainAxiom on ${iri}`);
+          if (chain.length === 0) {
+            throw v2Error(
+              'OWL_PROPERTY_CHAIN_INVALID',
+              `owl:propertyChainAxiom on ${iri} requires at least one property in the chain.`,
+            );
+          }
+          entry.propertyChains.push(chain);
           ctx.consume(quad);
         } else if (predicate === RDFS_DOMAIN || predicate === RDFS_RANGE) {
           if (quad.object.termType !== 'NamedNode') {
@@ -2344,6 +2503,20 @@ function parseOwlOntologyTurtleV2(
             : {}),
           ...(entry.characteristics.size > 0
             ? { characteristics: [...entry.characteristics].sort(compareText) }
+            : {}),
+          ...(entry.disjointProperties.size > 0
+            ? { disjoint_properties: [...entry.disjointProperties].sort(compareText) }
+            : {}),
+          ...(entry.propertyChains.length > 0
+            ? {
+                property_chains: [
+                  ...new Map(
+                    entry.propertyChains.map((chain) => [JSON.stringify(chain), [...chain]]),
+                  ).entries(),
+                ]
+                  .sort(([left], [right]) => compareText(left, right))
+                  .map(([, chain]) => chain),
+              }
             : {}),
           ...(entry.domain.size > 0 ? { domain: [...entry.domain].sort(compareText) } : {}),
           ...(entry.range.size > 0 ? { range: [...entry.range].sort(compareText) } : {}),

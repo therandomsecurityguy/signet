@@ -208,6 +208,12 @@ function propertyDriftView(property: NormalizedOntologyProperty): OntologyDriftP
     ...(property.characteristics && property.characteristics.length > 0
       ? { characteristics: [...property.characteristics] }
       : {}),
+    ...(property.disjoint_properties && property.disjoint_properties.length > 0
+      ? { disjoint_properties: [...property.disjoint_properties] }
+      : {}),
+    ...(property.property_chains && property.property_chains.length > 0
+      ? { property_chains: property.property_chains.map((chain) => [...chain]) }
+      : {}),
     domain: [...property.domain],
     range: [...property.range],
   };

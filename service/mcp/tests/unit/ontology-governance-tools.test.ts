@@ -280,6 +280,8 @@ describe('ontology governance input/output schemas', () => {
                 equivalent_properties: ['q'],
                 inverse_of: 'q',
                 characteristics: ['functional', 'symmetric'],
+                disjoint_properties: ['q'],
+                property_chains: [['p', 'p']],
                 domain: ['a'],
                 range: ['b'],
               },
