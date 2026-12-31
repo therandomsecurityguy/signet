@@ -27,6 +27,7 @@
 import { createHash } from 'node:crypto';
 
 import { canonicalJsonString } from './canonical-json.js';
+import { formatOntologyImportRef } from './ontology-imports.js';
 import type {
   OntologyClassExpression,
   OntologyConcept,
@@ -66,6 +67,8 @@ export type NormalizedOntology = {
   concepts: OntologyConcept[];
   equivalences: OntologyEquivalence[];
   subclass_expressions: OntologySubclassExpression[];
+  /** Direct local import refs (profile v3), formatted deterministically. */
+  imports: string[];
   equivalence_groups: string[][];
   /** Direct superclass edges (authored plus definite derived edges). */
   direct_parents: Record<string, string[]>;
@@ -96,6 +99,7 @@ export class OntologyNormalizationError extends Error {
 export function ontologyHasV2Axioms(document: OntologyDocument): boolean {
   return (
     document.reasoning_profile === 'signet-owl-profile-v2' ||
+    document.reasoning_profile === 'signet-owl-profile-v3' ||
     (document.equivalences !== undefined && document.equivalences.length > 0) ||
     (document.subclass_expressions !== undefined && document.subclass_expressions.length > 0)
   );
@@ -251,9 +255,11 @@ function computeAncestorSets(
 
 export function normalizeOntologyDocument(document: OntologyDocument): NormalizedOntology {
   const reasoningProfile: OntologyReasoningProfile =
-    document.reasoning_profile === 'signet-owl-profile-v2'
-      ? 'signet-owl-profile-v2'
-      : 'signet-owl-profile-v1';
+    document.reasoning_profile === 'signet-owl-profile-v3'
+      ? 'signet-owl-profile-v3'
+      : document.reasoning_profile === 'signet-owl-profile-v2'
+        ? 'signet-owl-profile-v2'
+        : 'signet-owl-profile-v1';
   const inputConcepts = document.concepts;
   if (!Array.isArray(inputConcepts) || inputConcepts.length === 0) {
     throw new OntologyNormalizationError(
@@ -778,6 +784,7 @@ export function normalizeOntologyDocument(document: OntologyDocument): Normalize
     concepts: normalizedConcepts,
     equivalences: normalizedEquivalenceEntries,
     subclass_expressions: normalizedSubclassExpressions,
+    imports: [...new Set((document.imports ?? []).map(formatOntologyImportRef))].sort(compareText),
     equivalence_groups: equivalenceGroups,
     direct_parents: directParentsRecord,
     ancestors: ancestorsRecord,
@@ -841,6 +848,7 @@ export function normalizedModelSemanticSignature(normalized: NormalizedOntology)
       .sort((left, right) => compareText(left.id, right.id)),
     equivalences: normalized.equivalences,
     subclass_expressions: normalized.subclass_expressions,
+    imports: normalized.imports,
     equivalence_groups: normalized.equivalence_groups,
     direct_parents: sortedRecord(normalized.direct_parents),
     ancestors: sortedRecord(normalized.ancestors),

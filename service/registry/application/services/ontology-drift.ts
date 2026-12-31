@@ -35,9 +35,11 @@ type NormalizedConcept = {
 };
 
 function reasoningProfileOf(document: OntologyDocument): OntologyReasoningProfile {
-  return document.reasoning_profile === 'signet-owl-profile-v2'
-    ? 'signet-owl-profile-v2'
-    : 'signet-owl-profile-v1';
+  return document.reasoning_profile === 'signet-owl-profile-v3'
+    ? 'signet-owl-profile-v3'
+    : document.reasoning_profile === 'signet-owl-profile-v2'
+      ? 'signet-owl-profile-v2'
+      : 'signet-owl-profile-v1';
 }
 
 /**

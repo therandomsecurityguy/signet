@@ -25,16 +25,23 @@ import {
   normalizeOntologyDocument,
   type NormalizedOntology,
 } from './normalized-ontology.js';
+import {
+  normalizeOntologyImportRef,
+  ONTOLOGY_MAX_DIRECT_IMPORTS,
+  type OntologyImportRef,
+} from './ontology-imports.js';
 
 export type OntologyKind = 'registry_shape' | 'skill_area';
 
 export type OntologyReasoningProfile =
   | 'signet-owl-profile-v1'
-  | 'signet-owl-profile-v2';
+  | 'signet-owl-profile-v2'
+  | 'signet-owl-profile-v3';
 
 export const ONTOLOGY_REASONING_PROFILES: readonly OntologyReasoningProfile[] = [
   'signet-owl-profile-v1',
   'signet-owl-profile-v2',
+  'signet-owl-profile-v3',
 ];
 
 export type OntologyConcept = {
@@ -72,8 +79,10 @@ export type OntologyDocument = {
   reasoning_profile?: OntologyReasoningProfile;
   /** Profile v2 only: named/simple-expression equivalences. */
   equivalences?: OntologyEquivalence[];
-  /** Profile v2 only: `class_id rdfs:subClassOf <expression>`. */
+  /** Profile v2/v3: `class_id rdfs:subClassOf <expression>`. */
   subclass_expressions?: OntologySubclassExpression[];
+  /** Profile v3 only: exact local immutable package imports. */
+  imports?: OntologyImportRef[];
 };
 
 export class OntologyDocumentError extends Error {
@@ -133,19 +142,28 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
   const rawProfile = record['reasoning_profile'];
   let reasoningProfile: OntologyReasoningProfile | undefined;
   if (rawProfile !== undefined) {
-    if (rawProfile !== 'signet-owl-profile-v1' && rawProfile !== 'signet-owl-profile-v2') {
+    if (
+      rawProfile !== 'signet-owl-profile-v1' &&
+      rawProfile !== 'signet-owl-profile-v2' &&
+      rawProfile !== 'signet-owl-profile-v3'
+    ) {
       throw new OntologyDocumentError(
-        'Ontology document reasoning_profile must be signet-owl-profile-v1 or signet-owl-profile-v2.',
+        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, or signet-owl-profile-v3.',
       );
     }
     reasoningProfile = rawProfile;
   }
   const hasV2Fields =
     record['equivalences'] !== undefined || record['subclass_expressions'] !== undefined;
-  if (reasoningProfile !== 'signet-owl-profile-v2') {
+  if (reasoningProfile !== 'signet-owl-profile-v2' && reasoningProfile !== 'signet-owl-profile-v3') {
     if (hasV2Fields) {
       throw new OntologyDocumentError(
-        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2".',
+        'Ontology document equivalences/subclass_expressions require reasoning_profile "signet-owl-profile-v2" or "signet-owl-profile-v3".',
+      );
+    }
+    if (record['imports'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3".',
       );
     }
     // Absent profile or explicit v1 both preserve the historical v1 shape.
@@ -158,14 +176,63 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
     ids,
     'subclass_expressions',
   );
+  if (reasoningProfile === 'signet-owl-profile-v2') {
+    if (record['imports'] !== undefined) {
+      throw new OntologyDocumentError(
+        'Ontology document imports require reasoning_profile "signet-owl-profile-v3".',
+      );
+    }
+    return {
+      kind,
+      concepts: parsedConcepts,
+      disjoint: parsedDisjoint,
+      reasoning_profile: 'signet-owl-profile-v2',
+      equivalences,
+      subclass_expressions: subclassExpressions,
+    };
+  }
+  const imports = parseImportList(record['imports']);
   return {
     kind,
     concepts: parsedConcepts,
     disjoint: parsedDisjoint,
-    reasoning_profile: 'signet-owl-profile-v2',
+    reasoning_profile: 'signet-owl-profile-v3',
     equivalences,
     subclass_expressions: subclassExpressions,
+    imports,
   };
+}
+
+function parseImportList(raw: unknown): OntologyImportRef[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new OntologyDocumentError('Ontology document imports must be an array of local import references.');
+  }
+  if (raw.length > ONTOLOGY_MAX_DIRECT_IMPORTS) {
+    throw new OntologyDocumentError(
+      `Ontology document may declare at most ${ONTOLOGY_MAX_DIRECT_IMPORTS} direct imports.`,
+    );
+  }
+  const byKey = new Map<string, OntologyImportRef>();
+  try {
+    for (const entry of raw) {
+      const ref = normalizeOntologyImportRef(entry);
+      byKey.set(`${ref.ontology_version}\u0000${ref.sha256}`, ref);
+    }
+  } catch (err) {
+    throw new OntologyDocumentError(err instanceof Error ? err.message : 'Invalid ontology import reference.');
+  }
+  return [...byKey.values()].sort((left, right) =>
+    left.ontology_version === right.ontology_version
+      ? left.sha256 < right.sha256
+        ? -1
+        : left.sha256 > right.sha256
+          ? 1
+          : 0
+      : left.ontology_version < right.ontology_version
+        ? -1
+        : 1,
+  );
 }
 
 function parseEquivalenceList(

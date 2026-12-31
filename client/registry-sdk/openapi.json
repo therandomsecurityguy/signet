@@ -10530,7 +10530,8 @@
                             "type": "string",
                             "enum": [
                               "signet-owl-profile-v1",
-                              "signet-owl-profile-v2"
+                              "signet-owl-profile-v2",
+                              "signet-owl-profile-v3"
                             ]
                           },
                           "normalized_axiom_counts": {
@@ -10689,7 +10690,8 @@
                     "type": "string",
                     "enum": [
                       "signet-owl-profile-v1",
-                      "signet-owl-profile-v2"
+                      "signet-owl-profile-v2",
+                      "signet-owl-profile-v3"
                     ]
                   },
                   "description": {
@@ -10753,7 +10755,8 @@
                           "type": "string",
                           "enum": [
                             "signet-owl-profile-v1",
-                            "signet-owl-profile-v2"
+                            "signet-owl-profile-v2",
+                            "signet-owl-profile-v3"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -10887,7 +10890,8 @@
                           "type": "string",
                           "enum": [
                             "signet-owl-profile-v1",
-                            "signet-owl-profile-v2"
+                            "signet-owl-profile-v2",
+                            "signet-owl-profile-v3"
                           ]
                         },
                         "normalized_axiom_counts": {
@@ -11154,7 +11158,8 @@
                       "type": "string",
                       "enum": [
                         "signet-owl-profile-v1",
-                        "signet-owl-profile-v2"
+                        "signet-owl-profile-v2",
+                        "signet-owl-profile-v3"
                       ]
                     },
                     "normalized_axiom_counts": {

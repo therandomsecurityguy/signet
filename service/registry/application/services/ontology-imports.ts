@@ -1,0 +1,253 @@
+/**
+ * Local immutable ontology imports (profile v3) and deterministic merge.
+ *
+ * Import references bind a local registered ontology package by exact
+ * `ontology_version` + package `sha256` (the content-addressed envelope
+ * digest). No network imports or mutable references are accepted. The
+ * effective document is the deterministic additive union of the root and
+ * imported package documents:
+ * - concept ids identify classes across the closure; labels must agree when
+ *   both packages label the same class (conflict fails closed), and named
+ *   parent edges, disjoint pairs, equivalences, and subclass expressions are
+ *   unioned/deduped
+ * - classes are merged by concept id (concept bindings are the normative
+ *   identity); package imports never silently override labels or axioms
+ * - the root document's direct import references are retained on the
+ *   effective document and projected into the canonical RDF digest.
+ */
+
+import { canonicalJsonString } from './canonical-json.js';
+import type {
+  OntologyClassExpression,
+  OntologyDocument,
+  OntologyEquivalence,
+  OntologySubclassExpression,
+} from './ontology-validator.js';
+
+export const ONTOLOGY_IMPORT_URN_PREFIX = 'urn:sg:ontology-import:';
+export const ONTOLOGY_MAX_DIRECT_IMPORTS = 16;
+export const ONTOLOGY_MAX_IMPORT_CLOSURE_PACKAGES = 32;
+export const ONTOLOGY_MAX_IMPORT_DEPTH = 8;
+
+export type OntologyImportRef = {
+  ontology_version: string;
+  sha256: string;
+};
+
+export class OntologyImportMergeError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(`${code}: ${message}`);
+    this.name = 'OntologyImportMergeError';
+  }
+}
+
+export function validateOntologyImportVersion(value: unknown): string {
+  if (
+    typeof value !== 'string' ||
+    value.length < 1 ||
+    value.length > 200 ||
+    /[\x00-\x1f\x7f]/.test(value)
+  ) {
+    throw new OntologyImportMergeError(
+      'ONTOLOGY_IMPORT_INVALID',
+      'Import ontology_version must be a string between 1 and 200 characters without control characters.',
+    );
+  }
+  return value;
+}
+
+export function validateOntologyImportSha256(value: unknown): string {
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/.test(value)) {
+    throw new OntologyImportMergeError(
+      'ONTOLOGY_IMPORT_INVALID',
+      'Import sha256 must be 64 lowercase hexadecimal characters.',
+    );
+  }
+  return value;
+}
+
+export function normalizeOntologyImportRef(raw: unknown): OntologyImportRef {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new OntologyImportMergeError('ONTOLOGY_IMPORT_INVALID', 'Import reference must be an object.');
+  }
+  const record = raw as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== 'ontology_version' && key !== 'sha256') {
+      throw new OntologyImportMergeError(
+        'ONTOLOGY_IMPORT_INVALID',
+        `Import reference has unexpected field ${key}.`,
+      );
+    }
+  }
+  return {
+    ontology_version: validateOntologyImportVersion(record['ontology_version']),
+    sha256: validateOntologyImportSha256(record['sha256']),
+  };
+}
+
+export function formatOntologyImportRef(ref: OntologyImportRef): string {
+  return `${ref.ontology_version}@sha256:${ref.sha256}`;
+}
+
+export function ontologyImportUrn(ref: OntologyImportRef): string {
+  return `${ONTOLOGY_IMPORT_URN_PREFIX}${encodeURIComponent(ref.ontology_version)}:sha256:${ref.sha256}`;
+}
+
+export function parseOntologyImportUrn(iri: string): OntologyImportRef | null {
+  if (!iri.startsWith(ONTOLOGY_IMPORT_URN_PREFIX)) return null;
+  const rest = iri.slice(ONTOLOGY_IMPORT_URN_PREFIX.length);
+  const marker = ':sha256:';
+  const index = rest.lastIndexOf(marker);
+  if (index <= 0) return null;
+  const encodedVersion = rest.slice(0, index);
+  const sha256 = rest.slice(index + marker.length);
+  if (!/^[0-9a-f]{64}$/.test(sha256)) return null;
+  let version: string;
+  try {
+    version = decodeURIComponent(encodedVersion);
+  } catch {
+    return null;
+  }
+  if (encodeURIComponent(version) !== encodedVersion) return null;
+  try {
+    return {
+      ontology_version: validateOntologyImportVersion(version),
+      sha256: validateOntologyImportSha256(sha256),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function expressionKey(expression: OntologyClassExpression): string {
+  if (expression.type === 'class') return canonicalJsonString({ type: 'class', id: expression.id });
+  if (expression.type === 'complement') {
+    return canonicalJsonString({ type: 'complement', id: expression.id });
+  }
+  const members = [...new Set(expression.members)].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  if (members.length === 1) return canonicalJsonString({ type: 'class', id: members[0] });
+  return canonicalJsonString({ type: expression.type, members });
+}
+
+function canonicalExpression(expression: OntologyClassExpression): OntologyClassExpression {
+  if (expression.type === 'class') return { type: 'class', id: expression.id };
+  if (expression.type === 'complement') return { type: 'complement', id: expression.id };
+  const members = [...new Set(expression.members)].sort((left, right) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  );
+  if (members.length === 1) return { type: 'class', id: members[0]! };
+  return { type: expression.type, members };
+}
+
+export function mergeImportedOntologyDocuments(input: {
+  root: OntologyDocument;
+  imported: OntologyDocument[];
+  direct_imports: OntologyImportRef[];
+}): OntologyDocument {
+  if (input.imported.length === 0 && input.direct_imports.length === 0) {
+    return input.root;
+  }
+  const documents = [input.root, ...input.imported];
+  for (const document of documents) {
+    if (document.kind !== input.root.kind) {
+      throw new OntologyImportMergeError(
+        'ONTOLOGY_IMPORT_KIND_MISMATCH',
+        `Ontology imports must have the same kind (${input.root.kind}).`,
+      );
+    }
+  }
+
+  const concepts = new Map<string, { label?: string; parents: Set<string> }>();
+  for (const document of documents) {
+    for (const concept of document.concepts) {
+      let entry = concepts.get(concept.id);
+      if (!entry) {
+        entry = { parents: new Set<string>() };
+        concepts.set(concept.id, entry);
+      }
+      const label = concept.label && concept.label.length > 0 ? concept.label : undefined;
+      if (label !== undefined) {
+        if (entry.label !== undefined && entry.label !== label) {
+          throw new OntologyImportMergeError(
+            'ONTOLOGY_IMPORT_CONFLICT',
+            `Imported ontology packages assign conflicting labels to concept ${concept.id}.`,
+          );
+        }
+        entry.label = label;
+      }
+      for (const parent of concept.parents ?? []) entry.parents.add(parent);
+    }
+  }
+  const mergedConcepts = [...concepts.keys()]
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+    .map((id) => {
+      const entry = concepts.get(id)!;
+      return {
+        id,
+        ...(entry.label !== undefined ? { label: entry.label } : {}),
+        ...(entry.parents.size > 0
+          ? { parents: [...entry.parents].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)) }
+          : {}),
+      };
+    });
+
+  const disjointByKey = new Map<string, [string, string]>();
+  for (const document of documents) {
+    for (const [left, right] of document.disjoint) {
+      const pair: [string, string] = left < right ? [left, right] : [right, left];
+      disjointByKey.set(JSON.stringify(pair), pair);
+    }
+  }
+  const disjoint = [...disjointByKey.values()].sort((left, right) =>
+    left[0] === right[0] ? (left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0) : left[0] < right[0] ? -1 : 1,
+  );
+
+  const equivalenceMap = new Map<string, OntologyEquivalence>();
+  const subclassMap = new Map<string, OntologySubclassExpression>();
+  for (const document of documents) {
+    for (const entry of document.equivalences ?? []) {
+      const expression = canonicalExpression(entry.expression);
+      const key = `${entry.class_id}\u0000${expressionKey(expression)}`;
+      equivalenceMap.set(key, { class_id: entry.class_id, expression });
+    }
+    for (const entry of document.subclass_expressions ?? []) {
+      const expression = canonicalExpression(entry.expression);
+      const key = `${entry.class_id}\u0000${expressionKey(expression)}`;
+      subclassMap.set(key, { class_id: entry.class_id, expression });
+    }
+  }
+  const sortEntries = <T extends { class_id: string; expression: OntologyClassExpression }>(
+    entries: T[],
+  ): T[] =>
+    entries.sort(
+      (left, right) =>
+        (left.class_id < right.class_id ? -1 : left.class_id > right.class_id ? 1 : 0) ||
+        (expressionKey(left.expression) < expressionKey(right.expression) ? -1 : 1),
+    );
+  const equivalences = sortEntries([...equivalenceMap.values()]);
+  const subclassExpressions = sortEntries([...subclassMap.values()]);
+
+  const directImportMap = new Map<string, OntologyImportRef>();
+  for (const ref of input.direct_imports) {
+    const normalized = normalizeOntologyImportRef(ref);
+    directImportMap.set(formatOntologyImportRef(normalized), normalized);
+  }
+  const imports = [...directImportMap.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, ref]) => ref);
+
+  return {
+    kind: input.root.kind,
+    concepts: mergedConcepts,
+    disjoint,
+    reasoning_profile: 'signet-owl-profile-v3',
+    equivalences,
+    subclass_expressions: subclassExpressions,
+    imports,
+  };
+}

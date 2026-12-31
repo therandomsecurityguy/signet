@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign as signBytes } from 'node:crypto'
 
 import type { RegistryService } from '../../../registry/application/ports/registry-service.js';
 import { DefaultRegistryService } from '../../../registry/application/services/default-registry-service.js';
+import { formatOntologyImportRef, ontologyImportUrn } from '../../../registry/application/services/ontology-imports.js';
 import {
   wrapArtifactStoreWithWriteGate,
   wrapGraphStoreWithWriteGate,
@@ -148,6 +149,29 @@ ex:union-role a owl:Class ; owl:equivalentClass [ owl:unionOf ( ex:analysis ex:t
   assert.equal(profileV2.value.normalized_axiom_counts.equivalences, 2);
   assert.equal(profileV2.value.normalized_axiom_counts.concepts, 5);
   assert.match(profileV2.value.canonical_rdf_sha256, /^[0-9a-f]{64}$/);
+  const profileV3Version = `pack-ontology-${suffix}-owl-v3/v1`;
+  const profileV3Import = {
+    ontology_version: profileV2Version,
+    sha256: profileV2.value.sha256,
+  };
+  const profileV3 = await service.createOntologyPackage({
+    ontology_version: profileV3Version,
+    author,
+    description: 'Governance backend pack profile v3 ontology with local import',
+    ontology_format: 'owl-turtle',
+    ontology_kind: 'skill_area',
+    reasoning_profile: 'signet-owl-profile-v3',
+    ontology: `@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix ex: <urn:example:pack-v3:> .
+ex:ontology a owl:Ontology ; owl:imports <${ontologyImportUrn(profileV3Import)}> .
+ex:local a owl:Class ; rdfs:label "Local" .
+`,
+  });
+  assert.equal(profileV3.value.reasoning_profile, 'signet-owl-profile-v3');
+  assert.deepEqual(profileV3.value.imports, [formatOntologyImportRef(profileV3Import)]);
+  assert.equal(profileV3.value.normalized_axiom_counts.concepts, 6);
+  assert.equal(profileV3.value.normalized_axiom_counts.equivalences, 2);
   await assert.rejects(
     () =>
       service.createOntologyPackage({
@@ -400,6 +424,20 @@ ex:a a owl:Class . ex:b a owl:Class . ex:empty a owl:Class ;
       profileV2.value.normalized_axiom_counts,
     );
     assert.deepEqual(persistedProfileV2.imports, []);
+    const persistedProfileV3 = await reopened.getOntologyPackage({
+      ontology_version: profileV3Version,
+    });
+    assert.ok(persistedProfileV3);
+    assert.equal(persistedProfileV3.reasoning_profile, 'signet-owl-profile-v3');
+    assert.deepEqual(persistedProfileV3.imports, [formatOntologyImportRef(profileV3Import)]);
+    assert.deepEqual(
+      persistedProfileV3.normalized_axiom_counts,
+      profileV3.value.normalized_axiom_counts,
+    );
+    assert.equal(
+      persistedProfileV3.canonical_rdf_sha256,
+      profileV3.value.canonical_rdf_sha256,
+    );
 
     const persistedPolicy = await reopened.getPolicyPackage({
       policy_version: policyVersion,
