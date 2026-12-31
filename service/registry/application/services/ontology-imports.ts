@@ -307,8 +307,10 @@ export function mergeImportedOntologyDocuments(input: {
       string,
       {
         label?: string;
+        inverse_of?: string;
         super_properties: Set<string>;
         equivalent_properties: Set<string>;
+        characteristics: Set<string>;
         domain: Set<string>;
         range: Set<string>;
       }
@@ -322,6 +324,7 @@ export function mergeImportedOntologyDocuments(input: {
             equivalent_properties: new Set(),
             domain: new Set(),
             range: new Set(),
+            characteristics: new Set(),
           };
           propertyMap.set(property.id, entry);
         }
@@ -335,11 +338,23 @@ export function mergeImportedOntologyDocuments(input: {
           }
           entry.label = label;
         }
+        if (property.inverse_of !== undefined) {
+          if (entry.inverse_of !== undefined && entry.inverse_of !== property.inverse_of) {
+            throw new OntologyImportMergeError(
+              'ONTOLOGY_IMPORT_CONFLICT',
+              `Imported ontology packages assign conflicting inverse_of to property ${property.id}.`,
+            );
+          }
+          entry.inverse_of = property.inverse_of;
+        }
         for (const superProperty of property.super_properties ?? []) {
           entry.super_properties.add(superProperty);
         }
         for (const equivalent of property.equivalent_properties ?? []) {
           entry.equivalent_properties.add(equivalent);
+        }
+        for (const characteristic of property.characteristics ?? []) {
+          entry.characteristics.add(characteristic);
         }
         for (const domain of property.domain ?? []) entry.domain.add(domain);
         for (const range of property.range ?? []) entry.range.add(range);
@@ -354,11 +369,17 @@ export function mergeImportedOntologyDocuments(input: {
         return {
           id,
           ...(entry.label !== undefined ? { label: entry.label } : {}),
+          ...(entry.inverse_of !== undefined ? { inverse_of: entry.inverse_of } : {}),
           ...(entry.super_properties.size > 0
             ? { super_properties: sortStrings(entry.super_properties) }
             : {}),
           ...(entry.equivalent_properties.size > 0
             ? { equivalent_properties: sortStrings(entry.equivalent_properties) }
+            : {}),
+          ...(entry.characteristics.size > 0
+            ? {
+                characteristics: sortStrings(entry.characteristics) as NonNullable<OntologyPropertyDefinition['characteristics']>,
+              }
             : {}),
           ...(entry.domain.size > 0 ? { domain: sortStrings(entry.domain) } : {}),
           ...(entry.range.size > 0 ? { range: sortStrings(entry.range) } : {}),

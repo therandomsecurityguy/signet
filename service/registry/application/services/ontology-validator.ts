@@ -39,6 +39,8 @@ import {
   ontologyProfileSupportsClassExpressions,
   ontologyProfileSupportsEquivalentProperty,
   ontologyProfileSupportsImports,
+  ontologyProfileSupportsInverseOf,
+  ontologyProfileSupportsPropertyCharacteristics,
   ontologyProfileSupportsNestedExpressions,
   ontologyProfileSupportsObjectProperties,
   ontologyProfileSupportsSkosMapping,
@@ -84,6 +86,19 @@ export type OntologyClassExpression =
       operand: OntologyClassExpression;
     };
 
+export const ONTOLOGY_PROPERTY_CHARACTERISTICS = [
+  'functional',
+  'inverse_functional',
+  'transitive',
+  'symmetric',
+  'asymmetric',
+  'reflexive',
+  'irreflexive',
+] as const;
+
+export type OntologyPropertyCharacteristic =
+  (typeof ONTOLOGY_PROPERTY_CHARACTERISTICS)[number];
+
 export type OntologyPropertyDefinition = {
   id: string;
   label?: string;
@@ -91,6 +106,8 @@ export type OntologyPropertyDefinition = {
   equivalent_properties?: string[];
   domain?: string[];
   range?: string[];
+  inverse_of?: string;
+  characteristics?: OntologyPropertyCharacteristic[];
 };
 
 export type OntologyEquivalence = {
@@ -146,7 +163,7 @@ export function parseOntologyDocument(raw: unknown): OntologyDocument {
       !ONTOLOGY_REASONING_PROFILES.includes(rawProfile as OntologyReasoningProfile)
     ) {
       throw new OntologyDocumentError(
-        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, signet-owl-profile-v4, signet-owl-profile-v5, signet-owl-profile-v6, or signet-owl-profile-v7.',
+        'Ontology document reasoning_profile must be signet-owl-profile-v1, signet-owl-profile-v2, signet-owl-profile-v3, signet-owl-profile-v4, signet-owl-profile-v5, signet-owl-profile-v6, signet-owl-profile-v7, or signet-owl-profile-v8.',
       );
     }
     reasoningProfile = rawProfile as OntologyReasoningProfile;
@@ -314,6 +331,8 @@ function parseProperties(
     );
   }
   const supportsEquivalent = ontologyProfileSupportsEquivalentProperty(profile);
+  const supportsInverseOf = ontologyProfileSupportsInverseOf(profile);
+  const supportsCharacteristics = ontologyProfileSupportsPropertyCharacteristics(profile);
   const parsed = raw.map((entry, index) => {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new OntologyDocumentError(`Property at index ${index} must be an object.`);
@@ -325,6 +344,42 @@ function parseProperties(
     }
     if (record['label'] !== undefined && typeof record['label'] !== 'string') {
       throw new OntologyDocumentError(`Property ${id} label must be a string.`);
+    }
+    if (record['inverse_of'] !== undefined) {
+      if (!supportsInverseOf) {
+        throw new OntologyDocumentError(
+          `Ontology document property inverse_of requires reasoning_profile "signet-owl-profile-v8" or later.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      if (
+        typeof record['inverse_of'] !== 'string' ||
+        record['inverse_of'].length === 0 ||
+        /[\x00-\x1f\x7f]/.test(record['inverse_of'])
+      ) {
+        throw new OntologyDocumentError(`Property ${id} inverse_of must be a non-empty string id.`);
+      }
+    }
+    if (record['characteristics'] !== undefined) {
+      if (!supportsCharacteristics) {
+        throw new OntologyDocumentError(
+          `Ontology document property characteristics require reasoning_profile "signet-owl-profile-v8" or later.`,
+          'OWL_PROPERTY_AXIOM_UNSUPPORTED',
+        );
+      }
+      const rawCharacteristics = record['characteristics'];
+      if (
+        !Array.isArray(rawCharacteristics) ||
+        rawCharacteristics.some(
+          (value) =>
+            typeof value !== 'string' ||
+            !(ONTOLOGY_PROPERTY_CHARACTERISTICS as readonly string[]).includes(value),
+        )
+      ) {
+        throw new OntologyDocumentError(
+          `Property ${id} characteristics must be an array of ${ONTOLOGY_PROPERTY_CHARACTERISTICS.join(', ')}.`,
+        );
+      }
     }
     for (const field of ['super_properties', 'equivalent_properties', 'domain', 'range'] as const) {
       if (field === 'equivalent_properties' && !supportsEquivalent) {
@@ -359,6 +414,16 @@ function parseProperties(
         : {}),
       ...(record['domain'] ? { domain: record['domain'] as string[] } : {}),
       ...(record['range'] ? { range: record['range'] as string[] } : {}),
+      ...(typeof record['inverse_of'] === 'string' && supportsInverseOf
+        ? { inverse_of: record['inverse_of'] }
+        : {}),
+      ...(Array.isArray(record['characteristics']) && supportsCharacteristics
+        ? {
+            characteristics: [
+              ...new Set(record['characteristics'] as OntologyPropertyCharacteristic[]),
+            ].sort(),
+          }
+        : {}),
     };
   });
   const propertyIds = new Set(parsed.map((property) => property.id));
@@ -383,6 +448,11 @@ function parseProperties(
           'OWL_PROPERTY_CYCLE',
         );
       }
+    }
+    if (property.inverse_of !== undefined && !propertyIds.has(property.inverse_of)) {
+      throw new OntologyDocumentError(
+        `Property ${property.id} inverse_of references unknown property: ${property.inverse_of}`,
+      );
     }
   }
   return parsed;

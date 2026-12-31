@@ -278,6 +278,8 @@ describe('ontology governance input/output schemas', () => {
                 label: null,
                 super_properties: [],
                 equivalent_properties: ['q'],
+                inverse_of: 'q',
+                characteristics: ['functional', 'symmetric'],
                 domain: ['a'],
                 range: ['b'],
               },
@@ -294,6 +296,28 @@ describe('ontology governance input/output schemas', () => {
         },
       }).success,
     ).toBe(true);
+    expect(
+      RegistryGetOntologyDriftOutputSchema.safeParse({
+        ...driftReport,
+        changes: {
+          ...driftReport.changes,
+          changed_properties: [
+            {
+              property_id: 'p',
+              base: { id: 'p', label: null, super_properties: [], domain: ['a'], range: [] },
+              target: {
+                id: 'p',
+                label: null,
+                super_properties: [],
+                characteristics: ['not-a-characteristic'],
+                domain: ['a'],
+                range: ['b'],
+              },
+            },
+          ],
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it('validates registry.get_ontology_impact inputs and outputs', () => {

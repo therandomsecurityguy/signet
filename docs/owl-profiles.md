@@ -215,7 +215,7 @@ and **`owl:equivalentProperty`**:
   dependency order and builds deterministic mappings from **declared authored
   IRIs** to concept/property ids across imported packages (legacy JSON imports
   contribute no authored IRIs).
-- An importing profile v6/v7 package may reference imported class/property IRIs
+- An importing profile v6+ package may reference imported class/property IRIs
   in class-expression object position, restriction `onProperty`/targets,
   property `rdfs:subPropertyOf`/`owl:equivalentProperty` targets, `rdfs:domain`/
   `rdfs:range`, `skos:broader`/`narrower`, `owl:disjointWith`, and as subjects
@@ -285,7 +285,66 @@ Profile v7 is the v6 profile plus **bounded nested class expressions**:
   recursive expression structures. Profile v6 roots cannot import v7 packages
   (`ONTOLOGY_IMPORT_PROFILE_MISMATCH`); v7 roots may import v1–v7 packages.
 
-## Refusal matrix (profiles v1/v2/v3/v4/v5/v6/v7)
+### `signet-owl-profile-v8`
+
+Profile v8 is the v7 profile plus **bounded object-property characteristics and
+`owl:inverseOf`**:
+
+- `owl:inverseOf` on declared/resolved object properties links property
+  equivalence groups to inverse role groups. Self-inverse declarations or
+  `symmetric` characteristics form a self-inverse (symmetric) role group;
+  conflicting inverse targets, or a symmetric property/group with a distinct
+  inverse, fail closed with `OWL_PROPERTY_INVERSE_CONFLICT`. Unnamed inverses
+  are represented internally by deterministic synthetic inverse roles.
+  Subproperty edges are mirrored to inverses (`S ⊑ P ⇒ S⁻¹ ⊑ P⁻¹`), and cycles
+  in the role superproperty graph (including through inverse edges) fail closed
+  with `OWL_PROPERTY_CYCLE`.
+- Seven bounded property characteristics: `functional`,
+  `inverse_functional`, `transitive`, `symmetric`, `asymmetric`, `reflexive`,
+  and `irreflexive`. Turtle accepts `rdf:type owl:FunctionalProperty` (and the
+  matching OWL 2 characteristic classes) on declared or resolved imported
+  `owl:ObjectProperty` subjects; legacy JSON v8 adds
+  `properties: [{ ..., inverse_of?: string, characteristics?: string[] }]`.
+  Profiles v4–v7 refuse these fields/axioms with
+  `OWL_PROPERTY_AXIOM_UNSUPPORTED`; lower-profile roots cannot import v8
+  packages (`ONTOLOGY_IMPORT_PROFILE_MISMATCH`). Imported property axioms
+  merge with characteristics unioned and conflicting `inverse_of` values
+  refused (`ONTOLOGY_IMPORT_CONFLICT`).
+- Characteristic propagation: equivalence groups share characteristics; inverse
+  transfer swaps `functional` ↔ `inverse_functional` and preserves the other
+  characteristics; self-inverse roles are symmetric. Subproperties inherit
+  `functional`, `inverse_functional`, `asymmetric`, and `irreflexive`;
+  superproperties inherit `reflexive`.
+- Bounded executed consequences (bounded class/property-level reasoning, not
+  complete OWL 2 DL role reasoning):
+  - effective domains/ranges swap across inverse pairs, include both directions
+    for symmetric roles, and union over the role superproperty closure;
+  - a `functional` role shares one witness across all existential restrictions
+    of a class on that role (existential targets, effective range, and universal
+    restrictions must be jointly compatible); a functional inverse role also
+    derives `C ⊑ ∃inv(R).T` and `T ⊑ ∃R.U ⇒ C ⊑ U`;
+  - `transitive` roles propagate existential facts along chains
+    (`C ⊑ ∃R.T` and `T ⊑ ∃R.U ⇒ C ⊑ ∃R.U`), bounded to 4096 derived facts;
+  - inverse/symmetric universal propagation derives
+    `C ⊑ ∃S.T` and `T ⊑ ∀inv(S).U ⇒ C ⊑ U`;
+  - `reflexive` roles derive `C ⊑ ∀R.T ⇒ C ⊑ T`, and every effective
+    domain/range constraint of a reflexive role applies to every declared
+    concept;
+  - `symmetric` + `asymmetric` roles are empty; emptiness propagates to
+    subroles and inverse roles, and existential restrictions on empty roles
+    make the owner class unsatisfiable;
+  - `reflexive` + `asymmetric`, `reflexive` + `irreflexive`, or a reflexive
+    role forced empty makes the ontology globally inconsistent (all classes
+    unsatisfiable, registration fails closed with `OWL_ONTOLOGY_UNSATISFIABLE`);
+  - role reasoning is bounded by the existing concept/expression/property/
+    disjoint-pair/fixpoint/step limits plus the 4096 derived property-fact cap.
+- Canonical projection emits `rdf:type` characteristic class triples and
+  `owl:inverseOf` pairs; the deterministic writer emits and round-trips them
+  (normalized effective characteristics/inverse groups); drift property
+  definitions include `inverse_of` and `characteristics` using the same v4+
+  property change categories.
+
+## Refusal matrix (profiles v1/v2/v3/v4/v5/v6/v7/v8)
 
 Every profile fails closed on constructs outside its executed subset.
 Errors are thrown as `OwlOntologyError` with a stable `code` and a
@@ -308,8 +367,9 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_IMPORT_REF_INVALID` / `OWL_EXTERNAL_IMPORT_UNSUPPORTED` / `OWL_IMPORT_SUBJECT_UNSUPPORTED` | Malformed/non-local v3 import refs, HTTP/external import IRIs, or `owl:imports` outside the `owl:Ontology` header |
 | `OWL_RESTRICTION_UNSUPPORTED` | `owl:Restriction` and all restriction predicates in v2/v3; in v4+ only named/malformed restriction subjects, predicates outside anonymous restrictions, and unsupported predicates (`hasValue`, `hasSelf`, cardinalities, `onClass`, `onDataRange`, ...) |
 | `OWL_RESTRICTION_INVALID` | Malformed v4 restriction (missing/duplicate `owl:onProperty`, missing or both `someValuesFrom`/`allValuesFrom`, non-IRI property/target) |
-| `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4+ datatype/annotation/characteristic property types, non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (and `owl:equivalentProperty` in v6+): `inverseOf`, `equivalentProperty` in v4/v5, `propertyDisjointWith`, `propertyChainAxiom`, `hasKey`, ... |
-| `OWL_PROPERTY_ID_INVALID` / `OWL_PROPERTY_ID_AMBIGUOUS` / `OWL_PROPERTY_CYCLE` | Invalid/colliding property ids, cyclic `rdfs:subPropertyOf` hierarchies, or self/equivalent-group cycles |
+| `OWL_PROPERTY_AXIOM_UNSUPPORTED` | All property declarations/axioms in v2/v3; in v4+ datatype/annotation property types, property characteristics before v8, non-named class/property overlaps, and property axioms outside `rdfs:subPropertyOf`/`rdfs:domain`/`rdfs:range` (plus `owl:equivalentProperty` in v6+ and `owl:inverseOf`/characteristics in v8+): `equivalentProperty` in v4/v5, `inverseOf` before v8, characteristics before v8, `propertyDisjointWith`, `propertyChainAxiom`, `hasKey`, ... |
+| `OWL_PROPERTY_ID_INVALID` / `OWL_PROPERTY_ID_AMBIGUOUS` / `OWL_PROPERTY_CYCLE` | Invalid/colliding property ids, cyclic `rdfs:subPropertyOf`/inverse role hierarchies, or self/equivalent-group cycles |
+| `OWL_PROPERTY_INVERSE_CONFLICT` | Conflicting or ambiguous `owl:inverseOf` declarations (for example a symmetric property/equivalence group with a distinct inverse, multiple distinct inverse targets, or conflicting imported inverse groups) |
 | `ONTOLOGY_IMPORT_PROFILE_MISMATCH` | Any root importing a package with a higher reasoning profile (semantics would be narrowed) |
 | `ONTOLOGY_IMPORT_IRI_CONFLICT` | Resolved import-closure IRIs mapping to conflicting concept/property ids or both kinds (`ONTOLOGY_PACKAGE_INVALID` message) |
 | `OWL_INDIVIDUAL_AXIOM_UNSUPPORTED` | `owl:NamedIndividual`, `sameAs`, `differentFrom`, `distinctMembers` |
@@ -324,17 +384,16 @@ Errors are thrown as `OwlOntologyError` with a stable `code` and a
 | `OWL_ALL_DISJOINT_INVALID` / `OWL_ALL_DISJOINT_ARITY_INVALID` | Non-anonymous or malformed `owl:AllDisjointClasses`, or fewer than two members |
 | `OWL_LIST_INVALID` / `OWL_LIST_CYCLE` | Malformed or cyclic RDF lists |
 | `OWL_AXIOM_UNSUPPORTED` | Any other statement on concepts, headers, expressions, or lists |
-| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, or 4096 nested-expression nodes |
+| `OWL_LIMIT_EXCEEDED` | More than 4096 concepts, 1024 expressions, 512 properties, 16 direct imports, 64 aliases per concept, nested expression depth 4, 4096 nested-expression nodes, or 4096 derived property facts (`OWL_REASONING_BUDGET_EXCEEDED` for derived fact/reasoning budget overflow) |
 | `OWL_REASONING_BUDGET_EXCEEDED` | More than 512 closure rounds or 2,000,000 reasoning steps |
 | `OWL_ONTOLOGY_UNSATISFIABLE` | Any declared class is unsatisfiable under normalized semantics (registration fail-closed) |
 
-Deferred deliberately: property characteristics (functional/inverse-
-functional/transitive/symmetric/asymmetric/reflexive/irreflexive),
-`owl:inverseOf`, `owl:propertyDisjointWith`, `owl:propertyChainAxiom`,
+Deferred deliberately: `owl:propertyDisjointWith`, `owl:propertyChainAxiom`,
 `owl:hasKey`, datatype/annotation properties and datatype ranges,
 cardinality/qualified restrictions, `owl:hasValue`/`owl:hasSelf`, individuals,
 SKOS terms outside the bounded v5 mapping, nested expressions beyond the v7
-depth/node bounds, network or external-URI IRI resolution beyond exact local
+depth/node bounds, incomplete role interactions outside the documented v8
+bounded rules, network or external-URI IRI resolution beyond exact local
 immutable packages, and an external reasoner adapter. A future profile version
 may add these; they are not accepted today.
 
@@ -377,6 +436,13 @@ one deterministic `NormalizedOntology`:
   real direct parents, real ancestor closure, real disjoint pairs/groups) and
   v7 adds union common-superclass inference. Validation checks pairwise and
   multi-claim conjunction conflicts against the internal expanded model.
+- **Profile v8 property characteristics and inverse roles**: equivalence groups
+  and inverse role groups compute effective characteristics, swapped/merged
+  domains/ranges, empty roles, and the bounded witness/chain/universal
+  consequences above (functional witness sharing, transitive existential
+  propagation, symmetric/inverse universal propagation, reflexive universal and
+  domain/range constraints, empty-role unsatisfiability, and fail-closed
+  global inconsistency).
 - The reflexive transitive subclass closure is computed iteratively with
   visited sets (cycles converge; fixpoint rounds and reasoning steps are
   bounded). Claims bind to declared named concepts only; disjointness is
@@ -417,10 +483,15 @@ same plain hierarchy) digest identically:
   their own deterministic class-expression skolem IRIs inside `owl:unionOf`/
   `intersectionOf` RDF lists, `owl:complementOf`, or restriction target
   positions, with recursively deterministic list IRIs.
+- v8 projects property characteristic classes (`owl:FunctionalProperty`,
+  `owl:InverseFunctionalProperty`, `owl:TransitiveProperty`,
+  `owl:SymmetricProperty`, `owl:AsymmetricProperty`,
+  `owl:ReflexiveProperty`, `owl:IrreflexiveProperty`) and canonical
+  `owl:inverseOf` pairs.
 
 ## Writer, promotion, and de-facto review
 
-The deterministic authored-OWL writer preserves profile v2–v7 axioms (named
+The deterministic authored-OWL writer preserves profile v2–v8 axioms (named
 and expression equivalences, nested subclass expressions, object-property
 definitions/restrictions/equivalentProperty groups, aliases, normalized
 parents/disjoint pairs, and local imports) and source class/property IRIs, and
@@ -431,10 +502,10 @@ stub id entries and written as local declarations/axioms; the import refs keep
 the effective merged semantics identical by concept/property id.
 De-facto promotion writes into a NEW package version:
 
-- within-format OWL sources stay their profile (v2–v7) and keep class/
+- within-format OWL sources stay their profile (v2–v8) and keep class/
   property IRIs and axioms;
-- legacy JSON v2–v7 sources stay legacy JSON with all fields preserved;
-- one-way legacy JSON → authored OWL conversion carries v2–v7 fields when present;
+- legacy JSON v2–v8 sources stay legacy JSON with all fields preserved;
+- one-way legacy JSON → authored OWL conversion carries v2–v8 fields when present;
 - authored OWL → legacy JSON remains refused (never drop class IRIs).
 
 ## Read surfaces
@@ -444,16 +515,16 @@ Ontology package details (API, MCP `registry.list_ontology_packages`/
 the read-only webapp `/packages` page) expose:
 
 - `reasoning_profile` (`signet-owl-profile-v1` through
-  `signet-owl-profile-v7`)
+  `signet-owl-profile-v8`)
 - `normalized_axiom_counts` (`concepts`, `subclass_relationships`,
   `disjoint_pairs`, `equivalences`, `subclass_expressions`, plus v4+
   `properties`/`property_restrictions`; effective merged document for v3+)
 - `imports` (sorted `version@sha256:<hex>` local refs for profile v3+; empty for v1/v2)
 - canonical RDF digest/artifact URN
 
-Profile v2–v7 validation reports add ontology-layer reasoning evidence
+Profile v2–v8 validation reports add ontology-layer reasoning evidence
 (`ontology_reasoning_profile`, `ontology_normalized_axiom_counts`, and
-`ontology_normalized_model_sha256`). Advisory drift reports for profile v2–v7
+`ontology_normalized_model_sha256`). Advisory drift reports for profile v2–v8
 comparisons add `reasoning_profile_changed` and the additional change
 categories/counts (`added_equivalences`, `removed_equivalences`,
 `added_subclass_expressions`, `removed_subclass_expressions`, v5+

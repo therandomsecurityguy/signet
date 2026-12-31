@@ -1587,7 +1587,7 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
     [...(entries ?? [])]
       .map(
         (property) =>
-          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.map(escapeHtml).join(', ')}]${(property.equivalent_properties ?? []).length > 0 ? ` equivalent=[${(property.equivalent_properties ?? []).map(escapeHtml).join(', ')}]` : ''} domain=[${property.domain.map(escapeHtml).join(', ')}] range=[${property.range.map(escapeHtml).join(', ')}]`,
+          `${escapeHtml(property.id)}${property.label ? ` (${escapeHtml(property.label)})` : ''}: super=[${property.super_properties.map(escapeHtml).join(', ')}]${(property.equivalent_properties ?? []).length > 0 ? ` equivalent=[${(property.equivalent_properties ?? []).map(escapeHtml).join(', ')}]` : ''}${property.inverse_of ? ` inverse=[${escapeHtml(property.inverse_of)}]` : ''}${(property.characteristics ?? []).length > 0 ? ` characteristics=[${(property.characteristics ?? []).map(escapeHtml).join(', ')}]` : ''} domain=[${property.domain.map(escapeHtml).join(', ')}] range=[${property.range.map(escapeHtml).join(', ')}]`,
       )
       .sort();
   if (
@@ -1607,6 +1607,8 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
                 JSON.stringify({
                 super: change.base.super_properties,
                 equivalent: change.base.equivalent_properties ?? [],
+                inverse_of: change.base.inverse_of ?? null,
+                characteristics: change.base.characteristics ?? [],
                 domain: change.base.domain,
                 range: change.base.range,
                 label: change.base.label,
@@ -1615,6 +1617,8 @@ function renderDriftChangeGroups(changes: OntologyDriftChanges): string {
                 JSON.stringify({
                 super: change.target.super_properties,
                 equivalent: change.target.equivalent_properties ?? [],
+                inverse_of: change.target.inverse_of ?? null,
+                characteristics: change.target.characteristics ?? [],
                 domain: change.target.domain,
                 range: change.target.range,
                 label: change.target.label,

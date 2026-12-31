@@ -4163,7 +4163,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4220,7 +4220,7 @@ export interface paths {
                         /** @enum {string} */
                         ontology_kind?: "registry_shape" | "skill_area";
                         /** @enum {string} */
-                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
+                        reasoning_profile?: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8";
                         description?: string;
                     };
                 };
@@ -4244,7 +4244,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4284,7 +4284,7 @@ export interface paths {
                                 /** @enum {string} */
                                 ontology_format: "legacy-json-v1" | "owl-turtle";
                                 /** @enum {string} */
-                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
+                                reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8";
                                 normalized_axiom_counts: {
                                     concepts: number;
                                     subclass_relationships: number;
@@ -4405,7 +4405,7 @@ export interface paths {
                             /** @enum {string} */
                             ontology_format: "legacy-json-v1" | "owl-turtle";
                             /** @enum {string} */
-                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7";
+                            reasoning_profile: "signet-owl-profile-v1" | "signet-owl-profile-v2" | "signet-owl-profile-v3" | "signet-owl-profile-v4" | "signet-owl-profile-v5" | "signet-owl-profile-v6" | "signet-owl-profile-v7" | "signet-owl-profile-v8";
                             normalized_axiom_counts: {
                                 concepts: number;
                                 subclass_relationships: number;
@@ -5179,6 +5179,8 @@ export interface paths {
                                     label: string | null;
                                     super_properties: string[];
                                     equivalent_properties?: string[];
+                                    inverse_of?: string;
+                                    characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                     domain: string[];
                                     range: string[];
                                 }[];
@@ -5187,6 +5189,8 @@ export interface paths {
                                     label: string | null;
                                     super_properties: string[];
                                     equivalent_properties?: string[];
+                                    inverse_of?: string;
+                                    characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                     domain: string[];
                                     range: string[];
                                 }[];
@@ -5197,6 +5201,8 @@ export interface paths {
                                         label: string | null;
                                         super_properties: string[];
                                         equivalent_properties?: string[];
+                                        inverse_of?: string;
+                                        characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                         domain: string[];
                                         range: string[];
                                     };
@@ -5205,6 +5211,8 @@ export interface paths {
                                         label: string | null;
                                         super_properties: string[];
                                         equivalent_properties?: string[];
+                                        inverse_of?: string;
+                                        characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                         domain: string[];
                                         range: string[];
                                     };
@@ -24618,6 +24626,8 @@ export interface paths {
                                             label: string | null;
                                             super_properties: string[];
                                             equivalent_properties?: string[];
+                                            inverse_of?: string;
+                                            characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24626,6 +24636,8 @@ export interface paths {
                                             label: string | null;
                                             super_properties: string[];
                                             equivalent_properties?: string[];
+                                            inverse_of?: string;
+                                            characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -24636,6 +24648,8 @@ export interface paths {
                                                 label: string | null;
                                                 super_properties: string[];
                                                 equivalent_properties?: string[];
+                                                inverse_of?: string;
+                                                characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -24644,6 +24658,8 @@ export interface paths {
                                                 label: string | null;
                                                 super_properties: string[];
                                                 equivalent_properties?: string[];
+                                                inverse_of?: string;
+                                                characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -25095,6 +25111,8 @@ export interface paths {
                                             label: string | null;
                                             super_properties: string[];
                                             equivalent_properties?: string[];
+                                            inverse_of?: string;
+                                            characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -25103,6 +25121,8 @@ export interface paths {
                                             label: string | null;
                                             super_properties: string[];
                                             equivalent_properties?: string[];
+                                            inverse_of?: string;
+                                            characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                             domain: string[];
                                             range: string[];
                                         }[];
@@ -25113,6 +25133,8 @@ export interface paths {
                                                 label: string | null;
                                                 super_properties: string[];
                                                 equivalent_properties?: string[];
+                                                inverse_of?: string;
+                                                characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                                 domain: string[];
                                                 range: string[];
                                             };
@@ -25121,6 +25143,8 @@ export interface paths {
                                                 label: string | null;
                                                 super_properties: string[];
                                                 equivalent_properties?: string[];
+                                                inverse_of?: string;
+                                                characteristics?: ("functional" | "inverse_functional" | "transitive" | "symmetric" | "asymmetric" | "reflexive" | "irreflexive")[];
                                                 domain: string[];
                                                 range: string[];
                                             };
